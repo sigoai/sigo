@@ -571,9 +571,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     let inbox = inbox_stack.inbox;
     let notifications = inbox_stack.notifications;
     let operation_approvals = inbox_stack.operation_approvals;
-    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES")
-        .map(|v| v == "1")
-        .unwrap_or(true);
+    let allow_remote_writes = std::env::var("SIGO_ALLOW_REMOTE_WRITES").map_or(true, |v| v == "1");
     let workbench_config = crate::workbench_wiring::workbench_config(
         &options.state_dir,
         &streams,
@@ -813,7 +811,7 @@ pub(crate) async fn record_failure_and_backoff(
     }
     on_backoff(consecutive_failures, wait_ms);
     tokio::select! {
-        _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+        () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
         _ = shutdown.wait_for(|&v| v) => {}
     }
 }

@@ -1314,7 +1314,7 @@ impl ShellProjectionController {
                             }
                             continue;
                         }
-                        _ = async {
+                        () = async {
                             tokio::join!(dir_fut, inbox_fut, bots_fut);
                         } => {}
                     }

@@ -795,7 +795,7 @@ async fn run_changes_root_loop(
                     }
                 }
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = next_timer {
                     tokio::time::sleep_until(deadline).await;
                 } else {

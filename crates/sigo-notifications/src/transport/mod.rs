@@ -636,7 +636,7 @@ impl PushTransport {
             let ticket_ids: Vec<&str> = group.iter().map(|d| d.ticket.as_str()).collect();
             let body = if route_key.starts_with(CREDENTIAL_VIA_PREFIX) {
                 let via_prefix = route_key.split('\n').next().unwrap_or("");
-                let device = group.first().map(|d| d.device.as_str()).unwrap_or("");
+                let device = group.first().map_or("", |d| d.device.as_str());
                 self.credential_receipts(via_prefix, device, &ticket_ids)
                     .await
             } else if !route_key.is_empty() {

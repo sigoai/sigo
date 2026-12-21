@@ -209,7 +209,7 @@ pub fn daemon_registration(state_directory: &Path) -> Result<ServiceRegistration
     let log_file = canonical_state.join("logs").join(format!("{label}.log"));
 
     for path in [&home, &definition, &log_file] {
-        if path.to_string_lossy().chars().any(|c| c.is_control()) {
+        if path.to_string_lossy().chars().any(char::is_control) {
             return Err(ServiceError::Usage {
                 message: "Service paths must not contain control characters.".to_owned(),
                 next: "sigo daemon --help".to_owned(),
@@ -241,8 +241,7 @@ pub fn systemd_user_dir(home: &Path) -> PathBuf {
 fn systemd_user_dir_with_xdg(home: &Path, xdg_config_home: Option<&str>) -> PathBuf {
     let config = xdg_config_home
         .filter(|p| !p.is_empty() && Path::new(p).is_absolute())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config"));
+        .map_or_else(|| home.join(".config"), PathBuf::from);
     config.join("systemd").join("user")
 }
 
@@ -384,7 +383,7 @@ pub fn resolve_current_runtime(
     }
 
     let executable = release.join("sigo");
-    if executable.to_string_lossy().chars().any(|c| c.is_control()) {
+    if executable.to_string_lossy().chars().any(char::is_control) {
         return Err(unavailable());
     }
     let exe_meta = fs::symlink_metadata(&executable).map_err(|_| unavailable())?;
@@ -586,10 +585,10 @@ pub fn has_service_definition(reg: &ServiceRegistration) -> Result<bool, Service
 
 /// Acquires the registration concurrency lock (`BEGIN IMMEDIATE` + 10s busy timeout).
 fn acquire_registration_lock(home: &Path) -> Result<Connection, ServiceError> {
-    let lock_root = runtime_store_dir(home)
-        .parent()
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| home.join(crate::paths::DEFAULT_STATE_DIR_NAME));
+    let lock_root = runtime_store_dir(home).parent().map_or_else(
+        || home.join(crate::paths::DEFAULT_STATE_DIR_NAME),
+        Path::to_path_buf,
+    );
     create_private_dir(&lock_root)?;
     let lock_path = lock_root.join("daemon-registration.lock");
     let conn = Connection::open_with_flags(

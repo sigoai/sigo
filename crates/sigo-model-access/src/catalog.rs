@@ -245,9 +245,7 @@ pub(crate) fn subscription_key_for_cli(cli_kind: &str) -> String {
 }
 
 pub(crate) fn brain_adapter_for_cli_kind(cli_kind: &str) -> &'static str {
-    get_coding_plan_setup(cli_kind)
-        .map(|s| s.brain_adapter_kind)
-        .unwrap_or("claude-agent-sdk")
+    get_coding_plan_setup(cli_kind).map_or("claude-agent-sdk", |s| s.brain_adapter_kind)
 }
 
 /// Returns the last four characters of an API key (or the full trimmed value when shorter).
@@ -276,8 +274,7 @@ pub(crate) fn pick_recommended_coding_cli(detected: &[DetectedCliAgent]) -> Stri
     detected
         .iter()
         .find(|agent| agent.detected)
-        .map(|agent| agent.id.clone())
-        .unwrap_or_else(|| "claude-code".to_owned())
+        .map_or_else(|| "claude-code".to_owned(), |agent| agent.id.clone())
 }
 
 pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {

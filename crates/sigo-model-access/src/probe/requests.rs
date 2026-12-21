@@ -69,8 +69,9 @@ async fn probe_single_listed_endpoint(
 
     let verdict = parsed_json
         .as_ref()
-        .map(|val| has_tool_call_response(val, protocol))
-        .unwrap_or(ToolProbeVerdict::Malformed);
+        .map_or(ToolProbeVerdict::Malformed, |val| {
+            has_tool_call_response(val, protocol)
+        });
     match verdict {
         ToolProbeVerdict::Ok => Ok(ProviderProbeSuccess {
             model_id: model_id.to_owned(),
@@ -166,8 +167,7 @@ fn extract_model_ids(payload: &Value) -> Vec<String> {
             .get("id")
             .and_then(Value::as_str)
             .or_else(|| item.get("name").and_then(Value::as_str))
-            .map(str::trim)
-            .unwrap_or("");
+            .map_or("", str::trim);
         if id.is_empty() || id.len() > 200 || !seen.insert(id.to_owned()) {
             continue;
         }
@@ -295,8 +295,9 @@ pub(crate) async fn probe_custom_endpoint(
 
     let verdict = parsed_json
         .as_ref()
-        .map(|val| has_tool_call_response(val, protocol))
-        .unwrap_or(ToolProbeVerdict::Malformed);
+        .map_or(ToolProbeVerdict::Malformed, |val| {
+            has_tool_call_response(val, protocol)
+        });
     match verdict {
         ToolProbeVerdict::Ok => Ok(CustomProbeSuccess { normalized_url }),
         ToolProbeVerdict::ToolUnsupported => Err(ProviderProbeFailure::new(

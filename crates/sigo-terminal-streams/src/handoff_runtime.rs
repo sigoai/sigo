@@ -30,7 +30,7 @@ impl TerminalStreams {
     #[cfg(unix)]
     pub async fn adopt_handoff(&self, envelope: &HandoffEnvelope) -> usize {
         if !envelope.daemon_id.is_empty() {
-            *self.inner.daemon_id.lock_unpoisoned() = envelope.daemon_id.clone();
+            (*self.inner.daemon_id.lock_unpoisoned()).clone_from(&envelope.daemon_id);
         }
         self.inner
             .generation
@@ -204,8 +204,7 @@ impl TerminalStreams {
                             let mut g = stream.state.lock_unpoisoned();
                             g.ring.append_data(&data);
                         }
-                        Ok(AttachFrame::Resize(grid))
-                        | Ok(AttachFrame::SizeControl { grid, .. }) => {
+                        Ok(AttachFrame::Resize(grid) | AttachFrame::SizeControl { grid, .. }) => {
                             let mut g = stream.state.lock_unpoisoned();
                             g.cols = grid.cols;
                             g.rows = grid.rows;

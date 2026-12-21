@@ -195,8 +195,7 @@ fn to_command(name: &str, head: &str) -> Option<ConversationCommand> {
     let raw = fields
         .get("description")
         .filter(|s| !s.is_empty())
-        .map(String::as_str)
-        .unwrap_or(first_line);
+        .map_or(first_line, String::as_str);
     let collapsed = collapse_whitespace(raw);
     let description = if collapsed.chars().count() > CONVERSATION_COMMAND_DESCRIPTION_CHARS {
         let mut s: String = collapsed

@@ -492,8 +492,7 @@ pub fn task_project_progress(
         .iter()
         .map(|s| {
             let category = resolve_task_status(&s.id, statuses)
-                .map(|resolved| resolved.category)
-                .unwrap_or(s.category);
+                .map_or(s.category, |resolved| resolved.category);
             (s.id.as_str(), category)
         })
         .collect();

@@ -662,8 +662,7 @@ pub fn apply_layout_intent(
                 };
                 let group_id = id
                     .as_deref()
-                    .map(|u| layout_ids(u).group_id)
-                    .unwrap_or_else(|| format!("g_move_{pane_id}"));
+                    .map_or_else(|| format!("g_move_{pane_id}"), |u| layout_ids(u).group_id);
                 let inserted = if target.pane_id == "root" {
                     let prev_root = tab_root.clone();
                     let children = if direction.inserts_before() {

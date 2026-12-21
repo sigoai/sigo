@@ -17,10 +17,11 @@ impl WorktreeManager {
 
     pub(super) async fn core_enter_lock(&self, core_id: &str) -> Arc<Mutex<()>> {
         let mut guard = self.enter_locks.lock().await;
-        guard
-            .entry(core_id.to_owned())
-            .or_insert_with(|| Arc::new(Mutex::new(())))
-            .clone()
+        Arc::clone(
+            guard
+                .entry(core_id.to_owned())
+                .or_insert_with(|| Arc::new(Mutex::new(()))),
+        )
     }
 
     /// Handles `WorktreeService/GetWorktreeCatalog`.
@@ -65,7 +66,7 @@ impl WorktreeManager {
             ));
         };
 
-        let source = git_location(source_cwd).await.map_err(|_| {
+        let source = git_location(source_cwd).await.map_err(|()| {
             Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
@@ -96,7 +97,7 @@ impl WorktreeManager {
             });
         };
 
-        let catalog = read_git_catalog(&source).await.map_err(|_| {
+        let catalog = read_git_catalog(&source).await.map_err(|()| {
             Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_CATALOG_UNAVAILABLE,
@@ -105,13 +106,15 @@ impl WorktreeManager {
         })?;
 
         let (intent, existing_spaces) = if let Some(ref branch) = req.branch {
-            let computed = compute_branch_intent(&catalog, branch).await.map_err(|_| {
-                Trailer::error(
-                    StatusCode::Unavailable,
-                    codes::WORKTREE_CATALOG_UNAVAILABLE,
-                    "Could not resolve branch intent.",
-                )
-            })?;
+            let computed = compute_branch_intent(&catalog, branch)
+                .await
+                .map_err(|()| {
+                    Trailer::error(
+                        StatusCode::Unavailable,
+                        codes::WORKTREE_CATALOG_UNAVAILABLE,
+                        "Could not resolve branch intent.",
+                    )
+                })?;
             (Some(branch_intent_to_proto(&computed)), HashMap::new())
         } else {
             let paths: HashSet<String> = catalog.checkouts.iter().map(|c| c.path.clone()).collect();
@@ -134,8 +137,7 @@ impl WorktreeManager {
                         .as_deref()
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
-                        .map(ToOwned::to_owned)
-                        .unwrap_or_else(|| path_basename(&entry.path));
+                        .map_or_else(|| path_basename(&entry.path), ToOwned::to_owned);
                     WorktreeSpaceRef {
                         id: id.clone(),
                         name: display,
@@ -229,7 +231,7 @@ impl WorktreeManager {
                 "Space checkout unavailable.",
             ));
         };
-        let current = git_location(source_cwd).await.map_err(|_| {
+        let current = git_location(source_cwd).await.map_err(|()| {
             Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
@@ -244,7 +246,7 @@ impl WorktreeManager {
             ));
         }
 
-        let catalog = read_git_catalog(&source).await.map_err(|_| {
+        let catalog = read_git_catalog(&source).await.map_err(|()| {
             Trailer::error(
                 StatusCode::Unavailable,
                 codes::WORKTREE_OPEN_FAILED,
@@ -314,7 +316,7 @@ impl WorktreeManager {
 
             let verified = verify_git_checkout(&source, &target_path)
                 .await
-                .map_err(|_| {
+                .map_err(|()| {
                     Trailer::error(
                         StatusCode::Unavailable,
                         codes::WORKTREE_OPEN_FAILED,

@@ -1043,10 +1043,7 @@ impl CoreSession {
         if !self.is_open() {
             return Err(self.closed_error());
         }
-        let permit = self
-            .inner
-            .in_flight_limit
-            .clone()
+        let permit = Arc::clone(&self.inner.in_flight_limit)
             .acquire_owned()
             .await
             .map_err(|_| self.closed_error())?;
@@ -1131,10 +1128,7 @@ impl CoreSession {
         if !self.is_open() {
             return Err(self.closed_error());
         }
-        let permit = self
-            .inner
-            .in_flight_limit
-            .clone()
+        let permit = Arc::clone(&self.inner.in_flight_limit)
             .acquire_owned()
             .await
             .map_err(|_| self.closed_error())?;
@@ -1209,10 +1203,7 @@ impl CoreSession {
         if !self.is_open() {
             return Err(self.closed_error());
         }
-        let permit = self
-            .inner
-            .in_flight_limit
-            .clone()
+        let permit = Arc::clone(&self.inner.in_flight_limit)
             .acquire_owned()
             .await
             .map_err(|_| self.closed_error())?;
@@ -1546,8 +1537,8 @@ async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
         }
         let wait = interval.saturating_sub(elapsed);
         tokio::select! {
-            _ = tokio::time::sleep(wait) => {}
-            _ = session.inner.activity_notify.notified() => {}
+            () = tokio::time::sleep(wait) => {}
+            () = session.inner.activity_notify.notified() => {}
         }
     }
 }

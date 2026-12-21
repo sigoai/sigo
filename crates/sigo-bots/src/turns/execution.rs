@@ -580,8 +580,7 @@ impl TurnEngine {
                     .get("connectionId")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| connection_id.clone());
+                    .map_or_else(|| connection_id.clone(), ToOwned::to_owned);
                 let effective_args =
                     if let Some(nested) = arguments.get("args").filter(|v| v.is_object()) {
                         nested.clone()

@@ -65,13 +65,11 @@ impl CliTurnDeadlines {
         let first_event_ms = std::env::var(ENV_CLI_FIRST_EVENT_TIMEOUT_MS)
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map(|v| v.max(50))
-            .unwrap_or(DEFAULT_FIRST_EVENT_TIMEOUT_MS);
+            .map_or(DEFAULT_FIRST_EVENT_TIMEOUT_MS, |v| v.max(50));
         let idle_ms = std::env::var(ENV_CLI_IDLE_TIMEOUT_MS)
             .ok()
             .and_then(|v| v.trim().parse::<u64>().ok())
-            .map(|v| v.max(50))
-            .unwrap_or(DEFAULT_IDLE_TIMEOUT_MS);
+            .map_or(DEFAULT_IDLE_TIMEOUT_MS, |v| v.max(50));
         Self {
             first_event_ms,
             idle_ms,
@@ -427,7 +425,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                     signal_child(child_pid, adapter);
                     break;
                 }
-                _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {
+                () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {
                     let is_idle = saw_first_content_event;
                     let code = if is_idle { "idle_timeout" } else { "first_event_timeout" };
                     timed_out = Some((code, deadline_message(is_idle, wait_ms)));

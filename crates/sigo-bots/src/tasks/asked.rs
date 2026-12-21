@@ -297,8 +297,7 @@ fn default_claude_home() -> PathBuf {
     }
     std::env::var_os("HOME")
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
         .join(".claude")
 }
 

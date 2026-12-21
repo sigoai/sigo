@@ -628,7 +628,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
         .map(|row| {
             let mut display = row.clone();
             if let Some(status) = resolve_task_status(&row.status_id, &result.statuses) {
-                display.status_id = status.id.clone();
+                display.status_id.clone_from(&status.id);
             }
             display
         })
@@ -649,8 +649,7 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
             let ident = row.identifier.as_deref().unwrap_or(&row.id);
             let status_name = status_names
                 .get(row.status_id.as_str())
-                .map(String::as_str)
-                .unwrap_or("");
+                .map_or("", String::as_str);
             lines.push(format!(
                 "{ident}  {}  {status_name}",
                 sanitize_display(&row.title)

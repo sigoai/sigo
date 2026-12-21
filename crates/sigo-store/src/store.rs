@@ -246,8 +246,7 @@ impl SqliteStore {
         let thread_name = path
             .file_stem()
             .and_then(|s| s.to_str())
-            .map(|s| format!("sigo-sql-{s}"))
-            .unwrap_or_else(|| "sigo-sql-writer".to_owned());
+            .map_or_else(|| "sigo-sql-writer".to_owned(), |s| format!("sigo-sql-{s}"));
 
         let handle = thread::Builder::new()
             .name(thread_name)

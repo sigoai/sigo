@@ -156,9 +156,7 @@ pub(super) async fn inspect_original_delivery(
         return OriginalDeliveryState::Busy;
     }
     match live.status_state {
-        Some(AgentStatusState::Working) | Some(AgentStatusState::Blocked) => {
-            OriginalDeliveryState::Busy
-        }
+        Some(AgentStatusState::Working | AgentStatusState::Blocked) => OriginalDeliveryState::Busy,
         Some(status_state @ (AgentStatusState::Idle | AgentStatusState::Done)) => {
             let read = tokio::time::timeout(
                 CORE_TIMEOUT,

@@ -302,8 +302,7 @@ fn resolve_outer_edge(
         let prev_dist = distances
             .iter()
             .find(|(z, _)| z == prev_zone)
-            .map(|(_, d)| *d)
-            .unwrap_or(f64::INFINITY);
+            .map_or(f64::INFINITY, |(_, d)| *d);
 
         let strictly_closer_fresh = distances
             .iter()

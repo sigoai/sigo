@@ -172,9 +172,8 @@ fn fix_for(
                 .find(|c| c.mode == target.mode && c.provider == target.provider)
         };
         let provider_def = credential.and_then(|c| get_model_provider(&c.provider));
-        let credential_id = credential
-            .map(|c| c.id.clone())
-            .unwrap_or_else(|| target.credential_id.clone());
+        let credential_id =
+            credential.map_or_else(|| target.credential_id.clone(), |c| c.id.clone());
         return Some(ModelReadinessFix {
             kind: "add_credit".to_owned(),
             coding_plan: String::new(),
@@ -294,8 +293,7 @@ pub(crate) fn coding_plan_readiness(
                 updated_at: 0,
             };
             let display_name = get_coding_plan_setup(coding_plan)
-                .map(|s| s.display_name)
-                .unwrap_or(coding_plan)
+                .map_or(coding_plan, |s| s.display_name)
                 .to_owned();
             CodingPlanReadiness {
                 coding_plan: coding_plan.to_owned(),

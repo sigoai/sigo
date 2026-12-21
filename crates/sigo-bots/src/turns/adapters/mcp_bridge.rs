@@ -258,7 +258,7 @@ async fn handle_mcp_http_conn(
                 if k.eq_ignore_ascii_case("content-length") {
                     content_length = v.trim().parse::<usize>().unwrap_or(0);
                 } else if k.eq_ignore_ascii_case("authorization") {
-                    auth_header = v.trim().to_owned();
+                    v.trim().clone_into(&mut auth_header);
                 }
             }
         }

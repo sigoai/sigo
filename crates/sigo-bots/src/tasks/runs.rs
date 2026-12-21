@@ -100,7 +100,7 @@ impl TaskCoordinator {
         let (state_opt, msg_opt, status_ms) = extract_terminal_status(&terminal);
         match state_opt {
             Some(AgentStatusState::Blocked) => {
-                let mut prompt_text = msg_opt.map(str::trim).unwrap_or("").to_owned();
+                let mut prompt_text = msg_opt.map_or("", str::trim).to_owned();
                 if prompt_text.is_empty() {
                     let tail = self
                         .supervisor
@@ -112,10 +112,13 @@ impl TaskCoordinator {
                         .filter(|l| !l.trim().is_empty())
                         .collect();
                     let start = non_empty.len().saturating_sub(3);
-                    prompt_text = non_empty[start..].join("\n").trim().to_owned();
+                    non_empty[start..]
+                        .join("\n")
+                        .trim()
+                        .clone_into(&mut prompt_text);
                 }
                 if prompt_text.is_empty() {
-                    prompt_text = "Waiting for confirmation to continue.".to_owned();
+                    "Waiting for confirmation to continue.".clone_into(&mut prompt_text);
                 }
                 let prefix: String = prompt_text.chars().take(160).collect();
                 let prompt_key = format!("{status_ms}:{prefix}");
@@ -549,8 +552,10 @@ impl TaskCoordinator {
                 let summary_headline = summary
                     .map(str::trim)
                     .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| format!("Completed work on {}", task.title));
+                    .map_or_else(
+                        || format!("Completed work on {}", task.title),
+                        ToOwned::to_owned,
+                    );
                 let file_word = if captured.total_files == 1 {
                     "file"
                 } else {

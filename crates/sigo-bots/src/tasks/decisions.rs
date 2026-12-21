@@ -34,8 +34,7 @@ impl TaskCoordinator {
             let note = answer
                 .get("note")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if !note.is_empty() {
                 let prefix = match card.task_number {
                     Some(n) => format!("Changes requested on #{n}: "),

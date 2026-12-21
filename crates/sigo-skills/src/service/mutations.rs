@@ -53,8 +53,7 @@ impl SkillsServiceState {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| format!("{} (Custom)", official.name));
+            .map_or_else(|| format!("{} (Custom)", official.name), ToOwned::to_owned);
         let parsed_official = parse_skill_markdown(official.skill_markdown);
         let skill_markdown = format_skill_markdown(
             &fork_name,
@@ -177,8 +176,7 @@ impl SkillsServiceState {
                         .map(str::trim)
                         .filter(|s| !s.is_empty())
                 })
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("Imported skill {name}"));
+                .map_or_else(|| format!("Imported skill {name}"), ToOwned::to_owned);
             let trimmed_start = raw_md.trim_start();
             let skill_markdown =
                 if trimmed_start.starts_with("---\n") || trimmed_start.starts_with("---\r\n") {

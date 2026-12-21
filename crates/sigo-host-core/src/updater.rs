@@ -713,8 +713,7 @@ fn run_candidate_rehearsal_subprocess(
             "Candidate store migration rehearsal failed ({}).",
             status
                 .code()
-                .map(|c| c.to_string())
-                .unwrap_or_else(|| "signal".to_owned())
+                .map_or_else(|| "signal".to_owned(), |c| c.to_string())
         )
     } else {
         format!("Candidate store migration rehearsal failed: {detail}")
@@ -738,8 +737,7 @@ impl Default for CutoverOptions {
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
             .filter(|&ms| ms >= 100)
-            .map(Duration::from_millis)
-            .unwrap_or(DEFAULT_CUTOVER_HEALTH_TIMEOUT);
+            .map_or(DEFAULT_CUTOVER_HEALTH_TIMEOUT, Duration::from_millis);
         let fallback_previous_executable = std::env::var_os(ENV_CUTOVER_FALLBACK_EXE)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from);
@@ -1531,7 +1529,7 @@ async fn probe_daemon_hello(
         .hello("0.0.0", vec!["status".to_owned()], timeout)
         .await?;
     client.close();
-    let pid = hello.daemon.as_ref().map(|d| d.pid as u32).unwrap_or(0);
+    let pid = hello.daemon.as_ref().map_or(0, |d| d.pid as u32);
     let version = hello
         .daemon
         .as_ref()

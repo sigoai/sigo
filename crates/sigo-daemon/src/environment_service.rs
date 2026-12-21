@@ -280,7 +280,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer());
+                .map_err(sigo_inbox::OperationAdmissionError::into_trailer);
         }
         Ok(handle_mutate_environment(
             &state.state_dir,
@@ -367,7 +367,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
 
         loop {
             tokio::select! {
-                _ = ctx.cancelled() => break,
+                () = ctx.cancelled() => break,
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         break;

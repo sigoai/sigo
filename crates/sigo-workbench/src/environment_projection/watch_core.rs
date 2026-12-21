@@ -55,7 +55,7 @@ impl EnvironmentProjectionHub {
                 while session.is_open() {
                     tokio::select! {
                         _ = shutdown.wait_for(|&v| v) => return,
-                        _ = tokio::time::sleep(Duration::from_secs(1)) => {}
+                        () = tokio::time::sleep(Duration::from_secs(1)) => {}
                     }
                 }
                 self.notify_core_lost("stream", "closed");
@@ -226,7 +226,7 @@ impl EnvironmentProjectionHub {
                     freshness: DirectoryFreshness::Fresh,
                     ..Default::default()
                 });
-            host.core_name = core_name.to_owned();
+            core_name.clone_into(&mut host.core_name);
             host.freshness = DirectoryFreshness::Fresh;
             host.terminal_event_seqs.retain(|_, &mut s| s > seq);
             host.removed_event_seqs.retain(|_, &mut s| s > seq);
@@ -237,7 +237,7 @@ impl EnvironmentProjectionHub {
                 if let Some((m_name, stripped_addr)) = term.address.split_once('/') {
                     if !m_name.is_empty() && !stripped_addr.is_empty() {
                         let mut cloned = term.clone();
-                        cloned.address = stripped_addr.to_owned();
+                        stripped_addr.clone_into(&mut cloned.address);
                         machine_terms_by_name
                             .entry(m_name.to_owned())
                             .or_default()
@@ -469,15 +469,15 @@ impl EnvironmentProjectionHub {
             && let Ok(mut parsed) = serde_json::from_value::<CoreTerminal>(data)
         {
             let mut raw = parsed.clone();
-            raw.address = terminal.clone();
-            parsed.address = stripped_addr.clone();
+            raw.address.clone_from(&terminal);
+            parsed.address.clone_from(&stripped_addr);
             (Some(project_core_terminal(&parsed)), Some(raw))
         } else {
             match session.terminal_get(&terminal).await {
                 Ok(mut term) => {
                     let mut raw = term.clone();
-                    raw.address = terminal.clone();
-                    term.address = stripped_addr.clone();
+                    raw.address.clone_from(&terminal);
+                    term.address.clone_from(&stripped_addr);
                     let mut projected = project_core_terminal(&term);
                     if successful_finish_ms.is_some()
                         && term.finished_ms == successful_finish_ms

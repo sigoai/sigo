@@ -301,7 +301,7 @@ pub(crate) fn evaluate_condition_step(
         }
 
         let mut next = previous.clone();
-        next.state = "armed".to_owned();
+        "armed".clone_into(&mut next.state);
         next.has_last_value = reading.value.is_some();
         next.last_value = reading.value.unwrap_or(0.0);
         next.has_last_fingerprint = fingerprint.is_some();
@@ -347,7 +347,7 @@ pub(crate) fn evaluate_condition_step(
     }
 
     let mut next = previous.clone();
-    next.state = "triggered".to_owned();
+    "triggered".clone_into(&mut next.state);
     next.has_last_value = reading.value.is_some();
     next.last_value = reading.value.unwrap_or(0.0);
     next.has_last_fingerprint = fingerprint.is_some();

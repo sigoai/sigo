@@ -142,7 +142,7 @@ impl LayoutManager {
                         retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
                         tokio::select! {
                             _ = stop_rx.wait_for(|&v| v) => return,
-                            _ = tokio::time::sleep(wait) => {}
+                            () = tokio::time::sleep(wait) => {}
                         }
                     }
                 }

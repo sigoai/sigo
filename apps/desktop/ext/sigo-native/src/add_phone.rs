@@ -202,7 +202,10 @@ impl PhonePairing {
 
     pub(crate) fn open(&self, runtime: &ShellRuntime) {
         let first = {
-            let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            let mut active = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             active.views += 1;
             active.views == 1
         };
@@ -212,7 +215,10 @@ impl PhonePairing {
     }
 
     pub(crate) fn close(&self) {
-        let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut active = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         active.views = active.views.saturating_sub(1);
         if active.views == 0 {
             active.stop.cancel();
@@ -226,7 +232,10 @@ impl PhonePairing {
     }
 
     pub(crate) fn retry_status(&self) {
-        let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let active = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if matches!(
             *self.updates.borrow(),
             PhonePairingSnapshot::Reconnecting {
@@ -253,7 +262,10 @@ impl PhonePairing {
         expires_at_ms: i64,
     ) -> bool {
         let (scope, stop) = {
-            let active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            let active = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let Some(scope) = active.ready.clone() else {
                 return false;
             };
@@ -274,7 +286,7 @@ impl PhonePairing {
             (scope, active.stop.clone())
         };
         let context = tokio::select! {
-            _ = stop.cancelled() => return false,
+            () = stop.cancelled() => return false,
             context = self.context(false) => context,
         };
         let Ok(context) = context else { return false };
@@ -291,7 +303,10 @@ impl PhonePairing {
 
     fn start(&self, runtime: &ShellRuntime, intent: Intent) {
         let (generation, stop, retry_status, confirmed) = {
-            let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+            let mut active = self
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if active.views == 0 {
                 return;
             }
@@ -330,7 +345,7 @@ impl PhonePairing {
             (
                 active.generation,
                 active.stop.clone(),
-                active.retry_status.clone(),
+                Arc::clone(&active.retry_status),
                 confirmed,
             )
         };
@@ -338,7 +353,7 @@ impl PhonePairing {
         let flow = self.clone();
         runtime.spawn_tracked(async move {
             let result = tokio::select! {
-                _ = stop.cancelled() => return,
+                () = stop.cancelled() => return,
                 result = flow.context(matches!(intent, Intent::Link)) => result,
             };
             match (result, confirmed) {
@@ -354,7 +369,10 @@ impl PhonePairing {
     }
 
     fn publish(&self, generation: u64, snapshot: PhonePairingSnapshot, scope: Option<Scope>) {
-        let mut active = self.state.lock().unwrap_or_else(|error| error.into_inner());
+        let mut active = self
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if active.generation == generation && !active.stop.is_cancelled() {
             active.ready = scope;
             self.updates.send_replace(snapshot);
@@ -476,7 +494,7 @@ impl PhonePairing {
     ) {
         use PhonePairingSnapshot as View;
         let confirmed = tokio::select! {
-            _ = stop.cancelled() => return,
+            () = stop.cancelled() => return,
             confirmed = self.account.confirm_phone_pairing(&context.scope.account_id, &context.scope.origin) => confirmed,
         };
         if !confirmed {
@@ -486,7 +504,7 @@ impl PhonePairing {
 
         // Revalidate the confirmed scope after waiting for the native confirmation sheet.
         let fresh = tokio::select! {
-            _ = stop.cancelled() => return,
+            () = stop.cancelled() => return,
             result = self.context(false) => result,
         };
         let context = match fresh {
@@ -622,18 +640,18 @@ impl PhonePairing {
             };
             let remaining = retain_until.saturating_duration_since(SystemClock.now());
             tokio::select! {
-                _ = stop.cancelled() => return None,
-                _ = tokio::time::sleep(remaining) => {
+                () = stop.cancelled() => return None,
+                () = tokio::time::sleep(remaining) => {
                     return Some(View::OutcomeUnavailable { target: context.target.clone() });
                 }
-                _ = retry_status.notified(), if retry_available => failures = 1,
-                _ = tokio::time::sleep(next_poll), if !retry_available => {}
+                () = retry_status.notified(), if retry_available => failures = 1,
+                () = tokio::time::sleep(next_poll), if !retry_available => {}
             }
             if !self.is_current(&context.scope) {
                 return Some(View::Failed);
             }
             let status = tokio::select! {
-                _ = stop.cancelled() => return None,
+                () = stop.cancelled() => return None,
                 status = async {
                     if failures > 0 {
                         reconnected = reconnect_host(&context.scope).await;

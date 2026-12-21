@@ -50,12 +50,12 @@ impl BotsServiceState {
             config.store,
             &config.state_dir,
             config.clock,
-            config.activity.clone(),
+            Arc::clone(&config.activity),
         );
         let proofs = ProofCoordinator::new(Arc::clone(&core));
         let tasks = TaskCoordinator::new(
             Arc::clone(&core),
-            proofs.clone(),
+            Arc::<ProofCoordinator>::clone(&proofs),
             config.run_supervisor_token.clone(),
             config.tracker.clone(),
         );
@@ -72,8 +72,8 @@ impl BotsServiceState {
                 skills: config.skills.clone(),
                 connectors: config.connectors,
                 routines: config.routines.clone(),
-                tasks: tasks.clone(),
-                proofs: proofs.clone(),
+                tasks: Arc::<TaskCoordinator>::clone(&tasks),
+                proofs: Arc::<ProofCoordinator>::clone(&proofs),
             },
             supervisor,
             config.active_turns_token.clone(),

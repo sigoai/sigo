@@ -223,7 +223,7 @@ impl ActiveTail {
                 ticker.tick().await;
                 loop {
                     tokio::select! {
-                        _ = async { let _ = stop_rx.wait_for(|&v| v).await; } => break,
+                        () = async { let _ = stop_rx.wait_for(|&v| v).await; } => break,
                         _ = ticker.tick() => {
                             let step = tokio::task::spawn_blocking(move || {
                                 let res = reader.read_delta();

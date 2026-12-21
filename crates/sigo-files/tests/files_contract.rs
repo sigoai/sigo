@@ -619,7 +619,7 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
         }])),
     });
     let manager = FilesManager::with_watcher_backend(
-        Config::new("env-test", TaskTracker::new()).with_clock(clock.clone()),
+        Config::new("env-test", TaskTracker::new()).with_clock(Arc::<FakeClock>::clone(&clock)),
         Arc::new(NoCore),
         activity,
         fake.clone(),

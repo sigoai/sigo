@@ -119,7 +119,7 @@ impl DeviceGlyphPool {
         let mut map = self
             .entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.retain(|_, weak| weak.strong_count() > 0);
         if let Some(existing) = map.get(&key).and_then(Weak::upgrade) {
             return existing;
@@ -142,7 +142,7 @@ impl DeviceGlyphPool {
         let entry = self.acquire(key);
         let guard = entry
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let renderer = GpuRenderer::new(&self.shared, &guard.pages);
         drop(guard);
         (renderer, entry)
@@ -153,7 +153,7 @@ impl DeviceGlyphPool {
         let mut map = self
             .entries
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         map.retain(|_, weak| weak.strong_count() > 0);
         map.len()
     }

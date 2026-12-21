@@ -205,7 +205,7 @@ impl BotSnapshotPublisher {
             tokio::select! {
                 biased;
                 () = token.cancelled() => {}
-                _ = async { let _ = shutdown.wait_for(|&v| v).await; } => {
+                () = async { let _ = shutdown.wait_for(|&v| v).await; } => {
                     token.cancel();
                 }
             }
@@ -229,7 +229,7 @@ impl BotSnapshotPublisher {
                 let triggered = tokio::select! {
                     biased;
                     () = snapshot_publisher_token.cancelled() => false,
-                    _ = publisher.inner.schedule_notify.notified() => true,
+                    () = publisher.inner.schedule_notify.notified() => true,
                     evt = events_rx.recv() => match evt {
                         Ok(env) => matches!(
                             env.kind.as_str(),
@@ -255,7 +255,7 @@ impl BotSnapshotPublisher {
                 tokio::select! {
                     biased;
                     () = snapshot_publisher_token.cancelled() => break,
-                    _ = tokio::time::sleep(debounce) => {}
+                    () = tokio::time::sleep(debounce) => {}
                 }
                 tokio::select! {
                     biased;

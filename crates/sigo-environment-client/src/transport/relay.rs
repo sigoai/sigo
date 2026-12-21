@@ -157,7 +157,7 @@ impl RelayConnector {
         let removed = self
             .pending
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(environment_id);
         if let Some(pending) = removed {
             pending.session.close("pending approval cleared");
@@ -209,7 +209,7 @@ impl EnvironmentConnector for RelayConnector {
             let existing_pending = self
                 .pending
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&relay_target.environment_id);
             if let Some(pending) = existing_pending {
                 match poll_approval_status(&pending.rpc, timeout).await {
@@ -222,7 +222,7 @@ impl EnvironmentConnector for RelayConnector {
                         let code = pending.verification_code.clone();
                         self.pending
                             .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .unwrap_or_else(std::sync::PoisonError::into_inner)
                             .insert(relay_target.environment_id.clone(), pending);
                         return Err(EnvironmentClientError::ApprovalPending {
                             verification_code: code,
@@ -277,7 +277,7 @@ impl EnvironmentConnector for RelayConnector {
                     let rpc = RpcClient::new(session.clone());
                     self.pending
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .insert(
                             relay_target.environment_id.clone(),
                             PendingRelaySession {
@@ -313,7 +313,7 @@ impl RelayMuxConnection {
         let guard = self
             .session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .as_ref()
             .map(|(_, rpc)| rpc.clone())
@@ -324,7 +324,7 @@ impl RelayMuxConnection {
         let guard = self
             .session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard
             .as_ref()
             .map(|(session, _)| session.clone())
@@ -731,7 +731,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         let old = self
             .session
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some((session, _)) = old {
             session.close("environment client closed");

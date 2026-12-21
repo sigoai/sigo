@@ -185,7 +185,7 @@ fn resolve_remote_pane_ref(
 ) -> Option<TerminalReference> {
     let mut patched = resp.clone();
     if !computer_name.is_empty() {
-        patched.name = computer_name.to_owned();
+        computer_name.clone_into(&mut patched.name);
     }
     let projected =
         project_workbench_catalog(&patched, Some(ResourceKind::Pane), read_reference_context());
@@ -368,7 +368,7 @@ async fn prepare_attach_target(
     let initial_err = if entry.computer.online {
         tokio::select! {
             biased;
-            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                 return Ok(PreparedAttach::Cancelled);
             }
             res = try_read_remote_attach_target(
@@ -416,7 +416,7 @@ async fn prepare_attach_target(
 
     let status_res = tokio::select! {
         biased;
-        _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+        () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
             return Ok(PreparedAttach::Cancelled);
         }
         res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
@@ -440,7 +440,7 @@ async fn prepare_attach_target(
     if !entry.computer.online {
         let probe_res = tokio::select! {
             biased;
-            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                 return Ok(PreparedAttach::Cancelled);
             }
             res = try_read_remote_attach_target(
@@ -480,10 +480,10 @@ async fn prepare_attach_target(
         })?;
         let wake_res = tokio::select! {
             biased;
-            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                 return Ok(PreparedAttach::Cancelled);
             }
-            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
                 return Err(cloud_timeout_error());
             }
             res = wake_client.wake_cloud_environment(
@@ -542,7 +542,7 @@ async fn prepare_attach_target(
             if !attempt_timeout.is_zero() {
                 let attempt = tokio::select! {
                     biased;
-                    _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                    () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                         return Ok(PreparedAttach::Cancelled);
                     }
                     res = try_read_remote_attach_target(
@@ -574,10 +574,10 @@ async fn prepare_attach_target(
         let next_tick = sleep_until.min(deadline);
         tokio::select! {
             biased;
-            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                 return Ok(PreparedAttach::Cancelled);
             }
-            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(next_tick)) => {}
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(next_tick)) => {}
         }
         if Instant::now() >= deadline {
             return Err(cloud_timeout_error());
@@ -585,10 +585,10 @@ async fn prepare_attach_target(
 
         let refreshed = tokio::select! {
             biased;
-            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                 return Ok(PreparedAttach::Cancelled);
             }
-            _ = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
+            () = tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)) => {
                 return Err(cloud_timeout_error());
             }
             res = probe_client.fetch_cloud_environment_status(catalog.bearer.expose_secret(), &entry.computer.id) => res,
@@ -981,7 +981,7 @@ async fn run_attach_loop(
                     let mut cancelled = false;
                     loop {
                         tokio::select! {
-                            _ = &mut sleep => break,
+                            () = &mut sleep => break,
                             maybe_bytes = stdin_rx.recv() => {
                                 match maybe_bytes {
                                     Some(bytes) => state.enqueue_input(bytes, output),
@@ -991,10 +991,10 @@ async fn run_attach_loop(
                                     }
                                 }
                             }
-                            _ = recv_opt(&mut sigwinch) => {
+                            () = recv_opt(&mut sigwinch) => {
                                 // Observing/disconnected: never send resize; new grid will be read on take.
                             }
-                            _ = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
+                            () = recv_stop_signal(&mut sigint, &mut sigterm, &mut sighup, &mut sigquit) => {
                                 cancelled = true;
                                 break;
                             }
@@ -1095,7 +1095,7 @@ async fn run_single_connection(
 
         tokio::select! {
             biased;
-            _ = recv_stop_signal(sigint, sigterm, sighup, sigquit) => {
+            () = recv_stop_signal(sigint, sigterm, sighup, sigquit) => {
                 if mounted_this_conn
                     && let Ok(bytes) = encode_upstream(&UpstreamRecord::Unmount { mount_id: MOUNT_ID })
                 {
@@ -1130,12 +1130,12 @@ async fn run_single_connection(
                     None => break AttemptOutcome::CleanExit,
                 }
             }
-            _ = recv_opt(sigwinch) => {
+            () = recv_opt(sigwinch) => {
                 if state.epoch.is_some() {
                     pending_resize_at = Some(Instant::now() + RESIZE_DEBOUNCE);
                 }
             }
-            _ = resize_fut => {
+            () = resize_fut => {
                 pending_resize_at = None;
                 if let Some(up) = state.build_resize_if_changed()
                     && let Ok(encoded) = encode_upstream(&up)
@@ -1472,10 +1472,10 @@ async fn recv_stop_signal(
     sigquit: &mut Option<tokio::signal::unix::Signal>,
 ) {
     tokio::select! {
-        _ = recv_opt(sigint) => {}
-        _ = recv_opt(sigterm) => {}
-        _ = recv_opt(sighup) => {}
-        _ = recv_opt(sigquit) => {}
+        () = recv_opt(sigint) => {}
+        () = recv_opt(sigterm) => {}
+        () = recv_opt(sighup) => {}
+        () = recv_opt(sigquit) => {}
     }
 }
 

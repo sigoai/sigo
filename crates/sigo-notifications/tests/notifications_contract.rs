@@ -49,10 +49,10 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
 
     let t0 = now_ms();
     let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
-    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
 
-    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 250);
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 250);
     let terminal = Arc::new(FakeTerminal::new());
     terminal.set_tail(vec!["screen-line: secret-diff +42".to_owned()]);
     let link = Arc::new(FakeLink::new());
@@ -89,11 +89,11 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     };
     let manager = NotificationsManager::new(
         Config::new(&state_dir, tasks.clone())
-            .with_clock(clock.clone())
+            .with_clock(Arc::clone(&clock))
             .with_transport_config(transport),
         Arc::new(inbox.clone()),
-        access.clone(),
-        terminal.clone(),
+        Arc::<FakeAccess>::clone(&access),
+        Arc::<FakeTerminal>::clone(&terminal),
         link,
     );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
@@ -396,9 +396,9 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
 
     let t0 = now_ms();
     let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
-    let clock: Arc<dyn Clock> = clock_impl.clone();
+    let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
-    let inbox = FakeInbox::new(&state_dir, tasks.clone(), clock.clone(), 60_000);
+    let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
     let terminal = Arc::new(FakeTerminal::new());
     let link = Arc::new(FakeLink::new());
 
@@ -422,15 +422,15 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
 
     let manager = NotificationsManager::new(
         Config::new(&state_dir, tasks.clone())
-            .with_clock(clock.clone())
+            .with_clock(Arc::clone(&clock))
             .with_transport_config(PushTransportConfig {
                 expo_origin: Url::parse("https://exp.host").unwrap(),
                 expo_access_token: None,
                 direct_expo: false,
             }),
         Arc::new(inbox.clone()),
-        access.clone(),
-        terminal.clone(),
+        Arc::<FakeAccess>::clone(&access),
+        Arc::<FakeTerminal>::clone(&terminal),
         link,
     );
     let (shutdown_tx, shutdown_rx) = watch::channel(false);

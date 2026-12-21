@@ -172,11 +172,11 @@ pub(crate) fn spawn_mount_forwarder(
                                             let notified = fwd_stream.data_notify.notified();
                                             let vis_notified = fwd_vis_notify.notified();
                                             tokio::select! {
-                                                _ = tokio::time::sleep_until(tokio::time::Instant::from_std(target)) => {}
-                                                _ = vis_notified => {
+                                                () = tokio::time::sleep_until(tokio::time::Instant::from_std(target)) => {}
+                                                () = vis_notified => {
                                                     hidden_hold_since = None;
                                                 }
-                                                _ = notified => {}
+                                                () = notified => {}
                                                 maybe_ctrl = ctrl_rx.recv() => {
                                                     match maybe_ctrl {
                                                         Some(ctrl_rec) => {
@@ -274,8 +274,8 @@ pub(crate) fn spawn_mount_forwarder(
                                     continue;
                                 }
                                 tokio::select! {
-                                    _ = notified => {}
-                                    _ = fwd_vis_notify.notified() => {}
+                                    () = notified => {}
+                                    () = fwd_vis_notify.notified() => {}
                                     maybe_ctrl = ctrl_rx.recv() => {
                                         match maybe_ctrl {
                                             Some(ctrl_rec) => {

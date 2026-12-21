@@ -348,9 +348,8 @@ impl FilesManager {
         else {
             return Ok(None);
         };
-        let target_check = canonical_target
-            .map(Path::to_path_buf)
-            .unwrap_or_else(|| PathBuf::from(raw_path));
+        let target_check =
+            canonical_target.map_or_else(|| PathBuf::from(raw_path), Path::to_path_buf);
         let mut seen_cwds = HashSet::new();
         for term in list.terminals {
             if *cancel.borrow() {

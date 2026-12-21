@@ -104,9 +104,9 @@ fn map_device(device: TrustedDevice, online: &HashSet<DeviceId>) -> ProtoTrusted
         kind: device.kind.unwrap_or_default(),
         added_via: device.added_via,
         has_added_at: device.added_at.is_some(),
-        added_at_ms: device.added_at.map(|t| t.0).unwrap_or(0),
+        added_at_ms: device.added_at.map_or(0, |t| t.0),
         has_last_active_at: device.last_active_at.is_some(),
-        last_active_at_ms: device.last_active_at.map(|t| t.0).unwrap_or(0),
+        last_active_at_ms: device.last_active_at.map_or(0, |t| t.0),
         online: is_online,
         confirmed: device.confirmed,
     }

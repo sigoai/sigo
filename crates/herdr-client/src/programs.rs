@@ -110,10 +110,10 @@ impl ProgramTable {
             };
         }
 
-        let first = argv.first().map(String::as_str).unwrap_or("");
-        let flag = argv.get(1).map(String::as_str).unwrap_or("");
-        let script = argv.get(2).map(String::as_str).unwrap_or("");
-        let command = argv.get(3).map(String::as_str).unwrap_or("");
+        let first = argv.first().map_or("", String::as_str);
+        let flag = argv.get(1).map_or("", String::as_str);
+        let script = argv.get(2).map_or("", String::as_str);
+        let command = argv.get(3).map_or("", String::as_str);
 
         // Unwrap herdr-app login-shell wrappers (`zsh -ic '"$@"; exec "$0" -i' zsh <cmd>...` and fish).
         if argv.len() > 4

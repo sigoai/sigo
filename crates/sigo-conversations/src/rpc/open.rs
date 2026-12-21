@@ -191,7 +191,7 @@ pub(crate) async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                         }
                         tokio::select! {
                             _ = cfg.cancel_rx.wait_for(|&v| v) => return,
-                            _ = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
+                            () = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
                         }
                     }
                     Err(reason) => {
@@ -233,7 +233,7 @@ pub(crate) async fn run_open_subscription(mut cfg: OpenTaskConfig) {
                 }
                 tokio::select! {
                     _ = cfg.cancel_rx.wait_for(|&v| v) => return,
-                    _ = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
+                    () = tokio::time::sleep(NOT_STARTED_POLL_INTERVAL) => {}
                 }
             }
             ResolvedWithAdapter::Unavailable(reason) => {

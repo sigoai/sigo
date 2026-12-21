@@ -323,7 +323,7 @@ impl EnvironmentProjectionHub {
         let name = self.inner.environment_scope.local_environment().name;
         let snap = g.build_snapshot(environment_id, &name, EnvironmentSnapshotReason::Initial);
         let mut dir = snap.directory?;
-        dir.environment_id = environment_id.to_owned();
+        environment_id.clone_into(&mut dir.environment_id);
         dir.name = name;
         Some(ListDirectoryResponse {
             directory: Some(dir),
@@ -442,7 +442,7 @@ impl EnvironmentProjectionHub {
                         continue;
                     };
                     let mut cloned = term.clone();
-                    cloned.address = stripped_addr.to_owned();
+                    stripped_addr.clone_into(&mut cloned.address);
                     let proj = project_core_terminal(&cloned);
                     let list = host
                         .machine_terminals
@@ -582,7 +582,9 @@ impl EnvironmentProjectionHub {
                 .keys()
                 .filter(|id| {
                     !live_ids.contains(*id)
-                        || active_watchers.get(*id).is_some_and(|h| h.is_finished())
+                        || active_watchers
+                            .get(*id)
+                            .is_some_and(tokio::task::JoinHandle::is_finished)
                 })
                 .cloned()
                 .collect();
@@ -681,8 +683,8 @@ impl EnvironmentProjectionHub {
 
             tokio::select! {
                 _ = shutdown.wait_for(|&v| v) => break,
-                _ = self.inner.watcher_exited.notified() => {}
-                _ = tokio::time::sleep(wait) => {}
+                () = self.inner.watcher_exited.notified() => {}
+                () = tokio::time::sleep(wait) => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         let old_ids: Vec<String> = {

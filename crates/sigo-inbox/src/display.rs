@@ -183,8 +183,7 @@ pub(crate) fn display_entry_json(entry: &InboxDisplayEntry) -> serde_json::Value
         entry
             .parent
             .as_ref()
-            .map(ref_json)
-            .unwrap_or(serde_json::Value::Null),
+            .map_or(serde_json::Value::Null, ref_json),
     );
     if entry.detached {
         obj.insert("detached".to_owned(), serde_json::Value::Bool(true));

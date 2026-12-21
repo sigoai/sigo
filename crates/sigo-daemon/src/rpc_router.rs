@@ -248,13 +248,13 @@ impl DaemonRouter {
         });
         let authorizer = DaemonAuthorizer::new(wiring.access.clone(), wiring.allow_remote_writes);
         let conversations_terminal: Arc<dyn sigo_conversations::TerminalInputPort> =
-            conversations_port.clone();
+            Arc::<ConversationsPort>::clone(&conversations_port);
         let conversations_inbox: Arc<dyn sigo_conversations::InboxSeenPort> =
-            conversations_port.clone();
+            Arc::<ConversationsPort>::clone(&conversations_port);
         let conversations_access: Arc<dyn sigo_conversations::ConversationAccessPort> =
-            conversations_port.clone();
+            Arc::<ConversationsPort>::clone(&conversations_port);
         let conversations_context: Arc<dyn sigo_conversations::CallerContextPort> =
-            conversations_port.clone();
+            Arc::<ConversationsPort>::clone(&conversations_port);
         let mut router = RpcRouter::new(authorizer)
             .with_service(EnvironmentServiceServer::new(Environment::new(Arc::clone(
                 &environment_deps,
@@ -373,8 +373,7 @@ impl DaemonRouter {
                             let enrollment = access
                                 .device_enrollment(&relay.device_id)
                                 .flatten()
-                                .map(|time| time.0)
-                                .unwrap_or(0);
+                                .map_or(0, |time| time.0);
                             let device_name = access
                                 .list_trusted_devices()
                                 .into_iter()

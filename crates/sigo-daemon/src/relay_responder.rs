@@ -558,7 +558,7 @@ pub(crate) async fn accept_relay_channel_with_token(
             session.close("relay disconnected");
             false
         }
-        _ = async {
+        () = async {
             if let Some(ref mut rx) = pre_auth_rev_rx {
                 let _ = rx.wait_for(|&revoked| revoked).await;
             } else {
@@ -648,10 +648,10 @@ async fn serve_relay_mux_session(
             _ = session.closed() => break,
             changed = revocation_rx_rx.changed() => {
                 if changed.is_ok() {
-                    active_revocation_rx = revocation_rx_rx.borrow().clone();
+                    active_revocation_rx.clone_from(&revocation_rx_rx.borrow());
                 }
             }
-            _ = tokio::time::sleep_until(untrusted_deadline), if !is_trusted_now => {
+            () = tokio::time::sleep_until(untrusted_deadline), if !is_trusted_now => {
                 session_token.cancel();
                 close_reason = Some("untrusted channel expired");
                 break;

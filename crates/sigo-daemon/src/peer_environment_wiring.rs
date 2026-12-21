@@ -105,10 +105,10 @@ impl sigo_peer_environment::ApprovalGatePort for DaemonApprovalGatePort {
             sigo_peer_environment::ApprovalAdmissionError,
         >,
     > {
-        let peer = caller_identity
-            .downcast::<PeerCredentials>()
-            .map(|peer| peer.as_ref().clone())
-            .unwrap_or_else(|_| PeerCredentials::non_owner());
+        let peer = caller_identity.downcast::<PeerCredentials>().map_or_else(
+            |_| PeerCredentials::non_owner(),
+            |peer| peer.as_ref().clone(),
+        );
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let result = approvals
@@ -269,19 +269,17 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
         let state = Arc::clone(&self.state);
         Box::pin(async move {
             let resume_scope = match device_id.as_deref() {
-                Some(raw) => raw
-                    .parse::<DeviceId>()
-                    .ok()
-                    .map(|device_id| {
+                Some(raw) => raw.parse::<DeviceId>().ok().map_or_else(
+                    || "local".to_owned(),
+                    |device_id| {
                         let enrollment = state
                             .access
                             .device_enrollment(&device_id)
                             .flatten()
-                            .map(|time| time.0)
-                            .unwrap_or(0);
+                            .map_or(0, |time| time.0);
                         format!("device:{device_id}:{enrollment}")
-                    })
-                    .unwrap_or_else(|| "local".to_owned()),
+                    },
+                ),
                 None => "local".to_owned(),
             };
             let allow_control = state.allow_remote_writes;

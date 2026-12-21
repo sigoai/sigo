@@ -312,7 +312,7 @@ impl AccountLinker {
                     return;
                 }
                 tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
+                    () = tokio::time::sleep(Duration::from_secs(interval_secs)) => {}
                     _ = cancel_rx.wait_for(|&c| c) => return,
                     _ = shutdown_rx.wait_for(|&s| s) => return,
                 }

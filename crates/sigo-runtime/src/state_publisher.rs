@@ -83,7 +83,7 @@ impl RuntimeStatePublisher {
                 tokio::select! {
                     biased;
                     () = token.cancelled() => break,
-                    _ = publisher.inner.notify.notified() => {}
+                    () = publisher.inner.notify.notified() => {}
                     evt = bot_events.recv() => {
                         if matches!(evt, Err(broadcast::error::RecvError::Closed)) {
                             bot_events = publisher.inner.bots.subscribe_events();
@@ -94,7 +94,7 @@ impl RuntimeStatePublisher {
                 tokio::select! {
                     biased;
                     () = token.cancelled() => break,
-                    _ = tokio::time::sleep(Duration::from_millis(10)) => {}
+                    () = tokio::time::sleep(Duration::from_millis(10)) => {}
                 }
                 publisher.publish_now();
             }

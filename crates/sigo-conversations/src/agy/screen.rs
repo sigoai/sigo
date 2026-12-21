@@ -282,9 +282,8 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
         let inline = strip_box_borders_preserve_indent(tail[0])
             .trim()
             .strip_prefix(PERMISSION_HEADER)
-            .map(str::trim)
-            .unwrap_or("");
-        command = inline.to_owned();
+            .map_or("", str::trim);
+        inline.clone_into(&mut command);
     }
     if command.is_empty() {
         return PermissionBoxOutcome::Unrecognized;

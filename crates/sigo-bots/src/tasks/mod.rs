@@ -190,7 +190,7 @@ impl TaskOperationsPort for TaskCoordinator {
         bot: &'a BotSummary,
     ) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async move {
-            TaskCoordinator::on_decision_answered(&self, card, answer, updated_task, bot).await
+            TaskCoordinator::on_decision_answered(&self, card, answer, updated_task, bot).await;
         })
     }
 
@@ -501,7 +501,7 @@ impl TaskCoordinator {
                         tokio::select! {
                             biased;
                             () = token.cancelled() => break,
-                            _ = async { let _ = rx.wait_for(|&stop| stop).await; } => break,
+                            () = async { let _ = rx.wait_for(|&stop| stop).await; } => break,
                             _ = interval.tick() => {
                                 coord.check_active_run_durations().await;
                             }

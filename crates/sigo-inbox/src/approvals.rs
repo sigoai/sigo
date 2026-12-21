@@ -611,14 +611,14 @@ impl OperationApprovals {
                             }
                         }
                         _ = shutdown_rx.wait_for(|&v| v) => OperationApprovalState::Unavailable,
-                        _ = async {
+                        () = async {
                             if let Some(ref mut rx) = rev_rx {
                                 let _ = rx.wait_for(|&revoked| revoked).await;
                             } else {
                                 std::future::pending::<()>().await;
                             }
                         }, if rev_rx.is_some() => OperationApprovalState::Unavailable,
-                        _ = async {
+                        () = async {
                             if let Some(ref token) = authority.cancel_token {
                                 token.cancelled().await;
                             } else {

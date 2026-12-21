@@ -364,7 +364,7 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
         }
 
         tokio::select! {
-            _ = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
+            () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
             _ = cancel.wait_for(|&v| v) => return,
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);

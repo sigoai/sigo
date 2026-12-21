@@ -168,7 +168,7 @@ impl DaemonHostCoordinator {
     pub fn next_restart_at(&self) -> Option<UnixMs> {
         self.state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .next_restart_at
     }
 
@@ -182,7 +182,7 @@ impl DaemonHostCoordinator {
             let mut guard = self
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let prev_pid = guard.machine.holder().pid();
             let seed = guard.jitter_seed;
             guard.jitter_seed = guard.jitter_seed.wrapping_add(1);
@@ -209,7 +209,7 @@ impl DaemonHostCoordinator {
                             let mut guard = self
                                 .state
                                 .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             let _ = guard.machine.transition(
                                 DaemonEvent::ManagedReady { pid },
                                 self.clock.now(),
@@ -229,7 +229,7 @@ impl DaemonHostCoordinator {
                             let mut guard = self
                                 .state
                                 .lock()
-                                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             guard.startup_health = health;
                             let _ = guard.machine.transition(
                                 DaemonEvent::StartupFailed {
@@ -261,7 +261,7 @@ impl DaemonHostCoordinator {
             let mut guard = self
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.startup_health = self.port.read_startup_health(&self.state_dir);
             self.publish_locked(&guard)
         };
@@ -277,7 +277,7 @@ impl DaemonHostCoordinator {
         let mut guard = self
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let count = degraded.len();
         guard.degraded = degraded;
         let _ = guard
@@ -293,8 +293,8 @@ impl DaemonHostCoordinator {
         let mut guard = self
             .state
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.startup_health = health.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.startup_health.clone_from(&health);
         if let Some(StartupHealthSummary::Failed {
             consecutive_failures,
             ..
@@ -320,7 +320,7 @@ impl DaemonHostCoordinator {
             let guard = self
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(at) = guard.next_restart_at
                 && now >= at
             {

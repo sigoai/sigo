@@ -206,11 +206,10 @@ pub(crate) fn decode_get_bot_inbox_response(
 fn map_bot_summary(bot: ProtoBotSummary) -> BotSummaryInfo {
     let avatar = bot
         .avatar
-        .map(|a| BotAvatarInfo {
+        .map_or(BotAvatarInfo { seed: 1, tone: 1 }, |a| BotAvatarInfo {
             seed: a.seed,
             tone: a.tone,
-        })
-        .unwrap_or(BotAvatarInfo { seed: 1, tone: 1 });
+        });
     BotSummaryInfo {
         id: bot.id,
         environment_id: bot.environment_id,

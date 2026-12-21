@@ -341,10 +341,7 @@ fn validate_rename_input(raw: &str) -> Result<String, CliError> {
 fn format_timestamp_value(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::String(s) => s.clone(),
-        serde_json::Value::Number(n) => n
-            .as_i64()
-            .map(format_iso_utc_ms)
-            .unwrap_or_else(|| n.to_string()),
+        serde_json::Value::Number(n) => n.as_i64().map_or_else(|| n.to_string(), format_iso_utc_ms),
         _ => String::new(),
     }
 }
@@ -716,7 +713,7 @@ async fn connect_async(selector: &str, output: &mut OutputWriter<'_>) -> Result<
         Duration::from_secs(16),
     )
     .await
-    .map_err(|err| err.into_cli_error())?;
+    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
 
     let app_version = crate::update::current_app_version();
     let id = &selected.computer.id;
@@ -774,7 +771,7 @@ async fn update_remote_async(
         Duration::from_secs(16),
     )
     .await
-    .map_err(|err| err.into_cli_error())?;
+    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
 
     let id = &selected.computer.id;
     let name = sanitize_computer_name(&selected.computer.name);
@@ -975,7 +972,7 @@ async fn rename_async(
     // Update completion cache immediately with the new Computer name.
     for entry in &mut catalog.entries {
         if entry.computer.id == selected_id.0 {
-            entry.computer.name = validated_name.clone();
+            entry.computer.name.clone_from(&validated_name);
         }
     }
     write_catalog_completion_cache(&state_dir, &catalog.completion_scope, &catalog.entries);

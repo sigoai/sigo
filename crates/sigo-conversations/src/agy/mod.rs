@@ -346,7 +346,7 @@ async fn run_agy_watcher(
         };
 
         let is_fs_event = tokio::select! {
-            _ = cancel.cancelled() => break,
+            () = cancel.cancelled() => break,
             ev = fs_event => {
                 if ev.is_none() {
                     // OS watcher channel closed unexpectedly; fall back cleanly.

@@ -564,7 +564,7 @@ impl NativeComponent for SigoWebViewComponent {
                 }
                 "initialRoute" => {
                     if let Some(route) = value.and_then(JsonValue::as_str) {
-                        st.props.initial_route = route.to_owned();
+                        route.clone_into(&mut st.props.initial_route);
                     }
                 }
                 "visible" => {

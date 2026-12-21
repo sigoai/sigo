@@ -300,8 +300,7 @@ impl TurnSupervisor {
         let guard = self.view_rx.borrow();
         guard
             .get(bot_id)
-            .map(ActiveTurnView::snapshot_json)
-            .unwrap_or(Value::Null)
+            .map_or(Value::Null, ActiveTurnView::snapshot_json)
     }
 
     pub(crate) fn is_bot_busy(&self, bot_id: &str) -> bool {
@@ -553,7 +552,7 @@ impl TurnSupervisorActor {
                     {
                         false
                     } else {
-                        state.view.status = "thinking".to_owned();
+                        "thinking".clone_into(&mut state.view.status);
                         state.view.tool_name = None;
                         true
                     }
@@ -587,7 +586,7 @@ impl TurnSupervisorActor {
                         return;
                     }
                     let switch = state.view.status != "writing" || state.view.tool_name.is_some();
-                    state.view.status = "writing".to_owned();
+                    "writing".clone_into(&mut state.view.status);
                     state.view.tool_name = None;
                     let started_now = !state.view.reply_part_started;
                     state.view.reply_part_started = true;
@@ -653,7 +652,7 @@ impl TurnSupervisorActor {
                     if state.view.turn_id != turn_id || state.finished {
                         return;
                     }
-                    state.view.status = "tool".to_owned();
+                    "tool".clone_into(&mut state.view.status);
                     state.view.tool_name = Some(clean_name.clone());
                 }
                 self.publish_view();
@@ -682,7 +681,7 @@ impl TurnSupervisorActor {
                     && !state.finished
                 {
                     state.view.tool_name = None;
-                    state.view.status = "thinking".to_owned();
+                    "thinking".clone_into(&mut state.view.status);
                     self.publish_view();
                 }
             }

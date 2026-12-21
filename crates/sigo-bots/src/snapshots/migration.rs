@@ -163,9 +163,7 @@ pub(crate) fn build_migration_bundle(
         for rtn in routine_rows {
             let trigger_val = rtn
                 .trigger
-                .as_ref()
-                .map(routine_trigger_to_json)
-                .unwrap_or_else(|| json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }));
+                .as_ref().map_or_else(|| json!({ "kind": "schedule", "scheduleKind": "interval", "intervalMs": 3_600_000 }), routine_trigger_to_json);
             let webhook_route = if matches!(
                 rtn.trigger.as_ref().and_then(|t| t.trigger.as_ref()),
                 Some(TriggerOneof::Webhook(_))

@@ -141,7 +141,7 @@ impl TerminalSession {
             .inner
             .lanes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         !self.inner.shutdown.is_cancelled()
             && (lanes.interactive.cancel.is_cancelled()
                 || lanes
@@ -194,7 +194,7 @@ impl TerminalSession {
             .inner
             .panes_by_name
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if self.inner.shutdown.is_cancelled() {
             return Err(TerminalClientError::StreamClosed);
         }
@@ -203,7 +203,7 @@ impl TerminalSession {
                 .inner
                 .lanes
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             std::mem::replace(
                 &mut *lanes,
                 ActiveLanes {
@@ -217,7 +217,7 @@ impl TerminalSession {
             .inner
             .pane_priorities
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         for (id, pane) in by_name.iter() {
             let tx = match priorities.get(id) {
                 Some(TerminalStreamPriority::Background) => background_tx.clone(),
@@ -248,7 +248,7 @@ impl TerminalSession {
             .inner
             .panes_by_name
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if by_name.contains_key(&config.pane_id) {
             return Err(TerminalClientError::DuplicatePane(config.pane_id));
         }
@@ -258,7 +258,7 @@ impl TerminalSession {
                 .inner
                 .lanes
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             match priority {
                 TerminalStreamPriority::Interactive => lanes.interactive.tx.clone(),
                 TerminalStreamPriority::Background => lanes
@@ -278,12 +278,12 @@ impl TerminalSession {
         self.inner
             .mounts_by_id
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(mount_id, Arc::clone(&pane));
         self.inner
             .pane_priorities
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(config.pane_id.clone(), priority);
         by_name.insert(config.pane_id, Arc::clone(&pane));
         Ok(pane)
@@ -295,7 +295,7 @@ impl TerminalSession {
         self.inner
             .panes_by_name
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(pane_id)
             .cloned()
     }
@@ -306,7 +306,7 @@ impl TerminalSession {
         self.inner
             .panes_by_name
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .cloned()
             .collect()
@@ -332,18 +332,18 @@ impl TerminalSession {
             .inner
             .panes_by_name
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(pane_id)
             .ok_or_else(|| TerminalClientError::PaneNotFound(pane_id.to_owned()))?;
         self.inner
             .mounts_by_id
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&pane.mount_id());
         self.inner
             .pane_priorities
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(pane_id);
         self.inner.presence.remove_pane(pane_id);
         pane.send_unmount();
@@ -358,17 +358,17 @@ impl TerminalSession {
                 .inner
                 .panes_by_name
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let list: Vec<_> = by_name.drain().map(|(_, p)| p).collect();
             self.inner
                 .mounts_by_id
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clear();
             self.inner
                 .pane_priorities
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clear();
             list
         };
@@ -400,17 +400,17 @@ impl TerminalSession {
                 .inner
                 .panes_by_name
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let list: Vec<_> = by_name.drain().map(|(_, p)| p).collect();
             self.inner
                 .mounts_by_id
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clear();
             self.inner
                 .pane_priorities
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clear();
             list
         };
@@ -423,7 +423,7 @@ impl TerminalSession {
                 .inner
                 .lanes
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             lanes.interactive.cancel.cancel();
             lanes.interactive.stream.close();
             if let Some(bg) = &lanes.background {
@@ -610,7 +610,7 @@ fn lookup_mount(
 ) -> Option<Arc<TerminalPane>> {
     mounts
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .get(&mount_id)
         .cloned()
 }

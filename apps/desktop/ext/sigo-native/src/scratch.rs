@@ -332,8 +332,7 @@ impl ScratchController {
     pub fn has_pending_held_paste(&self) -> bool {
         self.inner
             .lock()
-            .map(|guard| guard.pending_held_paste.is_some())
-            .unwrap_or(false)
+            .is_ok_and(|guard| guard.pending_held_paste.is_some())
     }
 
     /// Resolves a held async paste with `text` and discards it if focus/generation changed (`DP-091`).
@@ -466,7 +465,7 @@ impl ScratchController {
             let mut guard = self
                 .inner
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             f(&mut guard);
             guard.snapshot.revision = self
                 .revision
@@ -489,7 +488,7 @@ fn is_search_enabled_for_focus(target: &str) -> bool {
 
 fn apply_focus_target_locked(snap: &mut ScratchSnapshot, target: &str) {
     if snap.focus_target != target {
-        snap.focus_target = target.to_owned();
+        target.clone_into(&mut snap.focus_target);
         snap.paste_generation = snap.paste_generation.saturating_add(1);
     }
     snap.paste_menu_enabled = is_paste_enabled_for_focus(target);

@@ -880,7 +880,7 @@ impl RuntimeSupervisorActor {
                 self.apply_wake_from_snapshot();
                 notify_hook(&self.hook);
             }
-            Some(Ok(None)) | Some(Err(_)) => {
+            Some(Ok(None) | Err(_)) => {
                 self.state.watch_stream = None;
             }
             None => {}
@@ -1771,7 +1771,7 @@ impl RuntimeSupervisor {
             }
             Err(_) => {
                 self.inner.tracker.close();
-                let _ = self.inner.tracker.wait().await;
+                let () = self.inner.tracker.wait().await;
             }
         }
     }

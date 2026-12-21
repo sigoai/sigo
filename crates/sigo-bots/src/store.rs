@@ -802,9 +802,10 @@ fn map_bot_row(row: &Row<'_>) -> rusqlite::Result<BotSummary> {
     let paused_at: Option<i64> = row.get(18)?;
     let guardrails_raw: String = row.get(25)?;
     let guardrails: Vec<BotGuardrailRule> =
-        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw)
-            .map(|items| items.into_iter().map(BotGuardrailRule::from).collect())
-            .unwrap_or_else(|_| create_default_bot_guardrails());
+        serde_json::from_str::<Vec<StoredGuardrailRule>>(&guardrails_raw).map_or_else(
+            |_| create_default_bot_guardrails(),
+            |items| items.into_iter().map(BotGuardrailRule::from).collect(),
+        );
 
     Ok(BotSummary {
         id: row.get(0)?,

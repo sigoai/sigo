@@ -133,7 +133,7 @@ where
                 Err(FilesError::timeout("Operation timed out.").into_trailer())
             }
         },
-        _ = ctx.cancelled() => {
+        () = ctx.cancelled() => {
             let _ = op_tx.send(true);
             Err(cancelled_trailer(ctx))
         }

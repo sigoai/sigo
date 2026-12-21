@@ -711,7 +711,7 @@ impl FilesPathIndex {
                 _ = cancel.wait_for(|&c| c) => {
                     return Err(FilesError::cancelled());
                 }
-                _ = notified => {}
+                () = notified => {}
             }
         }
     }
@@ -748,9 +748,9 @@ impl FilesPathIndex {
             }]);
         };
 
-        let effective_limit = limit
-            .map(|l| (l as usize).clamp(1, FILES_SEARCH_MAX_RESULTS))
-            .unwrap_or(FILES_SEARCH_MAX_RESULTS);
+        let effective_limit = limit.map_or(FILES_SEARCH_MAX_RESULTS, |l| {
+            (l as usize).clamp(1, FILES_SEARCH_MAX_RESULTS)
+        });
 
         let index = self.obtain_index(resolved, deadline, cancel).await?;
         if *cancel.borrow() {

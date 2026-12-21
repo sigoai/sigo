@@ -82,28 +82,28 @@ impl RpcAuthorizer for FakeAuth {
     type WorkbenchCtx = FakeCap;
     type RuntimeInternalCtx = FakeCap;
 
-    fn caller_kind(&self, _: &()) -> &'static str {
+    fn caller_kind(&self, (): &()) -> &'static str {
         "fake"
     }
-    fn authorize_public(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_public(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_local_owner(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_local_owner(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_relay_device(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_relay_device(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_trusted_relay(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_trusted_relay(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_workbench(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_workbench(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_runtime_internal(&self, _: &(), _: RpcContext) -> Result<FakeCap, Trailer> {
+    fn authorize_runtime_internal(&self, (): &(), _: RpcContext) -> Result<FakeCap, Trailer> {
         Ok(FakeCap)
     }
-    fn authorize_remote_write(&self, _: &()) -> Result<(), Trailer> {
+    fn authorize_remote_write(&self, (): &()) -> Result<(), Trailer> {
         Ok(())
     }
 }

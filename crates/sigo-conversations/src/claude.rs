@@ -523,7 +523,7 @@ fn parse_queued_attachment(
     }
     let text = text_of_content(Some(prompt_val));
     if let Some(mut notice) = parse_task_notice(&text) {
-        notice.id = uuid.to_owned();
+        uuid.clone_into(&mut notice.id);
         notice.mid_turn = Some(true);
         notice.at = at;
         return TranscriptLineResult::Entries {
@@ -1140,7 +1140,7 @@ fn build_tool_result_entry(
 
     // 5. Generic output / error with optional `Exit code N` prefix and `<tool_use_error>` wrapper.
     let (exit_code, rest) = if let Some(after) = content.strip_prefix("Exit code ") {
-        let digits_len = after.bytes().take_while(|b| b.is_ascii_digit()).count();
+        let digits_len = after.bytes().take_while(u8::is_ascii_digit).count();
         if digits_len > 0 {
             let parsed = after[..digits_len].parse::<i32>().ok();
             let after_digits = &after[digits_len..];
@@ -1531,8 +1531,7 @@ fn list_subagents(transcript_path: &Path) -> Vec<SubagentFile> {
     let stem = transcript_path
         .to_string_lossy()
         .strip_suffix(".jsonl")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| transcript_path.to_path_buf());
+        .map_or_else(|| transcript_path.to_path_buf(), PathBuf::from);
     let dir = stem.join("subagents");
     let Ok(entries) = fs::read_dir(&dir) else {
         return Vec::new();
@@ -2029,7 +2028,7 @@ pub(crate) async fn start_claude_feed(
                 ticker.tick().await;
                 loop {
                     tokio::select! {
-                        _ = perm_cancel.cancelled() => break,
+                        () = perm_cancel.cancelled() => break,
                         _ = ticker.tick() => {
                             let cur = perm_session.lock().ok().map(|g| g.clone()).unwrap_or_default();
                             let pp = perm_path.clone();
@@ -2067,7 +2066,7 @@ pub(crate) async fn start_claude_feed(
             ticker.tick().await;
             loop {
                 tokio::select! {
-                    _ = watch_cancel.cancelled() => break,
+                    () = watch_cancel.cancelled() => break,
                     _ = ticker.tick() => {
                         let home_clone = watch_home.clone();
                         let session = tokio::task::spawn_blocking(move || {
@@ -2082,7 +2081,7 @@ pub(crate) async fn start_claude_feed(
                         }
                         current_session = found.session_id.clone();
                         if let Ok(mut guard) = watch_session.lock() {
-                            *guard = current_session.clone();
+                            (*guard).clone_from(&current_session);
                         }
                         if let Ok(mut guard) = watch_tails.lock() {
                             for tail in guard.iter_mut() {
@@ -2164,8 +2163,8 @@ pub(crate) async fn start_claude_feed(
                                 break;
                             }
                             tokio::select! {
-                                _ = watch_cancel.cancelled() => return,
-                                _ = tokio::time::sleep(poll_ms) => {}
+                                () = watch_cancel.cancelled() => return,
+                                () = tokio::time::sleep(poll_ms) => {}
                             }
                         }
                     }
@@ -2243,8 +2242,7 @@ async fn start_claude_conversation_tail(
                         if let Some(sub) = found {
                             let inserted = tr
                                 .lock()
-                                .map(|mut g| g.insert(sub.tool_use_id.clone()))
-                                .unwrap_or(false);
+                                .is_ok_and(|mut g| g.insert(sub.tool_use_id.clone()));
                             if !inserted {
                                 return;
                             }
@@ -2272,8 +2270,8 @@ async fn start_claude_conversation_tail(
                             return;
                         }
                         tokio::select! {
-                            _ = st.cancelled() => return,
-                            _ = tokio::time::sleep(poll_ms) => {}
+                            () = st.cancelled() => return,
+                            () = tokio::time::sleep(poll_ms) => {}
                         }
                     }
                 });
@@ -2294,8 +2292,7 @@ async fn start_claude_conversation_tail(
     for sub in subagents {
         let already = tracked_subagents
             .lock()
-            .map(|mut g| !g.insert(sub.tool_use_id.clone()))
-            .unwrap_or(true);
+            .map_or(true, |mut g| !g.insert(sub.tool_use_id.clone()));
         if already {
             continue;
         }
@@ -2364,12 +2361,12 @@ mod tests {
                 Some(conversation_entry::Kind::Message(m))
                     if m.kind == MessageKind::User as i32 =>
                 {
-                    user += 1
+                    user += 1;
                 }
                 Some(conversation_entry::Kind::Message(m))
                     if m.kind == MessageKind::Assistant as i32 =>
                 {
-                    assistant += 1
+                    assistant += 1;
                 }
                 Some(conversation_entry::Kind::Thinking(_)) => thinking += 1,
                 Some(conversation_entry::Kind::ToolCall(_)) => tool_call += 1,

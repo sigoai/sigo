@@ -1293,7 +1293,7 @@ impl EnvironmentClient {
                 .inner
                 .relay_detail
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             detail.revoked = false;
             detail.offline = false;
         }
@@ -1398,7 +1398,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match err {
             EnvironmentClientError::ApprovalPending {
                 verification_code,
@@ -1432,7 +1432,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *detail = RelayStateDetail::default();
     }
 
@@ -1641,7 +1641,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let snapshot = match machine.state() {
             ConnectionState::Connected {

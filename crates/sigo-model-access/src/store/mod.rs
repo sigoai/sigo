@@ -669,8 +669,7 @@ fn raw_to_slot_config(raw: RawBotModelRow) -> ModelSlotConfig {
     let brain = ModelSlotTarget::from(raw.brain);
     let routine_cheap = raw
         .routine_override
-        .map(ModelSlotTarget::from)
-        .unwrap_or_else(|| brain.clone());
+        .map_or_else(|| brain.clone(), ModelSlotTarget::from);
     ModelSlotConfig {
         bot_id: raw.bot_id,
         brain: Some(brain),

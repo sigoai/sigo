@@ -353,7 +353,7 @@ async fn run_screen_monitor(
     ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     loop {
         tokio::select! {
-            _ = cancel.cancelled() => return,
+            () = cancel.cancelled() => return,
             _ = ticker.tick() => {}
         }
         if cancel.is_cancelled() {
@@ -506,7 +506,7 @@ async fn run_channel_coordinator(
     loop {
         tokio::select! {
             biased;
-            _ = ctx.cancelled() => {
+            () = ctx.cancelled() => {
                 if ctx.is_revoked() {
                     let _ = out_tx.send(ChannelResponse {
                         id: 0,
@@ -686,8 +686,8 @@ async fn run_channel_coordinator(
                                             let at_ms = blocked_at_ms
                                                 .and_then(|v| i64::try_from(v).ok())
                                                 .unwrap_or_else(|| SystemClock.now().0);
-                                            entry.id = entry_id.clone();
-                                            entry.tool_use_id = entry_id.clone();
+                                            entry.id.clone_from(&entry_id);
+                                            entry.tool_use_id.clone_from(&entry_id);
                                             entry.at = Some(format_unix_ms_iso(at_ms));
                                             let allowed_keys =
                                                 allowed_keys_for_permission(&entry);
@@ -1258,9 +1258,7 @@ async fn run_channel_coordinator(
                             }
                             channel_request::Payload::Older(older_req) => {
                                 let (entries, more) = feeds
-                                    .get_mut(&id)
-                                    .map(|active| active.feed.older(CONVERSATIONS_OLDER_PAGE_COUNT))
-                                    .unwrap_or_else(|| (Vec::new(), false));
+                                    .get_mut(&id).map_or_else(|| (Vec::new(), false), |active| active.feed.older(CONVERSATIONS_OLDER_PAGE_COUNT));
                                 let _ = out_tx.send(ChannelResponse {
                                     id,
                                     payload: Some(channel_response::Payload::Older(OlderEvent {

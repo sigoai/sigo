@@ -301,11 +301,10 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let Some(peer) = peer_from_port(peer) else {
                 return Err(unavailable_peer_trailer());
             };
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
+            let target_label = request.reference.as_ref().map_or_else(
+                || "Terminal".to_owned(),
+                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal send".to_owned(),
                 target: target_label,
@@ -332,7 +331,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
         })
     }
 
@@ -349,11 +348,10 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
             let Some(peer) = peer_from_port(peer) else {
                 return Err(unavailable_peer_trailer());
             };
-            let target_label = request
-                .reference
-                .as_ref()
-                .map(|r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id))
-                .unwrap_or_else(|| "Terminal".to_owned());
+            let target_label = request.reference.as_ref().map_or_else(
+                || "Terminal".to_owned(),
+                |r| format!("{}/{}/{}", r.environment_id, r.core_id, r.terminal_id),
+            );
             let facts = sigo_inbox::OperationApprovalFacts {
                 action: "terminal exec".to_owned(),
                 target: target_label,
@@ -380,7 +378,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
                     },
                 )
                 .await
-                .map_err(|err| err.into_trailer())
+                .map_err(sigo_inbox::OperationAdmissionError::into_trailer)
         })
     }
 }

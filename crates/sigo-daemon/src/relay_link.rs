@@ -208,7 +208,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
                 Err(err) => {
@@ -222,7 +222,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
             };
@@ -240,7 +240,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                 tokio::select! {
                     biased;
                     () = relay_token.cancelled() => break,
-                    _ = rpc_state.relay_state.link_notify.notified() => continue,
+                    () = rpc_state.relay_state.link_notify.notified() => continue,
                 }
             };
 
@@ -257,7 +257,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
             };
@@ -275,7 +275,7 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                     tokio::select! {
                         biased;
                         () = relay_token.cancelled() => break,
-                        _ = rpc_state.relay_state.link_notify.notified() => continue,
+                        () = rpc_state.relay_state.link_notify.notified() => continue,
                     }
                 }
             };
@@ -321,8 +321,8 @@ async fn run_linked_relay_loop(
             tokio::select! {
                 biased;
                 () = relay_token.cancelled() => {}
-                _ = tokio::time::sleep(timing.max_reconnect_delay) => {}
-                _ = rpc_state.relay_state.link_notify.notified() => {}
+                () = tokio::time::sleep(timing.max_reconnect_delay) => {}
+                () = rpc_state.relay_state.link_notify.notified() => {}
             }
             return;
         }
@@ -426,12 +426,12 @@ async fn run_linked_relay_loop(
                 tokio::select! {
                     biased;
                     () = link_token.cancelled() => break,
-                    _ = tokio::time::sleep(backoff) => {}
-                    _ = rpc_state.relay_state.wake_notify.notified() => {
+                    () = tokio::time::sleep(backoff) => {}
+                    () = rpc_state.relay_state.wake_notify.notified() => {
                         backoff = timing.initial_reconnect_delay;
                         continue;
                     }
-                    _ = rpc_state.relay_state.link_notify.notified() => {
+                    () = rpc_state.relay_state.link_notify.notified() => {
                         if !link_still_matches(&rpc_state.state_dir, &snapshot) {
                             break;
                         }
@@ -540,7 +540,7 @@ async fn publish_channel_keys_loop(
         tokio::select! {
             biased;
             () = link_token.cancelled() => break,
-            _ = tokio::time::sleep(next_wait) => {}
+            () = tokio::time::sleep(next_wait) => {}
         }
     }
 }
@@ -561,7 +561,7 @@ async fn connect_and_hold(
         biased;
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(timing.connect_timeout, client.discover()) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(meta)) => match ServiceOrigin::parse(&meta.relay) {
             Ok(origin) => {
@@ -600,7 +600,7 @@ async fn connect_and_hold(
             timing.connect_timeout,
             RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
     } {
         Ok(Ok(conn)) => conn,
         Ok(Err(err)) => {
@@ -690,13 +690,13 @@ async fn connect_and_hold(
                 let _ = conn.close().await;
                 break HoldOutcome::LinkChanged;
             }
-            _ = rpc_state.relay_state.link_notify.notified() => {
+            () = rpc_state.relay_state.link_notify.notified() => {
                 if !link_still_matches(&rpc_state.state_dir, snapshot) {
                     let _ = conn.close().await;
                     break HoldOutcome::LinkChanged;
                 }
             }
-            _ = rpc_state.relay_state.wake_notify.notified() => {
+            () = rpc_state.relay_state.wake_notify.notified() => {
                 // Explicit wake/network-change signal: send urgent ping with short deadline or reconnect!
                 if conn.send_ping().await.is_err() {
                     break HoldOutcome::WakeReconnect;
@@ -705,7 +705,7 @@ async fn connect_and_hold(
                 let deadline = tokio::time::Instant::now() + timing.wake_probe_timeout;
                 pending_ping = Some((now, deadline));
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = pong_deadline {
                     tokio::time::sleep_until(deadline).await;
                 } else {

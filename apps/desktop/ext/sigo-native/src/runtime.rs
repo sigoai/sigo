@@ -100,7 +100,7 @@ fn append_panic_record(path: &Path, record: &str) {
 /// Installs an idempotent panic hook that writes timestamp, thread, location, and payload to the
 /// app panic log and stderr before delegating to the previous hook / aborting (ADR-0087 §3).
 pub fn install_panic_hook() {
-    let _ = PANIC_HOOK_INSTALLED.get_or_init(|| {
+    let () = PANIC_HOOK_INSTALLED.get_or_init(|| {
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(move |info| {
             let timestamp_ms = SystemTime::now()

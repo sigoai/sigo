@@ -76,8 +76,7 @@ pub(crate) fn read_coding_plan_choices_from(
 fn home_dir() -> PathBuf {
     std::env::var_os("HOME")
         .filter(|v| !v.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("."))
+        .map_or_else(|| PathBuf::from("."), PathBuf::from)
 }
 
 fn default_claude_home() -> PathBuf {

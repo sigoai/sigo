@@ -249,8 +249,7 @@ impl ModelAccessServiceState {
                         &cred.provider,
                         (!cred.region.is_empty()).then_some(cred.region.as_str()),
                     )
-                    .map(|ep| ep.base_url)
-                    .unwrap_or("https://api.openai.com/v1")
+                    .map_or("https://api.openai.com/v1", |ep| ep.base_url)
                     .to_owned()
                 };
                 let protocol = if !cred.protocol.is_empty() {

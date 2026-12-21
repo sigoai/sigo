@@ -125,7 +125,7 @@ impl LocalUnixConnection {
         let guard = self
             .client
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let client = guard.as_ref().ok_or(EnvironmentClientError::Closed)?;
         f(client)
     }
@@ -927,7 +927,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         let client = self
             .client
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(client) = client {
             client.close();

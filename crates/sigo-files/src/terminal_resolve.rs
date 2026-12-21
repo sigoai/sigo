@@ -59,7 +59,7 @@ struct ParsedCandidate {
 }
 
 fn has_control_chars(value: &str) -> bool {
-    value.chars().any(|c| c.is_control())
+    value.chars().any(char::is_control)
 }
 
 fn normalize_expected_host(raw: &str) -> String {

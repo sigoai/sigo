@@ -385,7 +385,10 @@ impl NativeComponent for DividerComponent {
             let prev_idx = st.divider_index;
             match name {
                 "splitId" => {
-                    st.split_id = value.and_then(JsonValue::as_str).unwrap_or("").to_owned();
+                    value
+                        .and_then(JsonValue::as_str)
+                        .unwrap_or("")
+                        .clone_into(&mut st.split_id);
                 }
                 "axis" => {
                     st.vertical_split = value.and_then(JsonValue::as_str) == Some("column");

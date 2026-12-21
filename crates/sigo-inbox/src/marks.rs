@@ -623,13 +623,13 @@ impl InboxMarksStore {
                         let wait_ms = due_ms.saturating_sub(store.now_ms()).saturating_add(1);
                         let deadline = tokio::time::Instant::now() + Duration::from_millis(wait_ms);
                         tokio::select! {
-                            _ = tokio::time::sleep_until(deadline) => {}
+                            () = tokio::time::sleep_until(deadline) => {}
                             changed = proj_rx.changed() => {
                                 if changed.is_err() {
                                     break;
                                 }
                             }
-                            _ = store.inner.loop_wake.notified() => {}
+                            () = store.inner.loop_wake.notified() => {}
                             _ = shutdown.wait_for(|&v| v) => break,
                         }
                     }
@@ -640,7 +640,7 @@ impl InboxMarksStore {
                                     break;
                                 }
                             }
-                            _ = store.inner.loop_wake.notified() => {}
+                            () = store.inner.loop_wake.notified() => {}
                             _ = shutdown.wait_for(|&v| v) => break,
                         }
                     }

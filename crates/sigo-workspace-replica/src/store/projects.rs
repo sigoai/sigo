@@ -264,10 +264,7 @@ pub(super) fn read_projected_project_rows(
             .and_then(|r| r.get("project"))
             .and_then(|v| serde_json::from_value::<WorkspaceProject>(v.clone()).ok())
             .map(WorkspaceProject::with_default_short_id);
-        let now = accepted
-            .as_ref()
-            .map(|p| p.updated_at)
-            .unwrap_or(entry.queued_at);
+        let now = accepted.as_ref().map_or(entry.queued_at, |p| p.updated_at);
         let existing = projected.get(id).cloned();
 
         match mtype {

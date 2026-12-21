@@ -174,7 +174,7 @@ impl LocalCoreFileTransfer {
             )
             .await?;
         let expected_bytes = u64::from(offset) + data.len() as u64;
-        if reply.get("bytes").and_then(|v| v.as_u64()) != Some(expected_bytes) {
+        if reply.get("bytes").and_then(serde_json::Value::as_u64) != Some(expected_bytes) {
             return Err(FileLandingError::Rejected(
                 "invalid terminal.put_chunk reply",
             ));
@@ -196,7 +196,7 @@ impl LocalCoreFileTransfer {
             )
             .await?;
         self.begun = false;
-        let bytes = reply.get("bytes").and_then(|v| v.as_u64());
+        let bytes = reply.get("bytes").and_then(serde_json::Value::as_u64);
         let path = reply
             .get("path")
             .and_then(|v| v.as_str())
@@ -288,7 +288,7 @@ async fn put_machine_terminal_file(
                 },
             )
             .await?;
-        let landed_bytes = reply.get("bytes").and_then(|v| v.as_u64());
+        let landed_bytes = reply.get("bytes").and_then(serde_json::Value::as_u64);
         let Some(path) = reply
             .get("path")
             .and_then(|v| v.as_str())

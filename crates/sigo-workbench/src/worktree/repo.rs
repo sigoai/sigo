@@ -98,15 +98,17 @@ pub(super) fn resolve_git_dirs_fast(place: &Path) -> Option<(PathBuf, PathBuf)> 
                 };
                 let common_dir = fs::read_to_string(git_dir.join("commondir"))
                     .ok()
-                    .map(|c| {
-                        let trimmed = c.trim();
-                        if Path::new(trimmed).is_absolute() {
-                            PathBuf::from(trimmed)
-                        } else {
-                            git_dir.join(trimmed)
-                        }
-                    })
-                    .unwrap_or_else(|| git_dir.clone());
+                    .map_or_else(
+                        || git_dir.clone(),
+                        |c| {
+                            let trimmed = c.trim();
+                            if Path::new(trimmed).is_absolute() {
+                                PathBuf::from(trimmed)
+                            } else {
+                                git_dir.join(trimmed)
+                            }
+                        },
+                    );
                 return Some((git_dir, common_dir));
             }
         }
@@ -295,7 +297,7 @@ pub(crate) async fn add_new_worktree(
 
     let entries = git_worktree_list(base_dir)
         .await
-        .map_err(|_| "worktree_failed")?;
+        .map_err(|()| "worktree_failed")?;
     let main = entries.first().ok_or("worktree_failed")?;
     let main_canonical = canonicalize_path(&main.path).unwrap_or_else(|_| main.path.clone());
     let main_path = Path::new(&main_canonical);
@@ -323,7 +325,7 @@ pub(crate) async fn add_new_worktree(
 
     if !git_valid_branch(branch, base_dir)
         .await
-        .map_err(|_| "worktree_failed")?
+        .map_err(|()| "worktree_failed")?
     {
         return Err("invalid_branch");
     }
@@ -334,7 +336,7 @@ pub(crate) async fn add_new_worktree(
 
     if git_has_local_branch(branch, base_dir)
         .await
-        .map_err(|_| "worktree_failed")?
+        .map_err(|()| "worktree_failed")?
     {
         return Err("worktree_exists");
     }

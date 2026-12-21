@@ -314,7 +314,7 @@ async fn compare_commits(
 }
 
 fn changes_in(output: &[u8], paths: &[String]) -> Result<Vec<SourceChange>, SourceError> {
-    let listed: HashSet<&[u8]> = paths.iter().map(|path| path.as_bytes()).collect();
+    let listed: HashSet<&[u8]> = paths.iter().map(String::as_bytes).collect();
     let mut changes = HashMap::new();
     let mut entries = output
         .strip_suffix(&[0])

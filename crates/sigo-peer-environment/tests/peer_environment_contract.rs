@@ -616,7 +616,7 @@ async fn target_service_routes_status_workbench_agents_and_terminals_to_bridge()
         public_key: None,
     });
     let bridge = Arc::new(FakeBridge::default());
-    let target = PeerEnvironmentTargetRpc::new(config, identity, bridge.clone());
+    let target = PeerEnvironmentTargetRpc::new(config, identity, Arc::<FakeBridge>::clone(&bridge));
     let (client_session, server_session) = open_sessions();
     let router = Arc::new(RpcRouter::new(TestAuthorizer::new()).with_service(
         sigo_protocol::environment::v1::PeerEnvironmentTargetServiceServer::new(target),

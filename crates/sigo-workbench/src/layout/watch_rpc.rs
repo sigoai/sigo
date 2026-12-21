@@ -223,7 +223,7 @@ impl LayoutManager {
 
         loop {
             tokio::select! {
-                _ = ctx.cancelled() => break,
+                () = ctx.cancelled() => break,
                 _ = repo_tick.tick(), if !local_core_ids.is_empty() => {
                     let mut send_failed = false;
                     for core_id in &local_core_ids {

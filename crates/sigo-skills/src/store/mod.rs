@@ -409,8 +409,7 @@ fn commit_skill_version_conn(
 
     let skill_id = existing
         .as_ref()
-        .map(|e| e.id.clone())
-        .unwrap_or_else(|| format!("skill_{}", short_id_12()));
+        .map_or_else(|| format!("skill_{}", short_id_12()), |e| e.id.clone());
     let version_id = format!("skv_{}", short_id_12());
     let max_ver: i64 = conn.query_row(
         "SELECT COALESCE(MAX(version_number), 0) FROM skill_versions WHERE skill_id = ?1",

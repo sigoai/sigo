@@ -466,7 +466,7 @@ async fn run_coalescer_loop(
         tokio::select! {
             biased;
             _ = &mut stop_rx => break,
-            _ = async {
+            () = async {
                 if let Some(deadline) = flush_deadline {
                     tokio::time::sleep_until(deadline).await;
                 } else {

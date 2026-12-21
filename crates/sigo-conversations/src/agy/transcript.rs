@@ -169,8 +169,7 @@ impl AgyLineParser {
                     .get("id")
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
-                    .map(ToOwned::to_owned)
-                    .unwrap_or_else(|| format!("agy-{step_index}-tool-{idx}"));
+                    .map_or_else(|| format!("agy-{step_index}-tool-{idx}"), ToOwned::to_owned);
                 self.pending_tool_use_ids.push_back(tool_use_id.clone());
 
                 let args_map = call_obj.get("args").and_then(Value::as_object);

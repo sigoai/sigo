@@ -226,7 +226,7 @@ where
 
         loop {
             tokio::select! {
-                _ = caller.rpc_context().cancelled() => break,
+                () = caller.rpc_context().cancelled() => break,
                 _ = heartbeat.tick() => {
                     let rev = state.turns.current_revision();
                     let at = state.core.now_ms();

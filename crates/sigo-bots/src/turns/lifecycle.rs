@@ -295,7 +295,7 @@ impl TurnEngine {
             return Ok(());
         }
         // Re-probe host runtimes once before refusing send (ADR-0057).
-        let _ = ma.refresh_host_runtimes(false).await;
+        let () = ma.refresh_host_runtimes(false).await;
         let readiness = self.model_readiness_value(&bot.id);
         if readiness
             .as_ref()

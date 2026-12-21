@@ -1596,7 +1596,7 @@ async fn start_codex_feed(
     let mut initial_asked_at: Option<String> = None;
     if let Some((perm_entry, _)) = initial_perm {
         let perm_at = entry_at(&perm_entry).map(ToOwned::to_owned);
-        initial_asked_at = perm_at.clone();
+        initial_asked_at.clone_from(&perm_at);
         let last_at = history.last().and_then(entry_at);
         let answered = match (last_at, perm_at.as_deref()) {
             (Some(last), Some(asked)) => last > asked,
@@ -1623,7 +1623,7 @@ async fn start_codex_feed(
             ticker.tick().await;
             loop {
                 tokio::select! {
-                    _ = watch_cancel.cancelled() => break,
+                    () = watch_cancel.cancelled() => break,
                     _ = ticker.tick() => {
                         if let Some(ref perm_path) = permission_path {
                             let pp = perm_path.clone();

@@ -365,7 +365,7 @@ impl WorktreeManager {
             guard.get(&key).cloned()
         };
         if let Some(mut rx) = existing_rx {
-            let _ = rx.wait_for(|v| v.is_some()).await;
+            let _ = rx.wait_for(Option::is_some).await;
             if let Some(outcome) = rx.borrow().clone() {
                 return outcome;
             }
@@ -381,7 +381,7 @@ impl WorktreeManager {
             let mut guard = self.scratch_in_flight.lock().await;
             if let Some(mut race_rx) = guard.get(&key).cloned() {
                 drop(guard);
-                let _ = race_rx.wait_for(|v| v.is_some()).await;
+                let _ = race_rx.wait_for(Option::is_some).await;
                 return race_rx.borrow().clone().unwrap_or_else(|| {
                     Err(Trailer::error(
                         StatusCode::Unavailable,

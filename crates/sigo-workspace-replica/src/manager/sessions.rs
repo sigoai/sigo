@@ -69,7 +69,7 @@ impl WorkspaceReplicaManager {
         tasks.spawn(async move {
             loop {
                 tokio::select! {
-                    _ = tokio::time::sleep(idle_timeout) => {
+                    () = tokio::time::sleep(idle_timeout) => {
                         let mut guard = mgr_idle.inner.state.lock_unpoisoned();
                         let Some(scope) = guard.scopes.get_mut(&key_idle) else {
                             return;
@@ -92,7 +92,7 @@ impl WorkspaceReplicaManager {
                         }
                         return;
                     }
-                    _ = idle_reset.notified() => {
+                    () = idle_reset.notified() => {
                         continue;
                     }
                     _ = idle_cancel.wait_for(|&v| v) => return,
@@ -112,7 +112,7 @@ impl WorkspaceReplicaManager {
         tasks.spawn(async move {
             loop {
                 tokio::select! {
-                    _ = tokio::time::sleep(refresh_interval) => {}
+                    () = tokio::time::sleep(refresh_interval) => {}
                     _ = refresh_cancel.wait_for(|&v| v) => return,
                     _ = shutdown_refresh.wait_for(|&v| v) => return,
                 }

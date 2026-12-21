@@ -152,7 +152,7 @@ mod tests {
 
         let leftover: Vec<_> = fs::read_dir(&dir)
             .unwrap()
-            .filter_map(|e| e.ok())
+            .filter_map(Result::ok)
             .filter(|e| e.file_name().to_string_lossy().contains("rehearsal"))
             .collect();
         assert!(

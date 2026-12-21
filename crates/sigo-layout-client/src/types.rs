@@ -257,11 +257,14 @@ impl ClosedHistoryStore for MemoryClosedHistoryStore {
     fn load(&self) -> Vec<ClosedEntry> {
         self.entries
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
     fn save(&self, entries: &[ClosedEntry]) {
-        *self.entries.lock().unwrap_or_else(|p| p.into_inner()) = entries.to_vec();
+        *self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = entries.to_vec();
     }
 }

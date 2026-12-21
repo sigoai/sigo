@@ -520,7 +520,7 @@ pub(crate) async fn read_workbench_catalog(
         for entry in &acct.entries {
             if let Some(known) = computers.iter_mut().find(|c| c.id == entry.computer.id) {
                 if !entry.computer.name.is_empty() {
-                    known.name = entry.computer.name.clone();
+                    known.name.clone_from(&entry.computer.name);
                 }
                 known.entry = Some(entry.clone());
             } else {
@@ -538,9 +538,8 @@ pub(crate) async fn read_workbench_catalog(
     let mut issues: Vec<WorkbenchIssue> = Vec::new();
 
     if let Some(ref comp) = computer_part {
-        let ref_selector = computer_filter
-            .map(str::to_owned)
-            .unwrap_or_else(|| encode_computer_selector(comp));
+        let ref_selector =
+            computer_filter.map_or_else(|| encode_computer_selector(comp), str::to_owned);
         let ref_catalog: Vec<ReferenceComputer> = computers
             .iter()
             .map(|c| ReferenceComputer {
@@ -590,7 +589,7 @@ pub(crate) async fn read_workbench_catalog(
     for comp in &mut computers {
         if comp.local {
             if let Some(ref mut snap) = comp.snapshot {
-                snap.name = comp.name.clone();
+                snap.name.clone_from(&comp.name);
                 continue;
             }
             let err = match &local_res {
@@ -634,7 +633,7 @@ pub(crate) async fn read_workbench_catalog(
                                 ))
                             } else {
                                 if !comp.name.is_empty() {
-                                    snap.name = comp.name.clone();
+                                    snap.name.clone_from(&comp.name);
                                 }
                                 Ok(snap)
                             }
@@ -881,7 +880,7 @@ pub fn run_terminal_view(
             };
             read_remote_workbench_screen(&state_dir, acct, entry, &req, SCREEN_TIMEOUT)
                 .await
-                .map_err(|err| err.into_cli_error())?
+                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
                 .text
         };
 

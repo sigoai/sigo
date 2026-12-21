@@ -913,7 +913,7 @@ impl LayoutController {
         self.inner
             .shell_completions
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .ingest(env, event);
         if let Some(handle) = self.inner.workbench.connected_core()
             && handle.env.same_client(env)
@@ -930,7 +930,7 @@ impl LayoutController {
             self.inner
                 .shell_completions
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .take_matches(&handle.env, view)
         });
         for intent in intents {
@@ -961,7 +961,7 @@ impl LayoutController {
                                 .inner
                                 .shell_completions
                                 .lock()
-                                .unwrap_or_else(|p| p.into_inner())
+                                .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .update_claim(
                                     &handle.env,
                                     &handle.core_id,
@@ -975,7 +975,7 @@ impl LayoutController {
                     .inner
                     .shell_completions
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .update_claim(&handle.env, &handle.core_id, &intent, false);
                 if result.is_err() && controller.client_for_target(&handle).is_some() {
                     controller.record_pane_edit_notice(
@@ -1046,7 +1046,7 @@ impl LayoutController {
         self.inner
             .pending_input
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     #[cfg(target_os = "macos")]
@@ -1195,7 +1195,7 @@ impl LayoutController {
         self.inner
             .clipboard
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
     }
 
@@ -1220,7 +1220,7 @@ impl LayoutController {
             .inner
             .stage_size
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn set_stage_size_internal(&self, width: f64, height: f64) -> bool {
@@ -1232,7 +1232,7 @@ impl LayoutController {
             .inner
             .stage_size
             .write()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if (guard.width - next.width).abs() < 0.5 && (guard.height - next.height).abs() < 0.5 {
             return false;
         }
@@ -1369,7 +1369,7 @@ impl LayoutController {
                 .inner
                 .preferred_theme
                 .write()
-                .unwrap_or_else(|p| p.into_inner()) = theme;
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
             if let Some(client) = self.current_client() {
                 client.set_theme(theme);
                 return Ok(self.reconcile_and_publish().await);
@@ -2086,7 +2086,7 @@ impl LayoutController {
                     .inner
                     .clipboard
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner()) = copied;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = copied;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::SetFullScreen { full_screen } => {
@@ -2124,7 +2124,7 @@ impl LayoutController {
                     .inner
                     .worktree_picker
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 picker.open = true;
                 picker.mode = normalize_worktree_mode(mode.as_deref());
                 picker.loading = false;
@@ -2158,7 +2158,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.mode = normalize_worktree_mode(Some(mode.as_str()));
                     picker.error.clear();
                 }
@@ -2170,7 +2170,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.query = query;
                 }
                 Ok(self.publish_from_view(&client.snapshot()))
@@ -2181,7 +2181,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.open = false;
                     picker.query.clear();
                     picker.error.clear();
@@ -2202,7 +2202,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.source.clone()
                 };
                 let source = match source {
@@ -2228,7 +2228,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.open = false;
                     picker.query.clear();
                     picker.error.clear();
@@ -2248,7 +2248,7 @@ impl LayoutController {
                             .inner
                             .worktree_picker
                             .lock()
-                            .unwrap_or_else(|p| p.into_inner());
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         picker.error = String::from("Branch name cannot be empty.");
                     }
                     return Ok(self.publish_from_view(&client.snapshot()));
@@ -2266,7 +2266,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.source.clone()
                 };
                 let source = match source {
@@ -2302,7 +2302,7 @@ impl LayoutController {
                                 .inner
                                 .worktree_picker
                                 .lock()
-                                .unwrap_or_else(|p| p.into_inner());
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
                             picker.error = err.to_string();
                         }
                         return Ok(self.publish_from_view(&client.snapshot()));
@@ -2313,7 +2313,7 @@ impl LayoutController {
                         .inner
                         .worktree_picker
                         .lock()
-                        .unwrap_or_else(|p| p.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.open = false;
                     picker.query.clear();
                     picker.error.clear();
@@ -2334,7 +2334,7 @@ impl LayoutController {
             .inner
             .client
             .write()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(active) = client {
             active.client.shutdown().await;
@@ -2470,7 +2470,7 @@ impl LayoutController {
         self.inner
             .client
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(|active| active.client.clone())
     }
@@ -2479,7 +2479,7 @@ impl LayoutController {
         self.inner
             .client
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .filter(|active| active.is_target(handle))
             .map(|active| active.client.clone())
@@ -2543,14 +2543,14 @@ impl LayoutController {
             .inner
             .preferred_theme
             .read()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         client.set_theme(preferred);
         #[cfg(target_os = "macos")]
         let presenter_active = Arc::new(AtomicBool::new(true));
         #[cfg(target_os = "macos")]
         {
             let weak = Arc::downgrade(&self.inner);
-            let active = presenter_active.clone();
+            let active = Arc::clone(&presenter_active);
             client.set_pane_edit_presenter(move |view| {
                 if active.load(Ordering::Acquire)
                     && let Some(inner) = weak.upgrade()
@@ -2561,7 +2561,7 @@ impl LayoutController {
                         view.waiting_pane_ids.clone(),
                         view.closing_pane_ids.clone(),
                         view.pane_edit_frame,
-                        active.clone(),
+                        Arc::clone(&active),
                     );
                 }
             });
@@ -2576,7 +2576,7 @@ impl LayoutController {
             self.inner
                 .client
                 .write()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .replace(ActiveLayout {
                     handle: handle.clone(),
                     client: client.clone(),
@@ -2647,9 +2647,9 @@ impl LayoutController {
             .inner
             .pane_edit_notice
             .lock()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         notice.0 = notice.0.wrapping_add(1);
-        notice.1 = message.to_owned();
+        message.clone_into(&mut notice.1);
     }
 
     async fn report_split_error(
@@ -2741,7 +2741,7 @@ impl LayoutController {
                 .inner
                 .mounted_layout_panes
                 .lock()
-                .unwrap_or_else(|p| p.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             mounted
                 .keys()
                 .filter(|id| !desired_ids.contains(*id) && !view.closing_pane_ids.contains(*id))
@@ -2753,7 +2753,7 @@ impl LayoutController {
             self.inner
                 .mounted_layout_panes
                 .lock()
-                .unwrap_or_else(|p| p.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&id);
         }
 
@@ -2812,7 +2812,7 @@ impl LayoutController {
                 self.inner
                     .mounted_layout_panes
                     .lock()
-                    .unwrap_or_else(|p| p.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(pane_id.clone(), terminal_id.clone());
             } else {
                 self.inner
@@ -2826,7 +2826,7 @@ impl LayoutController {
             .inner
             .agent_states
             .write()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         states.clear();
         for (tid, _, state_str, _) in self.inner.workbench.catalog_terminals() {
             states.insert(tid, AgentState::from_catalog_state(&state_str));
@@ -2940,7 +2940,7 @@ impl LayoutController {
             .inner
             .agent_states
             .read()
-            .unwrap_or_else(|p| p.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let drag_viewer_lock = view
             .divider_drag
             .as_ref()
@@ -3137,14 +3137,14 @@ impl LayoutController {
             .inner
             .worktree_picker
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .to_vm();
 
         let (pane_edit_notice_id, pane_edit_notice) = self
             .inner
             .pane_edit_notice
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         LayoutShellSnapshot {
             pane_edit_notice_id,

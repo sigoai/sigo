@@ -519,7 +519,7 @@ impl AccountController {
             Err(err) => {
                 let msg = err.to_string();
                 if let Ok(mut guard) = self.extra_state.lock() {
-                    guard.service_switch_error = msg.clone();
+                    guard.service_switch_error.clone_from(&msg);
                 }
                 let _ = self.publish_now(&self.client.view_model());
                 return Err(ShellError::InvalidIntent(msg));
@@ -548,7 +548,10 @@ impl AccountController {
 
         if let Ok(mut guard) = self.extra_state.lock() {
             guard.service_switch_error.clear();
-            guard.relay_origin = probed.relay_origin.as_str().to_owned();
+            probed
+                .relay_origin
+                .as_str()
+                .clone_into(&mut guard.relay_origin);
         }
         Ok(self.publish_now(&view))
     }

@@ -251,7 +251,7 @@ pub(crate) async fn run_local_git_full(
                 None => Ok(Vec::new()),
             }
         };
-        let (_, stdout, stderr) = match tokio::try_join!(stdin_fut, stdout_fut, stderr_fut) {
+        let ((), stdout, stderr) = match tokio::try_join!(stdin_fut, stdout_fut, stderr_fut) {
             Ok(pair) => pair,
             Err(true) => {
                 let _ = child.start_kill();

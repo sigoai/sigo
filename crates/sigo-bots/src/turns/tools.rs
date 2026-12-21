@@ -292,8 +292,7 @@ pub(crate) async fn execute_builtin_tool(
             let entry = args
                 .get("entry")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if entry.is_empty() || entry.chars().count() > 2000 {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {
@@ -330,8 +329,7 @@ pub(crate) async fn execute_builtin_tool(
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(ToOwned::to_owned)
-                .unwrap_or_else(|| format!("Saved to MEMORY.md: {entry}"));
+                .map_or_else(|| format!("Saved to MEMORY.md: {entry}"), ToOwned::to_owned);
             let receipt_id = format!("mem_{}", &Uuid::new_v4().simple().to_string()[..12]);
             let receipt = serde_json::json!({
                 "kind": "memory_receipt",
@@ -359,8 +357,7 @@ pub(crate) async fn execute_builtin_tool(
             let url = args
                 .get("url")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if url.is_empty() || (!url.starts_with("http://") && !url.starts_with("https://")) {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {
@@ -469,8 +466,7 @@ pub(crate) async fn execute_builtin_tool(
             let title = args
                 .get("title")
                 .and_then(Value::as_str)
-                .map(str::trim)
-                .unwrap_or("");
+                .map_or("", str::trim);
             if title.is_empty() || title.chars().count() > 200 {
                 return ExecutedToolOutcome {
                     result: ToolExecutionResult {

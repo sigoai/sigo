@@ -58,10 +58,7 @@ pub fn version_within(version: &str, from: [u32; 3], below: [u32; 3]) -> bool {
     let Some(patch_raw) = parts.next() else {
         return false;
     };
-    let patch_digits: String = patch_raw
-        .chars()
-        .take_while(|c| c.is_ascii_digit())
-        .collect();
+    let patch_digits: String = patch_raw.chars().take_while(char::is_ascii_digit).collect();
     let Ok(patch) = patch_digits.parse::<u32>() else {
         return false;
     };

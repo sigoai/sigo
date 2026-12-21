@@ -344,7 +344,7 @@ impl DesktopHandoffTracker {
         if guard.handoff == next {
             return false;
         }
-        guard.handoff = next.clone();
+        guard.handoff.clone_from(&next);
         if let Some(entry) = next {
             let wait_ms = entry.expires_at.saturating_sub(inner.config.now_ms());
             let tracker = DesktopHandoffTracker {

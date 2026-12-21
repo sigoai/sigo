@@ -314,8 +314,7 @@ pub(crate) fn evaluate_capability_gate(req: &CapabilityGateRequest<'_>) -> Capab
                     .args
                     .get("description")
                     .and_then(Value::as_str)
-                    .map(str::trim)
-                    .unwrap_or("");
+                    .map_or("", str::trim);
                 let cmd = if desc.is_empty() {
                     format!("save_skill /{slug}")
                 } else {

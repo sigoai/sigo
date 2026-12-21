@@ -233,7 +233,7 @@ impl AsyncGlyphCache {
                 .inner
                 .prewarmed
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if done.contains(&key) {
                 return;
             }
@@ -247,7 +247,7 @@ impl AsyncGlyphCache {
             Ok(handle) => {
                 self.prewarm_threads
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .push(handle);
             }
             Err(err) => {
@@ -319,13 +319,13 @@ impl AsyncGlyphCache {
             .inner
             .stats
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let cached = self
             .inner
             .map
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .filter(|slot| matches!(slot, Slot::Ready(_)))
             .count() as u64;
@@ -341,7 +341,7 @@ impl AsyncGlyphCache {
                 .inner
                 .urgent
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             self.inner.cv.notify_all();
             self.inner.prewarm_cv.notify_all();
         }
@@ -349,7 +349,7 @@ impl AsyncGlyphCache {
             &mut *self
                 .workers
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         for handle in workers {
             let _ = handle.join();
@@ -358,7 +358,7 @@ impl AsyncGlyphCache {
             &mut *self
                 .prewarm_threads
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
         for handle in prewarms {
             let _ = handle.join();
@@ -382,7 +382,7 @@ fn complete_urgent_job(
         let mut map = inner
             .map
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match map.insert(key, Slot::Ready(bitmap.map(Arc::new))) {
             Some(Slot::Pending(w)) => w,
             _ => Vec::new(),
@@ -393,14 +393,14 @@ fn complete_urgent_job(
         let mut stats = inner
             .stats
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         stats.ready_us_max = stats.ready_us_max.max(elapsed_us);
     }
     if inner.urgent_in_flight.fetch_sub(1, Ordering::AcqRel) <= 1 {
         let _guard = inner
             .urgent
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         inner.prewarm_cv.notify_all();
     }
     for (_, wake) in waiters {
@@ -419,7 +419,7 @@ fn urgent_worker_loop(inner: &CacheInner, prime_fonts: bool) {
             let mut queue = inner
                 .urgent
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             loop {
                 if inner.quit.load(Ordering::Acquire) {
                     return;
@@ -430,7 +430,7 @@ fn urgent_worker_loop(inner: &CacheInner, prime_fonts: bool) {
                 queue = inner
                     .cv
                     .wait(queue)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
         };
         let req = RasterRequest {
@@ -471,14 +471,14 @@ fn prewarm_loop(
             let mut queue = inner
                 .urgent
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             while !inner.quit.load(Ordering::Acquire)
                 && inner.urgent_in_flight.load(Ordering::Acquire) > 0
             {
                 queue = inner
                     .prewarm_cv
                     .wait(queue)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
             }
             if inner.quit.load(Ordering::Acquire) {
                 break;
@@ -495,7 +495,7 @@ fn prewarm_loop(
         let already_present = inner
             .map
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_key(&key);
         if already_present {
             continue;
@@ -515,7 +515,7 @@ fn prewarm_loop(
             let mut map = inner
                 .map
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if map.contains_key(&key) {
                 // An urgent worker owns this slot and wakes its waiters on completion.
                 continue;
@@ -528,7 +528,7 @@ fn prewarm_loop(
             let mut stats = inner
                 .stats
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             stats.prewarm_done = stats.prewarm_done.saturating_add(unflushed);
             unflushed = 0;
         }
@@ -538,7 +538,7 @@ fn prewarm_loop(
     let mut stats = inner
         .stats
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     stats.prewarm_done = stats.prewarm_done.saturating_add(unflushed);
     stats.prewarm_ms = Some(elapsed_ms);
 }
@@ -618,7 +618,7 @@ impl Rasterizer for PaneGlyphRasterizer {
         let mut map = inner
             .map
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match map.get_mut(&key) {
             Some(Slot::Ready(bitmap)) => {
                 let out = bitmap.as_deref().cloned();
@@ -627,7 +627,7 @@ impl Rasterizer for PaneGlyphRasterizer {
                 let mut stats = inner
                     .stats
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 stats.hits = stats.hits.saturating_add(1);
                 if let Some((frames, _)) = self.pending.remove(&key) {
                     stats.placeholder_frames_max = stats.placeholder_frames_max.max(frames);
@@ -659,7 +659,7 @@ impl Rasterizer for PaneGlyphRasterizer {
                     let mut queue = inner
                         .urgent
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     queue.push_back(UrgentJob {
                         key: key.clone(),
                         width,
@@ -671,7 +671,7 @@ impl Rasterizer for PaneGlyphRasterizer {
                     let mut stats = inner
                         .stats
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     stats.misses = stats.misses.saturating_add(1);
                 }
                 self.record_placeholder(key);

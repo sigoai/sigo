@@ -322,7 +322,7 @@ impl CarrierProxy {
     pub fn active_stream_count(&self) -> usize {
         self.streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .len()
     }
 
@@ -393,7 +393,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.contains_key(&req.stream_id) || guard.len() >= MAX_CARRIER_STREAMS {
                 raw.reset();
                 let status_code = StatusCode::FailedPrecondition as i32;
@@ -508,7 +508,7 @@ impl CarrierProxy {
         let tx = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&stream_id)
             .map(|entry| entry.writer_tx.clone());
         if let Some(tx) = tx {
@@ -522,7 +522,7 @@ impl CarrierProxy {
         let tx = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&stream_id)
             .map(|entry| entry.writer_tx.clone());
         if let Some(tx) = tx {
@@ -535,7 +535,7 @@ impl CarrierProxy {
         let removed = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&stream_id);
         if let Some(entry) = removed {
             entry.cancel.cancel();
@@ -549,7 +549,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.drain().collect()
         };
         for (stream_id, entry) in drained {
@@ -571,7 +571,7 @@ impl CarrierProxy {
             let mut guard = self
                 .streams
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.drain().map(|(_, entry)| entry).collect()
         };
         for entry in drained {
@@ -593,7 +593,7 @@ impl CarrierProxy {
         let guard = self
             .streams
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.contains_key(&stream_id) {
             return Some((
                 StatusCode::InvalidArgument as i32,
@@ -615,7 +615,7 @@ impl CarrierProxy {
 fn remove_stream(streams: &Mutex<HashMap<u32, ActiveCarrierStream>>, stream_id: u32) -> bool {
     let removed = streams
         .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&stream_id);
     if let Some(entry) = removed {
         entry.cancel.cancel();

@@ -166,9 +166,7 @@ pub fn tab_label(
     let base = if named {
         name.to_owned()
     } else {
-        program
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| TAB_DEFAULT_LABEL.to_owned())
+        program.map_or_else(|| TAB_DEFAULT_LABEL.to_owned(), |p| p.name.clone())
     };
 
     let mut label = base;

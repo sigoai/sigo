@@ -928,7 +928,7 @@ impl AgySettingsTracker {
         }
         let catalog = resolve_agy_model_catalog(&self.argv, self.allow_live_probe);
         let next = build_agy_config_options(&self.effective, &catalog);
-        self.last_emitted = next.clone();
+        self.last_emitted.clone_from(&next);
         next
     }
 
@@ -1000,7 +1000,7 @@ impl AgySettingsTracker {
         if next == self.last_emitted {
             return None;
         }
-        self.last_emitted = next.clone();
+        self.last_emitted.clone_from(&next);
         Some(next)
     }
 }

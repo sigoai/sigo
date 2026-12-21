@@ -851,7 +851,7 @@ async fn run_remote_root_coordinator(
                     next_tick = None;
                 }
             }
-            _ = async {
+            () = async {
                 if let Some(deadline) = next_tick {
                     tokio::time::sleep_until(deadline).await;
                 } else {

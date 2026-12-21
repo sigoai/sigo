@@ -181,8 +181,8 @@ impl ExplainerOutbox {
                 }
             }
             tokio::select! {
-                _ = self.0.wake.notified() => {},
-                _ = tokio::time::sleep(DRAIN_INTERVAL) => {},
+                () = self.0.wake.notified() => {},
+                () = tokio::time::sleep(DRAIN_INTERVAL) => {},
                 _ = shutdown.changed() => break,
             }
         }

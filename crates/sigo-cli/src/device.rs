@@ -169,9 +169,9 @@ pub(crate) fn offline_owner_devices(state_dir: &Path) -> ListOwnerDevicesRespons
             kind: d.kind.unwrap_or_default(),
             added_via: d.added_via,
             has_added_at: d.added_at.is_some(),
-            added_at_ms: d.added_at.map(|t| t.0).unwrap_or(0),
+            added_at_ms: d.added_at.map_or(0, |t| t.0),
             has_last_active_at: d.last_active_at.is_some(),
-            last_active_at_ms: d.last_active_at.map(|t| t.0).unwrap_or(0),
+            last_active_at_ms: d.last_active_at.map_or(0, |t| t.0),
             online: false,
             confirmed: d.confirmed,
         })
@@ -256,7 +256,7 @@ async fn device_list_async(
             let remote =
                 list_remote_devices(&state_dir, &catalog, selected, Duration::from_secs(16))
                     .await
-                    .map_err(|err| err.into_cli_error())?;
+                    .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?;
             ListOwnerDevicesResponse {
                 policy: remote.policy,
                 approvals: remote.approvals,

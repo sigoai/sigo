@@ -94,8 +94,7 @@ pub(crate) fn is_input_prompt_line(line: &str, prefixes: &[char]) -> bool {
     let inner = trimmed
         .strip_prefix('│')
         .or_else(|| trimmed.strip_prefix('┃'))
-        .map(str::trim_start)
-        .unwrap_or(trimmed);
+        .map_or(trimmed, str::trim_start);
 
     let after = match prefixes.iter().find_map(|&p| inner.strip_prefix(p)) {
         Some(rest) => rest,

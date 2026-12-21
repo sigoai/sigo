@@ -382,10 +382,10 @@ fn resolve_pane_in_catalog<'a>(
             format!("{command} --help"),
         )),
         ReferenceResolution::Missing { candidates } => {
-            let next = candidates
-                .first()
-                .map(|c| format!("{command} {}", c.selector))
-                .unwrap_or_else(|| "sigo terminal list".to_owned());
+            let next = candidates.first().map_or_else(
+                || "sigo terminal list".to_owned(),
+                |c| format!("{command} {}", c.selector),
+            );
             Err(CliError::new(
                 ErrorCode::Usage,
                 "Specify a Terminal reference.",
@@ -394,10 +394,10 @@ fn resolve_pane_in_catalog<'a>(
         }
         ReferenceResolution::Ambiguous { candidates } => {
             let list: Vec<&str> = candidates.iter().map(|c| c.selector.as_str()).collect();
-            let next = candidates
-                .first()
-                .map(|c| format!("{command} {}", c.selector))
-                .unwrap_or_else(|| "sigo terminal list".to_owned());
+            let next = candidates.first().map_or_else(
+                || "sigo terminal list".to_owned(),
+                |c| format!("{command} {}", c.selector),
+            );
             Err(CliError::new(
                 ErrorCode::Usage,
                 format!(
@@ -551,7 +551,7 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
             };
             send_remote_terminal_input(&state_dir, acct, entry, &send_req, SEND_TIMEOUT)
                 .await
-                .map_err(|err| err.into_cli_error())?
+                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
         };
         if !resp.accepted {
             return Err(terminal_write_error(&resp.error_code));
@@ -654,7 +654,7 @@ pub fn run_exec(args: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
             };
             exec_remote_terminal_program(&state_dir, acct, entry, &exec_req, EXEC_TIMEOUT)
                 .await
-                .map_err(|err| err.into_cli_error())?
+                .map_err(super::remote_computer::RemoteConnectError::into_cli_error)?
         };
         if !resp.error_code.is_empty() {
             return Err(terminal_write_error(&resp.error_code));

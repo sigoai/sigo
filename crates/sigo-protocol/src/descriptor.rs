@@ -734,16 +734,12 @@ impl DescriptorRegistry {
             FieldType::Double => {
                 let raw = read_fixed_8(buf)?;
                 let f = f64::from_le_bytes(raw);
-                Ok(Number::from_f64(f)
-                    .map(Value::Number)
-                    .unwrap_or_else(|| Value::String(f.to_string())))
+                Ok(Number::from_f64(f).map_or_else(|| Value::String(f.to_string()), Value::Number))
             }
             FieldType::Float => {
                 let raw = read_fixed_4(buf)?;
                 let f = f64::from(f32::from_le_bytes(raw));
-                Ok(Number::from_f64(f)
-                    .map(Value::Number)
-                    .unwrap_or_else(|| Value::String(f.to_string())))
+                Ok(Number::from_f64(f).map_or_else(|| Value::String(f.to_string()), Value::Number))
             }
             FieldType::Int64 => {
                 let v = decode_varint(buf)
@@ -906,8 +902,7 @@ fn build_field_entry(
         .json_name
         .as_deref()
         .filter(|s| !s.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| snake_to_camel(&proto_name));
+        .map_or_else(|| snake_to_camel(&proto_name), ToOwned::to_owned);
     let field_type = FieldType::try_from(field.r#type?).ok()?;
     let type_name = strip_leading_dot(field.type_name.as_deref().unwrap_or(""));
     let repeated = field.label == Some(Label::Repeated as i32);

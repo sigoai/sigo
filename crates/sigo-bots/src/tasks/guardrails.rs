@@ -350,9 +350,7 @@ pub(crate) fn evaluate_run_interruption(
     }
 
     // 2. Apply AutonomyLevel for non-guardrail prompts.
-    let options = asked
-        .map(|a| a.options.clone())
-        .unwrap_or_else(|| extract_quick_options(prompt));
+    let options = asked.map_or_else(|| extract_quick_options(prompt), |a| a.options.clone());
     let several = asked.is_some_and(|a| a.questions.is_some());
     if autonomy_level == "ask_everything" || several {
         return RunInterruptionDecision::Question {
@@ -377,9 +375,8 @@ pub(crate) fn evaluate_run_interruption(
             options,
         };
     }
-    let delegated_answer = first_non_typed
-        .map(|opt| opt.label.clone())
-        .unwrap_or_else(|| "yes".to_owned());
+    let delegated_answer =
+        first_non_typed.map_or_else(|| "yes".to_owned(), |opt| opt.label.clone());
 
     if autonomy_level == "all_except_guardrails" {
         return RunInterruptionDecision::Delegate {
@@ -568,7 +565,7 @@ fn contains_word_phrase(haystack: &str, tokens: &[&str]) -> bool {
         for &tok in rest {
             let ws_len = haystack[cursor..]
                 .bytes()
-                .take_while(|b| b.is_ascii_whitespace())
+                .take_while(u8::is_ascii_whitespace)
                 .count();
             if ws_len == 0 {
                 matched = false;
@@ -608,7 +605,7 @@ fn line_has_sequence(text: &str, prefix_tokens: &[&str], suffix_words: &[&str]) 
             for &tok in rest {
                 let ws_len = lower[cursor..]
                     .bytes()
-                    .take_while(|b| b.is_ascii_whitespace())
+                    .take_while(u8::is_ascii_whitespace)
                     .count();
                 if ws_len == 0 || !lower[cursor + ws_len..].starts_with(tok) {
                     ok = false;

@@ -200,7 +200,7 @@ impl AccountClient {
         let guard = self
             .target
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         (
             guard.origin.clone(),
             guard.official,
@@ -212,7 +212,7 @@ impl AccountClient {
     pub fn service_origin(&self) -> ServiceOrigin {
         self.target
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .origin
             .clone()
     }
@@ -255,7 +255,7 @@ impl AccountClient {
             let mut target = self
                 .target
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             target.origin = new_origin.clone();
             target.official = official;
             target.port = new_service;
@@ -306,7 +306,7 @@ impl AccountClient {
     /// Sets or clears the CLI-linked notice (`DP-046`) surfaced when Desktop itself is signed out.
     pub async fn set_linked_notice(&self, notice: Option<LinkedAccountNotice>) -> AccountViewModel {
         let mut guard = self.state.lock().await;
-        guard.linked_notice = notice.clone();
+        guard.linked_notice.clone_from(&notice);
         match &mut guard.lifecycle {
             AccountLifecycle::SignedOut { linked_notice }
             | AccountLifecycle::SigningIn { linked_notice, .. }

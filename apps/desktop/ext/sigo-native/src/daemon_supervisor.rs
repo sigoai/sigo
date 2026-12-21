@@ -192,7 +192,7 @@ impl LocalDaemonHostPort {
         let mut child_guard = self
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if child_guard
             .as_ref()
             .is_some_and(|child| u64::from(child.id()) == new_pid)
@@ -205,14 +205,14 @@ impl LocalDaemonHostPort {
         *self
             .tracked_pid
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(new_pid);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(new_pid);
     }
 
     fn tracked_managed_pid(&self) -> Option<u64> {
         *self
             .tracked_pid
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
 
@@ -245,11 +245,11 @@ impl DaemonHostPort for LocalDaemonHostPort {
         *self
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(child);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(child);
         *self
             .tracked_pid
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(pid);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(pid);
         Ok(pid)
     }
 
@@ -257,7 +257,7 @@ impl DaemonHostPort for LocalDaemonHostPort {
         let mut child_guard = self
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(mut child) = child_guard.take() {
             let child_pid = child.id();
             let _ = signal_process(child_pid, Signal::Terminate);
@@ -276,7 +276,7 @@ impl DaemonHostPort for LocalDaemonHostPort {
         let tracked = self
             .tracked_pid
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(target_pid) = pid.or(tracked)
             && let Ok(pid_u32) = u32::try_from(target_pid)
@@ -303,7 +303,7 @@ impl DaemonHostPort for LocalDaemonHostPort {
         let mut child_guard = self
             .child
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(child) = child_guard.as_mut()
             && u64::from(child.id()) == pid
         {
@@ -458,7 +458,7 @@ impl ComputerController {
     pub fn degraded_modules(&self) -> Vec<DegradedCapabilityInfo> {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .degraded
             .clone()
     }
@@ -469,7 +469,7 @@ impl ComputerController {
     pub fn interruption_notices(&self) -> Vec<String> {
         self.inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .interruption_notices
             .clone()
     }
@@ -478,7 +478,7 @@ impl ComputerController {
     pub fn clear_interruption_notices(&self) {
         self.inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .interruption_notices
             .clear();
     }
@@ -554,7 +554,7 @@ impl ComputerController {
                 .set_degraded_modules(status.degraded.clone());
             self.inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .degraded = status.degraded;
         }
         if let Ok(core_state) = env.get_core_state().await {
@@ -825,7 +825,10 @@ impl ComputerController {
     }
 
     fn begin_action(&self) -> bool {
-        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.snapshot.action_in_flight {
             return false;
         }
@@ -837,7 +840,10 @@ impl ComputerController {
     }
 
     fn finish_action(&self, error: Option<&ShellError>) {
-        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.snapshot.action_error = error.map(ToString::to_string).unwrap_or_default();
         guard.snapshot.action_in_flight = false;
     }
@@ -974,9 +980,11 @@ impl ComputerController {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.snapshot.core_phase = core_snap.phase.to_owned();
-            guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+            core_snap
+                .directory_freshness
+                .clone_into(&mut guard.snapshot.directory_freshness);
         }
         Ok(self.refresh_projection())
     }
@@ -991,8 +999,11 @@ impl ComputerController {
         let mut guard = self
             .inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        guard.snapshot.core_source_kind = state.current.source.kind.clone();
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .snapshot
+            .core_source_kind
+            .clone_from(&state.current.source.kind);
         guard.snapshot.core_socket = state
             .current
             .source
@@ -1027,7 +1038,7 @@ impl ComputerController {
         let mut guard = self
             .inner
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
 
         if transport_banner && !guard.snapshot.transport_banner_visible {
             guard
@@ -1036,7 +1047,7 @@ impl ComputerController {
         }
 
         let snap = &mut guard.snapshot;
-        snap.service_phase = coord.phase.label().to_owned();
+        coord.phase.label().clone_into(&mut snap.service_phase);
         let mismatch = self.workbench.local_protocol_mismatch();
         snap.incompatible_daemon_version = mismatch
             .as_ref()
@@ -1064,7 +1075,10 @@ impl ComputerController {
         } else if service_connected {
             snap.startup_recovery = false;
         }
-        snap.daemon_holder = coord.holder.host_label().to_owned();
+        coord
+            .holder
+            .host_label()
+            .clone_into(&mut snap.daemon_holder);
         snap.daemon_pid = env_snap
             .as_ref()
             .map(|e| e.daemon_pid)
@@ -1108,9 +1122,9 @@ impl ComputerController {
                 last_failure_at_ms,
                 ..
             }) => {
-                snap.startup_failure_version = version.clone();
+                snap.startup_failure_version.clone_from(version);
                 snap.startup_failure_code = code.clone().unwrap_or_default();
-                snap.startup_failure_message = message.clone();
+                snap.startup_failure_message.clone_from(message);
                 snap.startup_failure_count = *consecutive_failures;
                 snap.startup_failure_at_ms = *last_failure_at_ms;
             }
@@ -1355,10 +1369,11 @@ impl ComputerController {
                                 let mut guard = controller
                                     .inner
                                     .write()
-                                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                guard.snapshot.core_phase = core_snap.phase.to_owned();
-                                guard.snapshot.directory_freshness =
-                                    core_snap.directory_freshness.to_owned();
+                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+                                core_snap
+                                    .directory_freshness
+                                    .clone_into(&mut guard.snapshot.directory_freshness);
                                 guard.snapshot.directory_event_count =
                                     guard.snapshot.directory_event_count.saturating_add(1);
                                 guard.connection_history.push(format!(

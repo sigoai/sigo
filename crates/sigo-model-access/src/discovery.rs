@@ -160,9 +160,7 @@ pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
                 binary: binary.to_owned(),
                 display_name: setup.display_name.to_owned(),
                 detected: line.is_some(),
-                status: line
-                    .map(|entry| entry.status.clone())
-                    .unwrap_or_else(|| "not_found".to_owned()),
+                status: line.map_or_else(|| "not_found".to_owned(), |entry| entry.status.clone()),
                 executable_path: line
                     .map(|entry| entry.executable_path.clone())
                     .unwrap_or_default(),

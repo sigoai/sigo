@@ -187,14 +187,14 @@ impl Fixture {
             dir.clone(),
             TaskTracker::new(),
         )
-        .with_clock(clock.clone());
+        .with_clock(Arc::<FakeClock>::clone(&clock));
         let stats = Arc::new(ActivityStats::new());
         let bots = Arc::new(FakeBots::new());
         let state = Arc::new(
             ModelAccessServiceState::open(
                 config,
                 sqlite.clone(),
-                bots.clone(),
+                Arc::<FakeBots>::clone(&bots),
                 Arc::new(FakeActivity {
                     stats: Arc::clone(&stats),
                 }),

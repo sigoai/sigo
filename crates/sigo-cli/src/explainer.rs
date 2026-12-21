@@ -91,26 +91,29 @@ fn usage(message: &str) -> CliError {
 }
 
 fn publication_title(path: &Path, title: Option<&str>) -> Result<String, CliError> {
-    let title = title.map(str::trim).map(str::to_owned).unwrap_or_else(|| {
-        let stem = path
-            .file_stem()
-            .and_then(|name| name.to_str())
-            .unwrap_or("Explainer");
-        let mut chars = stem.trim().chars();
-        let mut units = 0;
-        let shortened: String = chars
-            .by_ref()
-            .take_while(|character| {
-                units += character.len_utf16();
-                units <= 240
-            })
-            .collect();
-        if shortened.is_empty() {
-            "Explainer".into()
-        } else {
-            shortened
-        }
-    });
+    let title = title.map(str::trim).map_or_else(
+        || {
+            let stem = path
+                .file_stem()
+                .and_then(|name| name.to_str())
+                .unwrap_or("Explainer");
+            let mut chars = stem.trim().chars();
+            let mut units = 0;
+            let shortened: String = chars
+                .by_ref()
+                .take_while(|character| {
+                    units += character.len_utf16();
+                    units <= 240
+                })
+                .collect();
+            if shortened.is_empty() {
+                "Explainer".into()
+            } else {
+                shortened
+            }
+        },
+        str::to_owned,
+    );
     if title.trim().is_empty() || title.encode_utf16().count() > 240 {
         return Err(usage("The title must have between 1 and 240 characters."));
     }

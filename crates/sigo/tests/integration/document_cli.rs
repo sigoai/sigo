@@ -96,7 +96,7 @@ fn spawn_mock_service(
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let addr = listener.local_addr().unwrap();
             let origin = format!("http://{addr}");
-            state.lock().unwrap().origin = origin.clone();
+            state.lock().unwrap().origin.clone_from(&origin);
             addr_tx.send(origin).unwrap();
 
             loop {
@@ -259,8 +259,7 @@ fn handle_mock_request(
             let res = guard
                 .documents
                 .get(doc_id)
-                .map(MockDoc::to_full_json)
-                .unwrap_or(Value::Null);
+                .map_or(Value::Null, MockDoc::to_full_json);
             return (200, json!({ "json": { "result": res } }));
         }
     }
@@ -363,7 +362,7 @@ fn handle_mock_request(
                 .unwrap_or("")
                 .to_owned();
             if let Some(doc) = guard.documents.get_mut(doc_id) {
-                doc.markdown = markdown.clone();
+                doc.markdown.clone_from(&markdown);
                 return (200, json!({ "kind": "saved", "markdown": markdown }));
             }
             return (404, json!({ "error": "not_found" }));

@@ -209,8 +209,7 @@ pub fn tile_initial(name: &str) -> String {
     name.trim()
         .chars()
         .find(|ch| ch.is_alphanumeric())
-        .map(|ch| ch.to_uppercase().to_string())
-        .unwrap_or_else(|| String::from("S"))
+        .map_or_else(|| String::from("S"), |ch| ch.to_uppercase().to_string())
 }
 
 /// Splits `text` around the first case-insensitive occurrence of `needle`, returning `None` if
@@ -238,7 +237,7 @@ pub fn split_highlight(text: &str, needle: &str) -> Option<PaletteTextSpan> {
 
 fn plain_span(text: &str) -> PaletteTextSpan {
     PaletteTextSpan {
-        pre: text.to_string(),
+        pre: text.to_owned(),
         hit: String::new(),
         post: String::new(),
     }
@@ -314,9 +313,7 @@ fn score_candidate(
 
     let tier = best_tier?;
     let kind_bonus = u16::from(20u8.saturating_sub(cand.kind_rank));
-    let recent_bonus = recent_rank
-        .map(|idx| 30u16.saturating_sub(idx.min(30) as u16))
-        .unwrap_or(0);
+    let recent_bonus = recent_rank.map_or(0, |idx| 30u16.saturating_sub(idx.min(30) as u16));
     Some((tier + kind_bonus + recent_bonus, title_span, meta_span))
 }
 
@@ -458,7 +455,7 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
         search_fields.push(machine_name.clone());
     }
     if let Some(st) = state {
-        search_fields.push(st.to_string());
+        search_fields.push(st.to_owned());
     }
     let id = format!("terminal:{}", terminal.terminal_id);
     Candidate {
@@ -771,7 +768,7 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
         ),
     };
     let title = if item.title.trim().is_empty() {
-        kind_label.to_string()
+        kind_label.to_owned()
     } else {
         item.title.clone()
     };
@@ -784,8 +781,8 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
     Candidate {
         row: PaletteResultRow {
             id,
-            item_kind: item_kind.to_string(),
-            kind_label: kind_label.to_string(),
+            item_kind: item_kind.to_owned(),
+            kind_label: kind_label.to_owned(),
             lead,
             title: plain_span(&title),
             full_title: title,
@@ -832,10 +829,10 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             } else {
                 String::from("command")
             },
-            kind_label: kind_label.to_string(),
+            kind_label: kind_label.to_owned(),
             lead: PaletteRowLead {
                 kind: String::from("icon"),
-                value: icon_name.to_string(),
+                value: icon_name.to_owned(),
                 tone: 0,
             },
             title: plain_span(&cmd.title),
@@ -1175,8 +1172,7 @@ fn project_spaces_scope(
         let score = if trimmed.is_empty() {
             let recent_bonus = recent_map
                 .get(cand.row.id.as_str())
-                .map(|r| 100u16.saturating_sub((*r).min(100) as u16))
-                .unwrap_or(0);
+                .map_or(0, |r| 100u16.saturating_sub((*r).min(100) as u16));
             Some(recent_bonus)
         } else {
             score_candidate(
@@ -1235,8 +1231,7 @@ fn project_commands_scope(
         if trimmed.is_empty() {
             let recent_bonus = recent_map
                 .get(cand.row.id.as_str())
-                .map(|r| 100u16.saturating_sub((*r).min(100) as u16))
-                .unwrap_or(0);
+                .map_or(0, |r| 100u16.saturating_sub((*r).min(100) as u16));
             scored.push((recent_bonus, idx, cand.row));
         } else if let Some((s, t_span, m_span)) = score_candidate(
             &cand,
@@ -1319,8 +1314,8 @@ fn project_inside_space(
                         target_id: tab.tab_id.clone(),
                         target_route: String::new(),
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
-                        space_id: Some(space_id.to_string()),
-                        space_name: Some(space_name.to_string()),
+                        space_id: Some(space_id.to_owned()),
+                        space_name: Some(space_name.to_owned()),
                     });
                 }
             } else {
@@ -1361,8 +1356,8 @@ fn project_inside_space(
                         target_id: pane.terminal_id.clone(),
                         target_route: String::new(),
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
-                        space_id: Some(space_id.to_string()),
-                        space_name: Some(space_name.to_string()),
+                        space_id: Some(space_id.to_owned()),
+                        space_name: Some(space_name.to_owned()),
                     });
                 }
             }
@@ -1518,7 +1513,7 @@ fn project_root_scope(
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
                 id: format!("web-{}", section.to_lowercase()),
-                label: section.to_string(),
+                label: section.to_owned(),
                 rows: items.into_iter().map(|(_, _, r)| r).collect(),
             });
         }

@@ -339,7 +339,7 @@ impl WorkspaceReplicaManager {
                 let step = remaining.min(Duration::from_millis(50));
                 let mut outbox_finished = false;
                 tokio::select! {
-                    _ = tokio::time::sleep(step) => {}
+                    () = tokio::time::sleep(step) => {}
                     _ = shutdown.wait_for(|&v| v) => return Err(ReplicaError::sign_in_required()),
                     res = async {
                         if let Some(ref mut rx) = outbox_cancel {

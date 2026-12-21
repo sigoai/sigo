@@ -110,7 +110,7 @@ impl HandoffController {
                         if now_connected && !last_connected {
                             // Announce Desktop is actively present (`away = false`) when connecting
                             // to the local Host daemon, then re-report current focus if any.
-                            let _ = controller.report_initial_presence_and_focus().await;
+                            let () = controller.report_initial_presence_and_focus().await;
                         }
                         last_connected = now_connected;
                     }
@@ -150,7 +150,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             machine.transition(HandoffEvent::FocusChanged { target, at_ms: ts })
         };
         self.execute_actions(actions).await;
@@ -165,7 +165,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             machine.transition(HandoffEvent::ScreenLocked { at_ms: ts })
         };
         self.execute_actions(actions).await;
@@ -180,7 +180,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             machine.transition(HandoffEvent::ScreenUnlocked { at_ms: ts })
         };
         self.execute_actions(actions).await;
@@ -194,7 +194,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = machine.transition(HandoffEvent::RemoteOpened {
                 core_id: core_id.to_owned(),
                 terminal_id: terminal_id.to_owned(),
@@ -210,7 +210,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (machine.phase().is_away(), machine.phase().focus().cloned())
         };
         if let Some(env) = self.inner.workbench.local_environment() {
@@ -308,7 +308,7 @@ impl HandoffController {
                 .inner
                 .machine
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             project_vm(&machine, focus_sent, presence_sent, rev)
         };
         let _ = self.inner.snapshot_tx.send_replace(vm.clone());

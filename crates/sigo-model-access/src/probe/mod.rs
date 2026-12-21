@@ -486,7 +486,7 @@ fn build_auth_headers(
     if include_json_content_type {
         headers.insert(CONTENT_TYPE, HeaderValue::from_static("application/json"));
     }
-    let trimmed = api_key.map(str::trim).unwrap_or("");
+    let trimmed = api_key.map_or("", str::trim);
     if protocol == "anthropic-messages" {
         headers.insert(
             "anthropic-version",

@@ -216,8 +216,8 @@ impl CloudHostReporter {
             loop {
                 let should_tick = tokio::select! {
                     biased;
-                    _ = async { let _ = shutdown.wait_for(|&v| v).await; } => false,
-                    _ = async { let _ = stop_rx.wait_for(|&v| v).await; } => false,
+                    () = async { let _ = shutdown.wait_for(|&v| v).await; } => false,
+                    () = async { let _ = stop_rx.wait_for(|&v| v).await; } => false,
                     _ = interval.tick() => true,
                 };
                 if !should_tick || reporter.is_hibernated() {

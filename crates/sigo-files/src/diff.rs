@@ -706,8 +706,9 @@ pub(crate) async fn compute_local_file_diff(
 
     let fallback_status = status_entry
         .as_ref()
-        .map(|e| map_change_status_to_diff(e.status))
-        .unwrap_or(FilesDiffStatus::Unchanged);
+        .map_or(FilesDiffStatus::Unchanged, |e| {
+            map_change_status_to_diff(e.status)
+        });
 
     // Case 3: Existing working-tree file exceeds 512 KiB -> skip running `git diff`.
     if let Some((real_path, size)) = local_file

@@ -163,7 +163,7 @@ impl ChatController {
             .inner
             .terminal_prefs
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(saved) = prefs.get(terminal_id) {
             (saved.clone(), true)
         } else {
@@ -179,7 +179,7 @@ impl ChatController {
             .inner
             .pane_modes
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(pane_id)
             .cloned()
         {
@@ -229,7 +229,7 @@ impl ChatController {
                 .inner
                 .pane_modes
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             pane_modes.insert(pane_id.to_owned(), mode.clone());
         }
 
@@ -238,7 +238,7 @@ impl ChatController {
                 .inner
                 .terminal_prefs
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             prefs.insert(tid, mode.clone());
             save_view_prefs(&self.inner.prefs_path, &prefs);
         }
@@ -259,12 +259,12 @@ impl ChatController {
                 .inner
                 .pane_modes
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let prefs = self
                 .inner
                 .terminal_prefs
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             build_view_modes_snapshot(&pane_modes, &prefs, rev)
         };
         let _ = self.inner.view_modes_tx.send_replace(snapshot.clone());
@@ -312,14 +312,14 @@ impl ChatController {
             .inner
             .pane_to_session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(pane_id)
             .cloned()
             && let Some(rec) = self
                 .inner
                 .sessions
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&existing_id)
                 .cloned()
             && rec.terminal_id == target.terminal_id
@@ -360,13 +360,13 @@ impl ChatController {
         self.inner
             .sessions
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(session_id.clone(), record);
         if !pane_id.is_empty() {
             self.inner
                 .pane_to_session
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .insert(pane_id.to_owned(), session_id.clone());
         }
         Ok(session_id)
@@ -508,7 +508,7 @@ impl ChatController {
             .inner
             .sessions
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .contains_key(session_or_pane)
         {
             Some(session_or_pane.to_owned())
@@ -516,7 +516,7 @@ impl ChatController {
             self.inner
                 .pane_to_session
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(session_or_pane)
                 .cloned()
         };
@@ -527,14 +527,14 @@ impl ChatController {
             .inner
             .sessions
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&sid);
         if let Some(rec) = removed {
             let mut pane_map = self
                 .inner
                 .pane_to_session
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if pane_map
                 .get(&rec.pane_id)
                 .is_some_and(|v| v == &rec.session_id)
@@ -550,13 +550,13 @@ impl ChatController {
             .inner
             .pane_to_session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(pane_id)
             && let Some(rec) = self
                 .inner
                 .sessions
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .remove(&sid)
         {
             rec.session.close_nowait();
@@ -569,19 +569,19 @@ impl ChatController {
             .inner
             .sessions
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .values()
             .cloned()
             .collect();
         self.inner
             .sessions
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         self.inner
             .pane_to_session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clear();
         for rec in drained {
             rec.session.close_nowait();
@@ -594,7 +594,7 @@ impl ChatController {
                 .inner
                 .sessions
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(rec) = sessions.get(session_or_pane) {
                 return Ok(Arc::clone(rec));
             }
@@ -603,7 +603,7 @@ impl ChatController {
             .inner
             .pane_to_session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(session_or_pane)
             .cloned();
         if let Some(sid) = sid {
@@ -611,7 +611,7 @@ impl ChatController {
                 .inner
                 .sessions
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if let Some(rec) = sessions.get(&sid) {
                 return Ok(Arc::clone(rec));
             }

@@ -183,8 +183,8 @@ fn ensure_expiry_task(inner: &Arc<TrackerInner>, root_path: &Path) {
             let now = inner_cloned.clock.now().0.max(0) as u64;
             let wait_ms = earliest_ms.saturating_sub(now).max(1);
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
-                _ = notify.notified() => {}
+                () = tokio::time::sleep(Duration::from_millis(wait_ms)) => {}
+                () = notify.notified() => {}
             }
         }
     });

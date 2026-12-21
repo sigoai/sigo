@@ -122,7 +122,7 @@ pub(crate) fn claude_permission_settings(
         && let Some(raw) = own_args.get(pos + 1)
     {
         let parsed: Value = serde_json::from_str(raw).ok()?;
-        settings = parsed.as_object()?.clone();
+        settings.clone_from(parsed.as_object()?);
     }
     settings.insert("hooks".to_owned(), hooks);
     let json = serde_json::to_string(&Value::Object(settings)).ok()?;

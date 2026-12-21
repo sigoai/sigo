@@ -6,8 +6,7 @@ impl SkillsServiceState {
         let slug = args
             .get("slug")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
+            .map_or("", str::trim);
         if !is_valid_skill_slug(slug) {
             return ExecutedSkillTool {
                 result: SkillToolResult {
@@ -204,18 +203,15 @@ impl SkillsServiceState {
         let slug = args
             .get("slug")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
+            .map_or("", str::trim);
         let name = args
             .get("name")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
+            .map_or("", str::trim);
         let description = args
             .get("description")
             .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("");
+            .map_or("", str::trim);
         let body = args.get("body").and_then(Value::as_str).unwrap_or("");
         if !is_valid_skill_slug(slug)
             || name.is_empty()
@@ -338,8 +334,7 @@ impl SkillsServiceState {
                 } else {
                     existing
                         .as_ref()
-                        .map(|e| e.source_kind.clone())
-                        .unwrap_or_else(|| "user".to_owned())
+                        .map_or_else(|| "user".to_owned(), |e| e.source_kind.clone())
                 },
                 tainted: is_tainted,
                 taint_source: if is_tainted {

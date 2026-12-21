@@ -623,8 +623,7 @@ impl RoutinesServiceState {
             let desc = routine
                 .trigger
                 .as_ref()
-                .map(format_trigger_summary)
-                .unwrap_or_else(|| "routine".to_owned());
+                .map_or_else(|| "routine".to_owned(), format_trigger_summary);
             format!("Manual trigger ({desc})")
         });
         let op_id = format!("rtn_manual_{}_{}", routine.id, Uuid::new_v4());

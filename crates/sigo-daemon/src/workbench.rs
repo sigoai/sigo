@@ -95,7 +95,7 @@ pub(crate) async fn handle_get_catalog_for_caller(
             if let Some((machine_name, stripped_addr)) = term.address.split_once('/') {
                 if !machine_name.is_empty() && !stripped_addr.is_empty() {
                     let mut cloned = term.clone();
-                    cloned.address = stripped_addr.to_owned();
+                    stripped_addr.clone_into(&mut cloned.address);
                     machine_raw
                         .entry(machine_name.to_owned())
                         .or_default()

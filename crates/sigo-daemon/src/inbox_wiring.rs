@@ -391,14 +391,14 @@ pub(crate) fn build_inbox_stack(
 ) -> InboxStack {
     let config = Config::new(environment_id, state_dir, tasks).with_clock(Arc::new(SystemClock));
     let core = inbox_core_port(streams, config.tasks.clone());
-    let agents = AgentProjectionManager::new(config.clone(), core.clone());
+    let agents = AgentProjectionManager::new(config.clone(), Arc::clone(&core));
     let marks = InboxMarksStore::with_snooze_ms(config.clone(), supervision, snooze_ms);
-    let handoff = DesktopHandoffTracker::new(config.clone(), agents.clone(), core.clone());
+    let handoff = DesktopHandoffTracker::new(config.clone(), agents.clone(), Arc::clone(&core));
     let operation_approvals = OperationApprovals::new(
         config.clone(),
         Arc::new(DaemonCallerClassifier {
             state_dir: state_dir.to_path_buf(),
-            core: core.clone(),
+            core: Arc::clone(&core),
         }),
         Arc::new(DaemonApprovalOriginPort),
         Arc::new(DaemonApprovalScopePort {

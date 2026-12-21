@@ -2352,12 +2352,13 @@ impl SigoProjection {
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
     pub fn pane_chrome(pane_id: String, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
-        let initial = root()
-            .map(|r| r.projection.pane_chrome(&pane_id))
-            .unwrap_or_else(|_| PaneChromeSliceVm {
+        let initial = root().map_or_else(
+            |_| PaneChromeSliceVm {
                 pane_id: pane_id.clone(),
                 ..PaneChromeSliceVm::default()
-            });
+            },
+            |r| r.projection.pane_chrome(&pane_id),
+        );
         let sig = signal(initial);
         if let Ok(active) = root() {
             let mut rx = active.projection.subscribe_pane_chrome(&pane_id);

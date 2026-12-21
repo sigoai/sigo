@@ -459,7 +459,7 @@ impl ProofCoordinator {
                 return Ok(refused_preview("asleep", proof.preview.note));
             }
             let mut woken_preview = proof.preview.clone();
-            woken_preview.state = "ready".to_owned();
+            "ready".clone_into(&mut woken_preview.state);
             woken_preview.note =
                 Some("End-to-end encrypted, opens only on your trusted devices".to_owned());
 

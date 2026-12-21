@@ -207,19 +207,20 @@ impl RunSupervisor {
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(ToOwned::to_owned)
-            .unwrap_or_else(|| {
-                let extra = hook.as_ref().map(|h| h.args.as_slice()).unwrap_or(&[]);
-                default_command_for_driver(&input.agent_driver, &input.title, extra)
-            });
+            .map_or_else(
+                || {
+                    let extra = hook.as_ref().map(|h| h.args.as_slice()).unwrap_or(&[]);
+                    default_command_for_driver(&input.agent_driver, &input.title, extra)
+                },
+                ToOwned::to_owned,
+            );
 
         let requested_cwd = input
             .cwd
             .as_deref()
             .map(str::trim)
             .filter(|s| !s.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(default_home_dir);
+            .map_or_else(default_home_dir, PathBuf::from);
 
         let prepared = if input
             .cwd
@@ -719,8 +720,7 @@ fn default_home_dir() -> PathBuf {
     std::env::var("HOME")
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from("/"))
+        .map_or_else(|| PathBuf::from("/"), PathBuf::from)
 }
 
 fn default_command_for_driver(driver: &str, title: &str, args: &[String]) -> String {

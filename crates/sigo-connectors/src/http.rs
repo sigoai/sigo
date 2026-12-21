@@ -388,8 +388,7 @@ impl ConnectorHttpClient {
                 let user_part = json
                     .get("user")
                     .and_then(Value::as_str)
-                    .map(|u| format!("@{u}"))
-                    .unwrap_or_else(|| user_id.to_owned());
+                    .map_or_else(|| user_id.to_owned(), |u| format!("@{u}"));
                 Ok(ExternalAccountIdentity {
                     external_account_id: format!("slack:{team_id}:{user_id}"),
                     external_account_label: format!("{team} ({user_part})"),
@@ -744,7 +743,7 @@ impl ConnectorHttpClient {
                     .and_then(Value::as_str)
                     .filter(|s| !s.is_empty())
             {
-                server_name = name.to_owned();
+                name.clone_into(&mut server_name);
             }
         }
 

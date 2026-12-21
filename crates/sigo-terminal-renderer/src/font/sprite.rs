@@ -480,10 +480,10 @@ fn powerline(canvas: &mut Canvas, code: u32) {
         0xe0b4 => canvas.fill_shape(|x, y| ellipse(x, y, 0.0) <= 1.0),
         0xe0b6 => canvas.fill_shape(|x, y| ellipse(x, y, w) <= 1.0),
         0xe0b5 => {
-            canvas.fill_shape(|x, y| ((ellipse(x, y, 0.0) - 1.0) * w.min(middle)).abs() <= half)
+            canvas.fill_shape(|x, y| ((ellipse(x, y, 0.0) - 1.0) * w.min(middle)).abs() <= half);
         }
         0xe0b7 => {
-            canvas.fill_shape(|x, y| ((ellipse(x, y, w) - 1.0) * w.min(middle)).abs() <= half)
+            canvas.fill_shape(|x, y| ((ellipse(x, y, w) - 1.0) * w.min(middle)).abs() <= half);
         }
         0xe0b8 => canvas.fill_shape(|x, y| x / w <= y / h),
         0xe0ba => canvas.fill_shape(|x, y| (w - x) / w <= y / h),

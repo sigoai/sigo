@@ -7,7 +7,7 @@ pub(super) async fn resolve_or_create_branch_checkout(
     expected_path: &str,
     may_control: bool,
 ) -> Result<String, Trailer> {
-    let intent = compute_branch_intent(catalog, branch).await.map_err(|_| {
+    let intent = compute_branch_intent(catalog, branch).await.map_err(|()| {
         Trailer::error(
             StatusCode::Unavailable,
             codes::WORKTREE_OPEN_FAILED,
@@ -80,14 +80,14 @@ pub(super) async fn resolve_or_create_branch_checkout(
     .await;
 
     // Re-read after git returns (even if timed out or another client raced to add the same branch).
-    let after = read_git_catalog(&catalog.source).await.map_err(|_| {
+    let after = read_git_catalog(&catalog.source).await.map_err(|()| {
         Trailer::error(
             StatusCode::Unavailable,
             codes::WORKTREE_OPEN_FAILED,
             "Could not re-read worktree catalog.",
         )
     })?;
-    let next = compute_branch_intent(&after, branch).await.map_err(|_| {
+    let next = compute_branch_intent(&after, branch).await.map_err(|()| {
         Trailer::error(
             StatusCode::Unavailable,
             codes::WORKTREE_OPEN_FAILED,

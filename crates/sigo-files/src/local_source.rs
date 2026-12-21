@@ -155,8 +155,7 @@ pub(crate) async fn resolve_local_root(
                 .file_name()
                 .and_then(|n| n.to_str())
                 .filter(|s| !s.is_empty())
-                .map(str::to_owned)
-                .unwrap_or_else(|| root_real.to_string_lossy().into_owned());
+                .map_or_else(|| root_real.to_string_lossy().into_owned(), str::to_owned);
             return Ok(ResolvedLocalRoot {
                 root_path: root_real,
                 name,
@@ -170,8 +169,7 @@ pub(crate) async fn resolve_local_root(
         .file_name()
         .and_then(|n| n.to_str())
         .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| real_cwd.to_string_lossy().into_owned());
+        .map_or_else(|| real_cwd.to_string_lossy().into_owned(), str::to_owned);
     Ok(ResolvedLocalRoot {
         root_path: real_cwd,
         name,
@@ -247,8 +245,7 @@ fn compact_single_child_chain_sync(
             }
             let is_real_dir = entry
                 .file_type()
-                .map(|ft| ft.is_dir() && !ft.is_symlink())
-                .unwrap_or(false);
+                .is_ok_and(|ft| ft.is_dir() && !ft.is_symlink());
             sole_child = Some((name, is_real_dir));
         }
         let Some((child_name, true)) = sole_child else {
