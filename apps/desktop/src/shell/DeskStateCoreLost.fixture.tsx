@@ -12,6 +12,7 @@ import type {
 
 import { DesktopShell } from "../DesktopShell.tsx";
 import type { CoreLostPhase } from "./DeskStateCoreLostView.tsx";
+import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
 /**
  * Component-state matrix fixture for `DeskStateCoreLost` (`docs/design/DeskStateCoreLost.dc.html`).
@@ -203,6 +204,7 @@ const tabBar = signal<TabBarSliceVm>({
 });
 
 const layoutSnap = signal<LayoutShellSnapshot>({
+  ...fixturePaneEditDefaults,
   connected: true,
   coreId: "core-fixture",
   version: 1,

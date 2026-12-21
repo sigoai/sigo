@@ -6,6 +6,7 @@ import type {
   StagePaneRectVm,
 } from "sigo-native";
 
+import { fixturePaneEditDefaults } from "../../shell/fixture-snapshots.ts";
 import { SplitTree } from "./SplitTree.tsx";
 
 function makePane(id: string, visible: boolean, zoomed: boolean, solo: boolean): PaneChromeVm {
@@ -33,6 +34,7 @@ function makeLayout(
   zoomedPaneId = "",
 ): LayoutShellSnapshot {
   return {
+    ...fixturePaneEditDefaults,
     connected: true,
     coreId: "core-fixture",
     version: 1,

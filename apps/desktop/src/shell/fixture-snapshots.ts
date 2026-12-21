@@ -64,6 +64,14 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   };
 }
 
+export const fixturePaneEditDefaults = {
+  waitingPaneIds: [],
+  pendingInputRecoveryIds: [],
+  closingPaneId: "",
+  paneEditNotice: "",
+  paneEditNoticeId: 0,
+};
+
 export function makeFixtureLayoutSnapshot(
   theme: "dark" | "light",
   sidebarCollapsed: boolean,
@@ -71,6 +79,7 @@ export function makeFixtureLayoutSnapshot(
   hasSpace: boolean,
 ): LayoutShellSnapshot {
   return {
+    ...fixturePaneEditDefaults,
     connected: true,
     coreId: "core-fixture",
     version: 1,
