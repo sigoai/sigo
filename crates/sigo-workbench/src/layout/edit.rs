@@ -958,7 +958,7 @@ impl LayoutManager {
             Some(self.terminal_argv(&shell, &req.run, &agent_extra_args))
         };
 
-        let raw_address = match run_session_terminal(
+        let launch = match run_session_terminal(
             session,
             on,
             argv,
@@ -968,7 +968,7 @@ impl LayoutManager {
         )
         .await
         {
-            Ok(address) => address,
+            Ok(launch) => launch,
             Err(err) if create_write_uncertain(&err) => {
                 *progress = CreateProgress::LaunchUnknown;
                 return Err(create_outcome_unknown(
@@ -977,12 +977,15 @@ impl LayoutManager {
             }
             Err(err) => return Err(map_layout_core_error(err)),
         };
-        let address = strip_machine_address(on, &raw_address);
-        let routed_address = route_terminal_address(on, &address);
-
-        let actual_cwd = match session.terminal_get(&routed_address).await {
-            Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
-            _ => cwd,
+        let address = strip_machine_address(on, &launch.address);
+        let actual_cwd = if launch.cwd.trim().is_empty() {
+            let routed_address = route_terminal_address(on, &address);
+            match session.terminal_get(&routed_address).await {
+                Ok(term) if !term.cwd.trim().is_empty() => Some(term.cwd),
+                _ => cwd,
+            }
+        } else {
+            Some(launch.cwd)
         };
 
         let started = StartedTerminal {

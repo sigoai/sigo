@@ -231,7 +231,8 @@ test("real core black-box: missing requested folder falls back to home directory
   const root = realpathSync(mkdtempSync("/tmp/hb-split-cwd-"));
   const home = join(root, "core");
   const core = await startCore(home, "split-cwd-probe");
-  const env = isolatedEnv(root, home, core.socketPath);
+  const proxy = await startCoreFaultProxy(core.socketPath, join(root, "proxy.sock"));
+  const env = isolatedEnv(root, home, proxy.socketPath);
   const daemon = runHostDaemon(env, 15_000, false);
   try {
     expect(
@@ -251,7 +252,15 @@ test("real core black-box: missing requested folder falls back to home directory
       run: { kind: "shell" },
       worktree: null,
     });
-    const response = await owner("/api/layout/edit", createSpace);
+    // The launch receipt sets the new Space folder even while terminal lookups are delayed.
+    const lookups = proxy.holdMethod("terminal.get");
+    let response: Response;
+    try {
+      response = await owner("/api/layout/edit", createSpace, AbortSignal.timeout(5_000));
+      expect(lookups.heldCount()).toBe(0);
+    } finally {
+      lookups.release();
+    }
     expect(response.status).toBe(200);
     const receipt = layoutReceiptSchema.parse(await response.json());
     expect(receipt.obsolete).toBe(false);
@@ -260,6 +269,7 @@ test("real core black-box: missing requested folder falls back to home directory
     const newSpace = receipt.snapshot.value?.spaces.find(
       (sp) => sp.id === layoutIds(createSpace.intent).spaceId,
     );
+    expect(newSpace?.folder).toBe(home);
     const createdAddress = JSON.stringify(newSpace).match(/"terminal":"([^"]+)"/)?.[1];
     expect(createdAddress).toBeTruthy();
     expect(
@@ -270,6 +280,7 @@ test("real core black-box: missing requested folder falls back to home directory
   } finally {
     await cleanUp(
       () => daemon.stop(),
+      () => proxy.stop(),
       () => core.stop(),
       () => rmSync(root, { recursive: true, force: true }),
     );

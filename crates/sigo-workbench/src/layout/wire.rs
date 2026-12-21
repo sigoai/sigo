@@ -195,7 +195,7 @@ pub(super) async fn run_session_terminal(
     cwd: Option<String>,
     fallback_cwd: Option<String>,
     labels: BTreeMap<String, String>,
-) -> Result<String, CoreError> {
+) -> Result<herdr_client::types::RunResult, CoreError> {
     let params = TerminalRunParams {
         argv,
         cwd,
@@ -207,14 +207,13 @@ pub(super) async fn run_session_terminal(
         ..Default::default()
     };
     match session.terminal_run(params.clone()).await {
-        Ok(res) => Ok(res.address),
+        Ok(res) => Ok(res),
         Err(CoreError::Rpc(ref rpc_err))
             if rpc_err.kind.as_str() == "spawn_failed" && fallback_cwd.is_some() =>
         {
             let mut retry_params = params;
             retry_params.cwd = fallback_cwd;
-            let res = session.terminal_run(retry_params).await?;
-            Ok(res.address)
+            session.terminal_run(retry_params).await
         }
         Err(err) => Err(err),
     }
