@@ -16,6 +16,8 @@ The protected `desktop-vX.Y.Z` tag pins both source and release version. Its wor
 
 The signed build bundles the Host daemon and Web surfaces, signs inside out with Developer ID and Hardened Runtime, notarizes and staples the app and DMG, and verifies the complete-app update archive. It uploads the verified packages and a manifest that binds their digests and sizes to the commit and tag.
 
+The signed release candidate also requires passing Desktop idle and recovery evidence bound to its package digest before publication. [ADR-0093](./0093-event-driven-desktop-and-idle-release-gate.md) specifies the scenarios and measurement rules.
+
 The publication job serializes stable writes. It prepares immutable versioned R2 objects, publishes the checked DMG and checksums through a GitHub Release, and advances the stable feed. It rejects versioned content conflicts and refuses to move the stable feed backwards during a normal release. The public installer and signed update feed are verified before writing the versioned publication receipt.
 
 Retry an interrupted build or publication against the same tag and reuse the verified artifact once uploaded. A resident GitHub draft or publicly visible installer can be resumed through the same publication job. An archive or release asset with different content needs a new version. A separate maintenance operation can deliberately hold or roll back the feed.

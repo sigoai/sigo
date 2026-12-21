@@ -134,8 +134,8 @@ Layer 4:
   - The scheme handler sends a Content Security Policy whose `connect-src` is the Service origin only and whose scripts come from the bundle only. A `WKContentRuleList` blocks other loads as a second layer.
   - Images from any `https` host stay allowed (account avatars, Markdown images). This is the documented exception.
   - The Relay origin is not reachable from a Web surface; Environment traffic goes through the carrier.
-- **Process model:** one long-lived web view per window hosts one SPA instance.
-  - It is mounted hidden at launch, so opening a Web surface only flips visibility (p95 4 ms; about 117 MiB idle cost). A surface opened before the pre-warm finished shows its own skeleton.
+- **Process model:** one long-lived web view per window hosts one SPA instance, created on first Web surface demand, including a restored Web surface. [ADR-0093](./0093-event-driven-desktop-and-idle-release-gate.md) supersedes hidden-at-launch prewarming and specifies cold-open measurement.
+  - A surface opened before WebKit is ready shows its own skeleton.
   - It is hidden, not unmounted, while a workbench tab is active.
   - The SPA keeps every open Web tab mounted, up to a bound, so switching between two Web tabs keeps scroll position, selection, and unsaved input, the same as switching to a workbench tab and back.
   - The page keeps its editor selection across re-focus, because WebKit resets a `contenteditable` caret when the view becomes first responder.
