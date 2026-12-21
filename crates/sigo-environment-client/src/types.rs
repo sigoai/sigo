@@ -61,6 +61,10 @@ pub enum EnvironmentClientError {
     #[error("environment transport error: {0}")]
     Transport(String),
 
+    /// An RPC expired while the Environment connection may still be healthy.
+    #[error("environment request timed out")]
+    DeadlineExceeded,
+
     /// Structured domain error returned by the Host daemon.
     #[error("environment domain error ({code}): {message}")]
     Domain { code: String, message: String },
@@ -90,7 +94,9 @@ impl EnvironmentClientError {
             | Self::ComputerOffline(_)
             | Self::ApprovalPending { .. }
             | Self::Transport(_) => Some(DisconnectReason::TransportClosed),
-            Self::Domain { .. } | Self::NotConnected | Self::Closed => None,
+            Self::DeadlineExceeded | Self::Domain { .. } | Self::NotConnected | Self::Closed => {
+                None
+            }
         }
     }
 }

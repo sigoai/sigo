@@ -685,7 +685,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
     fn stream_environment(
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
-        timeout: Duration,
+        _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         Box::pin(async move {
@@ -693,8 +693,9 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
             let req = StreamEnvironmentRequest {
                 resume_cursor: to_proto_stream_cursor(resume_cursor),
             };
+            // Subscriptions outlive the unary RPC deadline and close with their connection.
             let stream = EnvironmentStreamServiceClient::new(rpc)
-                .stream_environment(&req, rpc_options(timeout))
+                .stream_environment(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
             Ok(Box::new(LocalEnvironmentStream::new(stream)) as Box<dyn EnvironmentStreamPort>)
@@ -719,7 +720,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
     fn stream_inbox(
         &self,
         resume_cursor: Option<InboxCursorInfo>,
-        timeout: Duration,
+        _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn InboxStreamPort>, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = StreamInboxRequest {
@@ -729,7 +730,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         Box::pin(async move {
             let rpc = rpc?;
             let stream = InboxServiceClient::new(rpc)
-                .stream_inbox(&req, rpc_options(timeout))
+                .stream_inbox(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
             Ok(Box::new(LocalInboxStream {
@@ -777,14 +778,14 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
     fn stream_inbox_display(
         &self,
         resume_cursor: Option<InboxCursorInfo>,
-        timeout: Duration,
+        _timeout: Duration,
     ) -> BoxFuture<'_, Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError>> {
         let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
         let req = build_stream_inbox_display_request(resume_cursor);
         Box::pin(async move {
             let rpc = rpc?;
             let stream = InboxServiceClient::new(rpc)
-                .stream_inbox_display(&req, rpc_options(timeout))
+                .stream_inbox_display(&req, RpcCallOptions::default())
                 .await
                 .map_err(map_rpc_error)?;
             Ok(Box::new(LocalInboxDisplayStream {

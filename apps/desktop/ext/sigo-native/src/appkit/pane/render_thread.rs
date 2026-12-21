@@ -855,8 +855,13 @@ fn render_loop(
         renderer.set_scroll(captured_sub_row_px);
 
         if (width, height) != configured {
-            surface.configure(
-                gpu.pool().shared().device(),
+            let validation = gpu
+                .pool()
+                .shared()
+                .device()
+                .push_error_scope(wgpu::ErrorFilter::Validation);
+            gpu.configure_surface(
+                &surface,
                 &wgpu::SurfaceConfiguration {
                     usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
                     format: SURFACE_FORMAT,
@@ -869,6 +874,13 @@ fn render_loop(
                     view_formats: vec![],
                 },
             );
+            if let Some(error) = rt_handle.block_on(validation.pop()) {
+                tracing::warn!(pane_id = pane.pane_id(), %error, "Metal surface configuration failed");
+                configured = (0, 0);
+                std::thread::sleep(period);
+                shared.signal();
+                continue;
+            }
             configured = (width, height);
         }
 

@@ -637,15 +637,30 @@ impl WorkbenchManager {
     /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
     pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
         let env = self.require_env()?;
+        self.reconnect_terminal_session_on(&env, true).await
+    }
+
+    pub(crate) async fn recover_terminal_session(
+        &self,
+        env: &EnvironmentClient,
+    ) -> Result<(), ShellError> {
+        self.reconnect_terminal_session_on(env, false).await
+    }
+
+    async fn reconnect_terminal_session_on(
+        &self,
+        env: &EnvironmentClient,
+        force: bool,
+    ) -> Result<(), ShellError> {
         let session = self
             .inner
             .session
             .read()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
-        if let Some(session) = session {
+        if let Some(session) = session.filter(|session| force || session.needs_reconnect()) {
             session
-                .reconnect_on(&env)
+                .reconnect_on(env)
                 .await
                 .map_err(|err| ShellError::Workbench(err.to_string()))?;
             let _ = self.sync_store_snapshot();

@@ -25,6 +25,13 @@ struct StreamLane {
     cancel: CancellationToken,
 }
 
+impl Drop for StreamLane {
+    fn drop(&mut self) {
+        self.cancel.cancel();
+        self.stream.close();
+    }
+}
+
 struct ActiveLanes {
     interactive: StreamLane,
     background: Option<StreamLane>,
@@ -127,6 +134,22 @@ impl TerminalSession {
         self.reattach_streams(interactive, background).await
     }
 
+    /// Reports whether a records lane ended while the session still owns its panes.
+    #[must_use]
+    pub fn needs_reconnect(&self) -> bool {
+        let lanes = self
+            .inner
+            .lanes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        !self.inner.shutdown.is_cancelled()
+            && (lanes.interactive.cancel.is_cancelled()
+                || lanes
+                    .background
+                    .as_ref()
+                    .is_some_and(|lane| lane.cancel.is_cancelled()))
+    }
+
     /// Replaces the underlying rev-7 stream lanes in place and re-mounts every surviving pane with
     /// its saved [`sigo_records::records::TerminalResumeCursor`] (S2 fake-port seam).
     pub async fn reattach_streams(
@@ -166,6 +189,15 @@ impl TerminalSession {
             .as_ref()
             .map_or_else(|| interactive_tx.clone(), |b| b.tx.clone());
 
+        // Keep mounts and unmounts ordered with the lane swap and remounts.
+        let by_name = self
+            .inner
+            .panes_by_name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if self.inner.shutdown.is_cancelled() {
+            return Err(TerminalClientError::StreamClosed);
+        }
         let old_lanes = {
             let mut lanes = self
                 .inner
@@ -180,40 +212,16 @@ impl TerminalSession {
                 },
             )
         };
-        old_lanes.interactive.cancel.cancel();
-        old_lanes.interactive.stream.close();
-        if let Some(bg) = old_lanes.background {
-            bg.cancel.cancel();
-            bg.stream.close();
-        }
-
-        let panes_and_priorities: Vec<(Arc<TerminalPane>, TerminalStreamPriority)> = {
-            let by_name = self
-                .inner
-                .panes_by_name
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            let priorities = self
-                .inner
-                .pane_priorities
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            by_name
-                .iter()
-                .map(|(id, pane)| {
-                    let prio = priorities
-                        .get(id)
-                        .copied()
-                        .unwrap_or(TerminalStreamPriority::Interactive);
-                    (Arc::clone(pane), prio)
-                })
-                .collect()
-        };
-
-        for (pane, priority) in panes_and_priorities {
-            let tx = match priority {
-                TerminalStreamPriority::Interactive => interactive_tx.clone(),
-                TerminalStreamPriority::Background => background_tx.clone(),
+        drop(old_lanes);
+        let priorities = self
+            .inner
+            .pane_priorities
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        for (id, pane) in by_name.iter() {
+            let tx = match priorities.get(id) {
+                Some(TerminalStreamPriority::Background) => background_tx.clone(),
+                _ => interactive_tx.clone(),
             };
             pane.reattach_and_remount(tx);
         }
@@ -236,15 +244,13 @@ impl TerminalSession {
         if self.inner.shutdown.is_cancelled() {
             return Err(TerminalClientError::StreamClosed);
         }
-        {
-            let guard = self
-                .inner
-                .panes_by_name
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if guard.contains_key(&config.pane_id) {
-                return Err(TerminalClientError::DuplicatePane(config.pane_id));
-            }
+        let mut by_name = self
+            .inner
+            .panes_by_name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if by_name.contains_key(&config.pane_id) {
+            return Err(TerminalClientError::DuplicatePane(config.pane_id));
         }
         let mount_id = self.inner.next_mount_id.fetch_add(1, Ordering::Relaxed);
         let tx = {
@@ -279,11 +285,7 @@ impl TerminalSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .insert(config.pane_id.clone(), priority);
-        self.inner
-            .panes_by_name
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .insert(config.pane_id, Arc::clone(&pane));
+        by_name.insert(config.pane_id, Arc::clone(&pane));
         Ok(pane)
     }
 
@@ -442,6 +444,7 @@ async fn spawn_lane(
     tracker: &TaskTracker,
     cancel: CancellationToken,
 ) -> Result<StreamLane, TerminalClientError> {
+    let cancel_on_failure = cancel.clone().drop_guard();
     let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
     let hello_notify = Arc::new(Notify::new());
     let hello_seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -453,6 +456,7 @@ async fn spawn_lane(
     let reader_shutdown = cancel.clone();
 
     drop(tracker.spawn(async move {
+        let _cancel_on_exit = reader_shutdown.clone().drop_guard();
         let mut decoder = RecordDecoder::downstream();
         loop {
             let raw = tokio::select! {
@@ -573,6 +577,7 @@ async fn spawn_lane(
     let writer_stream = Arc::clone(&stream);
     let writer_shutdown = cancel.clone();
     drop(tracker.spawn(async move {
+        let _cancel_on_exit = writer_shutdown.clone().drop_guard();
         loop {
             let record = tokio::select! {
                 () = writer_shutdown.cancelled() => break,
@@ -595,6 +600,7 @@ async fn spawn_lane(
         }
     }));
 
+    let _ = cancel_on_failure.disarm();
     Ok(StreamLane { tx, stream, cancel })
 }
 
@@ -670,6 +676,85 @@ mod tests {
                 return first;
             }
         }
+    }
+
+    #[tokio::test]
+    async fn closed_records_lane_can_remount_the_existing_pane() {
+        let stream = || {
+            let (upstream_tx, upstream_rx) = mpsc::unbounded_channel();
+            let (downstream_tx, downstream_rx) = mpsc::unbounded_channel();
+            downstream_tx
+                .send(
+                    encode_downstream(&DownstreamRecord::Hello {
+                        version: TERMINAL_RECORDS_VERSION,
+                        max_record_bytes: 65_536,
+                    })
+                    .unwrap(),
+                )
+                .unwrap();
+            (
+                Box::new(FakeStream {
+                    upstream_tx,
+                    downstream_rx: AsyncMutex::new(downstream_rx),
+                }),
+                upstream_rx,
+                downstream_tx,
+            )
+        };
+        let (initial, mut initial_upstream, initial_downstream) = stream();
+        let session = TerminalSession::from_streams(initial, None).await.unwrap();
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new(
+                    "pane-0",
+                    TerminalAddress {
+                        environment_id: "env-1".to_owned(),
+                        core_id: "core-1".to_owned(),
+                        terminal_id: "t7".to_owned(),
+                    },
+                    90,
+                    28,
+                ),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        let mut decoder = RecordDecoder::upstream();
+        assert!(matches!(
+            read_upstream_record(&mut initial_upstream, &mut decoder).await,
+            UpstreamRecord::Mount { mount_id: 1, .. }
+        ));
+        assert!(!session.needs_reconnect());
+        drop(initial_downstream);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while !session.needs_reconnect() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+
+        let (replacement, mut replacement_upstream, replacement_downstream) = stream();
+        session.reattach_streams(replacement, None).await.unwrap();
+        assert!(matches!(
+            read_upstream_record(&mut replacement_upstream, &mut decoder).await,
+            UpstreamRecord::Mount { mount_id: 1, .. }
+        ));
+        assert!(!session.needs_reconnect());
+        assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
+        replacement_downstream
+            .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
+            .unwrap();
+        let mut view = pane.subscribe_view_model();
+        assert!(
+            tokio::time::timeout(
+                Duration::from_secs(2),
+                view.wait_for(|model| model.control_state != "Mounting"),
+            )
+            .await
+            .unwrap()
+            .is_ok()
+        );
+        session.shutdown().await;
     }
 
     #[tokio::test]

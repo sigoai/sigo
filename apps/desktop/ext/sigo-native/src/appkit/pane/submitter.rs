@@ -104,6 +104,7 @@ enum SubmitterMessage {
 pub(crate) struct GpuContext {
     instance: wgpu::Instance,
     pool: DeviceGlyphPool,
+    submission: Arc<Mutex<()>>,
     submit_tx: Sender<SubmitterMessage>,
     submit_thread: Mutex<Option<JoinHandle<()>>>,
 }
@@ -166,15 +167,18 @@ impl GpuContext {
         let submit_queue = shared.queue().clone();
         let pool = DeviceGlyphPool::new(shared);
 
+        let submission = Arc::new(Mutex::new(()));
+        let queue_submission = Arc::clone(&submission);
         let (submit_tx, submit_rx) = mpsc::channel::<SubmitterMessage>();
         let handle = std::thread::Builder::new()
             .name(String::from("sigo-gpu-submitter"))
-            .spawn(move || submit_loop(submit_queue, submit_rx))
+            .spawn(move || submit_loop(submit_queue, submit_rx, &queue_submission))
             .map_err(|err| PaneRenderError::ThreadSpawn(err.to_string()))?;
 
         Ok(Self {
             instance,
             pool,
+            submission,
             submit_tx,
             submit_thread: Mutex::new(Some(handle)),
         })
@@ -188,13 +192,26 @@ impl GpuContext {
         &self.pool
     }
 
+    pub(crate) fn configure_surface(
+        &self,
+        surface: &wgpu::Surface<'_>,
+        config: &wgpu::SurfaceConfiguration,
+    ) {
+        // wgpu waits for an idle queue during configuration and rejects concurrent submissions.
+        let _submission = self
+            .submission
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        surface.configure(self.pool.shared().device(), config);
+    }
+
     /// Enqueues a rendered pane frame on the single process-wide queue submitter.
     pub(crate) fn enqueue(&self, job: SubmitJob) -> bool {
         self.submit_tx.send(SubmitterMessage::Frame(job)).is_ok()
     }
 }
 
-fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>) {
+fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>, submission: &Mutex<()>) {
     // Submitter handles focused immediate frames as well as unfocused batches, so run at
     // USER_INTERACTIVE QoS to guarantee zero scheduling delay on the echo path.
     set_current_thread_qos(true);
@@ -219,7 +236,7 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>) {
                         }
                     }
                     Ok(SubmitterMessage::Shutdown) => {
-                        flush_batch(&queue, batch);
+                        flush_batch(&queue, batch, submission);
                         return;
                     }
                     Err(mpsc::TryRecvError::Empty) => {
@@ -236,7 +253,7 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>) {
                                 }
                             }
                             Ok(SubmitterMessage::Shutdown) => {
-                                flush_batch(&queue, batch);
+                                flush_batch(&queue, batch, submission);
                                 return;
                             }
                             Err(_) => break,
@@ -247,11 +264,11 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>) {
             }
         }
 
-        flush_batch(&queue, batch);
+        flush_batch(&queue, batch, submission);
     }
 }
 
-fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>) {
+fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>, submission: &Mutex<()>) {
     let mut cmds = Vec::with_capacity(batch.len());
     let mut pending = Vec::with_capacity(batch.len());
     for job in batch {
@@ -264,6 +281,9 @@ fn flush_batch(queue: &wgpu::Queue, batch: Vec<SubmitJob>) {
             job.viewport,
         ));
     }
+    let _submission = submission
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     queue.submit(cmds);
     for (frame, ack, started_at, metrics, viewport) in pending {
         queue.present(frame);

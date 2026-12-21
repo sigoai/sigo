@@ -1334,8 +1334,11 @@ impl EnvironmentClient {
             return Err(EnvironmentClientError::Closed);
         }
         let conn = self.ensure_connected_handle().await?;
-        match op(conn, self.inner.options.clone()).await {
+        match op(Arc::clone(&conn), self.inner.options.clone()).await {
             Ok(value) => Ok(value),
+            Err(EnvironmentClientError::DeadlineExceeded) => {
+                op(conn, self.inner.options.clone()).await
+            }
             Err(err) => {
                 let Some(reason) = err.as_disconnect_reason() else {
                     return Err(err);
@@ -1986,6 +1989,41 @@ mod tests {
 
         client.shutdown().await;
         assert!(!client.snapshot().connected);
+    }
+
+    #[tokio::test]
+    async fn a_read_deadline_retries_without_replacing_the_connection() {
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-deadline"),
+            },
+            Arc::new(FakeConnector::new()),
+            Arc::new(FakeClock::new(UnixMs(10_000))),
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap();
+        let attempts = AtomicU32::new(0);
+        let pid = client
+            .call_idempotent(|conn, options| {
+                let attempt = attempts.fetch_add(1, Ordering::Relaxed);
+                Box::pin(async move {
+                    if attempt == 0 {
+                        return Err(EnvironmentClientError::DeadlineExceeded);
+                    }
+                    conn.status(options.rpc_timeout).await
+                })
+            })
+            .await
+            .unwrap()
+            .daemon
+            .unwrap()
+            .pid;
+
+        assert_eq!(attempts.load(Ordering::Relaxed), 2);
+        assert_eq!(pid, 1000);
+        assert_eq!(client.snapshot().generation, 1);
+        client.shutdown().await;
     }
 
     #[tokio::test]

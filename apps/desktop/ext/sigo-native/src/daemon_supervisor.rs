@@ -1222,6 +1222,14 @@ impl ComputerController {
                 if let Some(env) = controller.workbench.active_environment() {
                     let env_snap = env.snapshot();
                     if env_snap.connected {
+                        tokio::select! {
+                            () = shutdown.cancelled() => break,
+                            result = controller.workbench.recover_terminal_session(&env) => {
+                                if let Err(error) = result {
+                                    tracing::debug!(%error, "terminal session recovery will retry");
+                                }
+                            }
+                        }
                         if stream_task.as_ref().is_none_or(|(active, task)| {
                             !active.same_client(&env) || task.is_finished()
                         }) {

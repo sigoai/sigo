@@ -83,6 +83,10 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
 
 pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
     match err {
+        RpcError::DeadlineExceeded => EnvironmentClientError::DeadlineExceeded,
+        RpcError::Status { status, .. } if status == StatusCode::DeadlineExceeded as i32 => {
+            EnvironmentClientError::DeadlineExceeded
+        }
         RpcError::Status {
             status,
             domain_code,
@@ -847,6 +851,23 @@ mod tests {
     };
 
     use super::*;
+
+    #[test]
+    fn rpc_deadlines_do_not_signal_a_lost_connection() {
+        for error in [
+            RpcError::DeadlineExceeded,
+            RpcError::Status {
+                status: StatusCode::DeadlineExceeded as i32,
+                domain_code: String::new(),
+                message: "Timed out".to_owned(),
+                details: Default::default(),
+            },
+        ] {
+            let error = map_rpc_error(error);
+            assert!(matches!(error, EnvironmentClientError::DeadlineExceeded));
+            assert!(error.as_disconnect_reason().is_none());
+        }
+    }
 
     #[test]
     fn distinguishes_an_unserved_local_socket_from_other_transport_errors() {

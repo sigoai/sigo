@@ -647,6 +647,11 @@ fn map_open_error(err: &EnvironmentClientError) -> (i32, String, String) {
             "computer_offline".to_owned(),
             msg.clone(),
         ),
+        EnvironmentClientError::DeadlineExceeded => (
+            StatusCode::DeadlineExceeded as i32,
+            String::new(),
+            err.to_string(),
+        ),
         EnvironmentClientError::Domain { code, message } => (
             StatusCode::FailedPrecondition as i32,
             code.clone(),
