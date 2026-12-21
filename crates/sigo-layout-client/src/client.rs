@@ -1836,7 +1836,16 @@ fn project_pending_pane_edits(
                     SplitDirection::Left => core_layout::SplitDirection::Left,
                     SplitDirection::Up => core_layout::SplitDirection::Up,
                 },
-                terminal: terminal.map(str::to_owned),
+                terminal: terminal
+                    .or_else(|| {
+                        document
+                            .model
+                            .tab(space_id, tab_id)?
+                            .root
+                            .find_pane(pane_id)?
+                            .terminal_id()
+                    })
+                    .map(str::to_owned),
             };
             if let Some((raw, _)) = core_layout::preview_terminal_split(raw, id, &placement)
                 && let Ok(preview) =

@@ -192,6 +192,10 @@ mod tests {
     use super::*;
 
     fn model(pane: &str, terminal: Option<&str>) -> LayoutModel {
+        let mut root = json!({"id": pane, "type": "block"});
+        if let Some(terminal) = terminal {
+            root["content"] = json!({"terminal": terminal});
+        }
         VersionedLayoutDocument::from_value(
             1,
             Some(json!({
@@ -199,7 +203,7 @@ mod tests {
                     "id": "sp",
                     "tabs": [{
                         "id": "tb",
-                        "root": {"id": pane, "type": "block", "content": {"terminal": terminal}}
+                        "root": root
                     }]
                 }]
             })),
