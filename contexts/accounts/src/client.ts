@@ -9,7 +9,6 @@ import {
   type AccountEnvironments,
   type DeviceKey,
 } from "@sigo/relay/contract";
-import type { z } from "zod";
 
 import {
   ACCOUNT_AUTH_PATH,
