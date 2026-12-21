@@ -1,10 +1,11 @@
-import { type Accessor, computed, effect, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, keymap, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShellSnapshot,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
+  SigoScratch,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -14,7 +15,9 @@ import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
+import { ScratchRecoveryNotice } from "../scratch/ScratchRecoveryNotice.tsx";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
+import { ScratchSpaceChooser } from "../scratch/ScratchSpaceChooser.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
@@ -51,6 +54,35 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     if (title) toast({ tone: "attention", title });
   });
 
+  // `Cmd+Enter` while Scratch owns focus converts the session into a normal pane (`Decision 0113`).
+  effect(() => {
+    const current = props.scratch?.();
+    if (!current?.open || current.phase !== "ready" || props.newTerminalOpen()) return;
+    if (
+      current.focusTarget !== "scratch-input" &&
+      current.focusTarget !== "scratch-header" &&
+      current.focusTarget !== "scratch-search"
+    ) {
+      return;
+    }
+    try {
+      const unbind = keymap.bind(
+        "cmd+enter",
+        () => {
+          const latest = props.scratch?.();
+          if (!latest?.open || latest.phase !== "ready" || latest.openAsPaneBusy) return;
+          void SigoScratch.openAsPane().catch(() => {
+            // Placement failures stay visible on the Scratch snapshot and recovery notice.
+          });
+        },
+        { when: "always", repeat: false, overFocused: true },
+      );
+      cleanup(() => unbind());
+    } catch {
+      // Non-fatal in headless test environments without keymap registration.
+    }
+  });
+
   return (
     <View
       testID="desk-workbench-overlays"
@@ -73,6 +105,17 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           sidebarCollapsed={props.sidebarCollapsed}
           coreLost={props.coreLost}
         />
+      ) : null}
+
+      {props.scratch ? (
+        <>
+          <ScratchSpaceChooser
+            scratch={props.scratch}
+            {...(props.layout ? { layout: props.layout } : {})}
+            {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+          />
+          <ScratchRecoveryNotice scratch={props.scratch} />
+        </>
       ) : null}
 
       {props.slots?.peek ? (

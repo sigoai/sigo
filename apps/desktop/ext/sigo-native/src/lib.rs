@@ -2183,8 +2183,9 @@ impl SigoWebSurface {
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ws = active.web_surface.clone();
+        let token = ws.begin_focus_generation();
         active.runtime.spawn_tracked(async move {
-            let _ = ws.focus_web(restore_caret).await;
+            let _ = ws.focus_web_guarded(token, restore_caret).await;
         });
         Ok(active.web_surface.snapshot())
     }
@@ -2197,8 +2198,9 @@ impl SigoWebSurface {
         let active = root()?;
         let ws = active.web_surface.clone();
         let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
+        let token = ws.begin_focus_generation();
         active.runtime.spawn_tracked(async move {
-            let _ = ws.focus_pane(pid).await;
+            let _ = ws.focus_pane_guarded(token, pid).await;
         });
         Ok(active.web_surface.snapshot())
     }
@@ -2293,10 +2295,17 @@ impl SigoScratch {
         active.scratch.open_for_space(&space_id)
     }
 
-    /// Cancels the Workspace Space chooser (`needsSpace`) without moving focus.
+    /// Cancels the Workspace Space chooser (`needsSpace`) and queues page focus restoration for
+    /// when the dialog's close transition finishes (`SIGO-1191`).
     pub fn cancel_space_picker() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         Ok(active.scratch.cancel_space_picker())
+    }
+
+    /// Restores page focus once the Space chooser has closed (`SIGO-1191` Dialog `onClose`).
+    pub fn complete_space_picker_cancel() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.restore_space_picker_focus())
     }
 
     /// Dismisses a placement error without closing the Scratch sheet.

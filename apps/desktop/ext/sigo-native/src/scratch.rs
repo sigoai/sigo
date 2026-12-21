@@ -745,8 +745,8 @@ impl ScratchCore {
             self.active_target = None;
             return generation;
         };
-        self.record_retained_target(&target);
         if let Some(session) = cache_hit {
+            self.record_retained_target(&target);
             self.phase = Phase::Ready { generation };
             self.active = Some(ActiveInfo::from_session(&session));
             self.active_target = Some(target.with_hint(&session.root_path, &session.name));
@@ -1184,26 +1184,9 @@ impl ScratchCore {
         if !is_live {
             return self.handle_removed_terminal(environment_id, core_id, &term.terminal_id);
         }
-        if let Some(session) = self
-            .sessions
-            .values()
-            .find(|s| {
-                s.environment_id == environment_id
-                    && s.core_id == core_id
-                    && s.terminal_id == term.terminal_id
-            })
-            .cloned()
-        {
-            let key = session.key();
-            self.remove_session(&key);
-            if self
-                .active
-                .as_ref()
-                .is_some_and(|a| a.core_id == core_id && a.terminal_id == term.terminal_id)
-            {
-                return self.clear_active_after_exit(&session);
-            }
-        }
+        // A live terminal without the Scratch label is an ordinary layout terminal (for example,
+        // Host cleared the label after `Open as pane`). `open_as_pane` owns removing the cached
+        // Scratch session once its placement settles; never treat a live terminal as a shell exit.
         None
     }
 
@@ -1345,6 +1328,9 @@ impl ScratchCore {
     }
 
     fn begin_open_as_pane(&mut self) -> Option<(u64, String, String, FilesRootTarget)> {
+        if self.open_as_pane_busy {
+            return None;
+        }
         let (terminal_id, pane_id) = self.active_terminal_and_pane()?;
         let active = self.active.as_ref()?;
         let target = self
@@ -1463,6 +1449,7 @@ impl ScratchCore {
 struct ScratchInner {
     core: ScratchCore,
     last_menu_state: (bool, bool),
+    pending_space_picker_focus: Option<(u64, FocusReturn)>,
 }
 
 /// Thread-safe controller managing the Scratch sheet, per-root session cache, input guards, and
@@ -1494,6 +1481,7 @@ impl ScratchController {
             inner: Arc::new(Mutex::new(ScratchInner {
                 core: ScratchCore::default(),
                 last_menu_state: (false, true),
+                pending_space_picker_focus: None,
             })),
             workbench,
             layout,
@@ -1552,6 +1540,19 @@ impl ScratchController {
     }
 
     fn resolve_target(&self, core_retained: Option<&FilesRootTarget>) -> Option<FilesRootTarget> {
+        let web = self.web_surface.snapshot();
+        if web.visible {
+            let connected = self.connected();
+            let environment_id = self.environment_id();
+            if let (Some(core), Some(retained)) = (connected, core_retained)
+                && retained.environment_id == environment_id
+                && retained.core_id == core.core_id
+            {
+                let mut target = retained.clone();
+                target.source = String::from("retained");
+                return Some(target);
+            }
+        }
         resolve_files_root_target(&self.workbench, &self.layout, core_retained)
     }
 
@@ -1642,6 +1643,7 @@ impl ScratchController {
             None => self.resolve_target(retained.as_ref()),
         };
         let Some(target) = target else {
+            self.web_surface.suspend_web_focus_for_native();
             let (_, snap) = self.update_core(|core| {
                 core.apply_connectivity(
                     true,
@@ -1694,7 +1696,6 @@ impl ScratchController {
                 "running",
                 true,
             );
-            core.refresh_root_available(Some(&target));
             core.start_open(
                 Some(target.clone()),
                 valid_cached,
@@ -1710,6 +1711,7 @@ impl ScratchController {
                     .unwrap_or_else(|poisoned| poisoned.into_inner());
                 guard.core.find_session_for_target(&target)
             };
+            let _ = self.web_surface.suspend_web_focus_for_native();
             if let Some(session) = session {
                 self.show_warm_session(snap.generation, &session);
                 self.capture_focus_from_web(snap.generation);
@@ -1718,6 +1720,7 @@ impl ScratchController {
         }
         if snap.phase == "opening" {
             let generation = snap.generation;
+            let _ = self.web_surface.suspend_web_focus_for_native();
             self.spawn_summon(generation, target, connected, environment_id, core_id);
             self.capture_focus_from_web(generation);
             return Ok(self.snapshot());
@@ -1971,6 +1974,15 @@ impl ScratchController {
     }
 
     fn restore_focus(&self, hide_generation: u64, restore: Option<FocusReturn>) {
+        self.restore_focus_with_policy(hide_generation, restore, true);
+    }
+
+    fn restore_focus_with_policy(
+        &self,
+        hide_generation: u64,
+        restore: Option<FocusReturn>,
+        allow_restore_caret: bool,
+    ) {
         let Some(restore) = restore else {
             return;
         };
@@ -1994,8 +2006,9 @@ impl ScratchController {
                         } else {
                             ws.active_route.clone()
                         };
-                        let same_page =
-                            active_id == tab_id && (route.is_empty() || active_route == route);
+                        let same_page = allow_restore_caret
+                            && active_id == tab_id
+                            && (route.is_empty() || active_route == route);
                         let _ = this
                             .web_surface
                             .focus_web_guarded(focus_token, same_page)
@@ -2006,14 +2019,23 @@ impl ScratchController {
                             .web_surface
                             .focus_pane_guarded(focus_token, Some(target))
                             .await;
+                        this.web_surface.emit_web_focus_state(true, focus_token);
                     }
                 }
                 FocusReturn::Pane { pane_id } => {
-                    let target = this.valid_or_focused_pane(Some(pane_id));
-                    let _ = this
-                        .web_surface
-                        .focus_pane_guarded(focus_token, Some(target))
-                        .await;
+                    let ws = this.web_surface.snapshot();
+                    if ws.visible || ws.peek_open {
+                        // The user moved to a Workspace page while Scratch was open: hide returns
+                        // focus to the current page, not the old Workbench pane.
+                        let _ = this.web_surface.focus_web_guarded(focus_token, false).await;
+                    } else {
+                        let target = this.valid_or_focused_pane(Some(pane_id));
+                        let _ = this
+                            .web_surface
+                            .focus_pane_guarded(focus_token, Some(target))
+                            .await;
+                        this.web_surface.emit_web_focus_state(true, focus_token);
+                    }
                 }
             }
         });
@@ -2112,10 +2134,34 @@ impl ScratchController {
         self.request_open(Some(target), false)
     }
 
-    /// Cancels the Workspace Space chooser (`needsSpace`) and leaves focus on the page.
+    /// Cancels the Workspace Space chooser (`needsSpace`) and schedules focus restoration to the
+    /// page once the native dialog actually finishes closing (`SIGO-1191`).
     pub fn cancel_space_picker(&self) -> ScratchSnapshot {
-        let (_, snap) = self.update_core(|core| core.cancel_needs_space());
+        let ((restore, _), snap) =
+            self.update_core(|core| (core.cancel_needs_space(), core.snapshot()));
+        if let Some(restore) = restore {
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.pending_space_picker_focus = Some((snap.generation, restore));
+        }
         snap
+    }
+
+    /// Restores page focus after the Space chooser closed, without altering draft/selection/scroll.
+    pub fn restore_space_picker_focus(&self) -> ScratchSnapshot {
+        let pending = {
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.pending_space_picker_focus.take()
+        };
+        if let Some((generation, restore)) = pending {
+            self.restore_focus(generation, Some(restore));
+        }
+        self.snapshot()
     }
 
     pub fn dismiss_error(&self) -> ScratchSnapshot {
@@ -2686,6 +2732,7 @@ impl ScratchController {
                 .web_surface
                 .focus_pane_guarded(focus_token, Some(pane_id.to_owned()))
                 .await;
+            self.web_surface.emit_web_focus_state(true, focus_token);
         }
     }
 
@@ -2729,7 +2776,7 @@ impl ScratchController {
                     for core_snap in &dir.cores {
                         seen_cores.push(core_snap.core_id.clone());
                         for term in &core_snap.terminals {
-                            if term.scratch.is_some() && term.state == "live" {
+                            if term.state == "live" {
                                 live_terminals
                                     .push((core_snap.core_id.clone(), term.terminal_id.clone()));
                             }
@@ -2875,6 +2922,22 @@ impl ScratchController {
     }
 
     fn on_scene_changed(&self, scene: &LayoutSceneView) {
+        // The retained Workbench Files root follows only the visible Workbench. While a Workspace
+        // Web surface is in front, layout updates do not overwrite it, so Workspace navigation
+        // keeps the root that was selected in the window's Workbench (`SIGO-1191`).
+        if self.web_surface.snapshot().visible {
+            return;
+        }
+        // Layout edits caused by `Open as pane` itself must not switch the Scratch root or
+        // invalidate its placement token while the split settles (`SIGO-1191`).
+        if self
+            .inner
+            .lock()
+            .map(|guard| guard.core.open_as_pane_busy)
+            .unwrap_or(false)
+        {
+            return;
+        }
         let env_id = self.environment_id();
         let Some(connected) = self.connected() else {
             return;
@@ -3163,6 +3226,25 @@ impl ScratchController {
         }
     }
 
+    /// Triggers `Open as pane` from the native `Cmd+Enter` shortcut while Scratch owns focus.
+    pub(crate) fn request_open_as_pane_from_shortcut(&self) {
+        let snap = self.snapshot();
+        if !snap.open
+            || snap.phase != "ready"
+            || snap.open_as_pane_busy
+            || !matches!(
+                snap.focus_target.as_str(),
+                "scratch-input" | "scratch-header" | "scratch-search"
+            )
+        {
+            return;
+        }
+        let this = self.clone();
+        self.spawner.spawn_tracked(async move {
+            let _ = this.open_as_pane().await;
+        });
+    }
+
     fn should_claim_native(&self, source_pane_id: Option<&str>) -> bool {
         let snap = self.snapshot();
         if !snap.open {
@@ -3291,6 +3373,51 @@ pub(crate) fn capture_paste(source_pane_id: Option<&str>) -> bool {
     }
     let _ = controller.paste_active();
     true
+}
+
+/// Returns whether a mounted Scratch overlay pane currently owns logical focus and should become
+/// the AppKit first responder even though the underlying layout pane stays selected.
+pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
+    if !is_scratch_pane_id(pane_id) {
+        return false;
+    }
+    global_capture()
+        .map(|c| {
+            let snap = c.snapshot();
+            snap.open
+                && snap.phase == "ready"
+                && matches!(
+                    snap.focus_target.as_str(),
+                    "scratch-input" | "scratch-header" | "scratch-search"
+                )
+        })
+        .unwrap_or(false)
+}
+
+/// Returns whether `Cmd+Enter` while Scratch owns focus should trigger `Open as pane`.
+pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&str>) -> bool {
+    if source_pane_id.is_some_and(|id| !is_scratch_pane_id(id)) {
+        return false;
+    }
+    global_capture()
+        .map(|c| {
+            let snap = c.snapshot();
+            snap.open
+                && snap.phase == "ready"
+                && !snap.open_as_pane_busy
+                && matches!(
+                    snap.focus_target.as_str(),
+                    "scratch-input" | "scratch-header" | "scratch-search"
+                )
+        })
+        .unwrap_or(false)
+}
+
+/// Starts `Open as pane` from the native shortcut path; errors remain on the sheet snapshot.
+pub(crate) fn capture_open_as_pane() {
+    if let Some(controller) = global_capture() {
+        controller.request_open_as_pane_from_shortcut();
+    }
 }
 
 #[cfg(test)]
@@ -3543,6 +3670,57 @@ mod tests {
     }
 
     #[test]
+    fn live_ordinary_terminal_label_clear_does_not_exit_active_scratch() {
+        use sigo_environment_client::{ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo};
+        let mut core = connected_core();
+        let target = target_terminal();
+        let generation = core.start_open(Some(target.clone()), None, None, false);
+        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let _ = core.complete_open(
+            generation,
+            &info("term-1", "/repo", "repo"),
+            "env-1",
+            "core-1",
+            &target,
+            pane,
+            false,
+        );
+        let scratch_live = ProjectedTerminalInfo {
+            terminal_id: "term-1".into(),
+            name: Some("repo".into()),
+            title: "repo".into(),
+            state: "live".into(),
+            cwd: Some("/repo".into()),
+            exit_code: None,
+            finished_at_ms: None,
+            program: Some(ProjectedTerminalProgramInfo {
+                key: "zsh".into(),
+                name: "zsh".into(),
+                agent: false,
+            }),
+            chat_hook: false,
+            scratch: Some(ProjectedTerminalScratchInfo {
+                root: "/repo".into(),
+                foreground_busy: Some(false),
+            }),
+            shell_completion: None,
+        };
+        let converted = ProjectedTerminalInfo {
+            scratch: None,
+            ..scratch_live
+        };
+        assert!(
+            core.apply_terminal_event("env-1", "core-1", &converted)
+                .is_none()
+        );
+        let snap = core.snapshot();
+        assert_eq!(snap.phase, "ready");
+        assert!(snap.open);
+        assert_eq!(snap.terminal_id, "term-1");
+        assert!(core.find_session_for_target(&target).is_some());
+    }
+
+    #[test]
     fn shell_exit_hides_sheet_and_removes_session() {
         let mut core = connected_core();
         let target = target_terminal();
@@ -3640,6 +3818,49 @@ mod tests {
         assert_eq!(snap.height_px, 500);
         core.set_zoomed(false);
         assert_eq!(core.snapshot().sheet_height_px, 500);
+    }
+
+    #[test]
+    fn cancel_needs_space_returns_original_web_focus_and_advances_generation() {
+        let mut core = connected_core();
+        core.refresh_root_available(None);
+        let generation = core.begin_needs_space(Some(FocusReturn::Web {
+            tab_id: "tab-1".into(),
+            route: "/?workspaces=ws-1&task=task-1".into(),
+        }));
+        let snap = core.snapshot();
+        assert!(snap.needs_space);
+        assert_eq!(snap.generation, generation);
+        let restore = core.cancel_needs_space().expect("page focus restore");
+        assert_eq!(
+            restore,
+            FocusReturn::Web {
+                tab_id: "tab-1".into(),
+                route: "/?workspaces=ws-1&task=task-1".into(),
+            }
+        );
+        assert_eq!(core.snapshot().phase, "hidden");
+        assert!(core.snapshot().generation > generation);
+    }
+
+    #[test]
+    fn open_as_pane_ignores_a_second_start_while_busy() {
+        let mut core = connected_core();
+        let target = target_terminal();
+        let generation = core.start_open(Some(target.clone()), None, None, false);
+        let pane = scratch_pane_id_for_root("env-1", "core-1", "/repo");
+        let _ = core.complete_open(
+            generation,
+            &info("term-1", "/repo", "repo"),
+            "env-1",
+            "core-1",
+            &target,
+            pane,
+            false,
+        );
+        assert!(core.begin_open_as_pane().is_some());
+        assert!(core.begin_open_as_pane().is_none());
+        assert!(core.snapshot().open_as_pane_busy);
     }
 
     #[test]

@@ -12,6 +12,7 @@ import {
   type DesktopBridgeDensity,
   type DesktopBridgeExplainerSummaryInput,
   type DesktopBridgeFocusEvent,
+  type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchItemKind,
@@ -31,6 +32,7 @@ export interface DesktopBridgeEventBus {
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onFocusState(listener: (event: DesktopBridgeFocusStateEvent) => void): () => void;
   onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
   onPaletteSearchRequest(
     listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
@@ -44,6 +46,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
   const preferencesListeners = new Set<(prefs: DesktopBridgePreferences) => void>();
   const shortcutsListeners = new Set<(event: DesktopBridgeShortcutsSyncEvent) => void>();
   const focusListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
+  const focusStateListeners = new Set<(event: DesktopBridgeFocusStateEvent) => void>();
   const carrierListeners = new Set<(event: DesktopBridgeCarrierEvent) => void>();
   const paletteSearchListeners = new Set<(event: DesktopBridgePaletteSearchRequestEvent) => void>();
 
@@ -81,8 +84,17 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         const event: DesktopBridgeFocusEvent = {
           tabId: focus.tabId,
           restoreCaret: focus.restoreCaret,
+          generation: Number(focus.generation),
+          route: focus.route,
         };
         for (const listener of focusListeners) listener(event);
+      } else if (envelope.payload.case === "webFocusState") {
+        const state = envelope.payload.value;
+        const event: DesktopBridgeFocusStateEvent = {
+          pageFocused: state.pageFocused,
+          generation: Number(state.generation),
+        };
+        for (const listener of focusStateListeners) listener(event);
       } else if (envelope.payload.case === "carrierStreamOpened") {
         const event: DesktopBridgeCarrierEvent = {
           kind: "opened",
@@ -152,6 +164,12 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
         focusListeners.delete(listener);
       };
     },
+    onFocusState(listener) {
+      focusStateListeners.add(listener);
+      return () => {
+        focusStateListeners.delete(listener);
+      };
+    },
     onCarrierEvent(listener) {
       carrierListeners.add(listener);
       return () => {
@@ -170,6 +188,7 @@ export function createDesktopBridgeEventBus(): DesktopBridgeEventBus {
       preferencesListeners.clear();
       shortcutsListeners.clear();
       focusListeners.clear();
+      focusStateListeners.clear();
       carrierListeners.clear();
       paletteSearchListeners.clear();
     },

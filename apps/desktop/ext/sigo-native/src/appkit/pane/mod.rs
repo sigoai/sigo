@@ -120,7 +120,7 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
             let target = if pane_id.is_empty() {
                 map.values().next()
             } else {
-                map.get(&pane_id).or_else(|| map.values().next())
+                map.get(&pane_id)
             };
             let Some(ime_view) = target else {
                 return false;

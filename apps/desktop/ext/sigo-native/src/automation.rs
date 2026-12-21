@@ -1561,6 +1561,36 @@ async fn dispatch_method(
                     );
                 }
             };
+            let is_cmd_enter = event.phase == "keyDown"
+                && event.meta
+                && !event.ctrl
+                && !event.alt
+                && !event.shift
+                && (event.key.eq_ignore_ascii_case("enter")
+                    || event.code == "Enter"
+                    || event.code == "NumpadEnter");
+            let scratch_snap = scratch.snapshot();
+            if is_cmd_enter
+                && scratch_snap.open
+                && scratch_snap.phase == "ready"
+                && matches!(
+                    scratch_snap.focus_target.as_str(),
+                    "scratch-input" | "scratch-header" | "scratch-search"
+                )
+            {
+                let _ = scratch.open_as_pane().await;
+                return RpcResponse::ok(
+                    id,
+                    json!({
+                        "handledBy": "native-shortcut",
+                        "action": "open-as-pane",
+                        "keystroke": "cmd+enter",
+                        "consumed": true,
+                        "sentToPty": false,
+                        "snapshot": shortcuts.snapshot(),
+                    }),
+                );
+            }
             match shortcuts.dispatch_key_event(event, layout, workbench).await {
                 Ok(outcome) => {
                     if outcome.consumed && outcome.action == "toggle-scratch" {

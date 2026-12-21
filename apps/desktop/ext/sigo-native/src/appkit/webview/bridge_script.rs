@@ -113,7 +113,9 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
   let savedRange = null;
   let savedActiveElement = null;
   let savedTextSelection = null;
+  let focusSuspended = false;
   const captureSelection = () => {{
+    if (focusSuspended) return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== document.documentElement) {{
       savedActiveElement = active;
@@ -136,8 +138,21 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
     if (!document.hasFocus()) return;
     captureSelection();
   }});
-  window.addEventListener("blur", captureSelection);
+  window.addEventListener("blur", () => {{
+    if (!focusSuspended) captureSelection();
+  }});
+  Object.defineProperty(window, "__sigoSetFocusSuspended", {{
+    value: (value) => {{
+      const next = Boolean(value);
+      if (next && !focusSuspended) captureSelection();
+      focusSuspended = next;
+    }},
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
   const restoreCaret = () => {{
+    if (focusSuspended) return false;
     if (savedActiveElement && savedActiveElement.isConnected && typeof savedActiveElement.focus === "function") {{
       try {{ savedActiveElement.focus({{ preventScroll: true }}); }} catch {{}}
     }}
@@ -168,7 +183,7 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
     writable: false,
   }});
   window.addEventListener("focus", () => {{
-    setTimeout(() => {{ restoreCaret(); }}, 0);
+    setTimeout(() => {{ if (!focusSuspended) restoreCaret(); }}, 0);
   }});
 }})();"#
     )

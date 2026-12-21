@@ -14,6 +14,7 @@ import {
   type DesktopBridgeDensity,
   type DesktopBridgeExplainerSummaryInput,
   type DesktopBridgeFocusEvent,
+  type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchRequestEvent,
@@ -46,6 +47,18 @@ declare global {
   interface Window {
     sigoDesktopBridge?: unknown;
   }
+}
+
+export interface DesktopTabFocusRestoreRequest {
+  readonly tabId: string;
+  readonly route: string;
+  readonly restoreCaret: boolean;
+  readonly generation: number;
+}
+
+export interface DesktopTabFocusController {
+  captureActiveTab(): void;
+  restoreTabFocus(request: DesktopTabFocusRestoreRequest): boolean;
 }
 
 export interface DesktopHost {
@@ -85,13 +98,18 @@ export interface DesktopHost {
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onFocusState(listener: (event: DesktopBridgeFocusStateEvent) => void): () => void;
   onPaletteSearchRequest(
     listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
   ): () => void;
   getTabPool(): WebTabPoolState;
   subscribeTabPool(listener: () => void): () => void;
-  registerTabCaretRestorer(restorer: (tabId?: string) => boolean): () => void;
-  restoreTabCaret(tabId?: string): boolean;
+  registerTabFocusController(controller: DesktopTabFocusController): () => void;
+  captureActiveTabFocus(): void;
+  restoreTabFocus(request: DesktopTabFocusRestoreRequest): boolean;
+  getFocusGeneration(): number;
+  isFocusGenerationCurrent(generation: number): boolean;
+  isPageFocusSuspended(): boolean;
   dispose(): void;
 }
 
@@ -137,7 +155,11 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
   const initialLocationRoute = pageRouteOr("/");
   let tabPool: WebTabPoolState = createInitialWebTabPool(initialLocationRoute);
   const tabPoolListeners = new Set<() => void>();
-  let tabCaretRestorer: ((tabId?: string) => boolean) | undefined;
+  const focusSurfaceListeners = new Set<(event: DesktopBridgeFocusEvent) => void>();
+  const focusStateListeners = new Set<(event: DesktopBridgeFocusStateEvent) => void>();
+  let tabFocusController: DesktopTabFocusController | undefined;
+  let latestFocusGeneration = 0;
+  let pageFocusSuspended = false;
 
   function emitTabPool() {
     for (const listener of tabPoolListeners) {
@@ -153,6 +175,23 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
   const offTabClose = client.onCloseTab((tabId) => {
     tabPool = closeWebTabPool(tabPool, tabId);
     emitTabPool();
+  });
+
+  const offFocusSurface = client.onFocusSurface((event) => {
+    if (event.generation < latestFocusGeneration) return;
+    latestFocusGeneration = Math.max(latestFocusGeneration, event.generation);
+    for (const listener of focusSurfaceListeners) {
+      listener(event);
+    }
+  });
+
+  const offFocusState = client.onFocusState((event) => {
+    if (event.generation < latestFocusGeneration) return;
+    latestFocusGeneration = Math.max(latestFocusGeneration, event.generation);
+    pageFocusSuspended = !event.pageFocused;
+    for (const listener of focusStateListeners) {
+      listener(event);
+    }
   });
 
   const unsubscribeReset = client.subscribe(() => {
@@ -279,7 +318,16 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
       return client.onSyncShortcuts(listener);
     },
     onFocusSurface(listener) {
-      return client.onFocusSurface(listener);
+      focusSurfaceListeners.add(listener);
+      return () => {
+        focusSurfaceListeners.delete(listener);
+      };
+    },
+    onFocusState(listener) {
+      focusStateListeners.add(listener);
+      return () => {
+        focusStateListeners.delete(listener);
+      };
     },
     onPaletteSearchRequest(listener) {
       return client.onPaletteSearchRequest(listener);
@@ -293,23 +341,40 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
         tabPoolListeners.delete(listener);
       };
     },
-    registerTabCaretRestorer(restorer) {
-      tabCaretRestorer = restorer;
+    registerTabFocusController(controller) {
+      tabFocusController = controller;
       return () => {
-        if (tabCaretRestorer === restorer) {
-          tabCaretRestorer = undefined;
+        if (tabFocusController === controller) {
+          tabFocusController = undefined;
         }
       };
     },
-    restoreTabCaret(tabId) {
-      return tabCaretRestorer ? tabCaretRestorer(tabId) : false;
+    captureActiveTabFocus() {
+      tabFocusController?.captureActiveTab();
+    },
+    restoreTabFocus(request) {
+      if (!tabFocusController || !host.isFocusGenerationCurrent(request.generation)) return false;
+      return tabFocusController.restoreTabFocus(request);
+    },
+    getFocusGeneration() {
+      return latestFocusGeneration;
+    },
+    isFocusGenerationCurrent(generation) {
+      return generation >= latestFocusGeneration;
+    },
+    isPageFocusSuspended() {
+      return pageFocusSuspended;
     },
     dispose() {
       unregisterActiveDesktopHost(host);
       offTabNav();
       offTabClose();
+      offFocusSurface();
+      offFocusState();
       tabPoolListeners.clear();
-      tabCaretRestorer = undefined;
+      focusSurfaceListeners.clear();
+      focusStateListeners.clear();
+      tabFocusController = undefined;
       unsubscribeReset();
       client.dispose();
     },

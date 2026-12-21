@@ -567,7 +567,11 @@ impl SigoPaneImeView {
         if let Some(window) = self.window() {
             self.ivars().focus_on_attach.set(false);
             let pane = self.ivars().pane.borrow().clone();
+            let scratch_target = pane
+                .as_ref()
+                .is_some_and(|pane| crate::scratch::scratch_pane_should_focus(pane.pane_id()));
             if let Some(pane) = pane
+                && !scratch_target
                 && let Ok((_, layout)) = crate::layout_handles()
                 && layout.selected_pane().is_some_and(|id| {
                     pane.pane_id() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
@@ -621,6 +625,20 @@ impl SigoPaneImeView {
                 KeyAction::Press
             },
         };
+        if ctx.key_code == 36
+            && ctx.mods == KeyMods::SUPER
+            && crate::scratch::capture_should_open_as_pane(
+                self.ivars()
+                    .pane
+                    .borrow()
+                    .as_ref()
+                    .map(|pane| pane.pane_id().to_owned())
+                    .as_deref(),
+            )
+        {
+            crate::scratch::capture_open_as_pane();
+            return;
+        }
         // Release the `RefMut` guard before calling into AppKit (`interpretKeyEvents:`) or
         // `end_key_down()`, because `interpretKeyEvents:` synchronously re-enters
         // `NSTextInputClient` callbacks (`selectedRange`, `insertText:`, etc.).

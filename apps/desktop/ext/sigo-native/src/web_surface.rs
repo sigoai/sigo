@@ -753,6 +753,23 @@ impl WebSurfaceController {
         guard.focus_generation
     }
 
+    /// Advances the focus generation and tells the page that native (Scratch or its Space chooser)
+    /// now owns focus, so the page captures its selection/scroll state and suspends focus-restore
+    /// timers (`SIGO-1191`).
+    pub fn suspend_web_focus_for_native(&self) -> u64 {
+        let token = self.begin_focus_generation();
+        self.emit_web_focus_state(false, token);
+        token
+    }
+
+    /// Pushes a page focus-ownership update with the native focus generation token.
+    pub fn emit_web_focus_state(&self, page_focused: bool, generation: u64) {
+        self.push_outgoing(BridgeOutgoing::WebFocusState {
+            page_focused,
+            generation,
+        });
+    }
+
     fn is_focus_generation_current(&self, token: u64) -> bool {
         token != 0
             && self
@@ -796,19 +813,22 @@ impl WebSurfaceController {
             return (false, self.snapshot());
         }
 
-        let active_tab_id = {
+        let (active_tab_id, active_route) = {
             let snap = self.snapshot();
             if snap.peek_open {
-                snap.peek_tab_id
+                (snap.peek_tab_id, snap.peek_route)
             } else {
-                snap.active_tab_id
+                (snap.active_tab_id, snap.active_route)
             }
         };
 
+        self.emit_web_focus_state(true, token);
         self.push_outgoing(BridgeOutgoing::FocusWebSurface {
             request_id: String::new(),
             tab_id: active_tab_id,
             restore_caret,
+            generation: token,
+            route: active_route,
         });
 
         let snap = self.update_snapshot(|s| {

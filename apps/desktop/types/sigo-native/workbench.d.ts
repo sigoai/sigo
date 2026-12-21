@@ -377,6 +377,7 @@ export interface SigoScratchModule {
   retry(): ScratchSnapshot;
   openForSpace(spaceId: string): ScratchSnapshot;
   cancelSpacePicker(): ScratchSnapshot;
+  completeSpacePickerCancel(): ScratchSnapshot;
   dismissError(): ScratchSnapshot;
   openAsPane(): Promise<OpenAsPaneOutcome>;
   setStageGeometry(width: number, height: number): ScratchSnapshot;

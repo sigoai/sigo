@@ -14,6 +14,7 @@ import { useDesktopHost } from "./use-desktop-host.ts";
 
 interface SigoWindowCaretHelper {
   __sigoRestoreCaret?: () => boolean;
+  __sigoSetFocusSuspended?: (value: boolean) => void;
 }
 
 /**
@@ -87,9 +88,27 @@ export function DesktopHostBridgeSync() {
       document.documentElement.dataset.desktopGlobalShortcuts = event.globalKeystrokes.join(",");
     });
 
+    const offFocusState = desktopHost.onFocusState((event) => {
+      const win = window as unknown as SigoWindowCaretHelper;
+      win.__sigoSetFocusSuspended?.(!event.pageFocused);
+    });
+
     const offFocus = desktopHost.onFocusSurface((event) => {
       if (!event.restoreCaret) return;
-      if (desktopHost.restoreTabCaret(event.tabId)) return;
+      if (
+        desktopHost.restoreTabFocus({
+          tabId: event.tabId,
+          route: event.route,
+          restoreCaret: event.restoreCaret,
+          generation: event.generation,
+        })
+      ) {
+        return;
+      }
+      const pool = desktopHost.getTabPool();
+      const active = pool.tabs.find((tab) => tab.tabId === pool.activeTabId);
+      if (!active || active.tabId !== event.tabId) return;
+      if (event.route.length > 0 && active.route !== event.route) return;
       const win = window as unknown as SigoWindowCaretHelper;
       if (win.__sigoRestoreCaret?.() === true) return;
       const tabSelector = event.tabId
@@ -120,6 +139,7 @@ export function DesktopHostBridgeSync() {
       offPrefs();
       offShortcuts();
       offFocus();
+      offFocusState();
       offPaletteSearch();
       stopAppearance();
     };

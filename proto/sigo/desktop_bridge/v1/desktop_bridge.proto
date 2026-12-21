@@ -51,6 +51,8 @@ message NativeToWeb {
     CarrierStreamReset carrier_stream_reset = 14;
     OwnerAccessActionResponse owner_access_action = 15;
     PaletteSearchRequest palette_search_request = 16;
+    // Scratch and related overlays notify the page when native owns page focus or returns it.
+    WebFocusState web_focus_state = 17;
   }
 }
 
@@ -257,9 +259,20 @@ message SyncShortcuts {
 }
 
 // Pushed by native when making the WKWebView first responder so the active tab restores editor caret.
+// `generation` lets the page ignore stale focus restores from superseded handoffs; `route` lets it
+// skip stale page restores when the active tab navigated meanwhile.
 message FocusWebSurface {
   string tab_id = 1;
   bool restore_caret = 2;
+  uint64 generation = 3 [jstype = JS_NUMBER];
+  string route = 4;
+}
+
+// Pushed by native when an overlay such as Scratch (or the Space chooser) takes page focus
+// ownership (`page_focused = false`) or releases it (`page_focused = true`).
+message WebFocusState {
+  bool page_focused = 1;
+  uint64 generation = 2 [jstype = JS_NUMBER];
 }
 
 // Environment carrier & native-confirmed OwnerAccess messages (ADR-0087 §5, SIGO-1060).

@@ -398,6 +398,7 @@ export function CollabBodyEditor({
       onSizeLimitWarningChange={setSizeLimitWarning}
       initialUploads={initialUploads}
       initialSlashOpen={initialSlashOpen}
+      focusRestoreKey={`${workspaceId}:${roomId}:description`}
     />
   );
 }

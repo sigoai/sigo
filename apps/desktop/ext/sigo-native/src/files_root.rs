@@ -123,16 +123,18 @@ pub fn resolve_target_from_scene(
             PaneContent::File { path } if !path.trim().is_empty() => {
                 (FilesRootTargetKind::File { path: path.clone() }, "file")
             }
-            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. } => {
-                if target_space_id.is_empty() {
-                    return fallback_retained(retained, environment_id, core_id);
-                }
+            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. }
+                if space_has_usable_root(space) && !target_space_id.is_empty() =>
+            {
                 (
                     FilesRootTargetKind::Space {
                         space_id: target_space_id.clone(),
                     },
                     "space",
                 )
+            }
+            PaneContent::Empty | PaneContent::Terminal { .. } | PaneContent::File { .. } => {
+                return fallback_retained(retained, environment_id, core_id);
             }
         };
         return Some(FilesRootTarget {
@@ -148,7 +150,12 @@ pub fn resolve_target_from_scene(
         });
     }
 
-    if !space_id.is_empty() {
+    if !space_id.is_empty()
+        && scene
+            .model
+            .space(&space_id)
+            .is_some_and(space_has_usable_root)
+    {
         return Some(FilesRootTarget {
             environment_id: environment_id.to_owned(),
             core_id: core_id.to_owned(),
@@ -165,6 +172,24 @@ pub fn resolve_target_from_scene(
     }
 
     fallback_retained(retained, environment_id, core_id)
+}
+
+/// A Space yields a Files root only when it has a repository folder or at least one live terminal
+/// pane whose working directory Host can resolve. An empty Space with neither opens the Space
+/// chooser instead of producing an unusable Scratch target (`SIGO-1191`).
+fn space_has_usable_root(space: &sigo_layout_machine::SpaceModel) -> bool {
+    space
+        .folder
+        .as_deref()
+        .is_some_and(|folder| !folder.trim().is_empty())
+        || space.tabs.iter().any(|tab| {
+            tab.panes().iter().any(|pane| {
+                matches!(
+                    &pane.content,
+                    PaneContent::Terminal { terminal_id } if !terminal_id.trim().is_empty()
+                )
+            })
+        })
 }
 
 fn fallback_retained(
@@ -430,5 +455,40 @@ mod tests {
         assert!(
             resolve_target_from_scene(&empty_scene, "env-1", "core-2", Some(&retained)).is_none()
         );
+    }
+
+    #[test]
+    fn unusable_empty_space_falls_back_to_retained_or_none() {
+        let mut scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
+        scene.model.spaces[0].folder = None;
+        assert!(resolve_target_from_scene(&scene, "env-1", "core-1", None).is_none());
+        let retained = FilesRootTarget {
+            environment_id: "env-1".into(),
+            core_id: "core-1".into(),
+            space_id: "sp-retained".into(),
+            tab_id: "tab-retained".into(),
+            origin_pane_id: "pane-retained".into(),
+            kind: FilesRootTargetKind::Terminal {
+                terminal_id: "term-retained".into(),
+            },
+            source: "terminal".into(),
+            root_path_hint: "/repo".into(),
+            name_hint: "repo".into(),
+        };
+        let fallback = resolve_target_from_scene(&scene, "env-1", "core-1", Some(&retained))
+            .expect("retained fallback");
+        assert_eq!(fallback.source, "retained");
+        // A Space with a terminal pane remains usable even without a folder on the Space itself.
+        scene.model.spaces[0].tabs[0].root = SplitNode::Pane(PaneNode {
+            id: "pane-a".into(),
+            title: None,
+            weight: 1.0,
+            content: PaneContent::Terminal {
+                terminal_id: "term-1".into(),
+            },
+        });
+        let usable = resolve_target_from_scene(&scene, "env-1", "core-1", None)
+            .expect("space with terminal");
+        assert_eq!(usable.source, "terminal");
     }
 }

@@ -591,6 +591,8 @@ const FIXTURES: VectorFixture = {
           value: {
             tabId: "web-tab-1",
             restoreCaret: true,
+            generation: 9n,
+            route: "/?workspaces=ws-1",
           },
         },
       },
@@ -599,6 +601,27 @@ const FIXTURES: VectorFixture = {
         payloadCase: "focusWebSurface",
         tabId: "web-tab-1",
         restoreCaret: true,
+        generation: 9,
+        route: "/?workspaces=ws-1",
+      },
+    },
+    {
+      name: "web_focus_state",
+      init: {
+        requestId: "",
+        payload: {
+          case: "webFocusState",
+          value: {
+            pageFocused: false,
+            generation: 8n,
+          },
+        },
+      },
+      expected: {
+        requestId: "",
+        payloadCase: "webFocusState",
+        pageFocused: false,
+        generation: 8,
       },
     },
     ...CARRIER_VECTOR_FIXTURES.nativeToWeb,
