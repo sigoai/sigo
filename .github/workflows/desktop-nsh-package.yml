@@ -3,7 +3,6 @@ on:
   push:
     tags:
       - "desktop-v[0-9]+.[0-9]+.[0-9]+"
-      - "desktop-nsh-v[0-9]+.[0-9]+.[0-9]+"
 
   workflow_dispatch:
     inputs:
@@ -35,6 +34,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
       - name: Verify NSH Desktop tag version and source commit
         id: validate
         env:
@@ -46,10 +48,9 @@ jobs:
             echo "::error::Desktop NSH release tags must be covered by the repository tag ruleset."
             exit 1
           fi
-          version=${GITHUB_REF_NAME#desktop-nsh-v}
-          version=${version#desktop-v}
+          version=${GITHUB_REF_NAME#desktop-v}
           if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ || "$version" == 0.0.0 ]]; then
-            echo "::error::Desktop release tag must be desktop-vX.Y.Z or desktop-nsh-vX.Y.Z with a version greater than 0.0.0."
+            echo "::error::Desktop release tag must be desktop-vX.Y.Z with a version greater than 0.0.0."
             exit 1
           fi
           commit=$(git rev-parse HEAD)
@@ -57,6 +58,7 @@ jobs:
             echo "::error::Desktop NSH tag must point to a commit reachable from main."
             exit 1
           fi
+          node .agents/skills/release-desktop/scripts/preflight.mjs --candidate "$commit"
           printf 'version=%s\ncommit=%s\n' "$version" "$commit" >> "$GITHUB_OUTPUT"
 
   # Apple Silicon macOS (arm64) only — ADR-0087 section 1 (no Intel x64, Linux, or Windows).
@@ -126,6 +128,26 @@ jobs:
             --archive ".scratch/desktop-nsh-package/release/Sigo-${VERSION}-macos-aarch64.tar.gz" \
             --mode release \
             --expected-version "$VERSION"
+      - name: Record verified release artifacts
+        env:
+          SOURCE_COMMIT: ${{ needs.release-tag.outputs.commit || github.sha }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash } from "node:crypto";
+          import { readFileSync, writeFileSync } from "node:fs";
+          import { join } from "node:path";
+          const { VERSION: version, SOURCE_COMMIT: commit, GITHUB_REF_NAME: tag,
+            GITHUB_SERVER_URL: server, GITHUB_REPOSITORY: repo, GITHUB_RUN_ID: run } = process.env;
+          const dir = ".scratch/desktop-nsh-package/release";
+          const files = ["dmg", "tar.gz", "tar.gz.sha256"].map((extension) => {
+            const name = `Sigo-${version}-macos-aarch64.${extension}`;
+            const bytes = readFileSync(join(dir, name));
+            return { name, size: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex") };
+          });
+          writeFileSync(join(dir, "release-manifest.json"), JSON.stringify({
+            version, commit, tag, workflow: `${server}/${repo}/actions/runs/${run}`, files,
+          }, null, 2) + "\n");
+          JS
       - name: Upload verified macOS arm64 NSH package set
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -134,6 +156,7 @@ jobs:
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.tar.gz.sha256
             .scratch/desktop-nsh-package/release/Sigo-${{ env.VERSION }}-macos-aarch64.dmg
+            .scratch/desktop-nsh-package/release/release-manifest.json
           if-no-files-found: error
           compression-level: 0
 
@@ -145,8 +168,9 @@ jobs:
           needs.package-macos-arm64.result == 'success' }}
     runs-on: ubuntu-latest
     environment: desktop-release
+    concurrency: desktop-nsh-stable
     permissions:
-      contents: read
+      contents: write
     env:
       VERSION: ${{ needs.release-tag.outputs.version }}
     steps:
@@ -173,8 +197,8 @@ jobs:
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
             --out "nsh-stage" \
             --base-url "https://updates.sigo.sh"
-      - name: Publish signed NSH update feed to Cloudflare R2
-        env:
+      - name: Prepare versioned NSH update objects
+        env: &r2-publication
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           R2_UPDATES_ACCESS_KEY_ID: ${{ secrets.R2_UPDATES_ACCESS_KEY_ID }}
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
@@ -187,7 +211,22 @@ jobs:
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
             --manifest "nsh-stage/latest.json" \
             --signature "nsh-stage/latest.json.sig" \
-            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY"
+            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" --pause --require-current-or-newer
+      - name: Publish verified installer to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
+        run: bash apps/desktop/scripts/publish-desktop-release.sh "$VERSION" nsh-artifacts
+      - name: Advance NSH stable update feed
+        env: *r2-publication
+        run: |
+          set -euo pipefail
+          node apps/desktop/scripts/publish-nsh-update.ts publish \
+            --version "$VERSION" \
+            --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --manifest "nsh-stage/latest.json" \
+            --signature "nsh-stage/latest.json.sig" \
+            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" --require-current-or-newer
       - name: Verify live signed NSH update feed
         env:
           SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}
@@ -211,6 +250,13 @@ jobs:
           if (manifest.version !== expectedVersion) {
             throw new Error(`Expected live NSH version ${expectedVersion}, got ${manifest.version}`);
           }
+          const asset = manifest.platforms["macos-aarch64"];
+          const expectedUrl = `https://updates.sigo.sh/nsh/releases/v${expectedVersion}/Sigo-${expectedVersion}-macos-aarch64.tar.gz`;
+          if (asset.url !== expectedUrl) throw new Error("Unexpected live NSH archive URL.");
+          const response = await fetch(asset.url, { method: "HEAD", signal: AbortSignal.timeout(20000) });
+          if (!response.ok || Number(response.headers.get("content-length")) !== asset.size) {
+            throw new Error("Live NSH archive is missing or has the wrong size.");
+          }
           console.log(`Verified live NSH signed feed v${manifest.version}`);
           JS
             then
@@ -222,3 +268,8 @@ jobs:
           done
           echo "::error::Live NSH update feed did not match v$VERSION after 6 attempts."
           exit 1
+      - name: Record completed Desktop publication
+        env: *r2-publication
+        run: |
+          node apps/desktop/scripts/record-desktop-publication.ts \
+            "$VERSION" "$(git rev-parse HEAD)" "$GITHUB_RUN_ID"

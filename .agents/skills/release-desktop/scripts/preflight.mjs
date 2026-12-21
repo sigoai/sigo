@@ -22,67 +22,198 @@ function githubApi(endpoint, paginated = false) {
   );
 }
 
-export function preflight(requested, api = githubApi) {
+function workflowRuns(api, workflow, filters) {
+  return api(`actions/workflows/${workflow}/runs?${filters}&per_page=100`, true).flatMap(
+    (page) => page.workflow_runs,
+  );
+}
+
+function jobsFor(api, run) {
+  return api(`actions/runs/${run.id}/jobs?per_page=100`, true).flatMap((page) => page.jobs);
+}
+
+function publicationReceipt(version) {
+  const response = execFileSync(
+    "curl",
+    [
+      "--silent",
+      "--show-error",
+      "--max-time",
+      "20",
+      "--write-out",
+      "\n%{http_code}",
+      `https://updates.sigo.sh/nsh/releases/v${version}/publication.json`,
+    ],
+    { encoding: "utf8" },
+  );
+  const status = response.slice(-3);
+  if (status === "404") return undefined;
+  if (status !== "200") throw new Error(`Publication receipt returned HTTP ${status}.`);
+  return JSON.parse(response.slice(0, -4));
+}
+
+function signingConfiguration(api) {
+  const requirements = {
+    "desktop-signing": [
+      "MAC_CSC_LINK",
+      "MAC_CSC_KEY_PASSWORD",
+      "APPLE_API_KEY_BASE64",
+      "APPLE_API_KEY_ID",
+      "APPLE_API_ISSUER",
+    ],
+    "desktop-release": [
+      "CLOUDFLARE_ACCOUNT_ID",
+      "R2_UPDATES_ACCESS_KEY_ID",
+      "R2_UPDATES_SECRET_ACCESS_KEY",
+      "SIGO_DESKTOP_UPDATE_SIGNING_KEY",
+    ],
+  };
+  const missing = [];
+  const pins = [];
+  for (const [environment, required] of Object.entries(requirements)) {
+    const path = `environments/${environment}`;
+    const secrets = new Set(
+      api(`${path}/secrets?per_page=100`, true)
+        .flatMap((page) => page.secrets)
+        .map(({ name }) => name),
+    );
+    missing.push(
+      ...required.filter((name) => !secrets.has(name)).map((name) => `${environment}/${name}`),
+    );
+    const pin = api(`${path}/variables?per_page=100`, true)
+      .flatMap((page) => page.variables)
+      .find(({ name }) => name === "SIGO_DESKTOP_UPDATE_PUBLIC_KEY");
+    if (pin?.value) pins.push(pin.value);
+    else missing.push(`${environment}/SIGO_DESKTOP_UPDATE_PUBLIC_KEY`);
+  }
+  const runtime = api("actions/variables?per_page=100", true).flatMap((page) => page.variables);
+  if (!runtime.some(({ name, value }) => name === "SIGO_RUNTIME_PUBLIC_KEY" && value)) {
+    missing.push("SIGO_RUNTIME_PUBLIC_KEY");
+  }
+  const mismatchedPins = pins.length === 2 && pins[0] !== pins[1];
+  return { missing, mismatchedPins };
+}
+
+export function candidate(commit, api = githubApi) {
+  const filters = `branch=main&head_sha=${commit}`;
+  const ci = workflowRuns(api, "ci.yml", `${filters}&event=push`);
+  const gate = ci
+    .flatMap((run) => jobsFor(api, run))
+    .find((job) => job.name === "ci-ok" && job.conclusion === "success");
+  if (!gate) return { state: "waiting-for-ci", ci: ci[0] ?? null };
+
+  const previews = workflowRuns(
+    api,
+    "desktop-nsh-package.yml",
+    `${filters}&event=workflow_dispatch`,
+  );
+  const preview = previews.find(
+    (run) =>
+      run.conclusion === "success" &&
+      api(`actions/runs/${run.id}/artifacts?per_page=100`, true)
+        .flatMap((page) => page.artifacts)
+        .some(({ name, expired }) => name === "desktop-nsh-preview-macos-aarch64" && !expired),
+  );
+  if (!preview)
+    return { state: "waiting-for-preview", ciUrl: gate.html_url, preview: previews[0] ?? null };
+  return { state: "ready", ciUrl: gate.html_url, previewUrl: preview.html_url };
+}
+
+export function preflight(
+  requested,
+  api = githubApi,
+  receipt = api === githubApi ? publicationReceipt : () => undefined,
+) {
   if (requested !== undefined && (!stableVersion.test(requested) || requested === "0.0.0")) {
     throw new Error("Specify a stable X.Y.Z version greater than 0.0.0.");
   }
 
-  const releases = api("releases?per_page=100", true)
-    .flat()
-    .filter(
-      (release) =>
-        !release.draft &&
-        !release.prerelease &&
-        release.tag_name.startsWith(prefix) &&
-        stableVersion.test(release.tag_name.slice(prefix.length)),
-    )
-    .sort((left, right) =>
-      compareVersions(right.tag_name.slice(prefix.length), left.tag_name.slice(prefix.length)),
+  const versions = api(`git/matching-refs/tags/${prefix}`)
+    .map(({ ref }) => ref.slice(`refs/tags/${prefix}`.length))
+    .filter((version) => stableVersion.test(version) && version !== "0.0.0")
+    .sort((left, right) => compareVersions(right, left));
+  const highest = versions[0];
+  if (!requested && !highest) throw new Error("Specify a version for the first Desktop release.");
+
+  const releases = api("releases?per_page=100", true).flat();
+  function tagged(version) {
+    const tag = prefix + version;
+    const commit = api(`commits/refs/tags/${tag}`).sha;
+    const release = releases.find(
+      (item) => item.tag_name === tag && !item.draft && !item.prerelease,
     );
-  const previous = releases[0]?.tag_name.slice(prefix.length);
-  if (requested === undefined && previous === undefined) {
-    throw new Error("Specify a version for the first Desktop release.");
+    const runs = workflowRuns(
+      api,
+      "desktop-nsh-package.yml",
+      `branch=${tag}&event=push&head_sha=${commit}`,
+    );
+    const run = runs[0];
+    const completed = runs.find((item) => item.conclusion === "success");
+    const installer = release?.assets?.find(
+      (asset) => asset.name === `Sigo-${version}-macos-aarch64.dmg` && asset.state === "uploaded",
+    );
+    const base = { version, tag, commit };
+    const checksums = release?.assets?.some(
+      ({ name, state }) => name === "SHA256SUMS" && state === "uploaded",
+    );
+    if (installer && checksums) {
+      const record = completed ? undefined : receipt(version);
+      if (
+        completed ||
+        (record?.version === version && record.commit === commit && /^[0-9]+$/.test(record.run))
+      ) {
+        return {
+          ...base,
+          state: "published",
+          url: release.html_url,
+          runUrl:
+            completed?.html_url ?? `https://github.com/${repository}/actions/runs/${record.run}`,
+        };
+      }
+    }
+    if (completed) return { ...base, state: "missing-public-release", runUrl: completed.html_url };
+    if (!run || run.status !== "completed")
+      return { ...base, state: "waiting-for-release", run: run ?? null };
+    const failedJob = jobsFor(api, run).find(({ conclusion }) =>
+      ["failure", "timed_out", "cancelled"].includes(conclusion),
+    );
+    const state = failedJob?.name === "publish-nsh" ? "resume-publication" : "release-failed";
+    return { ...base, state, run, ...(failedJob && { failedJob }) };
   }
+
   let version = requested;
-  if (version === undefined) {
-    const [major, minor, patch] = previous.split(".");
+  if (!version) {
+    const previous = tagged(highest);
+    if (previous.state !== "published") return previous;
+    const [major, minor, patch] = highest.split(".");
     version = `${major}.${minor}.${BigInt(patch) + 1n}`;
   }
-  const tag = prefix + version;
-  const published = releases.find((release) => release.tag_name === tag);
-  if (published) return { state: "published", version, tag, url: published.html_url };
-
-  const tagRefs = api(`git/matching-refs/tags/${tag}`);
-  if (tagRefs.some(({ ref }) => ref === `refs/tags/${tag}`)) {
-    return { state: "existing-tag", version, tag, commit: api(`commits/refs/tags/${tag}`).sha };
-  }
-  if (previous !== undefined && compareVersions(version, previous) <= 0) {
-    throw new Error(`New Desktop versions must be greater than ${previous}.`);
+  if (versions.includes(version)) return tagged(version);
+  if (highest && compareVersions(version, highest) <= 0) {
+    throw new Error(`New Desktop versions must be greater than ${highest}.`);
   }
 
   const commit = api("git/ref/heads/main").object.sha;
-  const runs = api(
-    `actions/workflows/ci.yml/runs?branch=main&event=push&head_sha=${commit}&per_page=100`,
-    true,
-  ).flatMap((page) => page.workflow_runs);
-  let currentRun;
-  for (const run of runs) {
-    const gate = api(`actions/runs/${run.id}/jobs?per_page=100`, true)
-      .flatMap((page) => page.jobs)
-      .find(({ name }) => name === "ci-ok");
-    if (gate?.conclusion === "success") {
-      return { state: "ready", version, tag, commit, ciUrl: gate.html_url };
-    }
-    currentRun ??= { url: run.html_url, status: run.status, conclusion: gate?.conclusion };
-  }
-  return { state: "waiting-for-ci", version, tag, commit, ci: currentRun ?? null };
+  const eligibility = candidate(commit, api);
+  const base = { version, tag: prefix + version, commit, ...eligibility };
+  if (eligibility.state !== "ready") return base;
+  const config = signingConfiguration(api);
+  return config.missing.length || config.mismatchedPins
+    ? { ...base, state: "signing-blocked", ...config }
+    : base;
 }
 
 if (import.meta.main) {
   try {
     const args = process.argv.slice(2);
-    if (args.length > 1) throw new Error("Usage: node preflight.mjs [X.Y.Z]");
-    process.stdout.write(`${JSON.stringify(preflight(args[0]), null, 2)}\n`);
+    if (args[0] === "--candidate" && /^[0-9a-f]{40}$/.test(args[1] ?? "") && args.length === 2) {
+      const result = candidate(args[1]);
+      process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
+      if (result.state !== "ready") process.exitCode = 1;
+    } else {
+      if (args.length > 1) throw new Error("Usage: node preflight.mjs [X.Y.Z]");
+      process.stdout.write(`${JSON.stringify(preflight(args[0]), null, 2)}\n`);
+    }
   } catch (error) {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;

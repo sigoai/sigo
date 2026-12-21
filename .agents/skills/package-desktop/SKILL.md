@@ -5,7 +5,7 @@ description: Use when building or verifying the macOS Apple Silicon NSH Desktop 
 
 # Sigo Desktop Packaging (macOS Apple Silicon, NSH)
 
-Sigo Desktop is a native NSH app ([ADR-0087](../../../docs/adr/0087-native-desktop-workbench-on-nsh.md)). It ships for Apple Silicon macOS (`arm64`) only: no Intel, Linux, or Windows builds, and no `.nshpkg` OTA updates. `.github/desktop-targets.json` still lists other targets, but no workflow or script reads it.
+Sigo Desktop is a native NSH app ([ADR-0087](../../../docs/adr/0087-native-desktop-workbench-on-nsh.md)). It ships for Apple Silicon macOS (`arm64`) only: no Intel, Linux, or Windows builds, and no `.nshpkg` OTA updates.
 
 | Request                | Entrypoint                                                                      |
 | ---------------------- | ------------------------------------------------------------------------------- |
@@ -57,11 +57,11 @@ Only when explicitly asked for a signed build, pass `--signed true` (or `SIGO_DE
 
 ## Inspecting CI Packaging
 
-[desktop-nsh-package.yml](../../../.github/workflows/desktop-nsh-package.yml) runs when a `desktop-vX.Y.Z` (or `desktop-nsh-vX.Y.Z`) tag covered by the tag ruleset is pushed on a commit reachable from `main`; `workflow_dispatch` builds an unsigned preview. Jobs:
+[desktop-nsh-package.yml](../../../.github/workflows/desktop-nsh-package.yml) runs when a `desktop-vX.Y.Z` tag covered by the tag ruleset is pushed on a commit reachable from `main`; `workflow_dispatch` builds an unsigned preview. Jobs:
 
-1. `release-tag` validates the tag and source commit.
+1. `release-tag` validates the tag, source commit, CI gate, and packaging preview.
 2. `package-macos-arm64` (`macos-15`, environment `desktop-signing`) builds `sigo`, runs `package-nsh-mac.sh --mode release --dmg`, runs `verify-nsh-bundle.sh`, and uploads the `.tar.gz`, `.sha256`, and `.dmg` as `desktop-nsh-release-macos-aarch64`.
-3. `publish-nsh` (environment `desktop-release`) signs `latest.json` with `apps/desktop/scripts/publish-nsh-update.ts stage`, uploads the feed to R2 with `publish`, and checks the live `https://updates.sigo.sh/nsh/stable/latest.json` signature. See [release-desktop](../release-desktop/SKILL.md).
+3. `publish-nsh` (environment `desktop-release`) prepares the versioned R2 archive, publishes the verified DMG through GitHub Releases, and verifies the updated stable feed. See [release-desktop](../release-desktop/SKILL.md).
 
 ```sh
 gh run list --workflow desktop-nsh-package.yml --event push --commit <commit-sha>
@@ -72,11 +72,11 @@ When green, report the run URL, signing mode, artifact names, and the verified l
 
 ## Troubleshooting
 
-| Symptom                                    | Check First                                                                               |
-| ------------------------------------------ | ----------------------------------------------------------------------------------------- |
-| `Unable to locate the nsh ... CLI`         | Install `nsh` >= 0.10.1 on `PATH` or set `NSH_BIN`                                        |
-| Refuses to run on this machine             | Packaging needs Darwin `arm64`; Intel Macs and other OSes are unsupported                 |
-| Host daemon arch or framework error        | Rebuild `sigo` for `aarch64-apple-darwin`; run `node tooling/check/rust-binary-guard.mjs` |
-| Missing bundled Web entrypoint             | Run `pnpm --filter @sigo/web build`, or pass `--web-dist` to a built `apps/web/dist`      |
-| Missing signing credentials / notarization | Check missing env names; inspect `xcrun notarytool log` for the rejected submission       |
-| Pushed tag produced no artifacts           | Confirm tag format, ruleset coverage, and that the commit is reachable from `main`        |
+| Symptom                                    | Check First                                                                                            |
+| ------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `Unable to locate the nsh ... CLI`         | Install `nsh` >= 0.10.1 on `PATH` or set `NSH_BIN`                                                     |
+| Refuses to run on this machine             | Packaging needs Darwin `arm64`; Intel Macs and other OSes are unsupported                              |
+| Host daemon arch or framework error        | Rebuild `sigo` for `aarch64-apple-darwin`; run `node tooling/check/rust-binary-guard.mjs`              |
+| Missing bundled Web entrypoint             | Run `pnpm exec turbo run build --filter=@sigo/web...`, or pass `--web-dist` to a built `apps/web/dist` |
+| Missing signing credentials / notarization | Check missing env names; inspect `xcrun notarytool log` for the rejected submission                    |
+| Pushed tag produced no artifacts           | Confirm tag format, ruleset coverage, and that the commit is reachable from `main`                     |
