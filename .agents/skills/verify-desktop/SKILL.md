@@ -19,7 +19,7 @@ node apps/desktop/scripts/nsh-cli.mjs --version  # NSH >= 0.10.1
 ```
 
 - **GUI session**: Packaging and running `Sigo.app` interactively requires a macOS login GUI session. In headless SSH/CI environments, run headless `pnpm --filter @sigo/desktop test:nsh` and Rust `cargo test`, and mark native GUI checks `Unverified`.
-- **NSH runtime**: `apps/desktop/scripts/nsh-cli.mjs` resolves `nsh` (`>=0.10.1`) from `NSH_BIN`, `PATH`, or `~/.cache/sigo-nsh/nsh-v0.10.1/bin/nsh` (the path `cargo install --root ~/.cache/sigo-nsh/nsh-v0.10.1` produces; CI installs it with the `setup-nsh` composite action).
+- **NSH runtime**: `apps/desktop/nsh.json` `"nsh"` pins the exact version (`=0.10.1`; `node apps/desktop/scripts/nsh-cli.mjs version` prints it). `apps/desktop/scripts/nsh-cli.mjs` resolves `nsh` from `NSH_BIN`, `~/.cache/sigo-nsh/nsh-v0.10.1/bin/nsh` (the path `cargo install --locked nsh-cli --version =0.10.1 --root ~/.cache/sigo-nsh/nsh-v0.10.1` produces; CI installs it with the `setup-nsh` composite action), or `PATH`.
 - **UI primitives & theme**: Desktop styling uses `apps/desktop/theme.json` (generated from `@sigo/design-tokens`) and `apps/desktop/src/ui/` (wrapping `nsh/base`, `<Icon>`, `<AgentMark>`, `popupMenu`, `setApplicationMenuThrottled`, and `showAlertDialog`).
 - **Python 3**: required by `docs/prototypes/dual-viewer/probe.py` and `tooling/tests/direct-viewer.py`.
 
