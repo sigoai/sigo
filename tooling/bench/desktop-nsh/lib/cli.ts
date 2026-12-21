@@ -114,6 +114,12 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         packageArchivePath: options.packageArchivePath,
       }),
       ...(options.packageVersion !== undefined && { packageVersion: options.packageVersion }),
+      ...(options.signedPackageAppPath !== undefined && {
+        signedPackageAppPath: options.signedPackageAppPath,
+      }),
+      ...(options.signedPackageManifestPath !== undefined && {
+        signedPackageManifestPath: options.signedPackageManifestPath,
+      }),
       displayLock: !options.noDisplayLock,
     };
     console.log(JSON.stringify(plan, null, 2));
@@ -129,7 +135,9 @@ export async function runCli(argv: readonly string[]): Promise<number> {
     options.candidateCommit !== undefined ||
     options.packageDigest !== undefined ||
     options.packageArchivePath !== undefined ||
-    options.packageVersion !== undefined;
+    options.packageVersion !== undefined ||
+    options.signedPackageAppPath !== undefined ||
+    options.signedPackageManifestPath !== undefined;
   const ensureCandidate = (): CandidateIdentity => {
     if (resolvedCandidate) return resolvedCandidate;
     const meta = detectHostMetadata(REPO_ROOT, resolveHcBinary());
@@ -149,6 +157,13 @@ export async function runCli(argv: readonly string[]): Promise<number> {
         packageArchivePath: options.packageArchivePath,
       }),
       ...(options.packageVersion !== undefined && { packageVersion: options.packageVersion }),
+      ...(options.signedPackageAppPath !== undefined && {
+        signedPackageAppPath: options.signedPackageAppPath,
+      }),
+      ...(options.signedPackageManifestPath !== undefined && {
+        signedPackageManifestPath: options.signedPackageManifestPath,
+      }),
+      ...(options.daemonBin !== undefined && { daemonBinaryPath: options.daemonBin }),
     });
     return resolvedCandidate;
   };

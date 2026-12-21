@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { evaluateGate10, IDLE_SCENARIO_IDS } from "./idle-thresholds.ts";
+import type { Gate10Result, IdleScenarioResult } from "./idle-types.ts";
 import { renderSuiteReportMarkdown } from "./report.ts";
 import {
   anyGateResultSchema,
@@ -132,12 +133,12 @@ const CANDIDATE = {
 };
 
 function makeGate10() {
-  const scenarios = IDLE_SCENARIO_IDS.map((id) => ({
+  const scenarios: Gate10Result["scenarios"] = IDLE_SCENARIO_IDS.map((id): IdleScenarioResult => ({
     scenario: id,
     verdict: "pass" as const,
     reasons: [],
     measurement:
-      id === "desktop-closed-mobile-connected" || id === "disconnected-idle-host-daemon"
+      id === "disconnected-idle-host-daemon"
         ? {
             ...MEASUREMENT,
             roles: {
@@ -157,6 +158,17 @@ function makeGate10() {
             },
           }
         : MEASUREMENT,
+    ...(id === "desktop-closed-mobile-connected"
+      ? {
+          mobileConnected: {
+            desktopWindowClosed: true,
+            desktopProcessRunning: true,
+            relayConnected: true,
+            clientKind: "relay-account-protocol-fixture",
+            limitation: "Trusted-device Relay channel fixture, not native Mobile app.",
+          },
+        }
+      : {}),
     ...(id === "cold-web-open"
       ? {
           coldWebOpen: {

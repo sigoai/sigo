@@ -1,7 +1,6 @@
 // Shared scenario helpers for the ADR-0093 idle/recovery benchmark gate (SIGO-1140).
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 
 import { z } from "zod";
 
@@ -11,7 +10,6 @@ import { BENCH_ROOT } from "./product-env.ts";
 import {
   buildGridSpaceSeed,
   launchPackagedNshApp,
-  REPO_ROOT,
   resolveSigoDaemonBinary,
   startProductPathStack,
   type AppBuildMode,
@@ -20,6 +18,7 @@ import {
 } from "./product-env.ts";
 import { waitForQuietMachine } from "./quiet-guard.ts";
 import { runtimeMetricsSnapshotSchema, type RuntimeMetricsSnapshot } from "./runtime-metrics.ts";
+import type { IsolatedCoreHandle } from "./shared/core.ts";
 
 export interface ScenarioContext {
   readonly outDir: string;
@@ -121,11 +120,19 @@ export async function startScenarioApp(params: {
   readonly panes?: number;
   readonly appEnv?: Record<string, string>;
   readonly agents?: boolean;
+  readonly stackEnv?: Record<string, string | undefined>;
+  readonly beforeDaemon?: (params: {
+    readonly root: string;
+    readonly stateDir: string;
+    readonly core: IsolatedCoreHandle;
+  }) => Promise<void>;
 }): Promise<ScenarioAppSession> {
   const panes = params.panes ?? 1;
   mkdirSync(params.scenarioDir, { recursive: true });
   const stack = await startProductPathStack({
     ...(params.ctx.daemonBin !== undefined && { daemonBin: params.ctx.daemonBin }),
+    ...(params.stackEnv !== undefined && { env: params.stackEnv }),
+    ...(params.beforeDaemon !== undefined && { beforeDaemon: params.beforeDaemon }),
     logDir: join(params.scenarioDir, "logs"),
   });
   let app: LaunchedNshApp | undefined;
@@ -245,49 +252,6 @@ export async function sendInputAndWaitEcho(params: {
   } catch {
     return false;
   }
-}
-
-/** Spawns `sigo terminal attach` in a PTY as a persistent connected client stand-in. */
-export function spawnAttachedCliClient(params: {
-  readonly sigoBin: string;
-  readonly stack: ProductPathStack;
-  readonly selector: string;
-}): { readonly child: ChildProcess; stop(): Promise<void> } {
-  const ptyScript = resolve(REPO_ROOT, "tooling/tests/cli-attach-pty.py");
-  const child = spawn(
-    "python3",
-    [ptyScript, params.sigoBin, "terminal", "attach", params.selector, "--json"],
-    {
-      env: {
-        ...params.stack.core.env,
-        HOME: params.stack.root,
-        SIGO_STATE_DIR: params.stack.stateDir,
-        HC_SOCKET: params.stack.core.socketPath,
-        PATH: process.env.PATH ?? "/usr/bin:/bin:/usr/sbin:/sbin",
-        SIGO_PORT: "0",
-      },
-      stdio: ["pipe", "pipe", "pipe"],
-    },
-  );
-  child.stdin?.on("error", () => undefined);
-  return {
-    child,
-    async stop() {
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          child.stdin?.end("stop\n");
-        } catch {
-          // PTY wrapper may already be gone.
-        }
-        await sleepMs(300);
-        if (child.exitCode === null && child.signalCode === null) {
-          child.kill("SIGTERM");
-          await sleepMs(300);
-        }
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
-      }
-    },
-  };
 }
 
 export function resolveSigoForStack(ctx: ScenarioContext): string {

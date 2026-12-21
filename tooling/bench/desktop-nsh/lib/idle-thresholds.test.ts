@@ -119,7 +119,7 @@ function scenario(id: IdleScenarioId, overrides?: Partial<IdleScenarioResult>): 
     reasons: [],
     measurement: measurement(),
   };
-  if (id === "desktop-closed-mobile-connected" || id === "disconnected-idle-host-daemon") {
+  if (id === "disconnected-idle-host-daemon") {
     base.measurement = measurement({
       roles: {
         ...measurement().roles,
@@ -137,6 +137,15 @@ function scenario(id: IdleScenarioId, overrides?: Partial<IdleScenarioResult>): 
         },
       },
     });
+  }
+  if (id === "desktop-closed-mobile-connected") {
+    base.mobileConnected = {
+      desktopWindowClosed: true,
+      desktopProcessRunning: true,
+      relayConnected: true,
+      clientKind: "relay-account-protocol-fixture",
+      limitation: "Trusted-device Relay channel fixture, not native Mobile app.",
+    };
   }
   if (id === "hidden-restored-pane") {
     base.hiddenRestore = {
@@ -294,12 +303,35 @@ describe("ADR-0093 idle/recovery gate evaluator", () => {
     const missingColdEvidence = scenario("cold-web-open");
     missingColdEvidence.coldWebOpen = {
       ...missingColdEvidence.coldWebOpen!,
+      firstActionableMs: 0,
+      openTabAckMs: 20,
       terminalStartupMs: 0,
       idlePhysicalFootprintMiB: 0,
     };
     const missingColdReasons = evaluateIdleScenario(missingColdEvidence).reasons.join("\n");
+    expect(missingColdReasons).toMatch(/first-actionable/);
     expect(missingColdReasons).toMatch(/terminal startup time/);
     expect(missingColdReasons).toMatch(/idle physical memory/);
+
+    const slowCold = scenario("cold-web-open");
+    slowCold.coldWebOpen = {
+      ...slowCold.coldWebOpen!,
+      firstActionableMs: 4_500,
+      openTabAckMs: 12,
+    };
+    expect(evaluateIdleScenario(slowCold).reasons.join("\n")).toMatch(
+      /first-actionable 4500\.0 ms exceeded 4000 ms budget/,
+    );
+
+    const lateFeedback = scenario("cold-web-open");
+    lateFeedback.coldWebOpen = {
+      ...lateFeedback.coldWebOpen!,
+      firstActionableMs: 420,
+      openTabAckMs: 500,
+    };
+    expect(evaluateIdleScenario(lateFeedback).reasons.join("\n")).toMatch(
+      /native feedback ack 500\.0 ms was not earlier than first-actionable 420\.0 ms/,
+    );
 
     const restart = scenario("host-daemon-restart");
     restart.recovery = { ...restart.recovery!, elapsedMs: 2_500, recovered: false };
@@ -318,6 +350,29 @@ describe("ADR-0093 idle/recovery gate evaluator", () => {
     expect(evaluateIdleScenario(active).verdict).toBe("pass");
     active.activeMultipane = { ...active.activeMultipane!, presentP95Ms: 9.5 };
     expect(evaluateIdleScenario(active).reasons.join("\n")).toMatch(/present p95/);
+  });
+
+  it("requires genuine last-window close and connected Relay mobile-style evidence", () => {
+    const scenarioResult = scenario("desktop-closed-mobile-connected");
+    expect(evaluateIdleScenario(scenarioResult).verdict).toBe("pass");
+
+    const missing = scenario("desktop-closed-mobile-connected");
+    delete missing.mobileConnected;
+    expect(evaluateIdleScenario(missing).reasons.join("\n")).toMatch(
+      /Missing connected Mobile Relay\/account client evidence/,
+    );
+
+    const notClosed = scenario("desktop-closed-mobile-connected");
+    notClosed.mobileConnected = {
+      ...notClosed.mobileConnected!,
+      desktopWindowClosed: false,
+      desktopProcessRunning: false,
+      relayConnected: false,
+    };
+    const reasons = evaluateIdleScenario(notClosed).reasons.join("\n");
+    expect(reasons).toMatch(/last workbench window was not closed/);
+    expect(reasons).toMatch(/was not kept alive/);
+    expect(reasons).toMatch(/not observed as connected/);
   });
 
   it("applies signed-off release limits and ADR-0072 recovery budgets per scenario", () => {

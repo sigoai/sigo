@@ -1,4 +1,4 @@
-// Compiled macOS `proc_pid_rusage` sampler for per-role CPU time, wakeups, and physical footprint.
+// Compiled macOS `proc_pid_rusage` sampler for per-role CPU time, wakeups, footprint, and I/O.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
@@ -17,20 +17,47 @@ export interface ProcessUsage {
   readonly wakeups: number;
   readonly physicalFootprintBytes: number;
   readonly residentBytes: number;
+  readonly pageins: number;
+  readonly diskReadBytes: number;
+  readonly diskWriteBytes: number;
+  readonly logicalWrites: number;
 }
 
-/** Parse `process-usage` output rows (`pid userNs systemNs interruptWkups pkgIdleWkups footprint resident`). */
+/** Parse `process-usage` output rows (`pid userNs systemNs interruptWkups pkgIdleWkups footprint resident pageins diskRead diskWrite logicalWrites`). */
 export function parseProcessUsageOutput(raw: string): Map<number, ProcessUsage> {
   const result = new Map<number, ProcessUsage>();
   for (const line of raw.split("\n")) {
     const trimmed = line.trim();
     if (!trimmed) continue;
     const parts = trimmed.split(/\s+/);
-    if (parts.length !== 7) continue;
+    if (parts.length !== 11) continue;
     const values = parts.map((part) => Number(part));
     if (values.some((value) => !Number.isSafeInteger(value) || value < 0)) continue;
-    const [pid, userNs, systemNs, interruptWakeups, packageIdleWakeups, footprint, resident] =
-      values as [number, number, number, number, number, number, number];
+    const [
+      pid,
+      userNs,
+      systemNs,
+      interruptWakeups,
+      packageIdleWakeups,
+      footprint,
+      resident,
+      pageins,
+      diskReadBytes,
+      diskWriteBytes,
+      logicalWrites,
+    ] = values as [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ];
     if (pid <= 0) continue;
     result.set(pid, {
       pid,
@@ -41,6 +68,10 @@ export function parseProcessUsageOutput(raw: string): Map<number, ProcessUsage> 
       wakeups: interruptWakeups + packageIdleWakeups,
       physicalFootprintBytes: footprint,
       residentBytes: resident,
+      pageins,
+      diskReadBytes,
+      diskWriteBytes,
+      logicalWrites,
     });
   }
   return result;

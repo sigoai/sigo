@@ -1,5 +1,4 @@
 // Idle-state Desktop benchmark scenarios for ADR-0093 / SIGO-1140.
-import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -8,13 +7,19 @@ import {
   prepareQuietLoad,
   resolveSigoForStack,
   sleepMs,
-  spawnAttachedCliClient,
   startScenarioApp,
   waitForCondition,
   windowPlacementSchema,
   type ScenarioContext,
 } from "./idle-harness.ts";
 import { sampleSteadyWindow } from "./idle-metrics.ts";
+import {
+  connectIdleMobileRelayClient,
+  linkIdleAccountEnvironment,
+  startIdleAccountService,
+  type IdleLinkedAccount,
+  type IdleMobileRelayClient,
+} from "./idle-mobile-fixture.ts";
 import type { IdleScenarioResult } from "./idle-types.ts";
 import { captureMemorySnapshot, discoverWebKitHelperPids } from "./memory-sampler.ts";
 import { startProductPathStack } from "./product-env.ts";
@@ -113,30 +118,13 @@ export async function runDisconnectedIdleHostDaemon(
   }
 }
 
-function resolveTerminalSelector(
-  ctx: ScenarioContext,
-  root: string,
-  stateDir: string,
-  coreSocket: string,
-): string {
-  const sigoBin = resolveSigoForStack(ctx);
-  const raw = execFileSync(sigoBin, ["terminal", "list", "--json"], {
-    env: {
-      ...process.env,
-      HOME: root,
-      SIGO_STATE_DIR: stateDir,
-      HC_SOCKET: coreSocket,
-      SIGO_PORT: "0",
-      SIGO_RELAY_ORIGIN: "https://127.0.0.1:1",
-    },
-    encoding: "utf8",
-    maxBuffer: 8 * 1024 * 1024,
-    timeout: 15_000,
-  });
-  const parsed = JSON.parse(raw) as { terminals?: { selector?: string }[] };
-  const selector = parsed.terminals?.[0]?.selector;
-  if (!selector) throw new Error(`No terminal selector in sigo terminal list output: ${raw}`);
-  return selector;
+function isPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error: unknown) {
+    return error instanceof Error && "code" in error && error.code === "EPERM";
+  }
 }
 
 export async function runDesktopClosedMobileConnected(
@@ -146,41 +134,76 @@ export async function runDesktopClosedMobileConnected(
   const dir = join(outDir, "desktop-closed-mobile-connected");
   mkdirSync(dir, { recursive: true });
   const initialLoadBefore = await prepareQuietLoad(ctx);
-  const session = await startScenarioApp({ ctx, scenarioDir: dir, panes: 1 });
-  let client: ReturnType<typeof spawnAttachedCliClient> | undefined;
+  const account = await startIdleAccountService();
+  let linked: IdleLinkedAccount | undefined;
+  let session: Awaited<ReturnType<typeof startScenarioApp>> | undefined;
+  let mobile: IdleMobileRelayClient | undefined;
   try {
     const sigoBin = resolveSigoForStack(ctx);
-    const selector = resolveTerminalSelector(
+    session = await startScenarioApp({
       ctx,
-      session.stack.root,
-      session.stack.stateDir,
-      session.stack.core.socketPath,
+      scenarioDir: dir,
+      panes: 1,
+      stackEnv: { SIGO_SERVICE_ORIGIN: account.service.origin.origin },
+      beforeDaemon: async ({ root, stateDir, core }) => {
+        linked = await linkIdleAccountEnvironment({
+          account,
+          sigoBin,
+          root,
+          stateDir,
+          coreSocket: core.socketPath,
+        });
+      },
+    });
+    if (!linked) throw new Error("Linked Relay account fixture was not initialized.");
+    mobile = await connectIdleMobileRelayClient({ account, linked });
+    // Close the last workbench window, keeping Desktop alive in the menu bar and serving Mobile.
+    const closed = await session.client.windowClose();
+    if (closed.visible) throw new Error("Desktop last window remained visible after window.close.");
+    await waitForCondition(
+      async () => {
+        const lifecycle = await session!.client.windowLifecycle();
+        return !lifecycle.open && lifecycle.activeWork.length === 0;
+      },
+      "Desktop last window closed and window-only work released",
+      15_000,
+      100,
     );
-    client = spawnAttachedCliClient({ sigoBin, stack: session.stack, selector });
-    await sleepMs(800);
-    if (client.child.exitCode !== null || client.child.signalCode !== null) {
+    await sleepMs(500);
+    if (!isPidAlive(session.app.pid)) {
       throw new Error(
-        `Connected remote client stand-in exited early (code=${String(client.child.exitCode)}).`,
+        "Desktop app exited instead of staying menu-only after closing its last window.",
       );
     }
-    await session.closeApp();
-    await sleepMs(500);
-    if (client.child.exitCode !== null || client.child.signalCode !== null) {
-      throw new Error("Connected client stand-in exited when Desktop closed.");
+    if (!(await mobile.ping())) {
+      throw new Error("Connected Relay mobile-style client lost its channel after Desktop closed.");
     }
     const measurement = await sampleSteadyWindow({
       durationSec: ctx.durationSec,
       warmupSec: ctx.warmupSec,
-      resolveAppPids: () => [],
+      resolveAppPids: () => [session!.app.pid],
       daemonPids: [session.stack.daemonPid],
       corePids: [session.stack.corePid],
+      webkitAppName: "Sigo",
       initialLoadBefore,
       ruleMode: "strict",
+      readRuntimeMetrics: () => session!.readMetrics(),
     });
-    return placeholderVerdict("desktop-closed-mobile-connected", measurement);
+    const desktopProcessRunning = isPidAlive(session.app.pid);
+    const relayConnected = await mobile.ping();
+    return placeholderVerdict("desktop-closed-mobile-connected", measurement, {
+      mobileConnected: {
+        desktopWindowClosed: !(await session.client.windowLifecycle()).open,
+        desktopProcessRunning,
+        relayConnected,
+        clientKind: mobile.clientKind,
+        limitation: mobile.limitation,
+      },
+    });
   } finally {
-    if (client) await client.stop();
-    await session.dispose();
+    mobile?.close();
+    if (session) await session.dispose();
+    await account.dispose();
   }
 }
 
@@ -286,8 +309,14 @@ export async function runColdWebOpen(
     const startedAt = performance.now();
     const opened = await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     const openTabAckMs = performance.now() - startedAt;
-    if (!opened.visible)
+    if (!opened.visible) {
       throw new Error("Cold Web open did not mark the surface visible for feedback.");
+    }
+    if (opened.ready) {
+      throw new Error(
+        "Cold Web open became ready synchronously before the native loading feedback state could appear.",
+      );
+    }
     await waitForCondition(
       async () => {
         const state = await session.client.webviewState();

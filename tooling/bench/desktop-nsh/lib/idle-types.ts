@@ -17,6 +17,23 @@ export const idleScenarioIdSchema = z.enum([
 ]);
 export type IdleScenarioId = z.infer<typeof idleScenarioIdSchema>;
 
+const SHA256_PATTERN = /^[0-9a-f]{64}$/;
+const COMMIT_PATTERN = /^[0-9a-f]{40}$/;
+
+export const signedPackageIdentitySchema = z.strictObject({
+  verified: z.literal(true),
+  manifestCommit: z.string().regex(COMMIT_PATTERN),
+  manifestVersion: z.string().min(1),
+  manifestTag: z.string().min(1),
+  archiveName: z.string().min(1),
+  archiveSha256: z.string().regex(SHA256_PATTERN),
+  appBundleDigestSha256: z.string().regex(SHA256_PATTERN),
+  appExecutableDigestSha256: z.string().regex(SHA256_PATTERN),
+  daemonExecutableDigestSha256: z.string().regex(SHA256_PATTERN),
+  measuredDaemonExecutableDigestSha256: z.string().regex(SHA256_PATTERN),
+});
+export type SignedPackageIdentity = z.infer<typeof signedPackageIdentitySchema>;
+
 export const candidateIdentitySchema = z.object({
   repoHead: z.string().regex(/^[0-9a-f]{40}$/),
   candidateCommit: z.string().regex(/^[0-9a-f]{40}$/),
@@ -36,6 +53,8 @@ export const candidateIdentitySchema = z.object({
   packageArchivePath: z.string().optional(),
   packageArchiveBytes: z.number().int().nonnegative().optional(),
   packageDigestExplicit: z.boolean(),
+  /// Signed release package identity verified alongside the automation-feature measured app.
+  signedPackage: signedPackageIdentitySchema.optional(),
   runner: z.object({
     machine: z.string().min(1),
     chip: z.string().min(1),
@@ -112,6 +131,15 @@ export const idleSteadyMeasurementSchema = z.object({
 });
 export type IdleSteadyMeasurement = z.infer<typeof idleSteadyMeasurementSchema>;
 
+export const mobileConnectedEvidenceSchema = z.object({
+  desktopWindowClosed: z.boolean(),
+  desktopProcessRunning: z.boolean(),
+  relayConnected: z.boolean(),
+  clientKind: z.enum(["relay-account-protocol-fixture", "real-mobile"]),
+  limitation: z.string().min(1),
+});
+export type MobileConnectedEvidence = z.infer<typeof mobileConnectedEvidenceSchema>;
+
 export const coldWebOpenEvidenceSchema = z.object({
   firstActionableMs: z.number().nonnegative(),
   openTabAckMs: z.number().nonnegative(),
@@ -159,6 +187,7 @@ export const idleScenarioResultSchema = z.object({
   reasons: z.array(z.string()),
   measurement: idleSteadyMeasurementSchema,
   coldWebOpen: coldWebOpenEvidenceSchema.optional(),
+  mobileConnected: mobileConnectedEvidenceSchema.optional(),
   hiddenRestore: hiddenRestoreEvidenceSchema.optional(),
   recovery: recoveryEvidenceSchema.optional(),
   activeMultipane: activeMultipaneEvidenceSchema.optional(),

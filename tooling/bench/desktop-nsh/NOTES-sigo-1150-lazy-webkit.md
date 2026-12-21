@@ -33,7 +33,11 @@ Ticket: SIGO-1150 (parent SIGO-1138; ADR-0093 Web surfaces, demand and process l
   `openTabAckMs` (native open/feedback acknowledgement), `terminalStartupMs` (launch to connected
   interactive terminal), `idlePhysicalFootprintMiB` before first open, and WebKit helper process
   counts before/after demand. Existing release-evidence packaging/verification includes these
-  fields under `scenarios[].coldWebOpen`.
+  fields under `scenarios[].coldWebOpen`; the Gate 10 evaluator requires a bounded positive
+  `firstActionableMs` (`<= 4000 ms`, aligned with the cold-startup budget) and requires
+  `openTabAckMs <= firstActionableMs`, while the synchronous open acknowledgement asserts
+  `visible=true, ready=false` so the loading skeleton precedes WebKit readiness. The NSH lazy
+  fixture test covers cold -> immediate skeleton -> ready clears skeleton -> hide pauses.
 
 ## Verification scope
 

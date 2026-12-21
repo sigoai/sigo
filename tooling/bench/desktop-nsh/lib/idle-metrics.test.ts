@@ -36,6 +36,10 @@ function usage(
     wakeups,
     physicalFootprintBytes: mib * 1024 * 1024,
     residentBytes: mib * 2 * 1024 * 1024,
+    pageins: 0,
+    diskReadBytes: 0,
+    diskWriteBytes: 0,
+    logicalWrites: 0,
   };
 }
 

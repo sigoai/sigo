@@ -17,14 +17,18 @@ int main(int argc, char **argv) {
       continue;
     }
     printf(
-        "%ld %llu %llu %llu %llu %llu %llu\n",
+        "%ld %llu %llu %llu %llu %llu %llu %llu %llu %llu %llu\n",
         pid_value,
         (unsigned long long)info.ri_user_time,
         (unsigned long long)info.ri_system_time,
         (unsigned long long)info.ri_interrupt_wkups,
         (unsigned long long)info.ri_pkg_idle_wkups,
         (unsigned long long)info.ri_phys_footprint,
-        (unsigned long long)info.ri_resident_size);
+        (unsigned long long)info.ri_resident_size,
+        (unsigned long long)info.ri_pageins,
+        (unsigned long long)info.ri_diskio_bytesread,
+        (unsigned long long)info.ri_diskio_byteswritten,
+        (unsigned long long)info.ri_logical_writes);
   }
   return 0;
 }

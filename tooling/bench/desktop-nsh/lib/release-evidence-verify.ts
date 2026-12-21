@@ -58,6 +58,37 @@ export function candidateQualityReasons(evidence: DesktopIdleReleaseEvidence): s
       "Evidence must bind an explicit release archive digest (--package-archive/--package-digest), not only an app-bundle digest.",
     );
   }
+  if (candidate.appMode !== "automation") {
+    reasons.push(
+      "Gate 10 must measure the automation-feature benchmark app while separately binding the verified signed release package.",
+    );
+  }
+  const signed = candidate.signedPackage;
+  if (!signed || !signed.verified) {
+    reasons.push(
+      "Evidence must bind a verified signed release package (extracted signed Sigo.app, release-manifest.json, exact archive digest, and the signed package's measured Host daemon) alongside the automation benchmark app.",
+    );
+  } else {
+    if (signed.manifestCommit !== candidate.candidateCommit) {
+      reasons.push("Verified signed package manifest commit does not match the candidate commit.");
+    }
+    if (signed.manifestVersion !== candidate.packageVersion) {
+      reasons.push("Verified signed package manifest version does not match the package version.");
+    }
+    if (signed.manifestTag !== `desktop-v${candidate.packageVersion}`) {
+      reasons.push("Verified signed package manifest tag does not match the release tag.");
+    }
+    if (signed.archiveSha256 !== candidate.packageDigestSha256) {
+      reasons.push(
+        "Verified signed package archive digest does not match the candidate package digest.",
+      );
+    }
+    if (signed.measuredDaemonExecutableDigestSha256 !== signed.daemonExecutableDigestSha256) {
+      reasons.push(
+        "Measured Host daemon digest does not match the signed package's bundled Host daemon.",
+      );
+    }
+  }
   const runner = candidate.runner;
   if (
     runner.arch !== "arm64" ||

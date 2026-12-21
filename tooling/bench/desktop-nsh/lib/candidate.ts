@@ -12,9 +12,11 @@ import {
   readSync,
   readlinkSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
 
-import type { CandidateIdentity } from "./idle-types.ts";
+import { z } from "zod";
+
+import type { CandidateIdentity, SignedPackageIdentity } from "./idle-types.ts";
 import type { AppBuildMode } from "./product-env.ts";
 
 const COMMIT_RE = /^[0-9a-f]{40}$/;
@@ -166,8 +168,131 @@ export interface CandidateIdentityInput {
   readonly packageDigest?: string;
   readonly packageArchivePath?: string;
   readonly packageVersion?: string;
+  readonly signedPackageAppPath?: string;
+  readonly signedPackageManifestPath?: string;
+  readonly daemonBinaryPath?: string;
   readonly capturedAt?: string;
   readonly readGit?: () => GitIdentity | undefined;
+}
+
+const releaseManifestSchema = z.object({
+  version: z.string().min(1),
+  commit: z.string().regex(COMMIT_RE),
+  tag: z.string().min(1),
+  workflow: z.string().min(1),
+  files: z
+    .array(
+      z.object({
+        name: z.string().min(1),
+        size: z.number().int().nonnegative(),
+        sha256: z.string().regex(DIGEST_RE),
+      }),
+    )
+    .min(1),
+});
+
+function resolveSignedPackageIdentity(params: {
+  readonly input: CandidateIdentityInput;
+  readonly candidateCommit: string;
+  readonly packageVersion: string;
+  readonly archivePath: string | undefined;
+  readonly archiveDigest: string | undefined;
+  readonly archiveBytes: number | undefined;
+}): SignedPackageIdentity {
+  const { input, candidateCommit, packageVersion, archivePath, archiveDigest, archiveBytes } =
+    params;
+  if (!input.signedPackageAppPath || !input.signedPackageManifestPath) {
+    throw new Error(
+      "Signed package binding requires both --signed-package-app <extracted Sigo.app> and --signed-package-manifest <release-manifest.json>.",
+    );
+  }
+  if (!archivePath || !archiveDigest || archiveBytes === undefined) {
+    throw new Error(
+      "Signed package binding requires --package-archive pointing to the exact signed release archive.",
+    );
+  }
+  const signedApp = resolve(input.signedPackageAppPath);
+  const signedManifest = resolve(input.signedPackageManifestPath);
+  const signedExecutable = resolveExecutablePath(signedApp);
+  const signedDaemon = join(signedApp, "Contents", "Resources", "host-daemon", "sigo");
+  if (!existsSync(signedExecutable) || !existsSync(signedDaemon)) {
+    throw new Error(
+      `Extracted signed package is missing its app executable or bundled Host daemon: ${signedApp}`,
+    );
+  }
+  const signedVersion = readAppVersionInfo(signedApp);
+  if (!signedVersion || signedVersion.version !== packageVersion) {
+    throw new Error(
+      `Extracted signed app version "${signedVersion?.version ?? "missing"}" does not match measured package version "${packageVersion}".`,
+    );
+  }
+  let manifestRaw: unknown;
+  try {
+    manifestRaw = JSON.parse(readFileSync(signedManifest, "utf8")) as unknown;
+  } catch (error) {
+    throw new Error(
+      `Could not read signed release manifest ${signedManifest}: ${error instanceof Error ? error.message : String(error)}.`,
+      { cause: error },
+    );
+  }
+  const parsedManifest = releaseManifestSchema.safeParse(manifestRaw);
+  if (!parsedManifest.success) {
+    throw new Error(`Signed release manifest is invalid: ${parsedManifest.error.message}`);
+  }
+  const manifest = parsedManifest.data;
+  if (manifest.commit !== candidateCommit) {
+    throw new Error(
+      `Signed release manifest commit ${manifest.commit} does not match candidate commit ${candidateCommit}.`,
+    );
+  }
+  if (manifest.version !== packageVersion) {
+    throw new Error(
+      `Signed release manifest version ${manifest.version} does not match package version ${packageVersion}.`,
+    );
+  }
+  const expectedTag = `desktop-v${packageVersion}`;
+  if (manifest.tag !== expectedTag) {
+    throw new Error(`Signed release manifest tag ${manifest.tag} does not match ${expectedTag}.`);
+  }
+  const archiveName = basename(archivePath);
+  const archiveEntry = manifest.files.find((entry) => entry.name === archiveName);
+  if (
+    !archiveEntry ||
+    archiveEntry.size !== archiveBytes ||
+    archiveEntry.sha256 !== archiveDigest
+  ) {
+    throw new Error(
+      `Signed release manifest does not bind archive ${archiveName} (${archiveBytes} bytes, sha256 ${archiveDigest}).`,
+    );
+  }
+  if (!input.daemonBinaryPath) {
+    throw new Error(
+      "Signed package binding requires --daemon-bin pointing at the extracted signed package's Host daemon binary.",
+    );
+  }
+  const measuredDaemon = resolve(input.daemonBinaryPath);
+  if (!existsSync(measuredDaemon)) {
+    throw new Error(`Measured Host daemon binary not found: ${measuredDaemon}`);
+  }
+  const daemonExecutableDigestSha256 = sha256FileHex(signedDaemon);
+  const measuredDaemonExecutableDigestSha256 = sha256FileHex(measuredDaemon);
+  if (measuredDaemonExecutableDigestSha256 !== daemonExecutableDigestSha256) {
+    throw new Error(
+      `Measured Host daemon ${measuredDaemon} (sha256 ${measuredDaemonExecutableDigestSha256}) is not the signed package's bundled daemon (sha256 ${daemonExecutableDigestSha256}).`,
+    );
+  }
+  return {
+    verified: true,
+    manifestCommit: manifest.commit,
+    manifestVersion: manifest.version,
+    manifestTag: manifest.tag,
+    archiveName,
+    archiveSha256: archiveDigest,
+    appBundleDigestSha256: sha256DirectoryHex(signedApp),
+    appExecutableDigestSha256: sha256FileHex(signedExecutable),
+    daemonExecutableDigestSha256,
+    measuredDaemonExecutableDigestSha256,
+  };
 }
 
 function resolveExecutablePath(appBundlePath: string): string {
@@ -257,6 +382,17 @@ export function resolveCandidateIdentity(input: CandidateIdentityInput): Candida
       : explicitDigest !== undefined
         ? "provided"
         : "app-bundle";
+  const signedPackage =
+    input.signedPackageAppPath !== undefined || input.signedPackageManifestPath !== undefined
+      ? resolveSignedPackageIdentity({
+          input,
+          candidateCommit,
+          packageVersion,
+          archivePath,
+          archiveDigest,
+          archiveBytes,
+        })
+      : undefined;
 
   return {
     repoHead,
@@ -277,6 +413,7 @@ export function resolveCandidateIdentity(input: CandidateIdentityInput): Candida
     ...(archivePath !== undefined && { packageArchivePath: archivePath }),
     ...(archiveBytes !== undefined && { packageArchiveBytes: archiveBytes }),
     packageDigestExplicit: explicitDigest !== undefined || archivePath !== undefined,
+    ...(signedPackage !== undefined && { signedPackage }),
     runner: {
       machine: input.runner.machine,
       chip: input.runner.chip,

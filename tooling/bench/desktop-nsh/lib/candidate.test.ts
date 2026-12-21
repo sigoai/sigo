@@ -116,6 +116,138 @@ describe("candidate identity binding", () => {
     expect(implicit.packageDigestSource).toBe("app-bundle");
   });
 
+  it("binds the verified signed release package, manifest, and measured Host daemon identity", () => {
+    const app = makeApp("0.1.27");
+    const root = app.slice(0, app.lastIndexOf("/"));
+    const archive = join(root, "Sigo-0.1.27-macos-aarch64.tar.gz");
+    writeFileSync(archive, "archive-bytes");
+    const signedApp = join(root, "signed", "Sigo.app");
+    mkdirSync(join(signedApp, "Contents", "MacOS"), { recursive: true });
+    mkdirSync(join(signedApp, "Contents", "Resources", "host-daemon"), { recursive: true });
+    writeFileSync(join(signedApp, "Contents", "MacOS", "Sigo"), "signed-release-binary");
+    writeFileSync(join(signedApp, "Contents", "Resources", "host-daemon", "sigo"), "signed-daemon");
+    writeFileSync(
+      join(signedApp, "Contents", "Info.plist"),
+      [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        '<plist version="1.0"><dict>',
+        "<key>CFBundleShortVersionString</key>",
+        "<string>0.1.27</string>",
+        "</dict></plist>",
+      ].join("\n"),
+    );
+    const measuredDaemon = join(root, "measured-sigo");
+    writeFileSync(measuredDaemon, "signed-daemon");
+    const manifest = join(root, "release-manifest.json");
+    writeFileSync(
+      manifest,
+      JSON.stringify({
+        version: "0.1.27",
+        commit: head,
+        tag: "desktop-v0.1.27",
+        workflow: "https://example.test/actions/runs/1",
+        files: [
+          {
+            name: "Sigo-0.1.27-macos-aarch64.tar.gz",
+            size: Buffer.byteLength("archive-bytes"),
+            sha256: sha256Hex("archive-bytes"),
+          },
+        ],
+      }),
+    );
+    const identity = resolveCandidateIdentity({
+      appBundlePath: app,
+      appMode: "automation",
+      runner,
+      repoRoot: app,
+      candidateCommit: head,
+      packageArchivePath: archive,
+      packageVersion: "0.1.27",
+      signedPackageAppPath: signedApp,
+      signedPackageManifestPath: manifest,
+      daemonBinaryPath: measuredDaemon,
+      readGit: () => ({ head, dirty: false }),
+      capturedAt: "2026-12-21T00:00:00.000Z",
+    });
+    expect(identity.signedPackage).toMatchObject({
+      verified: true,
+      manifestCommit: head,
+      manifestVersion: "0.1.27",
+      manifestTag: "desktop-v0.1.27",
+      archiveName: "Sigo-0.1.27-macos-aarch64.tar.gz",
+      archiveSha256: sha256Hex("archive-bytes"),
+      daemonExecutableDigestSha256: sha256FileHex(measuredDaemon),
+      measuredDaemonExecutableDigestSha256: sha256FileHex(measuredDaemon),
+    });
+    expect(identity.signedPackage?.appBundleDigestSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(identity.signedPackage?.appExecutableDigestSha256).toMatch(/^[0-9a-f]{64}$/);
+
+    const badDaemon = join(root, "other-sigo");
+    writeFileSync(badDaemon, "unsigned-rebuilt-daemon");
+    expect(() =>
+      resolveCandidateIdentity({
+        appBundlePath: app,
+        appMode: "automation",
+        runner,
+        repoRoot: app,
+        candidateCommit: head,
+        packageArchivePath: archive,
+        packageVersion: "0.1.27",
+        signedPackageAppPath: signedApp,
+        signedPackageManifestPath: manifest,
+        daemonBinaryPath: badDaemon,
+        readGit: () => ({ head, dirty: false }),
+      }),
+    ).toThrow(/is not the signed package's bundled daemon/);
+
+    const badManifest = join(root, "other-manifest.json");
+    writeFileSync(
+      badManifest,
+      JSON.stringify({
+        version: "0.1.27",
+        commit: "b".repeat(40),
+        tag: "desktop-v0.1.27",
+        workflow: "https://example.test/actions/runs/1",
+        files: [
+          {
+            name: "Sigo-0.1.27-macos-aarch64.tar.gz",
+            size: Buffer.byteLength("archive-bytes"),
+            sha256: sha256Hex("archive-bytes"),
+          },
+        ],
+      }),
+    );
+    expect(() =>
+      resolveCandidateIdentity({
+        appBundlePath: app,
+        appMode: "automation",
+        runner,
+        repoRoot: app,
+        candidateCommit: head,
+        packageArchivePath: archive,
+        packageVersion: "0.1.27",
+        signedPackageAppPath: signedApp,
+        signedPackageManifestPath: badManifest,
+        daemonBinaryPath: measuredDaemon,
+        readGit: () => ({ head, dirty: false }),
+      }),
+    ).toThrow(/Signed release manifest commit/);
+
+    expect(() =>
+      resolveCandidateIdentity({
+        appBundlePath: app,
+        appMode: "automation",
+        runner,
+        repoRoot: app,
+        candidateCommit: head,
+        packageArchivePath: archive,
+        packageVersion: "0.1.27",
+        signedPackageAppPath: signedApp,
+        readGit: () => ({ head, dirty: false }),
+      }),
+    ).toThrow(/requires both --signed-package-app/);
+  });
+
   it("falls back to nsh.json version and fails when no metadata or commit exists", () => {
     const root = mkdtempSync(join(tmpdir(), "sigo-candidate-nsh-"));
     roots.push(root);

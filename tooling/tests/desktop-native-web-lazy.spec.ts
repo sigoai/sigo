@@ -137,7 +137,14 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
       route: "/",
       title: "Home",
     });
-    expect(openedA).toMatchObject({ visible: true, peekOpen: false, activeTabId: "tab-a" });
+    // The synchronous ack returns visible=true while WebKit is still cold (ready=false), which
+    // renders the native loading skeleton immediately before any WebKit load completes.
+    expect(openedA).toMatchObject({
+      visible: true,
+      ready: false,
+      peekOpen: false,
+      activeTabId: "tab-a",
+    });
     expect(openedA.openTabs.map((tab) => tab.tabId)).toEqual(["tab-a"]);
     await expect
       .poll(

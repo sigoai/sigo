@@ -31,20 +31,42 @@ Ticket: SIGO-1144 (parent SIGO-1138; ADR-0093 release evidence; ADR-0043 publica
   `pending-reference-signoff` with 1% mean-of-one-core initial engineering targets for Desktop and
   the idle Host daemon and ADR-0072/0087 numeric limits. `signOffDesktopIdleReleaseLimits` /
   `release-evidence.mjs signoff` requires at least three passing quiet complete runs of the same
-  candidate commit/version/package digest on the same fixed Apple Silicon runner, records each
-  evidence SHA-256 and observed worst metrics, and writes `signed-off` limits. Release validation
+  candidate commit/version/package digest on the same fixed Apple Silicon runner (including hc and
+  Node versions), records each evidence SHA-256 and observed worst metrics, and derives numeric
+  limits from the worst observed value times a 1.5 margin, rounded up to 0.01 and hard-capped by
+  the engineering/ADR limits; an observed value above a cap rejects signoff. Release validation
   rejects pending or under-evidenced signoff.
-- `.github/workflows/desktop-nsh-package.yml` adds `idle-recovery-gate` between
-  `package-macos-arm64` and `publish-nsh`. It runs on `vars.SIGO_DESKTOP_BENCH_RUNNER` (fallback
-  `macos-15` for hosted development), builds the automation-feature benchmark app from the tag
-  commit, runs Gate 10 against the downloaded signed release archive, and uploads
-  `desktop-nsh-idle-recovery-evidence`. `publish-nsh` requires that job, downloads the evidence,
-  verifies it before stage/upload/publication, and passes `--evidence`/`--limits`/`--commit` to
+- `.github/workflows/desktop-nsh-package.yml` adds `idle-recovery-runner` (fail-closed runner
+  preflight), `idle-recovery-gate` between `package-macos-arm64` and `publish-nsh`, and evidence
+  binding. The runner preflight requires a configured fixed quiet self-hosted Apple Silicon
+  reference runner in `vars.SIGO_DESKTOP_BENCH_RUNNER` and rejects empty or hosted labels with no
+  `macos-15` fallback. The gate job verifies the release manifest and extracted signed archive with
+  `verify-nsh-bundle.sh`, builds the automation-feature benchmark app from the tag commit using
+  the extracted signed Host daemon, and runs Gate 10 with `--daemon-bin` set to that signed daemon
+  plus `--signed-package-app`, `--signed-package-manifest`, `--package-archive`,
+  `--package-version`, and `--candidate-commit`. It uploads `desktop-nsh-idle-recovery-evidence`.
+  `publish-nsh` requires that job, downloads the evidence, verifies it before
+  stage/upload/publication, and passes `--evidence`/`--limits`/`--commit` to
   `publish-nsh-update.ts publish`; `publish-desktop-release.sh` re-verifies with
   `IDLE_EVIDENCE_PATH`/`IDLE_LIMITS_PATH`. `publishNshRelease` itself fails closed before any R2
   read/write when evidence is missing or rejected. The existing signed feed, immutable release
   path, pause/advance phases, minimum-version policy, GitHub Release publication, and publication
   receipt remain unchanged.
+
+## Measured automation app vs signed release candidate
+
+The signed release binary intentionally omits `sigo.automation.v1`, and release verification
+rejects automation/dev markers, so Gate 10 cannot run with its measurement hooks inside that
+binary. The gate runs the unsigned automation-feature `Sigo.app` built from the same candidate
+commit/version, but measures the exact Host daemon extracted from the verified signed archive.
+`candidate.signedPackage` records the verified release manifest commit/version/tag, archive
+name/SHA-256, signed release app/executable digests, signed bundled daemon digest, and measured
+daemon digest (checked equal). Evidence also records the measured automation app digests and
+`appMode: "automation"`. Validation rejects missing or inconsistent signed-package binding and
+requires the signed package's archive digest to match `candidate.packageDigestSha256`. This is an
+explicit benchmark-build distinction, not a claim that the signed GUI binary was instrumented;
+final signed-candidate execution, hardware quietness, and reference-run signoff remain required
+manual/reference-runner steps.
 
 ## Policy evidence and verification scope
 

@@ -112,7 +112,7 @@ export function makeIdleSteadyMeasurement(
 export function makeCandidateIdentity(
   overrides: Partial<CandidateIdentity> = {},
 ): CandidateIdentity {
-  return {
+  const base: CandidateIdentity = {
     repoHead: IDLE_RELEASE_TEST_COMMIT,
     candidateCommit: IDLE_RELEASE_TEST_COMMIT,
     commitMatchesRepo: true,
@@ -140,7 +140,25 @@ export function makeCandidateIdentity(
       arch: "arm64",
     },
     capturedAt: "2026-12-21T00:00:00.000Z",
-    ...overrides,
+  };
+  const merged = { ...base, ...overrides };
+  return {
+    ...merged,
+    signedPackage:
+      overrides.signedPackage !== undefined
+        ? overrides.signedPackage
+        : {
+            verified: true,
+            manifestCommit: merged.candidateCommit,
+            manifestVersion: merged.packageVersion,
+            manifestTag: `desktop-v${merged.packageVersion}`,
+            archiveName: `Sigo-${merged.packageVersion}-macos-aarch64.tar.gz`,
+            archiveSha256: merged.packageDigestSha256,
+            appBundleDigestSha256: "1".repeat(64),
+            appExecutableDigestSha256: "2".repeat(64),
+            daemonExecutableDigestSha256: "3".repeat(64),
+            measuredDaemonExecutableDigestSha256: "3".repeat(64),
+          },
   };
 }
 
@@ -154,13 +172,22 @@ export function makeIdleScenario(
     reasons: [],
     measurement: makeIdleSteadyMeasurement(),
   };
-  if (id === "desktop-closed-mobile-connected" || id === "disconnected-idle-host-daemon") {
+  if (id === "disconnected-idle-host-daemon") {
     base.measurement = makeIdleSteadyMeasurement({
       roles: {
         ...makeIdleSteadyMeasurement().roles,
         desktop: { ...EMPTY_ROLE },
       },
     });
+  }
+  if (id === "desktop-closed-mobile-connected") {
+    base.mobileConnected = {
+      desktopWindowClosed: true,
+      desktopProcessRunning: true,
+      relayConnected: true,
+      clientKind: "relay-account-protocol-fixture",
+      limitation: "Trusted-device Relay channel fixture, not native Mobile app.",
+    };
   }
   if (id === "cold-web-open") {
     base.coldWebOpen = {

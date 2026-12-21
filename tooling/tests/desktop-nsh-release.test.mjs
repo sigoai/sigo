@@ -434,7 +434,20 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     // SIGO-1144: signed-candidate idle/recovery Gate 10 evidence gates publication.
     assert.match(
       workflow,
-      /idle-recovery-gate:[\s\S]*?needs: \[release-tag, package-macos-arm64\][\s\S]*?--gates gate10[\s\S]*?--steady-duration 300[\s\S]*?--candidate-commit[\s\S]*?--package-archive[\s\S]*?--package-version[\s\S]*?name: desktop-nsh-idle-recovery-evidence/,
+      /idle-recovery-runner:[\s\S]*?SIGO_DESKTOP_BENCH_RUNNER[\s\S]*?hosted runner fallback is not allowed/,
+    );
+    assert.match(
+      workflow,
+      /idle-recovery-gate:[\s\S]*?runs-on: \$\{\{ needs\.idle-recovery-runner\.outputs\.runner \}\}/,
+    );
+    assert.equal(workflow.includes("vars.SIGO_DESKTOP_BENCH_RUNNER || 'macos-15'"), false);
+    assert.match(
+      workflow,
+      /idle-recovery-gate:[\s\S]*?needs: \[release-tag, package-macos-arm64, idle-recovery-runner\][\s\S]*?Verify signed release candidate archive and extract signed app[\s\S]*?verify-nsh-bundle\.sh[\s\S]*?--gates gate10[\s\S]*?--steady-duration 300[\s\S]*?--candidate-commit[\s\S]*?--package-archive[\s\S]*?--package-version[\s\S]*?--signed-package-app "\.scratch\/desktop-nsh-bench\/signed-package\/Sigo\.app"[\s\S]*?--signed-package-manifest "nsh-artifacts\/release-manifest\.json"[\s\S]*?name: desktop-nsh-idle-recovery-evidence/,
+    );
+    assert.match(
+      workflow,
+      /idle-recovery-gate:[\s\S]*?--daemon-bin "\.scratch\/desktop-nsh-bench\/signed-package\/Sigo\.app\/Contents\/Resources\/host-daemon\/sigo"/,
     );
     const publishJob = workflow.slice(workflow.indexOf("  publish-nsh:"));
     assert.match(publishJob, /needs: \[release-tag, package-macos-arm64, idle-recovery-gate\]/);

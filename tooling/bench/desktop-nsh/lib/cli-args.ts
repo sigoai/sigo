@@ -45,6 +45,8 @@ export interface ParsedCliOptions {
   readonly packageDigest?: string;
   readonly packageArchivePath?: string;
   readonly packageVersion?: string;
+  readonly signedPackageAppPath?: string;
+  readonly signedPackageManifestPath?: string;
 }
 
 export function usageText(): string {
@@ -79,6 +81,8 @@ export function usageText(): string {
     "  --package-digest <sha256> Bind Gate 10 evidence to a 64-character package SHA-256 digest",
     "  --package-archive <path> Hash a release package archive for candidate digest binding",
     "  --package-version <ver> Verify/bind the packaged app version (e.g. 0.1.27)",
+    "  --signed-package-app <dir> Extracted signed release Sigo.app bound alongside the automation app",
+    "  --signed-package-manifest <file> Verified release-manifest.json for the signed release archive",
     "  --dry-run               Validate options and print execution plan without launching apps or benchmarks",
     "  -h, --help              Show this help text",
     "",
@@ -148,6 +152,8 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
       "package-digest": { type: "string" },
       "package-archive": { type: "string" },
       "package-version": { type: "string" },
+      "signed-package-app": { type: "string" },
+      "signed-package-manifest": { type: "string" },
     },
   });
 
@@ -230,6 +236,17 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   const packageArchivePath =
     values["package-archive"] !== undefined ? resolve(values["package-archive"]) : undefined;
   const packageVersion = values["package-version"]?.trim();
+  const signedPackageAppPath =
+    values["signed-package-app"] !== undefined ? resolve(values["signed-package-app"]) : undefined;
+  const signedPackageManifestPath =
+    values["signed-package-manifest"] !== undefined
+      ? resolve(values["signed-package-manifest"])
+      : undefined;
+  if ((signedPackageAppPath === undefined) !== (signedPackageManifestPath === undefined)) {
+    throw new Error(
+      "--signed-package-app and --signed-package-manifest must be provided together.",
+    );
+  }
 
   return {
     help: values.help,
@@ -257,5 +274,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     ...(packageDigest !== undefined && { packageDigest }),
     ...(packageArchivePath !== undefined && { packageArchivePath }),
     ...(packageVersion !== undefined && { packageVersion }),
+    ...(signedPackageAppPath !== undefined && { signedPackageAppPath }),
+    ...(signedPackageManifestPath !== undefined && { signedPackageManifestPath }),
   };
 }

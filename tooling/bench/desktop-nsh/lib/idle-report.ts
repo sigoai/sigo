@@ -18,6 +18,12 @@ function scenarioExtras(scenario: IdleScenarioResult): string {
       `cold Web first-actionable ${web.firstActionableMs.toFixed(1)} ms (native feedback/ack ${web.openTabAckMs.toFixed(1)} ms), terminal startup ${web.terminalStartupMs.toFixed(1)} ms, idle physical memory ${web.idlePhysicalFootprintMiB.toFixed(1)} MiB before open, WebKit helpers ${web.webkitHelpersBeforeOpen} -> ${web.webkitHelpersAfterOpen} (unallocated before demand=${web.terminalOnlyWebkitUnallocated})`,
     );
   }
+  if (scenario.mobileConnected) {
+    const mobile = scenario.mobileConnected;
+    parts.push(
+      `mobile-style Relay/account client=${mobile.clientKind} connected=${mobile.relayConnected}, Desktop window closed=${mobile.desktopWindowClosed}, Desktop process running=${mobile.desktopProcessRunning} (${mobile.limitation})`,
+    );
+  }
   if (scenario.hiddenRestore) {
     const hidden = scenario.hiddenRestore;
     parts.push(

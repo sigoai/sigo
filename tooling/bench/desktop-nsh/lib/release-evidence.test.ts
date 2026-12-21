@@ -82,14 +82,15 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     });
     const parsed = desktopIdleReleaseLimitsPolicySchema.parse(signed);
     expect(parsed.status).toBe("signed-off");
+    // Worst observed values across reference runs x 1.5 margin (rounded up, capped at ADR/engineering limits).
     expect(parsed.status === "signed-off" && parsed.releaseLimits).toEqual({
-      desktopCpuPercentMean: 1,
-      hostDaemonCpuPercentMean: 1,
-      disconnectedIdleDaemonWakeupsPerMinute: 1,
-      hostDaemonRestartWorstCaseMs: 2_000,
-      sleepWakeRecoveryWorstCaseMs: 1_500,
-      coreRestartWorstCaseMs: 2_000,
-      activeMultipanePresentP95Ms: 8.3,
+      desktopCpuPercentMean: 0.3,
+      hostDaemonCpuPercentMean: 0.3,
+      disconnectedIdleDaemonWakeupsPerMinute: 0.6,
+      hostDaemonRestartWorstCaseMs: 375,
+      sleepWakeRecoveryWorstCaseMs: 375,
+      coreRestartWorstCaseMs: 375,
+      activeMultipanePresentP95Ms: 7.2,
     });
     expect(parsed.status === "signed-off" && parsed.signoff.referenceRuns).toHaveLength(3);
     expect(
@@ -161,6 +162,84 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
         signedOffAt: "t",
       }),
     ).toThrow(/noisy|rerun/i);
+
+    const otherHc = evidenceFromGate10();
+    otherHc.candidate = makeCandidateIdentity({
+      runner: {
+        machine: "Mac14,6",
+        chip: "Apple M2 Max",
+        os: "macOS 27.2.1 (26B131)",
+        hcVersion: "hc 0.1.24",
+        nodeVersion: "v26.3.1",
+        arch: "arm64",
+      },
+    });
+    expect(() =>
+      signOffDesktopIdleReleaseLimits({
+        policy,
+        runs: [
+          ...runs.slice(0, 2),
+          { evidence: otherHc, bytes: Buffer.from(JSON.stringify(otherHc)) },
+        ],
+        signedOffAt: "t",
+      }),
+    ).toThrow(/same fixed reference runner/);
+
+    // Derived limits use the worst observed run, rounded up with the documented 1.5 margin.
+    const slower = evidenceFromGate10();
+    slower.scenarios = slower.scenarios.map((scenario) =>
+      scenario.scenario === "foreground-idle-terminal"
+        ? {
+            ...scenario,
+            measurement: {
+              ...scenario.measurement,
+              roles: {
+                ...scenario.measurement.roles,
+                desktop: { ...scenario.measurement.roles.desktop, cpuPercentMean: 0.41 },
+              },
+            },
+          }
+        : scenario,
+    );
+    const derived = signOffDesktopIdleReleaseLimits({
+      policy,
+      runs: [...runs.slice(0, 2), { evidence: slower, bytes: Buffer.from(JSON.stringify(slower)) }],
+      signedOffAt: "2026-12-21T01:00:00.000Z",
+    });
+    expect(derived.status === "signed-off" && derived.releaseLimits.desktopCpuPercentMean).toBe(
+      0.62,
+    );
+    expect(
+      derived.status === "signed-off" &&
+        derived.signoff.referenceRuns[2]?.observed.desktopCpuPercentMeanMax,
+    ).toBe(0.41);
+
+    // Observed worst above the engineering target cannot hide behind the cap.
+    const overCap = evidenceFromGate10();
+    overCap.scenarios = overCap.scenarios.map((scenario) =>
+      scenario.scenario === "foreground-idle-terminal"
+        ? {
+            ...scenario,
+            measurement: {
+              ...scenario.measurement,
+              roles: {
+                ...scenario.measurement.roles,
+                desktop: { ...scenario.measurement.roles.desktop, cpuPercentMean: 1.2 },
+              },
+            },
+          }
+        : scenario,
+    );
+    expect(() =>
+      signOffDesktopIdleReleaseLimits({
+        policy,
+        runs: [
+          ...runs.slice(0, 2),
+          { evidence: overCap, bytes: Buffer.from(JSON.stringify(overCap)) },
+        ],
+        signedOffAt: "t",
+      }),
+    ).toThrow(/exceeded its engineering\/ADR cap 1/);
   });
 
   it("rejects missing, invalid, pending-policy, and mismatched candidate evidence with clear reasons", () => {
@@ -205,6 +284,34 @@ describe("ADR-0093 signed-candidate idle/release evidence", () => {
     const dirty = evidenceFromGate10();
     dirty.candidate = makeCandidateIdentity({ gitDirty: true });
     expect(verify(dirty).reasons.join("\n")).toMatch(/dirty/i);
+
+    const missingSigned = evidenceFromGate10();
+    delete missingSigned.candidate.signedPackage;
+    const missingSignedResult = verify(missingSigned);
+    expect(missingSignedResult.state).toBe("mismatched-candidate");
+    expect(missingSignedResult.reasons.join("\n")).toMatch(/verified signed release package/);
+
+    const wrongSignedCommit = evidenceFromGate10();
+    wrongSignedCommit.candidate = makeCandidateIdentity({
+      signedPackage: {
+        ...makeCandidateIdentity().signedPackage!,
+        manifestCommit: "f".repeat(40),
+      },
+    });
+    expect(verify(wrongSignedCommit).reasons.join("\n")).toMatch(
+      /Verified signed package manifest commit does not match/,
+    );
+
+    const wrongDaemon = evidenceFromGate10();
+    wrongDaemon.candidate = makeCandidateIdentity({
+      signedPackage: {
+        ...makeCandidateIdentity().signedPackage!,
+        measuredDaemonExecutableDigestSha256: "9".repeat(64),
+      },
+    });
+    expect(verify(wrongDaemon).reasons.join("\n")).toMatch(
+      /Measured Host daemon digest does not match/,
+    );
 
     const appBundleOnly = evidenceFromGate10();
     appBundleOnly.candidate = makeCandidateIdentity({

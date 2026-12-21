@@ -33,6 +33,7 @@ export const ADR0093_IDLE_THRESHOLDS = {
   sleepWakeRecoveryWorstCaseMs: 1_500,
   coreRestartWorstCaseMs: 2_000,
   activeMultipaneFrameP95Ms: 8.3,
+  coldWebFirstActionableMaxMs: 4_000,
 } as const;
 
 export interface IdleGateLimits {
@@ -76,6 +77,7 @@ export interface IdleScenarioEvaluation {
 const DESKTOP_EXPECTED: ReadonlySet<IdleScenarioId> = new Set([
   "foreground-idle-terminal",
   "menu-only-desktop",
+  "desktop-closed-mobile-connected",
   "hidden-restored-pane",
   "cold-web-open",
   "sleep-wake",
@@ -143,10 +145,27 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult, limits: IdleGateL
   if (DESKTOP_EXPECTED.has(id) && roles.desktop.processCount === 0) {
     reasons.push("Desktop process was not observed during the steady window.");
   }
-  if (id === "desktop-closed-mobile-connected" && roles.desktop.processCount > 0) {
-    reasons.push(
-      "Desktop process was still running in the desktop-closed-mobile-connected scenario.",
-    );
+  if (id === "desktop-closed-mobile-connected") {
+    const mobile = scenario.mobileConnected;
+    if (!mobile) {
+      reasons.push(
+        "Missing connected Mobile Relay/account client evidence for the window-closed Desktop scenario.",
+      );
+    } else {
+      if (!mobile.desktopWindowClosed) {
+        reasons.push(
+          "Desktop last workbench window was not closed in desktop-closed-mobile-connected.",
+        );
+      }
+      if (!mobile.desktopProcessRunning) {
+        reasons.push(
+          "Desktop app process was not kept alive (menu-only) after closing its last window.",
+        );
+      }
+      if (!mobile.relayConnected) {
+        reasons.push("Connected Mobile-style Relay/account client was not observed as connected.");
+      }
+    }
   }
   if (id === "disconnected-idle-host-daemon") {
     const budget = limits.disconnectedIdleDaemonWakeupsPerMinute;
@@ -192,6 +211,18 @@ function scenarioSpecificReasons(scenario: IdleScenarioResult, limits: IdleGateL
       }
       if (web.idlePhysicalFootprintMiB <= 0) {
         reasons.push("Cold Web open evidence is missing idle physical memory before open.");
+      }
+      if (web.firstActionableMs <= 0) {
+        reasons.push("Cold Web open evidence is missing first-actionable time.");
+      } else if (web.firstActionableMs > ADR0093_IDLE_THRESHOLDS.coldWebFirstActionableMaxMs) {
+        reasons.push(
+          `Cold Web open first-actionable ${web.firstActionableMs.toFixed(1)} ms exceeded ${ADR0093_IDLE_THRESHOLDS.coldWebFirstActionableMaxMs} ms budget.`,
+        );
+      }
+      if (web.openTabAckMs > web.firstActionableMs) {
+        reasons.push(
+          `Cold Web open native feedback ack ${web.openTabAckMs.toFixed(1)} ms was not earlier than first-actionable ${web.firstActionableMs.toFixed(1)} ms.`,
+        );
       }
     }
   }
