@@ -4,7 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 
 import type { AccountNotice } from "./features/account/account-session.ts";
-import type { DesktopConnectedNavigationState } from "./features/account/desktop-connected-handoff.ts";
+import { clearRetiredDesktopHandoff } from "./features/account/page-location.ts";
 import { readDesktopHost, type DesktopHost } from "./features/desktop-host/desktop-host.ts";
 import {
   authorizeWebService,
@@ -55,6 +55,7 @@ export function getRouter() {
   const context = detectRouterContext(queryClient);
   const desktopHost = context.desktopHost;
   if (typeof window !== "undefined") {
+    clearRetiredDesktopHandoff();
     bindWebAccessQueries(queryClient);
     restoreWebAccessFences();
   }
@@ -98,7 +99,5 @@ declare module "@tanstack/react-router" {
     tabId?: string;
     /** One-time notice carried to `/login`; still validated as external input on read (`readAccountNotice`). */
     accountNotice?: AccountNotice;
-    /** One-time Desktop authorization code carried to `/desktop/connected` by `/login` `Continue as`; validated and cleared on read. */
-    desktopConnected?: DesktopConnectedNavigationState;
   }
 }

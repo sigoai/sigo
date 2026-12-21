@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
+import { DESKTOP_SIGN_IN_REQUESTS_PATH } from "#test-fixtures/accounts-contract";
+
+import { createDesktopPkce } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import {
@@ -66,36 +70,40 @@ test("sign-in page marks the last used provider per service across sign-out", as
   await expect(googleButton).not.toContainText("Last used");
 });
 
-test("Desktop sign-in on /login records and displays the last used Google provider", async ({
-  page,
-}) => {
+test("Desktop sign-in records and displays the last used Google provider", async ({ page }) => {
   site = await startAccountSite();
-  const desktopLogin = new URL("/login", site.webOrigin);
-  desktopLogin.searchParams.set("service", site.service.origin.origin);
-  desktopLogin.searchParams.set("desktop_state", "desktopState1234");
-  desktopLogin.searchParams.set("code_challenge", "desktopChallenge1234");
-
-  let interceptedDesktopSignIn: string | undefined;
-  await page.route(/\/v1\/desktop\/sign-in\/google(?:\?.*)?$/, async (route) => {
-    interceptedDesktopSignIn = route.request().url();
-    await route.fulfill({
-      status: 200,
-      contentType: "text/html",
-      body: "<!doctype html><title>Desktop OAuth Stub</title>",
-    });
+  const { service } = site;
+  const response = await service.fetch(DESKTOP_SIGN_IN_REQUESTS_PATH, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version: 1, challenge: createDesktopPkce().challenge }),
   });
+  expect(response.status).toBe(201);
+  const { browserUrl } = z.object({ browserUrl: z.url() }).parse(await response.json());
+  const googleSignIn = new URL("/v1/web/sign-in/google", service.origin);
 
-  await page.goto(desktopLogin.href);
-  await expect(page.getByRole("heading", { name: "Sign in to Sigo" })).toBeVisible();
+  await page.route(
+    (url) => url.origin === googleSignIn.origin && url.pathname === googleSignIn.pathname,
+    (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "text/html",
+        body: "<!doctype html><title>Desktop OAuth Stub</title>",
+      }),
+  );
+
+  await page.goto(browserUrl);
+  await expect(page).toHaveURL(/\/desktop\/connected\?.*desktop_request=/);
+  await expect(page.getByRole("heading", { name: "Sign in to Sigo Desktop" })).toBeVisible();
   const githubButton = page.getByRole("button", { name: "Continue with GitHub" });
   const googleButton = page.getByRole("button", { name: "Continue with Google" });
   await expect(googleButton).not.toContainText("Last used");
 
   await googleButton.click();
-  await expect.poll(() => interceptedDesktopSignIn).toContain("/v1/desktop/sign-in/google");
+  await expect(page).toHaveTitle("Desktop OAuth Stub");
 
   // Both Desktop-initiated and regular Web `/login` visits for the same service show Google as Last used.
-  await page.goto(desktopLogin.href);
+  await page.goto(browserUrl);
   await expect(googleButton).toContainText("Last used");
   await expect(githubButton).not.toContainText("Last used");
 

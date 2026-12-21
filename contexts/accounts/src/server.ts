@@ -43,3 +43,4 @@ export {
 } from "./infrastructure/personal-access-token.ts";
 export { type RateLimitRule } from "./infrastructure/rate-limit.ts";
 export { readPublicSigningKeys } from "./infrastructure/signing-keys.ts";
+export { pruneDesktopSignInRequests } from "./infrastructure/desktop-sign-in-request.ts";

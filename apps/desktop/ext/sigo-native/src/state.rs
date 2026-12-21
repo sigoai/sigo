@@ -124,8 +124,6 @@ pub struct ShellSnapshot {
     pub reduced_motion: bool,
     /// Whether login-item auto-launch is enabled (or stubbed in test mode).
     pub open_at_login: bool,
-    /// Most recent deep link delivered to the app, or empty when none.
-    pub last_deep_link: String,
     /// Most recent external URL captured or opened, or empty when none.
     pub last_external_url: String,
     /// Whether the owned Tokio runtime is ready.
@@ -167,7 +165,6 @@ impl Default for ShellSnapshot {
                 .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
                 .unwrap_or(false),
             open_at_login: false,
-            last_deep_link: String::new(),
             last_external_url: String::new(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
@@ -216,11 +213,6 @@ pub enum ShellIntent {
     RevealInFinder {
         /// Local filesystem path to reveal.
         path: String,
-    },
-    /// Deliver an incoming `sigo://` deep link to the shell.
-    InjectDeepLink {
-        /// Deep link URL.
-        url: String,
     },
     /// Update login-item auto-launch preference.
     SetLoginItem {
@@ -474,8 +466,6 @@ pub struct AutomationHooksState {
     pub test_keychain: BTreeMap<String, String>,
     /// Captured `openExternal` URLs in invocation order.
     pub opened_urls: Vec<String>,
-    /// Captured deep links in delivery order.
-    pub deep_links: Vec<String>,
     /// Captured quit confirmation prompts.
     pub quit_dialogs: Vec<QuitDialogRecord>,
     /// Tray status and menu items probe state.
@@ -605,10 +595,6 @@ impl ShellStore {
                         .arg(normalized)
                         .spawn();
                 }
-            }
-            ShellIntent::InjectDeepLink { url } => {
-                guard.hooks.deep_links.push(url.clone());
-                guard.snapshot.last_deep_link = url;
             }
             ShellIntent::SetLoginItem { open_at_login } => {
                 guard.snapshot.open_at_login = open_at_login;

@@ -83,6 +83,9 @@ export function AccountPanel(props: AccountPanelProps) {
               <Text testID="desktop-account-signing-in-title" class="text-fg">
                 Finish signing in in your browser
               </Text>
+              {snap.failureCode ? (
+                <Text class="text-fg-muted">{formatFailureDescription(snap.failureCode)}</Text>
+              ) : null}
               <View class="flex flex-row gap-2">
                 <View
                   testID="desktop-account-cancel-sign-in"
@@ -133,7 +136,7 @@ export function AccountPanel(props: AccountPanelProps) {
               role="button"
               class="rounded-md bg-fill-selected px-3 py-2"
               onPress={() => {
-                void SigoAccount.signIn("");
+                void SigoAccount.signIn();
               }}
             >
               <Text class="text-fg">{isFailed ? "Try again" : "Sign in"}</Text>

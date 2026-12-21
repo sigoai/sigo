@@ -10,7 +10,7 @@ Run `sigo --help` to see the commands, or `sigo COMMAND --help` for arguments an
 
 `sigo whoami` reports the active account and Service. In CI, set `SIGO_TOKEN` to a Personal access token. It takes precedence over a stored credential and remains in the process environment. To explicitly save a Personal access token as a CLI credential, unset `SIGO_TOKEN` and pipe the token into `sigo login --token`.
 
-On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` with a browser that can reach the printed loopback address, such as through SSH local port forwarding. The Device code flow can link a headless Computer from a phone without forwarding a port.
+On Linux without Secret Service, Sigo reports when it saves a credential in a mode-0600 plaintext file under a private state directory. Other processes under your OS user, administrators, and backups may read the file. If no browser is available on the machine, use `sigo login --no-browser` and open the printed URL in a browser that can reach your Sigo Service. After signing in with your provider, approve CLI sign-in and return to your terminal. To link a headless Computer using the Device code flow, use `sigo computer link --device-code`.
 
 `sigo logout` clears the stored CLI credential and its local Workspace replica, including the default Workspace. The Computer keeps its account link. If the signed-in account and the Computer link differ, sign in with the linked account or use `sigo unlink` to remove the local link by confirming a Device code for that account.
 

@@ -3,19 +3,24 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs
 import { hostname } from "node:os";
 import { join } from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import {
   createdPersonalAccessTokenSchema,
+  DESKTOP_SIGN_IN_REQUESTS_PATH,
   generatePersonalAccessToken,
   personalAccessTokenSessionSchema,
 } from "../../contexts/accounts/src/contract.ts";
 import { accountEnvironmentsSchema } from "../../contexts/relay/src/contract.ts";
-import { startAccountSite, startLocalService } from "./account-fixture.ts";
+import {
+  routeGitHub,
+  startAccountSite,
+  startLocalSelfHost,
+  startLocalService,
+} from "./account-fixture.ts";
 import {
   AutomationRpcError,
   ensureAutomationAppBinary,
@@ -23,6 +28,7 @@ import {
   NativeDesktopClient,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { waitForDesktopSignInBrowserUrl } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop E2E verification for SIGO-1062 parity closure:
@@ -254,8 +260,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     expect(tray.labels).toContain("Open Sigo");
   });
 
-  test("DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official", async () => {
-    test.setTimeout(120_000);
+  async function verifySelfHostedSignIn(mode: "separate Web" | "Service only", page: Page) {
     const root = mkdtempSync("/tmp/sigo-nsh-selfhost-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const serviceFile = join(root, "data", "service-origin.json");
@@ -264,11 +269,11 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     const selfHostGitHub = fakeGitHub();
     const officialSite = await startAccountSite({ github: officialGitHub });
     cleanups.push(() => officialSite.dispose());
-    const selfHosted = await startLocalService({
-      webOrigin: officialSite.webOrigin,
+    const selfHosted = await startLocalSelfHost({
+      ...(mode === "separate Web" && { webOrigin: officialSite.webOrigin }),
       github: selfHostGitHub,
     });
-    cleanups.push(() => selfHosted.service.dispose());
+    cleanups.push(() => selfHosted.dispose());
     const misdeclared = await startLocalService({
       webOrigin: officialSite.webOrigin,
       declaredOrigin: "https://relay.example.com",
@@ -343,42 +348,61 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     expect(existsSync(serviceFile)).toBe(false);
 
     // Valid switch persists 0600 service-origin.json and live-updates Account + WebSurface CSP/bridge!
-    const switched = await app.client.accountSwitchServiceOrigin(selfHosted.address.origin);
+    const switched = await app.client.accountSwitchServiceOrigin(selfHosted.origin.origin);
     expect(switched.official).toBe(false);
-    expect(switched.serviceOrigin).toBe(selfHosted.address.origin);
-    expect(switched.serverHost).toBe(selfHosted.address.host);
+    expect(switched.serviceOrigin).toBe(selfHosted.origin.origin);
+    expect(switched.serverHost).toBe(selfHosted.origin.host);
     expect(switched.serviceSwitchError).toBe("");
     expect(existsSync(serviceFile)).toBe(true);
     expect(statSync(serviceFile).mode & 0o777).toBe(0o600);
     expect(JSON.parse(readFileSync(serviceFile, "utf8"))).toEqual({
-      service: selfHosted.address.origin,
+      service: selfHosted.origin.origin,
     });
 
     await expect
       .poll(async () => (await app!.client.webviewState()).serviceOrigin, { timeout: 10_000 })
-      .toBe(selfHosted.address.origin);
+      .toBe(selfHosted.origin.origin);
     await expect
       .poll(() => app!.client.webviewEval("window.sigoDesktopBridge.serviceOrigin"), {
         timeout: 10_000,
       })
-      .toBe(selfHosted.address.origin);
+      .toBe(selfHosted.origin.origin);
 
     // Complete browser OAuth sign-in immediately against the switched self-hosted server without restart.
+    await routeGitHub(page, selfHostGitHub);
     await app.client.clearExternalUrls();
-    await app.client.accountSignIn("github");
-    await expect.poll(() => app!.client.externalUrls(), { timeout: 10_000 }).toHaveLength(1);
-    const signInUrl = (await app.client.externalUrls())[0]!;
-    expect(signInUrl.startsWith(selfHosted.address.origin)).toBe(true);
-    const { deepLink } = await followDesktopSignIn(selfHosted.service, selfHostGitHub, signInUrl);
-    await app.client.injectDeepLink(deepLink);
+    const signingIn = await app.client.accountSignIn();
+    expect(signingIn.phase).toBe("signingIn");
+    const browserUrl = await waitForDesktopSignInBrowserUrl(app.client);
+    expect(new URL(browserUrl)).toMatchObject({
+      origin: selfHosted.origin.origin,
+      pathname: expect.stringMatching(
+        `^${DESKTOP_SIGN_IN_REQUESTS_PATH}/[A-Za-z0-9_-]{43}/browser$`,
+      ),
+    });
+    await page.goto(browserUrl);
+    await page.getByText("Continue with GitHub", { exact: true }).click();
+    await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
+    expect((await app.client.accountSnapshot()).phase).toBe("signingIn");
+    await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+    await expect(page.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+    expect(await app.client.keychainList()).toHaveLength(1);
+    expect(new URL(page.url()).hash).toBe("");
 
     await expect
       .poll(async () => (await app!.client.accountSnapshot()).phase, { timeout: 15_000 })
       .toBe("signedIn");
     const signedInAcct = await app.client.accountSnapshot();
     expect(signedInAcct.accountName).toBe("Ada Lovelace");
-    expect(signedInAcct.serverHost).toBe(selfHosted.address.host);
+    expect(signedInAcct.serverHost).toBe(selfHosted.origin.host);
     expect(signedInAcct.official).toBe(false);
+
+    if (mode === "separate Web") {
+      const web = new URL("/", officialSite.webOrigin);
+      web.searchParams.set("service", selfHosted.origin.origin);
+      await page.goto(web.href);
+      await expect(page.getByRole("heading", { name: "My computers" })).toBeVisible();
+    }
 
     // Restart Desktop passing official SIGO_SERVICE_ORIGIN: persisted self-hosted override survives!
     await app.close();
@@ -394,7 +418,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     const afterRestart = await app.client.accountSnapshot();
     expect(afterRestart.phase).toBe("signedIn");
     expect(afterRestart.accountName).toBe("Ada Lovelace");
-    expect(afterRestart.serviceOrigin).toBe(selfHosted.address.origin);
+    expect(afterRestart.serviceOrigin).toBe(selfHosted.origin.origin);
     expect(afterRestart.official).toBe(false);
 
     // Sign out, then restore "Use the official server": deletes service-origin.json and updates live.
@@ -417,5 +441,19 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     const finalSnap = await app.client.accountSnapshot();
     expect(finalSnap.official).toBe(true);
     expect(finalSnap.serviceOrigin).toBe(officialSite.service.origin.origin);
+  }
+
+  test("DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await verifySelfHostedSignIn("separate Web", page);
+  });
+
+  test("DP-047: self-hosted Service switch and HTTPS sign-in with Service only", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await verifySelfHostedSignIn("Service only", page);
   });
 });

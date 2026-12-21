@@ -5,7 +5,6 @@ import {
   type ServiceProbe as AccountServiceProbe,
 } from "@sigo/accounts/client";
 import {
-  DESKTOP_SIGN_IN_PATH,
   isLoopbackOrigin,
   WEB_SIGN_IN_ORIGIN_PARAM,
   WEB_SIGN_IN_PATH,
@@ -93,22 +92,6 @@ async function withSession<T>(
     }
     throw error;
   }
-}
-
-/**
- * Top-level URL to start third-party sign-in for Desktop from the browser `/login` page (decision 0080).
- * Forwards the Desktop PKCE state and challenge straight to the service's electron sign-in endpoint.
- */
-export function desktopSignInHref(
-  service: URL,
-  provider: AccountProvider,
-  state: string,
-  codeChallenge: string,
-): string {
-  const url = new URL(`${DESKTOP_SIGN_IN_PATH}/${provider}`, service);
-  url.searchParams.set("state", state);
-  url.searchParams.set("code_challenge", codeChallenge);
-  return url.href;
 }
 
 /**
@@ -305,14 +288,4 @@ export function issueAddDeviceLogin(service: URL, signal?: AbortSignal): Promise
 /** Revoke an unused sign-in handoff credential when closing the QR code or generating a new code. */
 export function cancelAddDeviceLogin(service: URL, token: string): Promise<void> {
   return withSession(service, (account) => account.cancelAddDeviceLogin(token));
-}
-
-/** "Continue as": exchange the active Web Bearer session for a fresh PKCE-bound one-time Desktop authorization code (decision 0104). */
-export function authorizeDesktop(
-  service: URL,
-  state: string,
-  codeChallenge: string,
-  signal?: AbortSignal,
-): Promise<string> {
-  return withSession(service, (account) => account.authorizeDesktop(state, codeChallenge, signal));
 }

@@ -4,6 +4,7 @@ import { z } from "zod";
 export const ACCOUNT_AUTH_PATH = "/api/auth";
 
 export * from "./contract/desktop-sign-in.ts";
+export * from "./contract/desktop-sign-in-request.ts";
 export * from "./contract/personal-access-token-api.ts";
 export * from "./contract/service-metadata.ts";
 export * from "./contract/sign-in.ts";
@@ -72,3 +73,9 @@ export const accountTokenSchema: z.ZodObject<{ token: z.ZodString }> = z.object(
 export const INVALID_ACCOUNT_TOKEN_CODE = "INVALID_ACCOUNT_TOKEN";
 /** 403 code on `/api/auth/*` when a valid Account JWT calls an endpoint outside its allowlist (ADR-0087 §5). */
 export const ACCOUNT_JWT_FORBIDDEN_CODE = "ACCOUNT_JWT_FORBIDDEN";
+
+export {
+  ACCOUNT_SESSIONS_PATH,
+  accountSessionIdSchema,
+  accountSessionMetadataListSchema,
+} from "./contract/session-management.ts";

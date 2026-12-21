@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
@@ -16,6 +15,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo, runHostDaemon } from "./host-daemon-fixture.ts";
 
 // Native NSH Desktop Account-Relay & My Computers parity E2E suite (SIGO-1055, ADR-0087).
@@ -53,24 +53,6 @@ function hostDaemonEnv(
     ...(coreSocket && { HC_SOCKET: coreSocket, SIGO_CORE_SOCKETS: "[]" }),
   };
   return env;
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.clearExternalUrls();
-  const signingIn = await session.client.accountSignIn();
-  expect(signingIn.phase).toBe("signingIn");
-  const urls = await session.client.externalUrls();
-  const signInUrl = urls.at(-1);
-  if (!signInUrl) throw new Error("Desktop sign-in did not emit an external browser URL.");
-  const { deepLink } = await followDesktopSignIn(site.service, github, signInUrl);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 20_000 })
-    .toBe("signedIn");
 }
 
 test.describe("native NSH desktop account relay link & My computers management @desktop-native", () => {
@@ -143,7 +125,7 @@ test.describe("native NSH desktop account relay link & My computers management @
 
       // Sign in: native controller calls CoreManagementService/LinkAccount over the local socket,
       // waking the external/dev Host daemon's Relay supervisor immediately without restart.
-      await signInNativeDesktop(session, site, github);
+      await signInNativeDesktop(session, site.service, github);
       const computers = new ComputersAutomationClient(session.client);
       await expect
         .poll(
@@ -183,7 +165,7 @@ test.describe("native NSH desktop account relay link & My computers management @
         SIGO_COMPUTER_NAME: "Studio MacBook",
       },
     });
-    await signInNativeDesktop(session, site, github);
+    await signInNativeDesktop(session, site.service, github);
     const computers = new ComputersAutomationClient(session.client);
 
     // Wait for This computer to be linked and online on Relay.

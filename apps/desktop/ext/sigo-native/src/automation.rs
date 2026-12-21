@@ -922,7 +922,7 @@ async fn dispatch_method(
             }
         }
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
-        "account.signIn" => handle_account_sign_in(id, params, account).await,
+        "account.signIn" => handle_account_sign_in(id, account).await,
         "account.openBrowserAgain" => match account.open_browser_again().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
@@ -1266,8 +1266,7 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "test.deepLink.inject" => {
-            handle_inject_deep_link(id, params, store, account, layout, computers, web_surface)
-                .await
+            handle_inject_deep_link(id, params, layout, computers, web_surface).await
         }
         "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
         "test.loginItem.set" => {
@@ -2014,13 +2013,8 @@ async fn handle_webview_eval(
     }
 }
 
-async fn handle_account_sign_in(
-    id: Value,
-    params: Value,
-    account: &AccountController,
-) -> RpcResponse {
-    let provider = params.get("provider").and_then(Value::as_str);
-    match account.begin_sign_in(provider).await {
+async fn handle_account_sign_in(id: Value, account: &AccountController) -> RpcResponse {
+    match account.begin_sign_in().await {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
         Err(err) => rpc_shell_error(id, err),
     }
@@ -2136,8 +2130,6 @@ fn handle_keychain_list(id: Value, store: &ShellStore, account: &AccountControll
 async fn handle_inject_deep_link(
     id: Value,
     params: Value,
-    store: &ShellStore,
-    account: &AccountController,
     layout: &LayoutController,
     computers: &ComputersManager,
     web_surface: &WebSurfaceController,
@@ -2145,30 +2137,19 @@ async fn handle_inject_deep_link(
     let Some(url) = params.get("url").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: url", None);
     };
-    let outcome = match crate::deep_link::dispatch_incoming_deep_link(
-        url,
-        store,
-        account,
-        layout,
-        computers,
-        web_surface,
-    )
-    .await
-    {
-        Ok(outcome) => outcome,
-        Err(err) => return rpc_shell_error(id, err),
-    };
+    let outcome =
+        match crate::deep_link::handle_workbench_deep_link(url, layout, computers, web_surface)
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(err) => return rpc_shell_error(id, err),
+        };
     RpcResponse::ok(
         id,
         json!({
             "ok": true,
-            "snapshot": outcome.snapshot,
-            "accountHandled": outcome.account_handled,
-            "workbenchHandled": outcome.workbench.handled,
-            "workbenchTarget": outcome.workbench.target,
-            "account": account.snapshot(),
-            "layout": layout.snapshot(),
-            "webSurface": web_surface.snapshot(),
+            "workbenchHandled": outcome.handled,
+            "workbenchTarget": outcome.target,
         }),
     )
 }
@@ -2719,7 +2700,6 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(deep_open["result"]["accountHandled"], false);
             assert_eq!(deep_open["result"]["workbenchHandled"], true);
             assert_eq!(deep_open["result"]["workbenchTarget"]["kind"], "open");
 

@@ -1,18 +1,21 @@
 //! S2 public-interface tests for `sigo-account-client` using in-memory fake ports (ADR-0087 §9).
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use prost::Message as _;
 use sigo_account_client::{
     ACCOUNT_JWT_REFRESH_LEAD_MS, AccountClient, AccountClientPorts, AccountError, AccountPhase,
-    BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
-    DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort, LinkedAccountNotice,
-    PlatformKeychainPort, SensitiveAction, SensitiveActionResult, ServiceAccountPort,
-    SignInFailure, SignOutEvent, SignOutListenerPort,
+    AccountProfile, BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,
+    CredentialSource, DESKTOP_KEYCHAIN_SERVICE, ExternalBrowserPort, KeychainPort,
+    LinkedAccountNotice, PlatformKeychainPort, SensitiveAction, SensitiveActionResult,
+    ServiceAccountPort, SignInFailure, SignOutEvent, SignOutListenerPort, StoredDesktopSession,
+    desktop_keychain_account_key,
 };
-use sigo_platform::keychain::FakeKeychain;
+use sigo_platform::keychain::{FakeKeychain, KeychainBackend, KeychainError};
 use sigo_protocol::desktop_bridge::v1::{
     AccountTokenStatus, ApproveDeviceCodeIntent, CreatePersonalAccessTokenIntent,
     DeleteAccountIntent, IssueAddDeviceLoginIntent, NativeToWeb, RequestAccountToken,
@@ -21,8 +24,7 @@ use sigo_protocol::desktop_bridge::v1::{
     sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::account::{
-    AccountSession, AccountUser, AddDeviceLogin, BrowserTokenExchange, DESKTOP_CALLBACK_URL,
-    DESKTOP_RETRY_URL, DeleteUserOutcome, SessionInfo,
+    AccountProvider, AccountSession, AccountUser, AddDeviceLogin, DeleteUserOutcome, SessionInfo,
 };
 use sigo_service_client::cloud::{
     CloudEnvironmentState, CloudEnvironmentSummary, CloudUsageSummary,
@@ -45,10 +47,16 @@ const TEST_BEARER: &str = "sess_long_lived_secret_bearer_001";
 #[derive(Default)]
 struct FakeBrowser {
     urls: Mutex<Vec<String>>,
+    unavailable: AtomicBool,
 }
 
 impl ExternalBrowserPort for FakeBrowser {
     fn open_external(&self, url: &str) -> Result<(), AccountError> {
+        if self.unavailable.load(Ordering::Relaxed) {
+            return Err(AccountError::InvalidRequest(
+                "test browser unavailable".into(),
+            ));
+        }
         self.urls.lock().unwrap().push(url.to_owned());
         Ok(())
     }
@@ -146,27 +154,6 @@ impl FakeService {
 }
 
 impl ServiceAccountPort for FakeService {
-    fn exchange_browser_code<'a>(
-        &'a self,
-        identifier: &'a str,
-        state: &'a str,
-        code_verifier: &'a str,
-    ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>> {
-        self.record(&format!("exchange:{identifier}:{state}"));
-        assert!(!code_verifier.is_empty());
-        Box::pin(async move {
-            Ok(BrowserTokenExchange {
-                token: SecretString::new(TEST_BEARER.to_owned()),
-                user: AccountUser {
-                    id: "acc-ada".into(),
-                    name: "Ada Lovelace".into(),
-                    email: "ada@sigo.test".into(),
-                    image: None,
-                },
-            })
-        })
-    }
-
     fn get_session<'a>(
         &'a self,
         bearer: &'a str,
@@ -433,30 +420,68 @@ impl ServiceAccountPort for FakeService {
     }
 }
 
+#[derive(Default)]
+struct InterruptibleKeychain {
+    backend: Arc<FakeKeychain>,
+    deny_writes: Arc<AtomicBool>,
+    deny_reads: Arc<AtomicBool>,
+}
+
+impl KeychainBackend for InterruptibleKeychain {
+    fn get(&self, service: &str, name: &str) -> Result<Option<SecretString>, KeychainError> {
+        if self.deny_reads.load(Ordering::Relaxed) {
+            return Err(KeychainError::Other("test Keychain locked".into()));
+        }
+        self.backend.get(service, name)
+    }
+
+    fn set(&self, service: &str, name: &str, value: &str) -> Result<(), KeychainError> {
+        if self.deny_writes.load(Ordering::Relaxed) {
+            return Err(KeychainError::Other("test Keychain locked".into()));
+        }
+        self.backend.set(service, name, value)
+    }
+
+    fn delete(&self, service: &str, name: &str) -> Result<bool, KeychainError> {
+        self.backend.delete(service, name)
+    }
+}
+
 struct TestHarness {
     client: AccountClient,
-    keychain: Arc<PlatformKeychainPort<FakeKeychain>>,
+    keychain: Arc<PlatformKeychainPort<InterruptibleKeychain>>,
+    backend: Arc<FakeKeychain>,
     service: Arc<FakeService>,
     browser: Arc<FakeBrowser>,
     confirmation: Arc<FakeConfirmation>,
     sign_out_listener: Arc<FakeSignOutListener>,
     clock: Arc<FakeClock>,
+    deny_writes: Arc<AtomicBool>,
+    deny_reads: Arc<AtomicBool>,
 }
 
 impl TestHarness {
     fn new() -> Self {
+        Self::with_origin(TEST_ORIGIN)
+    }
+
+    fn with_origin(origin: &str) -> Self {
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
+        let backend = InterruptibleKeychain::default();
+        let deny_writes = backend.deny_writes.clone();
+        let deny_reads = backend.deny_reads.clone();
+        let raw_keychain = backend.backend.clone();
         let keychain = Arc::new(PlatformKeychainPort::with_backend(
-            FakeKeychain::default(),
+            backend,
             DESKTOP_KEYCHAIN_SERVICE,
         ));
-        let service = Arc::new(FakeService::new(Arc::clone(&clock), TEST_ORIGIN));
+        let service = Arc::new(FakeService::new(Arc::clone(&clock), origin));
         let browser = Arc::new(FakeBrowser::default());
         let confirmation = Arc::new(FakeConfirmation::new(ConfirmationDecision::Confirmed));
         let sign_out_listener = Arc::new(FakeSignOutListener::default());
 
         let client = AccountClient::new(AccountClientPorts {
-            service_origin: ServiceOrigin::parse(TEST_ORIGIN).unwrap(),
+            service_origin: ServiceOrigin::parse(origin).unwrap(),
             official: false,
             keychain: Arc::clone(&keychain) as Arc<dyn KeychainPort>,
             service: Arc::clone(&service) as Arc<dyn ServiceAccountPort>,
@@ -470,35 +495,51 @@ impl TestHarness {
         Self {
             client,
             keychain,
+            backend: raw_keychain,
             service,
             browser,
             confirmation,
             sign_out_listener,
             clock,
+            deny_writes,
+            deny_reads,
         }
     }
 
-    async fn sign_in_ok(&self) {
-        let signing_in = self.client.begin_sign_in(None, None).await.unwrap();
-        assert_eq!(signing_in.phase, AccountPhase::SigningIn);
-        let opened = self.browser.urls.lock().unwrap().last().unwrap().clone();
-        let parsed = url::Url::parse(&opened).unwrap();
-        let state = parsed
-            .query_pairs()
-            .find(|(k, _)| k == "state")
-            .unwrap()
-            .1
-            .into_owned();
-        let encoded_code = URL_SAFE_NO_PAD.encode(
-            serde_json::json!({
-                "identifier": "AuthCode0123456789xyz",
-                "state": state,
+    fn restart(&self) -> AccountClient {
+        AccountClient::new(AccountClientPorts {
+            service_origin: self.client.service_origin(),
+            official: false,
+            keychain: self.keychain.clone(),
+            service: self.service.clone(),
+            browser: self.browser.clone(),
+            confirmation: self.confirmation.clone(),
+            sign_out_listener: self.sign_out_listener.clone(),
+            clock: self.clock.clone(),
+            computer_name: None,
+        })
+    }
+
+    async fn restore_existing_session(&self) {
+        self.keychain
+            .save_session(&StoredDesktopSession {
+                service_origin: self.client.service_origin().as_str().to_owned(),
+                bearer: SecretString::new(TEST_BEARER.to_owned()),
+                account: AccountProfile {
+                    id: "acc-ada".into(),
+                    name: "Ada Lovelace".into(),
+                    email: "ada@sigo.test".into(),
+                    image: None,
+                    provider: Some(AccountProvider::Github),
+                },
+                credential_source: CredentialSource::InteractiveSession,
+                pending_confirmation: None,
             })
-            .to_string(),
+            .unwrap();
+        assert_eq!(
+            self.client.reload_from_keychain().await.unwrap().phase,
+            AccountPhase::SignedIn
         );
-        let callback = format!("{DESKTOP_CALLBACK_URL}#token={encoded_code}&provider=github");
-        assert!(self.client.handle_deep_link(&callback).await.unwrap());
-        assert_eq!(self.client.view_model().phase, AccountPhase::SignedIn);
     }
 }
 
@@ -527,7 +568,7 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
         Some("Ada Lovelace")
     );
 
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let signed_in = h.client.view_model();
     assert_eq!(signed_in.phase, AccountPhase::SignedIn);
     assert!(signed_in.linked_notice.is_none());
@@ -541,69 +582,41 @@ async fn signed_out_startup_and_cli_linked_notice_lifecycle() {
 }
 
 #[tokio::test]
-async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persistence() {
+async fn a_confirmed_session_from_an_older_desktop_is_restored_and_wiped_on_sign_out() {
     let h = TestHarness::new();
-
-    // Begin sign-in includes display-only computer name, and open_browser_again reuses exact URL.
-    let signing_in = h.client.begin_sign_in(None, None).await.unwrap();
-    assert_eq!(signing_in.phase, AccountPhase::SigningIn);
-    h.client.open_browser_again().await.unwrap();
-    {
-        let urls = h.browser.urls.lock().unwrap();
-        assert_eq!(urls.len(), 2);
-        assert_eq!(urls[0], urls[1]);
-        let parsed = url::Url::parse(&urls[0]).unwrap();
-        let computer = parsed
-            .query_pairs()
-            .find(|(k, _)| k == "computer")
-            .map(|(_, v)| v.into_owned());
-        assert_eq!(computer.as_deref(), Some("Studio MacBook"));
-    }
-
-    // Cancel returns cleanly to SignedOut.
-    let cancelled = h.client.cancel_sign_in().await;
-    assert_eq!(cancelled.phase, AccountPhase::SignedOut);
-
-    // Error callback transitions SigningIn -> Failed.
-    h.client.begin_sign_in(None, None).await.unwrap();
+    let key = desktop_keychain_account_key(TEST_ORIGIN);
+    let record = serde_json::json!({
+        "serviceOrigin": TEST_ORIGIN,
+        "bearer": TEST_BEARER,
+        "account": {
+            "id": "acc-ada",
+            "name": "Ada Lovelace",
+            "email": "ada@sigo.test"
+        }
+    });
+    h.backend
+        .set(DESKTOP_KEYCHAIN_SERVICE, &key, &record.to_string())
+        .unwrap();
+    let client = h.restart();
+    assert_eq!(client.view_model().phase, AccountPhase::SignedIn);
+    // The normal sign-out path clears both items even when the new Keychain item exists.
+    h.keychain
+        .save_session(&h.keychain.load_session(TEST_ORIGIN).unwrap().unwrap())
+        .unwrap();
+    client.sign_out("test").await.unwrap();
     assert!(
-        h.client
-            .handle_deep_link(&format!("{DESKTOP_CALLBACK_URL}#error=sign_in_failed"))
-            .await
+        h.backend
+            .get(DESKTOP_KEYCHAIN_SERVICE, &key)
             .unwrap()
+            .is_none()
     );
-    let failed = h.client.view_model();
-    assert_eq!(failed.phase, AccountPhase::Failed);
-    assert_eq!(failed.failure, Some(SignInFailure::SignInFailed));
-
-    // Retry deep link restarts PKCE sign-in.
-    assert!(h.client.handle_deep_link(DESKTOP_RETRY_URL).await.unwrap());
-    assert_eq!(h.client.view_model().phase, AccountPhase::SigningIn);
-
-    // Mismatched PKCE state is rejected with zero Service exchange calls and zero Keychain writes.
-    let bad_code = URL_SAFE_NO_PAD.encode(
-        serde_json::json!({
-            "identifier": "AuthCode0123456789xyz",
-            "state": "wrong_state_value_1234",
-        })
-        .to_string(),
-    );
-    assert!(
-        h.client
-            .handle_deep_link(&format!("{DESKTOP_CALLBACK_URL}#token={bad_code}"))
-            .await
-            .unwrap()
-    );
-    assert_eq!(h.client.view_model().phase, AccountPhase::Failed);
-    assert_eq!(
-        h.client.view_model().failure,
-        Some(SignInFailure::StateMismatch)
-    );
-    assert!(h.service.calls().is_empty());
     assert!(h.keychain.load_session(TEST_ORIGIN).unwrap().is_none());
+}
 
-    // Valid callback completes sign-in and persists bearer to Keychain.
-    h.sign_in_ok().await;
+#[tokio::test]
+async fn existing_desktop_session_remains_usable_after_restart() {
+    let h = TestHarness::new();
+    h.restore_existing_session().await;
     let stored = h.keychain.load_session(TEST_ORIGIN).unwrap().unwrap();
     assert_eq!(stored.bearer.expose_secret(), TEST_BEARER);
     assert_eq!(stored.account.id, "acc-ada");
@@ -622,6 +635,10 @@ async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persist
     });
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
     assert_eq!(
+        restarted.verify_session().await.unwrap().unwrap().id,
+        "acc-ada"
+    );
+    assert_eq!(
         restarted.view_model().account.as_ref().unwrap().email,
         "ada@sigo.test"
     );
@@ -635,7 +652,7 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
         Err(AccountError::Unauthenticated)
     ));
 
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
 
     // First mint validates iss/aud/sub/exp and caches in memory.
     let jwt1 = h.client.account_jwt(false).await.unwrap();
@@ -683,7 +700,7 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
 #[tokio::test]
 async fn sign_out_calls_service_wipes_keychain_and_notifies_listeners() {
     let h = TestHarness::new();
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let _ = h.client.account_jwt(false).await.unwrap();
     assert!(h.client.view_model().has_cached_account_jwt);
 
@@ -705,7 +722,7 @@ async fn sign_out_calls_service_wipes_keychain_and_notifies_listeners() {
 #[tokio::test]
 async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_calls() {
     let h = TestHarness::new();
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     h.service.calls.lock().unwrap().clear();
 
     // Cancel confirmation -> ActionCancelled, prompt describes action & target, ZERO Service calls.
@@ -827,7 +844,7 @@ async fn sensitive_actions_require_confirmation_and_cancel_makes_zero_service_ca
 }
 
 #[tokio::test]
-async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_actions() {
+async fn desktop_bridge_protobuf_handles_token_sign_out_and_sensitive_actions() {
     let h = TestHarness::new();
 
     // 1. Signed-out RequestAccountToken -> SignedOut.
@@ -843,7 +860,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let reply_bytes = h
         .client
-        .handle_desktop_bridge_frame(&req_bytes)
+        .handle_desktop_bridge_frame(&req_bytes, |_| unreachable!("unexpected sign-in"))
         .await
         .unwrap();
     let reply = NativeToWeb::decode(reply_bytes.as_slice()).unwrap();
@@ -856,29 +873,10 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
         other => panic!("unexpected reply: {other:?}"),
     }
 
-    // 2. RequestNativeSignIn starts browser PKCE.
-    let sign_in_req = WebToNative {
-        request_id: "req-2".into(),
-        payload: Some(web_to_native::Payload::RequestNativeSignIn(
-            RequestNativeSignIn {
-                service_origin: TEST_ORIGIN.into(),
-                reason: "needs_auth".into(),
-            },
-        )),
-    }
-    .encode_to_vec();
-    let _ = h
-        .client
-        .handle_desktop_bridge_frame(&sign_in_req)
-        .await
-        .unwrap();
-    assert_eq!(h.client.view_model().phase, AccountPhase::SigningIn);
-
-    // Complete sign-in, then RequestAccountToken returns Authenticated 15m JWT.
-    h.sign_in_ok().await;
+    h.restore_existing_session().await;
     let reply_bytes = h
         .client
-        .handle_desktop_bridge_frame(&req_bytes)
+        .handle_desktop_bridge_frame(&req_bytes, |_| unreachable!("unexpected sign-in"))
         .await
         .unwrap();
     let reply = NativeToWeb::decode(reply_bytes.as_slice()).unwrap();
@@ -891,7 +889,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
         other => panic!("unexpected reply: {other:?}"),
     }
 
-    // 3. Sensitive PAT creation: cancel returns CANCELLED with zero Service calls; confirm returns PAT.
+    // Sensitive PAT creation: cancel returns CANCELLED with zero Service calls; confirm returns PAT.
     let pat_req = WebToNative {
         request_id: "req-pat".into(),
         payload: Some(web_to_native::Payload::SensitiveAccountAction(
@@ -913,7 +911,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     h.confirmation.set(ConfirmationDecision::Cancelled);
     let cancelled_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&pat_req)
+            .handle_desktop_bridge_frame(&pat_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -932,7 +930,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     h.confirmation.set(ConfirmationDecision::Confirmed);
     let ok_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&pat_req)
+            .handle_desktop_bridge_frame(&pat_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -967,7 +965,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let dev_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&dev_req)
+            .handle_desktop_bridge_frame(&dev_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -998,7 +996,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let add_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&add_req)
+            .handle_desktop_bridge_frame(&add_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1025,7 +1023,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let bad_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&wrong_origin)
+            .handle_desktop_bridge_frame(&wrong_origin, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1046,7 +1044,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     .encode_to_vec();
     let out_reply = NativeToWeb::decode(
         h.client
-            .handle_desktop_bridge_frame(&sign_out_req)
+            .handle_desktop_bridge_frame(&sign_out_req, |_| unreachable!("unexpected sign-in"))
             .await
             .unwrap()
             .as_slice(),
@@ -1057,4 +1055,475 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
         Some(native_to_web::Payload::SessionCleared(c)) if c.service_origin == TEST_ORIGIN
     ));
     assert_eq!(h.client.view_model().phase, AccountPhase::SignedOut);
+}
+
+struct DesktopService {
+    listener: tokio::net::TcpListener,
+    origin: String,
+}
+
+impl DesktopService {
+    async fn new() -> Self {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        Self { listener, origin }
+    }
+
+    async fn next_request(&self, suffix: &str) -> tokio::net::TcpStream {
+        self.request("POST", suffix).await
+    }
+
+    async fn request(&self, method: &str, suffix: &str) -> tokio::net::TcpStream {
+        use tokio::io::{AsyncBufReadExt, AsyncReadExt, BufReader};
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let (socket, _) = self.listener.accept().await.unwrap();
+            let mut reader = BufReader::new(socket);
+            let mut line = String::new();
+            reader.read_line(&mut line).await.unwrap();
+            assert_eq!(line.trim(), format!("{method} {suffix} HTTP/1.1"));
+            let mut length = 0;
+            loop {
+                line.clear();
+                reader.read_line(&mut line).await.unwrap();
+                if line.trim().is_empty() {
+                    break;
+                }
+                if let Some(value) = line.to_ascii_lowercase().strip_prefix("content-length:") {
+                    length = value.trim().parse().unwrap();
+                }
+            }
+            let mut body = vec![0; length];
+            reader.read_exact(&mut body).await.unwrap();
+            reader.into_inner()
+        })
+        .await
+        .expect("expected Desktop HTTP request")
+    }
+
+    async fn start(&self, client: &AccountClient, reference: &str, expires_at: i64) -> String {
+        let begin = client.begin_desktop_sign_in_request();
+        let serve = async {
+            let socket = self.next_request("/v1/desktop/sign-in-requests").await;
+            assert_eq!(client.view_model().phase, AccountPhase::SigningIn);
+            self.send_start(socket, reference, expires_at).await
+        };
+        let (result, browser_url) = tokio::join!(begin, serve);
+        assert_eq!(result.unwrap().as_deref(), Some(reference));
+        browser_url
+    }
+
+    async fn send_start(
+        &self,
+        socket: tokio::net::TcpStream,
+        reference: &str,
+        expires_at: i64,
+    ) -> String {
+        let browser_url = format!(
+            "{}/v1/desktop/sign-in-requests/{reference}/browser",
+            self.origin
+        );
+        send_desktop_response(
+            socket,
+            "201 Created",
+            serde_json::json!({
+                "version": 1,
+                "requestId": reference,
+                "browserUrl": browser_url,
+                "expiresAt": expires_at,
+            }),
+        )
+        .await;
+        browser_url
+    }
+
+    async fn action(&self, reference: &str, action: &str) -> tokio::net::TcpStream {
+        self.next_request(&format!(
+            "/v1/desktop/sign-in-requests/{reference}/{action}"
+        ))
+        .await
+    }
+}
+
+async fn send_desktop_response(
+    mut socket: tokio::net::TcpStream,
+    status: &str,
+    response: serde_json::Value,
+) {
+    use tokio::io::AsyncWriteExt;
+
+    let body = response.to_string();
+    socket
+        .write_all(
+            format!(
+                "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len(),
+            )
+            .as_bytes(),
+        )
+        .await
+        .unwrap();
+}
+
+fn claimed_desktop_session() -> serde_json::Value {
+    serde_json::json!({
+        "state": "claimed",
+        "bearer": "b".repeat(43),
+        "account": { "id": "acc-ada", "name": "Ada Lovelace", "email": "ada@sigo.test" },
+    })
+}
+
+async fn wait_for_failure(client: &AccountClient, failure: SignInFailure) {
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        client
+            .subscribe()
+            .wait_for(|view| view.failure.as_ref() == Some(&failure)),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+}
+
+#[tokio::test]
+async fn restart_before_approval_reopens_the_same_desktop_request() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    h.browser.unavailable.store(true, Ordering::Relaxed);
+    let reference = "a".repeat(43);
+    let request = WebToNative {
+        request_id: "begin".into(),
+        payload: Some(web_to_native::Payload::RequestNativeSignIn(
+            RequestNativeSignIn {
+                service_origin: service.origin.clone(),
+                reason: "needs_auth".into(),
+            },
+        )),
+    }
+    .encode_to_vec();
+    let mut started = None;
+    let begin = h
+        .client
+        .handle_desktop_bridge_frame(&request, |id| started = Some(id));
+    let serve = async {
+        let socket = service.next_request("/v1/desktop/sign-in-requests").await;
+        service
+            .send_start(socket, &reference, h.clock.now().0 + 300_000)
+            .await
+    };
+    let (reply, browser_url) = tokio::join!(begin, serve);
+    assert_eq!(
+        NativeToWeb::decode(reply.unwrap().as_slice())
+            .unwrap()
+            .request_id,
+        "begin"
+    );
+    assert_eq!(started.as_deref(), Some(reference.as_str()));
+    assert_eq!(
+        h.client.view_model().failure,
+        Some(SignInFailure::BrowserUnavailable)
+    );
+    h.browser.unavailable.store(false, Ordering::Relaxed);
+
+    let restarted = h.restart();
+    assert_eq!(
+        restarted.pending_desktop_sign_in().await.as_deref(),
+        Some(reference.as_str())
+    );
+    assert_eq!(restarted.view_model().phase, AccountPhase::SigningIn);
+    restarted.open_browser_again().await.unwrap();
+    assert_eq!(*h.browser.urls.lock().unwrap(), [browser_url]);
+}
+
+#[tokio::test]
+async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmation_response() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    let reference = "a".repeat(43);
+    service
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.deny_writes.store(true, Ordering::Relaxed);
+    let client = Arc::new(h.restart());
+    let poll = {
+        let client = client.clone();
+        let reference = reference.clone();
+        tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
+    };
+    drop(service.action(&reference, "claim").await);
+    wait_for_failure(&client, SignInFailure::ServiceUnreachable).await;
+    h.clock.advance(Duration::from_secs(10));
+    send_desktop_response(
+        service.action(&reference, "claim").await,
+        "200 OK",
+        claimed_desktop_session(),
+    )
+    .await;
+    wait_for_failure(&client, SignInFailure::KeychainDenied).await;
+    assert!(client.session_bearer().await.is_err());
+
+    h.deny_writes.store(false, Ordering::Relaxed);
+    send_desktop_response(
+        service.action(&reference, "claim").await,
+        "200 OK",
+        claimed_desktop_session(),
+    )
+    .await;
+    let pending_confirmation = service.action(&reference, "confirm").await;
+    assert!(
+        h.backend
+            .get(
+                DESKTOP_KEYCHAIN_SERVICE,
+                &desktop_keychain_account_key(&service.origin)
+            )
+            .unwrap()
+            .is_none()
+    );
+    drop(pending_confirmation);
+    poll.abort();
+    assert!(poll.await.unwrap_err().is_cancelled());
+
+    let restarted = h.restart();
+    assert_eq!(restarted.view_model().phase, AccountPhase::SigningIn);
+    assert!(restarted.session_bearer().await.is_err());
+    h.deny_writes.store(true, Ordering::Relaxed);
+    let serve = async {
+        send_desktop_response(
+            service.action(&reference, "confirm").await,
+            "200 OK",
+            serde_json::json!({
+                "state": "complete",
+            }),
+        )
+        .await;
+    };
+    tokio::join!(
+        restarted.complete_desktop_sign_in_request(&reference),
+        serve
+    );
+    assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);
+    assert_eq!(
+        restarted.session_bearer().await.unwrap().expose_secret(),
+        "b".repeat(43)
+    );
+    // The second Keychain write is optional even after the Service has pruned the request.
+    let restored = h.restart();
+    assert_eq!(restored.view_model().phase, AccountPhase::SigningIn);
+    h.clock.advance(Duration::from_secs(4_000));
+    let serve = async {
+        send_desktop_response(
+            service.request("GET", "/api/auth/get-session").await,
+            "200 OK",
+            serde_json::json!({
+                "user": {"id": "account-1", "name": "Ada Lovelace", "email": "ada@example.test"},
+                "session": {"expiresAt": h.clock.now().0 + 604_800_000},
+            }),
+        )
+        .await;
+    };
+    tokio::join!(restored.complete_desktop_sign_in_request(&reference), serve);
+    assert_eq!(restored.view_model().phase, AccountPhase::SignedIn);
+    assert_eq!(
+        restored.session_bearer().await.unwrap().expose_secret(),
+        "b".repeat(43)
+    );
+}
+
+#[tokio::test]
+async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_returns() {
+    let original = DesktopService::new().await;
+    let replacement = DesktopService::new().await;
+    let h = TestHarness::with_origin(&original.origin);
+    let reference = "a".repeat(43);
+    original
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    let client = Arc::new(h.restart());
+    let poll = {
+        let client = client.clone();
+        let reference = reference.clone();
+        tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
+    };
+    send_desktop_response(
+        original.action(&reference, "claim").await,
+        "200 OK",
+        claimed_desktop_session(),
+    )
+    .await;
+    let old_confirmation = original.action(&reference, "confirm").await;
+    let switched = tokio::time::timeout(
+        Duration::from_secs(1),
+        client.switch_service_origin(
+            ServiceOrigin::parse(&replacement.origin).unwrap(),
+            Arc::new(FakeService::new(h.clock.clone(), &replacement.origin)),
+            false,
+            || Ok(()),
+        ),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(switched.phase, AccountPhase::SignedOut);
+    drop(old_confirmation);
+    tokio::time::timeout(Duration::from_secs(1), poll)
+        .await
+        .unwrap()
+        .unwrap();
+    let new_reference = "c".repeat(43);
+    replacement
+        .start(&client, &new_reference, h.clock.now().0 + 300_000)
+        .await;
+
+    // Relaunch with the old Service before remote cleanup. The retired session is never restored.
+    let restarted = Arc::new(h.restart());
+    assert_eq!(restarted.view_model().phase, AccountPhase::SignedOut);
+    assert!(restarted.pending_desktop_sign_in().await.is_none());
+    let cleanup = {
+        let restarted = restarted.clone();
+        tokio::spawn(async move { restarted.reconcile_retired_desktop_sign_ins().await })
+    };
+    send_desktop_response(
+        original.action(&reference, "cancel").await,
+        "200 OK",
+        serde_json::json!({
+            "state": "complete",
+        }),
+    )
+    .await;
+    send_desktop_response(
+        original.next_request("/api/auth/sign-out").await,
+        "200 OK",
+        serde_json::json!({
+            "success": true,
+        }),
+    )
+    .await;
+    assert_eq!(
+        client.pending_desktop_sign_in().await.as_deref(),
+        Some(new_reference.as_str())
+    );
+    assert!(client.session_bearer().await.is_err());
+    cleanup.abort();
+    assert!(cleanup.await.unwrap_err().is_cancelled());
+}
+
+#[tokio::test]
+async fn waking_after_expiry_ends_the_old_request_and_leaves_sign_in_available() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    let reference = "a".repeat(43);
+    service
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.clock.advance(Duration::from_secs(301));
+    h.client.complete_desktop_sign_in_request(&reference).await;
+    assert_eq!(h.client.view_model().phase, AccountPhase::Failed);
+    assert_eq!(
+        h.client.view_model().failure,
+        Some(SignInFailure::RequestExpired)
+    );
+    assert!(h.restart().pending_desktop_sign_in().await.is_none());
+    let new_reference = "c".repeat(43);
+    service
+        .start(&h.client, &new_reference, h.clock.now().0 + 300_000)
+        .await;
+    assert_eq!(h.client.view_model().phase, AccountPhase::SigningIn);
+}
+
+#[tokio::test]
+async fn canceled_creation_cannot_open_its_browser_or_replace_the_next_request() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    let client = Arc::new(h.restart());
+    let creating = {
+        let client = client.clone();
+        tokio::spawn(async move { client.begin_desktop_sign_in_request().await.unwrap() })
+    };
+    let old_start = service.next_request("/v1/desktop/sign-in-requests").await;
+    assert_eq!(client.view_model().phase, AccountPhase::SigningIn);
+    assert_eq!(client.cancel_sign_in().await.phase, AccountPhase::SignedOut);
+    let latest = "c".repeat(43);
+    let latest_url = service
+        .start(&client, &latest, h.clock.now().0 + 300_000)
+        .await;
+    let retired = "a".repeat(43);
+    service
+        .send_start(old_start, &retired, h.clock.now().0 + 300_000)
+        .await;
+    assert_eq!(creating.await.unwrap(), None);
+    assert_eq!(*h.browser.urls.lock().unwrap(), [latest_url]);
+
+    let restarted = Arc::new(h.restart());
+    assert_eq!(
+        restarted.pending_desktop_sign_in().await.as_deref(),
+        Some(latest.as_str())
+    );
+    let cleanup = tokio::spawn(async move { restarted.reconcile_retired_desktop_sign_ins().await });
+    send_desktop_response(
+        service.action(&retired, "cancel").await,
+        "200 OK",
+        serde_json::json!({
+            "state": "canceled",
+        }),
+    )
+    .await;
+    cleanup.abort();
+    assert!(cleanup.await.unwrap_err().is_cancelled());
+}
+
+#[tokio::test]
+async fn service_switch_retires_durable_request_after_startup_keychain_read_failure() {
+    let original = DesktopService::new().await;
+    let replacement = DesktopService::new().await;
+    let h = TestHarness::with_origin(&original.origin);
+    let reference = "a".repeat(43);
+    original
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.deny_reads.store(true, Ordering::Relaxed);
+    let client = h.restart();
+    assert_eq!(
+        client.view_model().failure,
+        Some(SignInFailure::KeychainDenied)
+    );
+
+    let target = ServiceOrigin::parse(&replacement.origin).unwrap();
+    let service = Arc::new(FakeService::new(h.clock.clone(), &replacement.origin));
+    assert!(
+        client
+            .switch_service_origin(target.clone(), service.clone(), false, || panic!(
+                "must read Keychain before persisting"
+            ))
+            .await
+            .is_err()
+    );
+    h.deny_reads.store(false, Ordering::Relaxed);
+    client
+        .switch_service_origin(target, service, false, || Ok(()))
+        .await
+        .unwrap();
+    assert!(h.restart().pending_desktop_sign_in().await.is_none());
+}
+
+#[tokio::test]
+async fn retry_after_startup_keychain_is_unlocked_reopens_the_same_request() {
+    let service = DesktopService::new().await;
+    let h = TestHarness::with_origin(&service.origin);
+    let reference = "a".repeat(43);
+    let url = service
+        .start(&h.client, &reference, h.clock.now().0 + 300_000)
+        .await;
+    h.deny_reads.store(true, Ordering::Relaxed);
+    let client = h.restart();
+    assert!(client.begin_desktop_sign_in_request().await.is_err());
+    h.deny_reads.store(false, Ordering::Relaxed);
+    assert_eq!(
+        client
+            .begin_desktop_sign_in_request()
+            .await
+            .unwrap()
+            .as_deref(),
+        Some(reference.as_str())
+    );
+    assert_eq!(*h.browser.urls.lock().unwrap(), [url.clone(), url]);
 }

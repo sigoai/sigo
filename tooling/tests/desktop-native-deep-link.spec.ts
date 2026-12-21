@@ -103,7 +103,6 @@ test("native Desktop handles sigo://open, Space, and Terminal workbench deep lin
     expect(webBefore.visible).toBe(true);
 
     const opened = await session.client.injectWorkbenchDeepLink("sigo://open");
-    expect(opened.accountHandled).toBe(false);
     expect(opened.workbenchHandled).toBe(true);
     expect(opened.workbenchTarget).toMatchObject({ kind: "open" });
     await expect.poll(async () => (await session!.client.webviewState()).visible).toBe(false);

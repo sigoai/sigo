@@ -1,3 +1,4 @@
+import { pruneDesktopSignInRequests } from "@sigo/accounts/server";
 import { sweepLiveActivities } from "@sigo/notifications/gateway";
 import { purgeExpiredWorkspaces } from "@sigo/workspaces/server";
 
@@ -25,6 +26,7 @@ export async function sweepApi(env: ApiEnv): Promise<void> {
   const db = openDatabase(env.DB);
   // Each job runs to completion even when the other fails; failures are logged per job and fail the cron run together.
   const results = await Promise.allSettled([
+    logFailure("Desktop sign-in sweep", pruneDesktopSignInRequests(db)),
     logFailure("Live Activity sweep", sweepLiveActivities({ db, apns: readApns(env) })),
     logFailure("Explainer departure sweep", sweepExplainerDepartures(env.DB, env.EXPLAINER_STORE)),
     logFailure(

@@ -6,7 +6,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { createBot } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
@@ -18,6 +17,7 @@ import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixtu
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import {
   createDevice,
   environmentRequest,
@@ -90,22 +90,6 @@ async function startMcpServer(): Promise<{ readonly url: string; readonly server
     server.listen(0, "127.0.0.1", resolve);
   });
   return { server, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}` };
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.accountSignIn();
-  const authUrl = (await session.client.externalUrls()).at(-1);
-  expect(authUrl).toBeDefined();
-  const { deepLink } = await followDesktopSignIn(site.service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
-  return session.client.accountSnapshot();
 }
 
 async function waitForWebViewText(
@@ -277,7 +261,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       )
       .toBeGreaterThan(0);
 
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
 
     // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
     await expect
@@ -492,7 +476,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       )
       .toBe(true);
 
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
 
     // Wait for the per-account WKWebView swap after sign-in to settle before instrumenting `window`.
     await expect

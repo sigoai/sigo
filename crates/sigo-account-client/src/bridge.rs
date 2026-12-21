@@ -30,6 +30,7 @@ use crate::sensitive::{SensitiveAction, SensitiveActionResult};
 pub(crate) async fn dispatch_bridge_frame(
     client: &AccountClient,
     frame: &[u8],
+    on_sign_in_started: impl FnOnce(String),
 ) -> Result<Vec<u8>, BridgeDecodeError> {
     let incoming = WebToNative::decode(frame)
         .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
@@ -77,7 +78,7 @@ pub(crate) async fn dispatch_bridge_frame(
                     account_id: jwt.account_id,
                 })
             } else if client.view_model().phase == crate::AccountPhase::SigningIn {
-                // Never overwrite an active PKCE sign-in flow with a duplicate browser launch.
+                // Never overwrite an active Desktop sign-in request with a duplicate browser launch.
                 native_to_web::Payload::AccountToken(AccountTokenResponse {
                     status: AccountTokenStatus::SignedOut as i32,
                     service_origin: active_origin,
@@ -86,14 +87,19 @@ pub(crate) async fn dispatch_bridge_frame(
                     account_id: String::new(),
                 })
             } else {
-                match client.begin_sign_in(None, None).await {
-                    Ok(_) => native_to_web::Payload::AccountToken(AccountTokenResponse {
-                        status: AccountTokenStatus::SignedOut as i32,
-                        service_origin: active_origin,
-                        token: String::new(),
-                        expires_at_ms: 0,
-                        account_id: String::new(),
-                    }),
+                match client.begin_desktop_sign_in_request().await {
+                    Ok(request_id) => {
+                        if let Some(request_id) = request_id {
+                            on_sign_in_started(request_id);
+                        }
+                        native_to_web::Payload::AccountToken(AccountTokenResponse {
+                            status: AccountTokenStatus::SignedOut as i32,
+                            service_origin: active_origin,
+                            token: String::new(),
+                            expires_at_ms: 0,
+                            account_id: String::new(),
+                        })
+                    }
                     Err(err) => native_to_web::Payload::Error(BridgeError {
                         code: "sign_in_failed".into(),
                         message: err.to_string(),

@@ -17,7 +17,6 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
     revision: 1,
     reducedMotion: true,
     openAtLogin: false,
-    lastDeepLink: "",
     lastExternalUrl: "",
     runtimeReady: true,
     automationActive: false,

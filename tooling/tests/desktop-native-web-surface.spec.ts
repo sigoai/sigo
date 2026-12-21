@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
@@ -15,6 +14,7 @@ import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 function resolveSigoBin(): string | undefined {
@@ -70,22 +70,6 @@ async function seedWorkspaceWithTask(
   });
   expect(mutateRes.status).toBe(200);
   return workspace;
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.accountSignIn();
-  const authUrl = (await session.client.externalUrls()).at(-1);
-  expect(authUrl).toBeDefined();
-  const { deepLink } = await followDesktopSignIn(site.service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
-  return session.client.accountSnapshot();
 }
 
 test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", () => {
@@ -157,7 +141,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     expect(bridgeInfo.tokenAudit).toEqual([]);
 
     // Sign in natively via PKCE; bridged Account JWT loads real Web surface with zero localStorage tokens.
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
 
     // Open a Web tab (Settings are native under host: desktop) and verify default Comfortable + Dark.
@@ -320,7 +304,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       name: "Grace Hopper",
       email: "grace@example.test",
     });
-    const signedInB = await signInNativeDesktop(session, site, github);
+    const signedInB = await signInNativeDesktop(session, site.service, github);
     expect(signedInB.accountId).not.toBe(signedIn.accountId);
     await expect
       .poll(
@@ -406,7 +390,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(async () => (await session!.client.layoutSnapshot()).panes.length, { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1);
 
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.phase).toBe("signedIn");
 
     // Wait for per-account recreated WKWebView to finish booting and emit WebSurfaceReady.

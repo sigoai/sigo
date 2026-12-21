@@ -36,7 +36,6 @@ export interface ShellSnapshot {
   readonly revision: number;
   readonly reducedMotion: boolean;
   readonly openAtLogin: boolean;
-  readonly lastDeepLink: string;
   readonly lastExternalUrl: string;
   readonly runtimeReady: boolean;
   readonly automationActive: boolean;

@@ -242,6 +242,18 @@ impl DesktopKeychain {
 }
 
 impl KeychainPort for DesktopKeychain {
+    fn load_desktop_sign_in(&self) -> Result<Option<SecretString>, AccountError> {
+        self.port.load_desktop_sign_in()
+    }
+
+    fn save_desktop_sign_in(&self, record: &SecretString) -> Result<(), AccountError> {
+        self.port.save_desktop_sign_in(record)
+    }
+
+    fn clear_desktop_sign_in(&self) -> Result<(), AccountError> {
+        self.port.clear_desktop_sign_in()
+    }
+
     fn load_session(
         &self,
         service_origin: &str,

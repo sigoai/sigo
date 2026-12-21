@@ -1,7 +1,7 @@
 import type { AccountProvider } from "../contract.ts";
 import type { AccountServiceConfig } from "./auth.ts";
 
-const PROVIDER_LABEL: Record<AccountProvider, string> = {
+export const PROVIDER_LABEL: Record<AccountProvider, string> = {
   github: "GitHub",
   google: "Google",
   apple: "Apple",
@@ -15,7 +15,7 @@ export function enabledDesktopProviders(config: AccountServiceConfig): AccountPr
   return config.apple ? ["apple"] : [];
 }
 
-function escapeHtml(value: string): string {
+export function escapeHtml(value: string): string {
   return value
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")

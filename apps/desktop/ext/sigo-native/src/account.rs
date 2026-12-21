@@ -25,7 +25,7 @@ use tokio::sync::watch;
 
 use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 use crate::keychain::DesktopKeychain;
-use crate::runtime::ShellRuntime;
+use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::self_host::{
     clear_service_override, probe_self_hosted_service, read_service_override,
     resolve_service_origin_file, write_service_override,
@@ -182,16 +182,15 @@ struct ShellExternalBrowser {
 impl ExternalBrowserPort for ShellExternalBrowser {
     fn open_external(&self, url: &str) -> Result<(), AccountError> {
         validate_external_url(url).map_err(|err| AccountError::ExternalBrowser(err.to_string()))?;
+        if self.launch_system_browser {
+            return open_in_os_browser(url);
+        }
         self.store
             .dispatch(ShellIntent::OpenExternal {
                 url: url.to_owned(),
             })
-            .map_err(|err| AccountError::ExternalBrowser(err.to_string()))?;
-
-        if self.launch_system_browser {
-            open_in_os_browser(url)?;
-        }
-        Ok(())
+            .map_err(|err| AccountError::ExternalBrowser(err.to_string()))
+            .map(|_| ())
     }
 }
 
@@ -227,6 +226,7 @@ pub(crate) fn open_in_os_browser(url: &str) -> Result<(), AccountError> {
 #[derive(Clone)]
 pub struct AccountController {
     client: Arc<AccountClient>,
+    runtime: RuntimeSpawner,
     official_origin: ServiceOrigin,
     service_origin_file: PathBuf,
     extra_state: Arc<Mutex<AccountExtraState>>,
@@ -460,8 +460,9 @@ impl AccountController {
             }
         });
 
-        Self {
+        let controller = Self {
             client,
+            runtime: runtime.spawner(),
             official_origin,
             service_origin_file,
             extra_state,
@@ -471,7 +472,22 @@ impl AccountController {
             state_dir,
             snapshot_tx,
             revision,
-        }
+        };
+        let resumed = controller.clone();
+        runtime.spawn_tracked(async move {
+            if let Some(request_id) = resumed.client.pending_desktop_sign_in().await {
+                resumed.poll_sign_in_request(request_id);
+            }
+        });
+        let client = controller.client.clone();
+        let shutdown = runtime.spawner().shutdown_token();
+        runtime.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = client.reconcile_retired_desktop_sign_ins() => {}
+            }
+        });
+        controller
     }
 
     /// Returns the latest acyclic, secret-free account snapshot.
@@ -527,14 +543,6 @@ impl AccountController {
         };
 
         let is_official = probed.origin == self.official_origin;
-        if is_official {
-            clear_service_override(&self.service_origin_file)
-                .map_err(|err| ShellError::Account(err.to_string()))?;
-        } else {
-            write_service_override(&self.service_origin_file, &probed.origin)
-                .map_err(|err| ShellError::Account(err.to_string()))?;
-        }
-
         let service_client = ServiceClient::new(probed.origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let new_port: Arc<dyn ServiceAccountPort> =
@@ -542,7 +550,14 @@ impl AccountController {
 
         let view = self
             .client
-            .switch_service_origin(probed.origin, new_port, is_official)
+            .switch_service_origin(probed.origin.clone(), new_port, is_official, || {
+                if is_official {
+                    clear_service_override(&self.service_origin_file)
+                } else {
+                    write_service_override(&self.service_origin_file, &probed.origin)
+                }
+                .map_err(|err| AccountError::InvalidRequest(err.to_string()))
+            })
             .await
             .map_err(map_account_error)?;
 
@@ -555,9 +570,6 @@ impl AccountController {
 
     /// Removes `service-origin.json` and restores the official Service origin live (`DP-047`).
     pub async fn use_official_service(&self) -> Result<AccountSnapshot, ShellError> {
-        clear_service_override(&self.service_origin_file)
-            .map_err(|err| ShellError::Account(err.to_string()))?;
-
         let service_client = ServiceClient::new(self.official_origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let discovered_relay = service_client
@@ -572,7 +584,10 @@ impl AccountController {
 
         let view = self
             .client
-            .switch_service_origin(self.official_origin.clone(), new_port, true)
+            .switch_service_origin(self.official_origin.clone(), new_port, true, || {
+                clear_service_override(&self.service_origin_file)
+                    .map_err(|err| AccountError::InvalidRequest(err.to_string()))
+            })
             .await
             .map_err(map_account_error)?;
 
@@ -682,28 +697,28 @@ impl AccountController {
         self.publish_now(&view)
     }
 
-    /// Begins system-browser PKCE sign-in.
-    pub async fn begin_sign_in(
-        &self,
-        provider: Option<&str>,
-    ) -> Result<AccountSnapshot, ShellError> {
-        let parsed_provider = match provider.map(str::trim).filter(|p| !p.is_empty()) {
-            None => None,
-            Some("github") => Some(AccountProvider::Github),
-            Some("google") => Some(AccountProvider::Google),
-            Some("apple") => Some(AccountProvider::Apple),
-            Some(other) => {
-                return Err(ShellError::InvalidIntent(format!(
-                    "unsupported sign-in provider: {other}"
-                )));
-            }
-        };
-        let view = self
+    /// Begins versioned system-browser Account sign-in on the selected Service.
+    pub async fn begin_sign_in(&self) -> Result<AccountSnapshot, ShellError> {
+        let request = self
             .client
-            .begin_sign_in(parsed_provider, None)
+            .begin_desktop_sign_in_request()
             .await
             .map_err(map_account_error)?;
-        Ok(self.publish_now(&view))
+        if let Some(request_id) = request {
+            self.poll_sign_in_request(request_id);
+        }
+        Ok(self.publish_now(&self.client.view_model()))
+    }
+
+    fn poll_sign_in_request(&self, request_id: String) {
+        let client = self.client.clone();
+        let shutdown = self.runtime.shutdown_token();
+        self.runtime.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = client.complete_desktop_sign_in_request(&request_id) => {}
+            }
+        });
     }
 
     /// Reopens the exact pending browser sign-in URL (`DP-048`).
@@ -716,7 +731,7 @@ impl AccountController {
         Ok(self.publish_now(&view))
     }
 
-    /// Cancels an in-progress PKCE sign-in (`DP-048`).
+    /// Cancels an in-progress browser sign-in (`DP-048`).
     pub async fn cancel_sign_in(&self) -> AccountSnapshot {
         let view = self.client.cancel_sign_in().await;
         self.publish_now(&view)
@@ -729,19 +744,6 @@ impl AccountController {
             .await
             .map_err(map_account_error)?;
         Ok(self.publish_now(&self.client.view_model()))
-    }
-
-    /// Forwards an incoming deep link (`sh.sigo.desktop:/auth/...`) to `AccountClient`.
-    pub async fn handle_deep_link(&self, url: &str) -> Result<bool, ShellError> {
-        let handled = self
-            .client
-            .handle_deep_link(url)
-            .await
-            .map_err(map_account_error)?;
-        if handled {
-            let _ = self.publish_now(&self.client.view_model());
-        }
-        Ok(handled)
     }
 
     /// Mints or returns a cached 15-minute Account JWT.
@@ -911,7 +913,7 @@ impl AccountController {
         })?;
         let reply = self
             .client
-            .handle_desktop_bridge_frame(&raw)
+            .handle_desktop_bridge_frame(&raw, |request_id| self.poll_sign_in_request(request_id))
             .await
             .map_err(|err| ShellError::InvalidIntent(err.to_string()))?;
         let _ = self.publish_now(&self.client.view_model());
@@ -971,8 +973,11 @@ fn build_snapshot(
     let failure_code = match view.failure {
         Some(SignInFailure::SignInFailed) => "sign_in_failed",
         Some(SignInFailure::ServiceUnreachable) => "service_unreachable",
-        Some(SignInFailure::StateMismatch) => "state_mismatch",
         Some(SignInFailure::KeychainDenied) => "keychain_denied",
+        Some(SignInFailure::BrowserUnavailable) => "browser_unavailable",
+        Some(SignInFailure::RequestExpired) => "request_expired",
+        Some(SignInFailure::ServiceUpdateRequired) => "service_update_required",
+        Some(SignInFailure::DesktopUpdateRequired) => "desktop_update_required",
         None => "",
     };
     let credential_source = match view.credential_source {

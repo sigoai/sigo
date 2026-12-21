@@ -24,7 +24,7 @@ const SESSION_PATH = "/get-session";
 /**
  * `/api/auth/*` endpoints an Account JWT may call; every other `/api/auth/*` route answers 403.
  * `/token` is explicitly excluded to prevent 15m JWT self-renewal; `/personal-access-token/create`,
- * `/add-device-login/*`, `/desktop/authorize`, `/device/*`, and `/delete-user` stay session-only.
+ * `/add-device-login/*`, `/device/*`, and `/delete-user` stay session-only.
  */
 export const ACCOUNT_JWT_ALLOWED_AUTH_PATHS: ReadonlySet<string> = new Set([
   SESSION_PATH,

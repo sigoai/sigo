@@ -175,7 +175,6 @@ describe("Service credential classes: Account JWT, session, PAT, anonymous, and 
     const forbiddenPosts: [string, unknown][] = [
       ["/add-device-login/issue", {}],
       ["/add-device-login/cancel", { token: "a".repeat(43) }],
-      ["/desktop/authorize", { state: "abcdefgh1234", code_challenge: "abcdefgh1234" }],
       ["/device/approve", { userCode: "ABCDEFGH" }],
       ["/device/deny", { userCode: "ABCDEFGH" }],
       ["/delete-user", {}],

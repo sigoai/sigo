@@ -63,16 +63,29 @@ export const API_ROUTE_POLICIES = {
     policy: SESSION_OR_PAT,
   },
   account_service: {
-    pattern: "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /api/auth/*",
+    pattern:
+      "/.well-known/sigo, /v1/{web,cli,desktop}/{sign-in,handoff}, /v1/{desktop,cli}/sign-in-requests*, /v1/account/sessions*, /api/auth/*",
     policy: {
       kind: "sub_router",
       routes: {
         "GET /.well-known/sigo": PUBLIC,
         "GET /v1/{web,cli,desktop}/{sign-in,handoff}": PUBLIC,
+        "POST /v1/desktop/sign-in-requests": PUBLIC,
+        "GET /v1/desktop/sign-in-requests/:id{,/browser}": PUBLIC,
+        "GET /v1/desktop/sign-in-requests/:id/browser/:provider": PUBLIC,
+        "POST /v1/desktop/sign-in-requests/:id/browser": APP_SESSION_ONLY,
+        "POST /v1/desktop/sign-in-requests/:id/{claim,confirm,cancel}": PUBLIC,
+        "POST /v1/desktop/sign-in-requests/:id/approve": SESSION_ONLY,
+        "POST /v1/cli/sign-in-requests": PUBLIC,
+        "GET /v1/cli/sign-in-requests/{browser,browser/:provider,oauth}": PUBLIC,
+        "POST /v1/cli/sign-in-requests/:id/claim": PUBLIC,
+        "POST /v1/cli/sign-in-requests/approve": SESSION_ONLY,
         "POST /api/auth/apple/native-sign-in": PUBLIC,
+        "GET /v1/account/sessions": SESSION_ONLY,
+        "DELETE /v1/account/sessions/:id": SESSION_ONLY,
         "GET /api/auth/jwks": PUBLIC,
         "GET|POST /api/auth/{callback/*,sign-in/social,error,ok}": PUBLIC,
-        "POST /api/auth/{one-time-token/verify,electron/token,add-device-login/redeem,device/code,device/token}":
+        "POST /api/auth/{one-time-token/verify,add-device-login/redeem,device/code,device/token}":
           PUBLIC,
         "GET /api/auth/get-session": ANY_ACCOUNT,
         "GET /api/auth/token": SESSION_OR_PAT,
@@ -80,7 +93,6 @@ export const API_ROUTE_POLICIES = {
         "POST /api/auth/personal-access-token/revoke": SESSION_OR_JWT,
         "POST /api/auth/personal-access-token/create": SESSION_ONLY,
         "POST /api/auth/add-device-login/{issue,cancel}": SESSION_ONLY,
-        "POST /api/auth/desktop/authorize": SESSION_ONLY,
         "GET|POST /api/auth/device{,/approve,/deny}": SESSION_ONLY,
         "POST /api/auth/delete-user": SESSION_ONLY,
         "GET|POST /api/auth/* (default-deny for PAT and Account JWT)": SESSION_ONLY,

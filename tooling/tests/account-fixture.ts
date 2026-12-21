@@ -26,7 +26,9 @@ export async function routeGitHub(
   approve = true,
 ) {
   // Local workbench sign-in carries `?origin=`; Desktop and CLI sign-in use platform-specific routes.
-  await page.route(/\/v1\/(?:web|desktop|cli)\/sign-in\/github(?:\?.*)?$/, async (route) => {
+  const entry =
+    /\/v1\/(?:web\/sign-in|desktop\/sign-in-requests\/[A-Za-z0-9_-]{43}\/browser|cli\/sign-in-requests\/browser)\/github(?:\?.*)?$/;
+  await page.route(entry, async (route) => {
     const response = await route.fetch({ maxRedirects: 0 });
     const authorize = new URL(response.headers()["location"] ?? "");
     expect(authorize.origin + authorize.pathname).toBe(GITHUB_AUTHORIZE_URL);
@@ -35,6 +37,16 @@ export async function routeGitHub(
     callback.searchParams.set("state", authorize.searchParams.get("state") ?? "");
     if (approve) callback.searchParams.set("code", github.authorize());
     else callback.searchParams.set("error", "access_denied");
+    if (page.context().browser()?.browserType().name() === "webkit") {
+      // WebKit rejects synthesized HTTP redirects. Preserve the Service cookies while navigating from its origin.
+      await route.fulfill({
+        response,
+        status: 200,
+        contentType: "text/html",
+        body: `<script>location.replace(${JSON.stringify(callback.href).replaceAll("<", "\\u003c")})</script>`,
+      });
+      return;
+    }
     await route.fulfill({ response, headers: { ...response.headers(), location: callback.href } });
   });
   // Fallback: treat any real request to GitHub as a test bug.
@@ -46,7 +58,8 @@ export async function routeGitHub(
  * discovery. `declaredOrigin` simulates configuring SIGO_SERVICE_ORIGIN to a different address.
  */
 export async function startLocalService(options: {
-  webOrigin: string;
+  selfHosted?: boolean;
+  webOrigin?: string;
   github?: ReturnType<typeof fakeGitHub>;
   bindings?: Record<string, string>;
   persistRoot?: string;
@@ -62,8 +75,8 @@ export async function startLocalService(options: {
   const service = await startService({
     origin: options.declaredOrigin ?? address.origin,
     port,
-    relayPort: await relayPort(),
-    webOrigin: options.webOrigin,
+    ...(options.selfHosted ? { selfHosted: true } : { relayPort: await relayPort() }),
+    webOrigin: options.webOrigin ?? null,
     ...(options.github && { outbound: options.github.outbound }),
     ...(options.bindings && { bindings: options.bindings }),
     ...(options.persistRoot && { persistRoot: options.persistRoot }),
@@ -74,6 +87,19 @@ export async function startLocalService(options: {
     ...(options.bulkTasksHost && { bulkTasksHost: options.bulkTasksHost }),
   });
   return { service, address };
+}
+
+/** Start a combined Worker with or without an independent Web site. */
+export async function startLocalSelfHost(options: {
+  github: ReturnType<typeof fakeGitHub>;
+  webOrigin?: string;
+}): Promise<TestService> {
+  const { service } = await startLocalService({
+    ...options,
+    selfHosted: true,
+    bindings: { GOOGLE_CLIENT_ID: "", GOOGLE_CLIENT_SECRET: "" },
+  });
+  return service;
 }
 
 export interface AccountSite {
