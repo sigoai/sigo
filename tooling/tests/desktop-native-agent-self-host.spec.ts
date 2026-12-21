@@ -370,7 +370,7 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     // Complete browser OAuth sign-in immediately against the switched self-hosted server without restart.
     await routeGitHub(page, selfHostGitHub);
     await app.client.clearExternalUrls();
-    const signingIn = await app.client.beginDesktopBrowserSignIn();
+    const signingIn = await app.client.accountSignIn();
     expect(signingIn.phase).toBe("signingIn");
     const [browserUrl] = await app.client.externalUrls();
     if (!browserUrl) throw new Error("Desktop did not open the browser");

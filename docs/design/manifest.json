@@ -1317,6 +1317,12 @@
           "what": "The Service-only page shows the configured providers, the target Computer, and the account name and email in a self-contained card",
           "reason": "This deployment serves browser approval directly from the Service, without the hosted Web shell, provider history, or server switch controls.",
           "ticket": "SIGO-1149"
+        },
+        {
+          "state": { "mode": "desktop|desktopContinue", "lastUsed": "none" },
+          "what": "Retired Desktop sign-in bookmarks show an upgrade card with a download link",
+          "reason": "Only active HTTPS requests can reach provider selection or account approval.",
+          "ticket": "SIGO-1152"
         }
       ]
     },
