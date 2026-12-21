@@ -1938,7 +1938,11 @@ async fn apply_coordinator_transition(
     if next_pid.is_none() || next_pid != previous_pid {
         state.liveness_recheck_deadline = None;
     }
-    if previous_pid.is_some() && next_pid.is_none() {
+    let planned_restart_in_flight = state
+        .env_snapshot
+        .as_ref()
+        .is_some_and(|snap| snap.planned_restart || snap.suppress_interruption_notice);
+    if previous_pid.is_some() && next_pid.is_none() && !planned_restart_in_flight {
         controller.workbench.set_all_pane_input_gated(true);
         if let Some(env) = controller.workbench.active_environment() {
             env.apply_core_health_event(CoreHealthEvent::CoreDisconnected {
