@@ -20,6 +20,11 @@ pub trait CoreStatePort: Send + Sync {
     fn selection_generation(&self) -> u64;
     fn is_suspended(&self) -> bool;
     fn subscribe_selection_changes(&self) -> watch::Receiver<u64>;
+    /// Existing directories whose filesystem changes can create or remove a local
+    /// `herdr-core` socket. Empty means filesystem discovery notifications are unavailable.
+    fn source_roots(&self) -> Vec<PathBuf> {
+        Vec::new()
+    }
 }
 
 /// Narrow port over the host daemon's local environment identity.

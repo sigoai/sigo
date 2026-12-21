@@ -55,6 +55,7 @@ impl AgentProjectionManager {
     /// Waits briefly for the background event watcher to publish its first snapshot, or falls back
     /// to an on-demand fresh read if no snapshot has arrived yet.
     pub async fn ensure_projected(&self) -> Option<ProjectedInbox> {
+        self.ensure_started();
         if let Some(current) = self.current() {
             return Some(current);
         }

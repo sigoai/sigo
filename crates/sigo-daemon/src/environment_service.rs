@@ -27,7 +27,9 @@ use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
 use crate::streams::TerminalStreamManager;
 use sigo_host_core::SupervisionRegistry;
-use sigo_inbox::{ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals};
+use sigo_inbox::{
+    AgentProjectionManager, ApprovalExecutionOutcome, OperationApprovalFacts, OperationApprovals,
+};
 
 const ENVIRONMENT_STREAM_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
@@ -47,6 +49,7 @@ pub struct EnvironmentDeps {
     pub operation_approvals: OperationApprovals,
     pub restart_tx: Option<tokio::sync::mpsc::UnboundedSender<RestartRequest>>,
     pub allow_remote_writes: bool,
+    pub agents: AgentProjectionManager,
 }
 
 impl EnvironmentDeps {
@@ -332,6 +335,7 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
         responses: ResponseSink<StreamEnvironmentResponse>,
     ) -> Result<(), Trailer> {
         let ctx = caller.call();
+        self.state.agents.ensure_started();
 
         let environment_id = self.state.environment_id();
         let hub = self.state.streams.environment_projection().clone();
