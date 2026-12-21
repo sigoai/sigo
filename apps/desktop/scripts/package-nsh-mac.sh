@@ -122,19 +122,20 @@ cp -R "$APP_DIR/assets" "$STAGE_APP/assets"
 cp -R "$APP_DIR/src" "$STAGE_APP/src"
 cp -R "$APP_DIR/types" "$STAGE_APP/types"
 
-node --input-type=module - "$APP_DIR/nsh.json" "$STAGE_APP/nsh.json" "$APP_DIR/ext/sigo-native" "$VERSION" "$MODE" <<'JS'
+node --input-type=module - "$SCRIPT_DIR/nsh-cli.mjs" "$APP_DIR" "$STAGE_APP/nsh.json" "$VERSION" "$MODE" <<'JS'
 import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 
-const [srcPath, dstPath, nativePath, version, mode] = process.argv.slice(2);
-const config = JSON.parse(readFileSync(srcPath, "utf8"));
+const [cliPath, appDir, dstPath, version, mode] = process.argv.slice(2);
+const { automationNshConfig } = await import(cliPath);
+const release = JSON.parse(readFileSync(join(appDir, "nsh.json"), "utf8"));
+// The release keeps sigo-native under "rust" (ADR-0096), as an absolute path because the staged
+// app lives elsewhere; only the automation build moves it to "dependencies" for its feature.
+const config =
+  mode === "automation"
+    ? automationNshConfig(release, appDir)
+    : { ...release, rust: resolve(appDir, release.rust) };
 config.version = version;
-config.dependencies = {
-  ...config.dependencies,
-  "sigo-native": {
-    path: nativePath,
-    ...(mode === "automation" ? { features: ["automation"] } : {}),
-  },
-};
 // Ensure no OTA `.nshpkg` package roots are ever enabled (ADR-0087 section 7).
 if (config.updater && typeof config.updater === "object") {
   delete config.updater.packages;
@@ -143,16 +144,11 @@ writeFileSync(dstPath, `${JSON.stringify(config, null, 2)}\n`);
 JS
 
 # 2. Run `nsh package --target macos --arch arm64` unsigned so the pipeline controls daemon
-#    injection, inside-out codesigning, notarization, stapling, and post-staple archiving.
-NSH_BIN=$(node --input-type=module - "$SCRIPT_DIR/nsh-cli.mjs" <<'JS'
-const mod = await import(process.argv[2]);
-process.stdout.write(mod.resolveNshBin());
-JS
-)
-
+#    injection, inside-out codesigning, notarization, stapling, and post-staple archiving. The
+#    wrapper seeds the staged workspace with the committed apps/desktop/Cargo.lock (ADR-0096).
 rm -rf -- "$OUT_DIR/Sigo.app" "$OUT_DIR"/Sigo-*.tar.gz "$OUT_DIR"/Sigo-*.tar.gz.sha256 "$OUT_DIR"/Sigo-*.dmg "$OUT_DIR"/*.nshpkg
-SIGO_DESKTOP_RELEASE_VERSION="$VERSION" \
-  "$NSH_BIN" package --target macos --arch arm64 --app-version "$VERSION" --out "$OUT_DIR" "$STAGE_APP"
+SIGO_DESKTOP_RELEASE_VERSION="$VERSION" node "$SCRIPT_DIR/nsh-cli.mjs" in "$STAGE_APP" \
+  package --target macos --arch arm64 --app-version "$VERSION" --out "$OUT_DIR" "$STAGE_APP"
 
 APP_BUNDLE="$OUT_DIR/Sigo.app"
 if [[ ! -d "$APP_BUNDLE" || ! -x "$APP_BUNDLE/Contents/MacOS/Sigo" ]]; then
