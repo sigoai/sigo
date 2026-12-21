@@ -1,27 +1,40 @@
 import { type Accessor, effect } from "nsh";
-import { Application, type MenuItem, Tray, Window } from "nsh/desktop";
-import {
-  type AccountSnapshot,
-  type ComputerSnapshot,
-  SigoComputer,
-  SigoNativeMetrics,
-  SigoUpdater,
-  type UpdaterSnapshot,
-} from "sigo-native";
+import { Application, type MenuItem, Tray } from "nsh/desktop";
+import { SigoComputer, SigoNativeMetrics, SigoUpdater } from "sigo-native";
 
 import { openSettings } from "../settings/index.ts";
 import { confirmAlert, getBrandAsset } from "../ui/index.ts";
 import { isJsonRecord } from "./json-record.ts";
 
+export const TRAY_ITEM_ACTIONS = [
+  "none",
+  "open-window",
+  "go-offline",
+  "go-online",
+  "update-download",
+  "update-install",
+  "update-open-download",
+  "quit",
+] as const;
+
+export type TrayItemAction = (typeof TRAY_ITEM_ACTIONS)[number];
+
 export interface TrayItemProjection {
   readonly id: string;
   readonly label: string;
   readonly enabled: boolean;
+  readonly action: string;
 }
 
 export interface TrayProjection {
   readonly status: string;
   readonly items: readonly TrayItemProjection[];
+}
+
+function parseTrayItemAction(value: unknown): TrayItemAction | null {
+  return typeof value === "string" && (TRAY_ITEM_ACTIONS as readonly string[]).includes(value)
+    ? (value as TrayItemAction)
+    : null;
 }
 
 export interface QuitEvaluation {
@@ -39,14 +52,21 @@ export function parseTrayProjection(rawJson: string): TrayProjection | null {
     if (typeof parsed["status"] !== "string" || !Array.isArray(parsed["items"])) return null;
     const items: TrayItemProjection[] = [];
     for (const entry of parsed["items"]) {
-      if (!isJsonRecord(entry)) continue;
-      if (typeof entry["id"] === "string" && typeof entry["label"] === "string") {
-        items.push({
-          id: entry["id"],
-          label: entry["label"],
-          enabled: entry["enabled"] === true,
-        });
+      if (!isJsonRecord(entry)) return null;
+      const action = parseTrayItemAction(entry["action"]);
+      if (
+        typeof entry["id"] !== "string" ||
+        typeof entry["label"] !== "string" ||
+        action === null
+      ) {
+        return null;
       }
+      items.push({
+        id: entry["id"],
+        label: entry["label"],
+        enabled: entry["enabled"] === true,
+        action,
+      });
     }
     return { status: parsed["status"], items };
   } catch {
@@ -89,7 +109,7 @@ export interface TrayMenuHandlers {
   readonly onOpenSettings: () => void;
   readonly onOpenUpdates: () => void;
   readonly onClickItem: (itemId: string) => void;
-  readonly onUpdateAction: () => void;
+  readonly onUpdateAction: (action: TrayItemAction) => void;
   readonly onQuit: () => void;
 }
 
@@ -135,7 +155,8 @@ export function buildNativeTrayMenuItems(
         disabled: !item.enabled,
         onSelect: () => {
           handlers.onOpenUpdates();
-          handlers.onUpdateAction();
+          const action = parseTrayItemAction(item.action);
+          if (action !== null) handlers.onUpdateAction(action);
         },
       });
       continue;
@@ -172,6 +193,46 @@ export function buildTrayCommitSignature(tooltip: string, menu: readonly MenuIte
       };
     }),
   });
+}
+
+function buildTrayProjectionSignature(tray: TrayProjection): string {
+  return JSON.stringify({
+    status: tray.status,
+    items: tray.items.map((item) => ({
+      id: item.id,
+      label: item.label,
+      enabled: item.enabled,
+      action: item.action,
+    })),
+  });
+}
+
+export interface NativeTrayCommit {
+  readonly tooltip: string;
+  readonly menu: MenuItem[];
+  readonly signature: string;
+}
+
+export type NativeTrayPresenter = (tray: TrayProjection) => boolean;
+
+/**
+ * Presents typed tray projections through `Tray.set` only when displayed state or actions differ,
+ * so equal-value signal updates and diagnostic revisions produce zero additional native commits.
+ */
+export function createNativeTrayPresenter(
+  handlers: TrayMenuHandlers,
+  onCommit: (commit: NativeTrayCommit) => void,
+): NativeTrayPresenter {
+  let lastSignature: string | null = null;
+  return (tray) => {
+    const signature = buildTrayProjectionSignature(tray);
+    if (signature === lastSignature) return false;
+    lastSignature = signature;
+    const menu = buildNativeTrayMenuItems(tray, handlers);
+    const tooltip = `Sigo - ${tray.status}`;
+    onCommit({ tooltip, menu, signature: buildTrayCommitSignature(tooltip, menu) });
+    return true;
+  };
 }
 
 /**
@@ -215,17 +276,15 @@ export async function runNativeQuitFlow(deps?: {
 }
 
 export interface NativeTrayBridgeProps {
-  readonly computerSnapshot: Accessor<ComputerSnapshot>;
-  readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
-  readonly account?: Accessor<AccountSnapshot>;
+  readonly trayProjection: Accessor<TrayProjection>;
   readonly onOpenWindow: () => void;
   readonly onOpenSettings: () => void;
 }
 
 /**
- * Mounts the real macOS `NSStatusItem` system tray (`Tray.set`) and native quit confirmation
- * hook (`Application.on("quitRequest")`) backed by Rust's canonical tray and quit projections
- * (`DF-05`, `DF-06`, `DU-014`, `SIGO-1119`).
+ * Mounts the app-owned macOS `NSStatusItem` system tray (`Tray.set`) and native quit
+ * confirmation hook (`Application.on("quitRequest")`) backed by Rust's typed latest-value tray
+ * projection (`DF-05`, `DF-06`, `DU-014`, `SIGO-1119`, `SIGO-1143`).
  */
 export function NativeTrayBridge(props: NativeTrayBridgeProps) {
   let quitInFlight = false;
@@ -247,65 +306,41 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
     };
   });
 
-  effect(() => {
-    // Subscribe reactively to daemon ownership, updater state, and account sign-in changes.
-    const comp = props.computerSnapshot();
-    const updater = props.updaterSnapshot?.();
-    const acc = props.account?.();
-    void comp.revision;
-    void comp.trayStatus;
-    void comp.servicePhase;
-    void comp.daemonHolder;
-    void updater?.revision;
-    void acc?.phase;
-
-    void SigoComputer.traySnapshotJson()
-      .then((raw) => {
-        const tray = parseTrayProjection(raw);
-        if (!tray) return;
-        const menu = buildNativeTrayMenuItems(tray, {
-          onOpenWindow: () => {
-            const win = Window.get("main");
-            if (win) {
-              win.focus();
-            } else {
-              props.onOpenWindow();
-            }
-          },
-          onOpenSettings: props.onOpenSettings,
-          onOpenUpdates: () => openSettings("updates"),
-          onClickItem: (itemId) => {
-            void SigoComputer.clickTrayItem(itemId);
-          },
-          onUpdateAction: () => {
-            const state = props.updaterSnapshot?.().state ?? "";
-            if (state === "readyToRestart") {
-              void SigoUpdater.installAndRestart();
-            } else if (state === "minimumVersionRequired") {
-              void SigoUpdater.openDownloadUrl();
-            } else if (state === "available") {
-              void SigoUpdater.downloadUpdate();
-            } else {
-              void SigoUpdater.checkForUpdates(true);
-            }
-          },
-          onQuit: triggerQuit,
-        });
-        const tooltip = `Sigo - ${tray.status}`;
-        try {
-          SigoNativeMetrics.recordTrayCommit(buildTrayCommitSignature(tooltip, menu));
-        } catch {
-          // Measurement hook is best-effort outside native runtime builds.
+  const present = createNativeTrayPresenter(
+    {
+      onOpenWindow: props.onOpenWindow,
+      onOpenSettings: props.onOpenSettings,
+      onOpenUpdates: () => openSettings("updates"),
+      onClickItem: (itemId) => {
+        void SigoComputer.clickTrayItem(itemId);
+      },
+      onUpdateAction: (action) => {
+        if (action === "update-install") {
+          void SigoUpdater.installAndRestart();
+        } else if (action === "update-open-download") {
+          void SigoUpdater.openDownloadUrl();
+        } else if (action === "update-download") {
+          void SigoUpdater.downloadUpdate();
         }
-        Tray.set({
-          icon: getBrandAsset("sigo"),
-          tooltip,
-          menu,
-        });
-      })
-      .catch(() => {
-        // Non-fatal in headless test environments without a system tray host.
+      },
+      onQuit: triggerQuit,
+    },
+    (commit) => {
+      try {
+        SigoNativeMetrics.recordTrayCommit(commit.signature);
+      } catch {
+        // Measurement hook is best-effort outside native runtime builds.
+      }
+      Tray.set({
+        icon: getBrandAsset("sigo"),
+        tooltip: commit.tooltip,
+        menu: commit.menu,
       });
+    },
+  );
+
+  effect(() => {
+    present(props.trayProjection());
   });
 
   return null;

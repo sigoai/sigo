@@ -123,6 +123,18 @@ export interface ComputerSnapshot {
   readonly revision: number;
 }
 
+export interface TrayItemProjection {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly action: string;
+}
+
+export interface TrayProjection {
+  readonly status: string;
+  readonly items: readonly TrayItemProjection[];
+}
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -133,8 +145,8 @@ export interface SigoComputerModule {
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
-  traySnapshotJson(): Promise<string>;
-  clickTrayItem(itemId: string): Promise<string>;
+  trayProjection(): Promise<Accessor<TrayProjection>>;
+  clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
   resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
 }

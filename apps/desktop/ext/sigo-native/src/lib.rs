@@ -107,7 +107,7 @@ pub use crate::shortcuts::{
 };
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
-    ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
+    ShellIntent, ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
 pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
@@ -1544,26 +1544,28 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
-    /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
-    pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
-        let active = root()?;
-        native_metrics::shared().record_tray_projection_fetch();
-        let tray = active.computer.tray_snapshot()?;
-        serde_json::to_string(&tray)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))
+    /// Returns a read-only latest-value signal of the displayed tray menu projection (`DF-06`, SIGO-1143).
+    pub fn tray_projection(_cx: &mut ModuleCx) -> Signal<TrayProjection> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let mut rx = active.store.subscribe_tray_projection();
+                let initial = rx.borrow_and_update().clone();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(TrayProjection::default()),
+        }
     }
 
-    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`) and returns updated JSON.
-    pub async fn click_tray_item(item_id: String) -> Result<String, ShellError> {
+    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`).
+    pub async fn click_tray_item(item_id: String) -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
-        let tray = active
+        let _ = active
             .runtime
             .run_tracked(async move { computer.click_tray_item(&item_id).await })
             .await??;
-        serde_json::to_string(&tray).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize tray click response: {err}"))
-        })
+        Ok(())
     }
 
     /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).

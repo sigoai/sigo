@@ -27,7 +27,7 @@ use tokio::sync::watch;
 use url::Url;
 
 use crate::runtime::ShellRuntime;
-use crate::state::{ShellStore, TrayItemSnapshot, validate_external_url};
+use crate::state::{ShellStore, TrayItemProjection, tray_action, validate_external_url};
 
 /// Production official R2 feed URL for Apple Silicon NSH Desktop updates.
 pub const OFFICIAL_UPDATE_FEED_URL: &str = "https://updates.sigo.sh/nsh/stable/latest.json";
@@ -1231,59 +1231,64 @@ impl UpdaterStore {
     }
 
     fn sync_tray_items(&self, snapshot: &UpdaterSnapshot) {
-        let tray_update_label = match snapshot.state.as_str() {
+        let tray_update = match snapshot.state.as_str() {
             "available" if !snapshot.available_version.is_empty() => Some((
                 format!("Download Update (v{})", snapshot.available_version),
                 true,
+                tray_action::UPDATE_DOWNLOAD,
             )),
             "downloading" => Some((
                 format!("Downloading Update ({}%)...", snapshot.progress_percent),
                 false,
+                tray_action::UPDATE_DOWNLOAD,
             )),
             "readyToRestart" if !snapshot.available_version.is_empty() => Some((
                 format!("Restart to Update (v{})", snapshot.available_version),
                 true,
+                tray_action::UPDATE_INSTALL,
             )),
             "minimumVersionRequired" if !snapshot.minimum_version.is_empty() => Some((
                 format!("Update Required (v{})", snapshot.minimum_version),
                 true,
+                tray_action::UPDATE_OPEN_DOWNLOAD,
             )),
             _ => None,
         };
-        let _ = self.shell_store.with_hooks_mut(|hooks| {
-            let mut items = if hooks.tray.items.is_empty() {
+        let _ = self.shell_store.with_tray_mut(|tray| {
+            let mut items = if tray.items.is_empty() {
                 vec![
-                    TrayItemSnapshot {
+                    TrayItemProjection {
                         id: String::from("open-sigo"),
                         label: String::from("Open Sigo"),
                         enabled: true,
+                        action: String::from(tray_action::OPEN_WINDOW),
                     },
-                    TrayItemSnapshot {
+                    TrayItemProjection {
                         id: String::from("quit-sigo"),
                         label: String::from("Quit Sigo"),
                         enabled: true,
+                        action: String::from(tray_action::QUIT),
                     },
                 ]
             } else {
-                hooks
-                    .tray
-                    .items
+                tray.items
                     .iter()
                     .filter(|item| item.id != "desktop-update-action")
                     .cloned()
                     .collect()
             };
-            if let Some((label, enabled)) = tray_update_label {
+            if let Some((label, enabled, action)) = tray_update {
                 let insert_at = items
                     .iter()
                     .position(|item| item.id == "open-sigo")
                     .map_or(0, |idx| idx + 1);
                 items.insert(
                     insert_at,
-                    TrayItemSnapshot {
+                    TrayItemProjection {
                         id: String::from("desktop-update-action"),
                         label,
                         enabled,
+                        action: String::from(action),
                     },
                 );
             }
@@ -1292,8 +1297,8 @@ impl UpdaterStore {
                 .filter(|item| item.enabled || item.id == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
-            hooks.tray.items = items;
-            hooks.tray.labels = labels;
+            tray.items = items;
+            tray.labels = labels;
         });
     }
 
@@ -1811,6 +1816,92 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn tray_projection_tracks_actionable_update_changes_without_revision_noise() {
+        let shell = ShellStore::new();
+        let mut rx = shell.subscribe_tray_projection();
+        let dir = temp_data_dir("tray-projection");
+        let store = UpdaterStore::new(
+            UpdaterConfig {
+                current_version: "0.1.0".to_owned(),
+                feed_url: String::from("https://updates.sigo.sh/nsh/stable/latest.json"),
+                public_key: None,
+                data_dir: dir.clone(),
+                disabled: false,
+                allow_loopback_http: false,
+            },
+            shell.clone(),
+        );
+        assert!(!rx.has_changed().unwrap());
+
+        store
+            .mutate(|inner| {
+                inner.snapshot.state = UpdaterStateKind::Available.as_str().to_owned();
+                inner.snapshot.available_version = String::from("0.2.0");
+                inner.snapshot.release_notes_url =
+                    String::from("https://github.com/sigoai/sigo/releases/tag/desktop-v0.2.0");
+            })
+            .unwrap();
+        assert!(rx.has_changed().unwrap());
+        let available = rx.borrow_and_update().clone();
+        let update_item = available
+            .items
+            .iter()
+            .find(|item| item.id == "desktop-update-action")
+            .expect("available update item");
+        assert_eq!(update_item.label, "Download Update (v0.2.0)");
+        assert_eq!(update_item.action, "update-download");
+
+        // Menu status sync preserves the updater action and publishes only the status change.
+        let menu = crate::menu_bar::MenuBarController::new(shell);
+        menu.sync_tray(
+            sigo_environment_client::DaemonHolder::DesktopManaged { pid: 10 },
+            sigo_environment_client::ComputerServicePhase::Running,
+            true,
+        )
+        .unwrap();
+        assert!(rx.has_changed().unwrap());
+        let online = rx.borrow_and_update().clone();
+        assert_eq!(online.status, "Online");
+        let update_item = online
+            .items
+            .iter()
+            .find(|item| item.id == "desktop-update-action")
+            .expect("preserved update item");
+        assert_eq!(update_item.label, "Download Update (v0.2.0)");
+        assert_eq!(update_item.action, "update-download");
+        menu.sync_tray(
+            sigo_environment_client::DaemonHolder::DesktopManaged { pid: 10 },
+            sigo_environment_client::ComputerServicePhase::Running,
+            true,
+        )
+        .unwrap();
+        assert!(!rx.has_changed().unwrap());
+
+        // Revision and dismissal diagnostics do not change the displayed menu projection.
+        let revision = store.snapshot().unwrap().revision;
+        store.dismiss_update_prompt().unwrap();
+        assert!(store.snapshot().unwrap().revision > revision);
+        assert!(!rx.has_changed().unwrap());
+
+        store
+            .mutate(|inner| {
+                inner.snapshot.state = UpdaterStateKind::ReadyToRestart.as_str().to_owned();
+                inner.snapshot.progress_percent = 100;
+            })
+            .unwrap();
+        assert!(rx.has_changed().unwrap());
+        let ready = rx.borrow_and_update().clone();
+        let update_item = ready
+            .items
+            .iter()
+            .find(|item| item.id == "desktop-update-action")
+            .expect("ready update item");
+        assert_eq!(update_item.label, "Restart to Update (v0.2.0)");
+        assert_eq!(update_item.action, "update-install");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
