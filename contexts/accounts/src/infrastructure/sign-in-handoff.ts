@@ -92,6 +92,8 @@ function webLanding(request: Request, config: AccountServiceConfig): string | un
     : config.webOrigin;
 }
 
+const signInResponseSchema = z.object({ url: z.url() });
+
 export async function startSignIn(
   auth: AuthRuntime,
   request: Request,

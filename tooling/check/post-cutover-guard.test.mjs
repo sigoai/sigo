@@ -87,7 +87,17 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     expect(
       scanFileContent("apps/server/test/mobile-sign-in.test.ts", "no origin here", used),
     ).toEqual([]);
-    expect([...used].map(String)).toEqual([String(/^crates\/sigo-relay-initiator\//)]);
+    expect(
+      scanFileContent(
+        "apps/server/test/account-login-cutover.test.ts",
+        '"/api/auth/electron/token"',
+        used,
+      ),
+    ).toEqual([]);
+    expect([...used].map(String)).toEqual([
+      String(/^crates\/sigo-relay-initiator\//),
+      String(/^apps\/server\/test\/account-login-cutover\.test\.ts$/),
+    ]);
 
     const stale = staleAllowlistViolations(used);
     expect(stale.map((v) => v.ruleId)).toEqual(["stale-allowlist-entry", "stale-allowlist-entry"]);
