@@ -1215,18 +1215,19 @@ impl UpdaterStore {
     }
 
     fn mutate(&self, f: impl FnOnce(&mut InnerUpdater)) -> Result<UpdaterSnapshot, UpdaterError> {
-        let updated = {
-            let mut guard = self
-                .inner
-                .write()
-                .map_err(|_| UpdaterError::StatePoisoned)?;
-            f(&mut guard);
-            recompute_derived_fields(&mut guard.snapshot);
-            guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
-            guard.snapshot.clone()
-        };
-        let _ = self.snapshot_tx.send(updated.clone());
+        let mut guard = self
+            .inner
+            .write()
+            .map_err(|_| UpdaterError::StatePoisoned)?;
+        f(&mut guard);
+        recompute_derived_fields(&mut guard.snapshot);
+        guard.snapshot.revision = guard.snapshot.revision.saturating_add(1);
+        let updated = guard.snapshot.clone();
+        // Synchronize the tray before publishing the snapshot while still holding the write
+        // lock, so observers that wake on the snapshot watch always see matching tray labels
+        // and concurrent mutations cannot apply tray updates out of order.
         self.sync_tray_items(&updated);
+        let _ = self.snapshot_tx.send(updated.clone());
         Ok(updated)
     }
 
