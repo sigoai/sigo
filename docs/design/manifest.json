@@ -2782,6 +2782,15 @@
       },
       "fixture": "manual:verify-web",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "latest|history|fit|original|fullscreen"
+          },
+          "what": "The terminal grid uses 8 points of padding on every edge",
+          "reason": "The native workbench follows the Electron terminal spacing of 8 pixels on every edge. This also matches the alternate-screen sample."
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "On the main screen, history can be reviewed via the workbench's page-turn and top/bottom actions; page turn keeps one row, and 'Back to latest' shows with the reading position. When an action hits a boundary, the screen is in the alternate buffer, or the mode has not synced, function keys continue on their original input path.",

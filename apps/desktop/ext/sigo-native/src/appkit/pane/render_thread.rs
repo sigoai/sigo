@@ -40,6 +40,12 @@ const FRAME_LATENCY: u32 = 2;
 const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
 const GLYPH_BATCH_MAX_WAIT: Duration = Duration::from_millis(32);
 
+fn fitting_cells(extent: u32, inset: u32, cell: f32, minimum: u16) -> u16 {
+    // The renderer rounds grid edges after multiplying by the cell index.
+    let available = extent.saturating_sub(inset.saturating_mul(2));
+    ((available as f32 / cell.max(1.0)).floor() as u16).max(minimum)
+}
+
 static PACE_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
 /// Opaque pointer to the pane's `CAMetalLayer`, owned by `SigoPaneSurfaceView` until the render
@@ -66,6 +72,7 @@ pub(crate) struct CursorMetricsSnapshot {
     pub(crate) rows: u16,
     pub(crate) cell_width_pt: f32,
     pub(crate) cell_height_pt: f32,
+    pub(crate) padding_pt: f32,
 }
 
 impl Default for CursorMetricsSnapshot {
@@ -77,6 +84,7 @@ impl Default for CursorMetricsSnapshot {
             rows: 24,
             cell_width_pt: 8.0,
             cell_height_pt: 17.0,
+            padding_pt: 0.0,
         }
     }
 }
@@ -98,6 +106,7 @@ pub(crate) struct PaneRenderShared {
     pub(crate) rendered_viewport_generation: AtomicU64,
     cell_width_css_bits: AtomicU32,
     cell_height_css_bits: AtomicU32,
+    padding_pt: AtomicU32,
     glyphs_ready: Arc<AtomicBool>,
     glyphs_pending: Arc<AtomicU64>,
     theme: Mutex<Theme>,
@@ -123,6 +132,7 @@ impl PaneRenderShared {
             rendered_viewport_generation: AtomicU64::new(0),
             cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
+            padding_pt: AtomicU32::new(0),
             glyphs_ready: Arc::new(AtomicBool::new(false)),
             glyphs_pending: Arc::new(AtomicU64::new(0)),
             theme: Mutex::new(Theme::default()),
@@ -143,6 +153,13 @@ impl PaneRenderShared {
         CellMetricsCss {
             width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
             height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
+            padding: self.padding_pt.load(Ordering::Acquire) as f32,
+        }
+    }
+
+    pub(crate) fn set_padding(&self, points: u32) {
+        if self.padding_pt.swap(points, Ordering::AcqRel) != points {
+            self.request_viewport_frame();
         }
     }
 
@@ -594,10 +611,11 @@ fn render_loop(
             cell_w_px,
             row_h_px: cell_h_px,
         });
-        let target_cols =
-            (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
-        let target_rows =
-            (height / u32::from(cell_h_px.max(1))).clamp(1, u32::from(u16::MAX)) as u16;
+        let (cell_width, cell_height) = cell_metrics.device_cell();
+        let padding_pt = shared.padding_pt.load(Ordering::Acquire) as f32;
+        let inset = (padding_pt * dpr).round() as u32;
+        let target_cols = fitting_cells(width, inset, cell_width, 2);
+        let target_rows = fitting_cells(height, inset, cell_height, 1);
         let fit_locked = crate::workbench_handles()
             .map(|(_, wb)| wb.is_viewer_fit_locked())
             .unwrap_or(false)
@@ -642,6 +660,7 @@ fn render_loop(
         let force_full = was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
         let mut sync_active = false;
+        let mut alternate_screen = false;
         let mut captured_cursor = (0_u16, 0_u16, grid.cols(), grid.rows());
         let mut captured_kitty_placements: Vec<u32> = Vec::new();
         let mut captured_kitty_uploads = Vec::new();
@@ -652,6 +671,7 @@ fn render_loop(
         let prev_overlay = overlay.clone();
         let capture_ok = pane.with_render_frame(force_full, |state, extras| {
             sync_active = state.modes.synchronized_output();
+            alternate_screen = state.alt_screen;
             captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
             captured_password_input = extras.password_input;
             let visible_cursor = state.cursor.visible && state.cursor.in_viewport;
@@ -718,6 +738,7 @@ fn render_loop(
                     .collect(),
                 extras.active_search_match,
             );
+            let origin_pt = inset as f32 / dpr;
             let viewport_w_css = width as f32 / dpr;
             let viewport_h_css = height as f32 / dpr;
             let total = extras.scrollback.total_rows;
@@ -732,10 +753,10 @@ fn render_loop(
                     (extras.scrollback.viewport_offset as f32 / max_offset as f32).clamp(0.0, 1.0);
                 let thumb_top = track_top + progress * (track_height - thumb_height);
                 Some(Scrollbar {
-                    left: (viewport_w_css - 10.0).max(0.0),
-                    track_top,
+                    left: (viewport_w_css - 10.0).max(0.0) - origin_pt,
+                    track_top: track_top - origin_pt,
                     track_height,
-                    thumb_top,
+                    thumb_top: thumb_top - origin_pt,
                     thumb_height,
                     opacity: if extras.scrollback.at_bottom {
                         0.35
@@ -782,6 +803,7 @@ fn render_loop(
             rows: captured_cursor.3.max(1),
             cell_width_pt: cell_metrics.cell_width,
             cell_height_pt: cell_metrics.cell_height,
+            padding_pt,
         });
 
         let preedit_gen = shared.preedit_generation();
@@ -937,12 +959,17 @@ fn render_loop(
         }
 
         let clip = [0, 0, tw, th];
+        let backdrop = if alternate_screen {
+            theme.alternate_screen_background(&grid)
+        } else {
+            theme.background
+        };
         let _ = renderer.prepare_draw(
             clip,
-            [0.0, 0.0],
+            [inset as f32; 2],
             [0.0; 4],
             [1.0, 1.0],
-            theme.background,
+            backdrop,
             &cell_metrics,
         );
 
@@ -1011,6 +1038,25 @@ fn render_loop(
 mod tests {
     use super::*;
     use sigo_terminal_renderer::grid::{Cell, Color};
+
+    #[test]
+    fn fractional_cells_fill_the_viewport_between_the_insets() {
+        for dpr in [1, 2] {
+            let metrics = Metrics {
+                cell_width: 8.4,
+                dpr: dpr as f32,
+                ..Metrics::default()
+            };
+            let width = 1086 * dpr;
+            let inset = 8 * dpr;
+            let (cell_width, _) = metrics.device_cell();
+            let cols = fitting_cells(width, inset, cell_width, 2);
+            let right = width as i32 - inset as i32 - metrics.column_edge(usize::from(cols));
+            assert_eq!(cols, 127);
+            assert!((inset as i32..(inset as f32 + cell_width).ceil() as i32).contains(&right));
+        }
+        assert_eq!(fitting_cells(8, 8, 8.4, 2), 2);
+    }
 
     #[test]
     fn light_palette_wakes_an_idle_pane_and_colors_default_and_ansi_cells() {

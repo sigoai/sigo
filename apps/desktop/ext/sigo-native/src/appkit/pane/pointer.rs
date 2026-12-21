@@ -19,6 +19,7 @@ use sigo_terminal_client::{
 pub(crate) struct CellMetricsCss {
     pub(crate) width: f32,
     pub(crate) height: f32,
+    pub(crate) padding: f32,
 }
 
 impl Default for CellMetricsCss {
@@ -26,6 +27,7 @@ impl Default for CellMetricsCss {
         Self {
             width: 8.4,
             height: 18.0,
+            padding: 0.0,
         }
     }
 }
@@ -48,7 +50,7 @@ pub(crate) fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
     mods
 }
 
-/// Converts an AppKit event location into flipped view-local CSS coordinates `(x, y)` and cell `(col, row)`.
+/// Converts an AppKit event location into grid-relative coordinates `(x, y)` and cell `(col, row)`.
 pub(crate) fn event_cell(
     view: &NSView,
     event: &NSEvent,
@@ -56,8 +58,8 @@ pub(crate) fn event_cell(
 ) -> (f32, f32, u16, u16) {
     let win_point: NSPoint = event.locationInWindow();
     let local: NSPoint = view.convertPoint_fromView(win_point, None);
-    let x = (local.x as f32).max(0.0);
-    let y = (local.y as f32).max(0.0);
+    let x = (local.x as f32 - cell.padding).max(0.0);
+    let y = (local.y as f32 - cell.padding).max(0.0);
     let col = (x / cell.width.max(1.0))
         .floor()
         .clamp(0.0, f32::from(u16::MAX)) as u16;

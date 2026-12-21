@@ -222,6 +222,11 @@ impl NativeComponent for PaneComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
+            "padding" => {
+                let points = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
+                self.shared
+                    .set_padding(points.clamp(0.0, f64::from(u16::MAX)) as u32);
+            }
             "paneId" => {
                 if let Some(id) = value.and_then(JsonValue::as_str) {
                     self.attach_pane(id.to_owned());

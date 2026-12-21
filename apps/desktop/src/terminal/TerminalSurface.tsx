@@ -1,4 +1,4 @@
-import { terminalPalette } from "@sigo/design-tokens";
+import { SPACING_UNIT_PX, terminalPalette } from "@sigo/design-tokens";
 import { type Accessor, colorScheme, computed, nativeComponent, token, type Tokens } from "nsh";
 
 export interface PaneSurfaceHandle {
@@ -9,8 +9,9 @@ const PaneSurface = nativeComponent<{
   readonly paneId: string;
   readonly visible: boolean;
   readonly focused: boolean;
+  readonly padding: number;
   readonly palette: ReturnType<typeof terminalPalette>;
-}>("sigo.pane", { props: ["paneId", "visible", "focused", "palette"] });
+}>("sigo.pane", { props: ["padding", "paneId", "visible", "focused", "palette"] });
 
 interface TerminalSurfaceProps {
   readonly paneId: string;
@@ -38,6 +39,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       paneId={props.paneId}
       visible={props.visible}
       focused={props.focused}
+      padding={2 * SPACING_UNIT_PX}
       palette={palette()}
     />
   );

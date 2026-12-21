@@ -248,9 +248,10 @@ impl ImeSession {
         );
         let cw = f64::from(metrics.cell_width_pt.max(1.0));
         let ch = f64::from(metrics.cell_height_pt.max(1.0));
+        let padding = f64::from(metrics.padding_pt);
         let rect = LocalRect {
-            x: f64::from(col) * cw,
-            y: f64::from(row) * ch,
+            x: padding + f64::from(col) * cw,
+            y: padding + f64::from(row) * ch,
             width: cw * f64::from(span_cols.max(1)),
             height: ch,
         };
@@ -1125,6 +1126,7 @@ mod tests {
             rows: 10,
             cell_width_pt: 8.5,
             cell_height_pt: 18.0,
+            padding_pt: 8.0,
         };
 
         // Without preedit: rect matches VT cursor cell (4, 2).
@@ -1132,8 +1134,8 @@ mod tests {
         assert_eq!(
             rect,
             LocalRect {
-                x: 34.0,
-                y: 36.0,
+                x: 42.0,
+                y: 44.0,
                 width: 8.5,
                 height: 18.0
             }
@@ -1147,8 +1149,8 @@ mod tests {
         assert_eq!(
             rect0,
             LocalRect {
-                x: 34.0,
-                y: 36.0,
+                x: 42.0,
+                y: 44.0,
                 width: 17.0,
                 height: 18.0
             }
@@ -1159,8 +1161,8 @@ mod tests {
         assert_eq!(
             rect2,
             LocalRect {
-                x: 0.0,
-                y: 54.0,
+                x: 8.0,
+                y: 62.0,
                 width: 17.0,
                 height: 18.0
             }
