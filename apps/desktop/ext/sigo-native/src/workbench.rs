@@ -212,6 +212,7 @@ impl WorkbenchManager {
 
     /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
     pub fn paste_into_pane(&self, pane: &TerminalPane) -> Result<PasteOutcome, ShellError> {
+        #[cfg(target_os = "macos")]
         if crate::layout_handles()
             .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
         {
