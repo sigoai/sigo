@@ -131,10 +131,8 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       await session.close();
       session = undefined;
     }
-    if (proxy) {
-      await proxy.stop();
-      proxy = undefined;
-    }
+    await proxy?.stop();
+    proxy = undefined;
     if (core) {
       await core.stop();
       core = undefined;
@@ -224,9 +222,8 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         waitingPaneId = pending.waitingPaneId ?? "";
         expect(waitingPaneId).not.toBe("");
         expect(pending.version).toBe(before.version);
-        expect(await layoutRpc(coreSocket, "doc.get")).toMatchObject({
-          result: { version: before.version },
-        });
+        const shared = await layoutRpc(coreSocket, "doc.get");
+        expect(shared.result).toMatchObject({ version: before.version });
         expect(pending.focusedPaneId).toBe(waitingPaneId);
         expect(pending.panes.find(({ paneId }) => paneId === waitingPaneId)?.terminalId).toBe("");
         expect(
