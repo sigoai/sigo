@@ -14,6 +14,7 @@ import {
   parseRustCheckArgs,
   resolveRustCheckPlan,
 } from "./rust-check.mjs";
+import { RUST_VERSION } from "./rust-toolchain.mjs";
 
 const RENDERER_CRATE = "sigo-terminal-renderer";
 const RUST_CHECK = fileURLToPath(new URL("rust-check.mjs", import.meta.url));
@@ -83,9 +84,9 @@ test("CI runs nextest with the ci profile", () => {
 });
 
 const REMEDIES = {
-  cargo: "rustup toolchain install 1.99.1",
-  fmt: "rustup component add rustfmt --toolchain 1.99.1",
-  clippy: "rustup component add clippy --toolchain 1.99.1",
+  cargo: `rustup toolchain install ${RUST_VERSION}`,
+  fmt: `rustup component add rustfmt --toolchain ${RUST_VERSION}`,
+  clippy: `rustup component add clippy --toolchain ${RUST_VERSION}`,
   nextest: "cargo binstall cargo-nextest",
   deny: "cargo binstall cargo-deny",
   machete: "cargo binstall cargo-machete",
