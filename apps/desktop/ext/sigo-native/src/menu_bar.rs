@@ -10,7 +10,9 @@ use sigo_environment_client::{
     ComputerServicePhase, DaemonHolder, QuitPolicy, evaluate_quit_policy, project_tray_status,
 };
 
-use crate::state::{QuitDialogRecord, ShellError, ShellStore, TrayItemSnapshot, TraySnapshot};
+use crate::state::{
+    QuitDialogRecord, ShellError, ShellStore, TrayItemProjection, TraySnapshot, tray_action,
+};
 
 /// Result of attempting to quit Sigo via menu bar, Cmd+Q, or `app.quit`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,45 +77,49 @@ impl MenuBarController {
         let projection = project_tray_status(holder, phase, signed_in, local_only);
 
         let mut items = vec![
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("status"),
                 label: projection.status_line.to_owned(),
                 enabled: false,
+                action: String::from(tray_action::NONE),
             },
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("open-sigo"),
                 label: String::from("Open Sigo"),
                 enabled: true,
+                action: String::from(tray_action::OPEN_WINDOW),
             },
         ];
         if let Some(action) = projection.action_label {
-            let id = if action == "Go offline" {
-                "go-offline"
+            let (id, action_key) = if action == "Go offline" {
+                ("go-offline", tray_action::GO_OFFLINE)
             } else {
-                "go-online"
+                ("go-online", tray_action::GO_ONLINE)
             };
-            items.push(TrayItemSnapshot {
+            items.push(TrayItemProjection {
                 id: id.to_owned(),
                 label: action.to_owned(),
                 enabled: true,
+                action: String::from(action_key),
             });
         }
-        items.push(TrayItemSnapshot {
+        items.push(TrayItemProjection {
             id: String::from("separator"),
             label: String::from("---"),
             enabled: false,
+            action: String::from(tray_action::NONE),
         });
-        items.push(TrayItemSnapshot {
+        items.push(TrayItemProjection {
             id: String::from("quit-sigo"),
             label: String::from("Quit Sigo"),
             enabled: true,
+            action: String::from(tray_action::QUIT),
         });
 
-        self.shell_store.with_hooks_mut(|hooks| {
+        self.shell_store.with_tray_mut(|tray| {
             // Preserve any active updater tray item right after "Open Sigo" so periodic daemon
             // status ticks never erase update actions (`DP-121`).
-            if let Some(update_item) = hooks
-                .tray
+            if let Some(update_item) = tray
                 .items
                 .iter()
                 .find(|item| item.id == "desktop-update-action")
@@ -130,10 +136,9 @@ impl MenuBarController {
                 .filter(|item| item.enabled || item.id == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
-            hooks.tray.status = projection.status_line.to_owned();
-            hooks.tray.labels = labels;
-            hooks.tray.items = items;
-            hooks.tray.clone()
+            tray.status = projection.status_line.to_owned();
+            tray.labels = labels;
+            tray.items = items;
         })
     }
 
@@ -192,9 +197,10 @@ impl MenuBarController {
 
     /// Records a tray item click into `ShellStore` hooks (`DF-06`).
     pub fn record_click(&self, id: &str) -> Result<(), ShellError> {
-        self.shell_store.with_hooks_mut(|hooks| {
-            hooks.tray.clicked_ids.push(id.to_owned());
-        })
+        self.shell_store.with_tray_mut(|tray| {
+            tray.clicked_ids.push(id.to_owned());
+        })?;
+        Ok(())
     }
 
     /// Returns whether a pre-configured `DF-05` test auto-answer is active.
@@ -332,6 +338,79 @@ mod tests {
                 stop_managed_daemon: false
             }
         );
+    }
+
+    #[test]
+    fn tray_projection_publishes_only_displayed_status_or_action_changes() {
+        let store = ShellStore::new();
+        let menu = MenuBarController::new(store.clone());
+        let mut rx = store.subscribe_tray_projection();
+
+        menu.sync_tray(
+            DaemonHolder::DesktopManaged { pid: 10 },
+            ComputerServicePhase::Running,
+            false,
+        )
+        .unwrap();
+        assert!(rx.has_changed().unwrap());
+        let signed_out = rx.borrow_and_update().clone();
+        assert_eq!(signed_out.status, "Signed out");
+        assert_eq!(
+            signed_out
+                .items
+                .iter()
+                .map(|item| (item.id.as_str(), item.action.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("status", "none"),
+                ("open-sigo", "open-window"),
+                ("separator", "none"),
+                ("quit-sigo", "quit"),
+            ]
+        );
+
+        menu.sync_tray(
+            DaemonHolder::DesktopManaged { pid: 10 },
+            ComputerServicePhase::Running,
+            false,
+        )
+        .unwrap();
+        assert!(!rx.has_changed().unwrap());
+
+        // Click diagnostics live in the automation probe, not in the displayed projection.
+        menu.record_click("open-sigo").unwrap();
+        assert!(!rx.has_changed().unwrap());
+        assert_eq!(
+            store
+                .with_hooks(|hooks| hooks.tray.clicked_ids.clone())
+                .unwrap(),
+            vec![String::from("open-sigo")]
+        );
+
+        menu.sync_tray(
+            DaemonHolder::DesktopManaged { pid: 10 },
+            ComputerServicePhase::Running,
+            true,
+        )
+        .unwrap();
+        assert!(rx.has_changed().unwrap());
+        let online = rx.borrow_and_update().clone();
+        assert_eq!(online.status, "Online");
+        assert_eq!(
+            online
+                .items
+                .iter()
+                .map(|item| (item.id.as_str(), item.action.as_str()))
+                .collect::<Vec<_>>(),
+            vec![
+                ("status", "none"),
+                ("open-sigo", "open-window"),
+                ("go-offline", "go-offline"),
+                ("separator", "none"),
+                ("quit-sigo", "quit"),
+            ]
+        );
+        assert!(!rx.has_changed().unwrap());
     }
 
     #[test]

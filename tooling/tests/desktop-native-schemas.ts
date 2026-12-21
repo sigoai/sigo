@@ -219,6 +219,7 @@ export const traySnapshotSchema = z.object({
       id: z.string(),
       label: z.string(),
       enabled: z.boolean(),
+      action: z.string(),
     }),
   ),
   clickedIds: z.array(z.string()),
@@ -368,6 +369,15 @@ export const settingsWindowSnapshotSchema = z
   .nullable();
 
 export type SettingsWindowSnapshot = z.infer<typeof settingsWindowSnapshotSchema>;
+
+export const windowLifecycleSnapshotSchema = z.object({
+  open: z.boolean(),
+  releases: z.number(),
+  reopens: z.number(),
+  activeWork: z.array(z.string()),
+});
+
+export type WindowLifecycleSnapshot = z.infer<typeof windowLifecycleSnapshotSchema>;
 
 export const windowSizeSnapshotSchema = z.object({
   visible: z.boolean(),

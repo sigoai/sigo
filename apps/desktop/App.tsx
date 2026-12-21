@@ -11,6 +11,7 @@ import {
   SigoShortcuts,
   SigoUpdater,
   SigoWebSurface,
+  SigoWindow,
 } from "sigo-native";
 
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
@@ -33,6 +34,7 @@ const account = await SigoAccount.snapshot();
 const computers = await SigoComputers.snapshot();
 const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
+const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
@@ -40,16 +42,30 @@ const webSurface = await SigoWebSurface.snapshot();
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
 const isFullScreen = signal(false);
-const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" : "dark"));
+const theme = computed(() => (windowChrome().theme === "light" ? "light" : "dark"));
 const confirmationWindow = signal("main");
 
 Application.setQuitMode("platform");
-Application.on("reopen", () => {
+function reportWindowDemand(open: boolean) {
+  try {
+    SigoWindow.setOpen(open);
+  } catch {
+    // Standalone NSH shell component tests can render without the native window lifecycle module.
+  }
+}
+function openMainWindow() {
+  reportWindowDemand(true);
+  mainWindowOpen.set(true);
   const existing = Window.get("main");
   if (existing) {
     existing.focus();
-  } else {
-    mainWindowOpen.set(true);
+  }
+}
+Application.on("reopen", openMainWindow);
+effect(() => {
+  const open = computerSnapshot().windowOpen;
+  if (open !== mainWindowOpen()) {
+    mainWindowOpen.set(open);
   }
 });
 
@@ -61,11 +77,17 @@ mount(() => (
       onTargetWindow={(id) => confirmationWindow.set(id)}
     />
     <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
+    <NativeTrayBridge
+      trayProjection={trayProjection}
+      onOpenWindow={openMainWindow}
+      onOpenSettings={() => openSettings()}
+    />
     <Window
       id="main"
-      open={mainWindowOpen()}
+      open={mainWindowOpen() && computerSnapshot().windowOpen}
       onOpenChange={(event) => {
         mainWindowOpen.set(event.open);
+        reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot().windowTitle}
       titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
@@ -87,13 +109,6 @@ mount(() => (
     >
       {() => (
         <>
-          <NativeTrayBridge
-            computerSnapshot={computerSnapshot}
-            updaterSnapshot={updaterSnapshot}
-            account={account}
-            onOpenWindow={() => mainWindowOpen.set(true)}
-            onOpenSettings={() => openSettings()}
-          />
           <DesktopShell
             snapshot={snapshot}
             windowChrome={windowChrome}
@@ -134,6 +149,7 @@ mount(() => (
       computerSnapshot={computerSnapshot}
       shortcuts={shortcuts}
       webSurface={webSurface}
+      windowChrome={windowChrome}
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
     />
   </>
@@ -141,7 +157,7 @@ mount(() => (
 
 function AppearanceSync() {
   effect(() => {
-    const preference = webSurface().theme;
+    const preference = windowChrome().themePreference;
     if (preference === "system" || preference === "light" || preference === "dark") {
       setColorScheme(preference);
     }

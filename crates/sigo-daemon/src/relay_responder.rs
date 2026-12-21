@@ -903,6 +903,7 @@ mod tests {
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1079,6 +1080,7 @@ mod tests {
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(RELAY_V2_MAX_FRAME);
@@ -1219,6 +1221,7 @@ mod tests {
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
         });
 
         let (client_carrier, server_carrier) = memory_carrier_pair(LOCAL_CHANNEL_FRAME_BYTES);
@@ -1423,6 +1426,7 @@ mod tests {
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
         });
 
         // 1. Trusted device sends Flight 1 early inbox subscribe -> immediately receives even stream ID 2.

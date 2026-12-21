@@ -31,6 +31,7 @@ use sigo_layout_client::{
 };
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
 
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
@@ -758,6 +759,8 @@ struct LayoutControllerInner {
     worktree_picker: Mutex<WorktreePickerState>,
     /// Latest measured flat pane stage dimensions in points (`SIGO-1117`).
     stage_size: RwLock<StageSize>,
+    /// Cancellation token for the active window-open layout subscription/coalesce task.
+    active_task_cancel: Mutex<Option<CancellationToken>>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -862,8 +865,26 @@ impl LayoutController {
                 preferred_theme: RwLock::new(ThemeMode::Dark),
                 worktree_picker: Mutex::new(WorktreePickerState::default()),
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
+                active_task_cancel: Mutex::new(None),
             }),
         }
+    }
+
+    /// Applies persisted shell theme before any window/client attaches so typed startup
+    /// projections (layout snapshot and window chrome) are correct without a WebView.
+    pub(crate) fn apply_persisted_theme(&self, theme: ThemeMode) {
+        *self
+            .inner
+            .preferred_theme
+            .write()
+            .unwrap_or_else(|p| p.into_inner()) = theme;
+        let mut next = self.snapshot();
+        next.theme = match theme {
+            ThemeMode::Light => String::from("light"),
+            ThemeMode::Dark => String::from("dark"),
+        };
+        next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
+        let _ = self.inner.snapshot_tx.send_replace(next);
     }
 
     /// Starts observing `WorkbenchManager::subscribe_connected_core()` so `LayoutClient` attaches
@@ -873,26 +894,64 @@ impl LayoutController {
         let _ = self.inner.spawner.set(runtime.spawner());
         let shutdown = runtime.shutdown_token();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
+        let mut window_rx = self.inner.workbench.window_demand().subscribe();
 
         runtime.spawn_tracked(async move {
-            let initial = connected_rx.borrow_and_update().clone();
-            if let Some(handle) = initial {
-                let _ = controller.attach_connected_core(handle, None).await;
-            }
+            let mut attached_handle: Option<ConnectedCoreHandle> = None;
             loop {
+                if shutdown.is_cancelled() {
+                    break;
+                }
+                if !*window_rx.borrow_and_update() {
+                    controller.pause_window_work().await;
+                    attached_handle = None;
+                    tokio::select! {
+                        () = shutdown.cancelled() => break,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break;
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                let next_handle = connected_rx.borrow_and_update().clone();
+                match next_handle {
+                    Some(handle) => {
+                        let already_attached = attached_handle
+                            .as_ref()
+                            .is_some_and(|current| same_connected_core(current, &handle));
+                        if !already_attached {
+                            // Reopen must resume terminal streams before mounting/reconciling panes.
+                            let _ = controller.inner.workbench.resume_window_work().await;
+                            let _ = controller.attach_connected_core(handle.clone(), None).await;
+                            attached_handle = Some(handle);
+                        }
+                    }
+                    None => {
+                        if attached_handle.is_some() {
+                            controller.pause_window_work().await;
+                            attached_handle = None;
+                        }
+                    }
+                }
+
                 tokio::select! {
                     () = shutdown.cancelled() => break,
+                    changed = window_rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                    }
                     changed = connected_rx.changed() => {
                         if changed.is_err() {
                             break;
                         }
-                        let next_handle = connected_rx.borrow_and_update().clone();
-                        if let Some(handle) = next_handle {
-                            let _ = controller.attach_connected_core(handle, None).await;
-                        }
                     }
                 }
             }
+            controller.pause_window_work().await;
         });
     }
 
@@ -1013,6 +1072,42 @@ impl LayoutController {
         });
     }
 
+    /// Releases the window-only layout stream subscription and 50 ms metadata coalesce task.
+    /// The last published layout snapshot stays resident for a prompt window reopen.
+    pub async fn pause_window_work(&self) {
+        let cancel = self
+            .inner
+            .active_task_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(cancel) = cancel {
+            cancel.cancel();
+        }
+        let active = self
+            .inner
+            .client
+            .write()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        if let Some(active) = active {
+            #[cfg(target_os = "macos")]
+            active.presenter_active.store(false, Ordering::Release);
+            active.client.shutdown().await;
+            self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
+        }
+    }
+
+    /// Reattaches the layout stream for the current connected core after window reopen.
+    pub async fn resume_window_work(&self) {
+        if !self.inner.workbench.window_demand().is_open() {
+            return;
+        }
+        if let Some(handle) = self.inner.workbench.connected_core() {
+            let _ = self.attach_connected_core(handle, None).await;
+        }
+    }
+
     /// Queries `WorktreeService/GetAgentAvailability` on the connected local core (`DP-063`, `SIGO-1107`).
     /// Returns all `"unspecified"` when no core is connected so the Create menu stays usable offline.
     pub async fn agent_availability(&self) -> Result<AgentAvailabilityVm, ShellError> {
@@ -1025,6 +1120,12 @@ impl LayoutController {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         Ok(AgentAvailabilityVm::from(info))
+    }
+
+    /// Returns the workbench manager owning the shared window demand and terminal session.
+    #[must_use]
+    pub(crate) fn workbench(&self) -> &WorkbenchManager {
+        &self.inner.workbench
     }
 
     pub fn snapshot(&self) -> LayoutShellSnapshot {
@@ -1384,7 +1485,7 @@ impl LayoutController {
                 ThemeMode::Dark => String::from("dark"),
             };
             next.revision = self.inner.revision.fetch_add(1, Ordering::Relaxed) + 1;
-            let _ = self.inner.snapshot_tx.send(next.clone());
+            let _ = self.inner.snapshot_tx.send_replace(next.clone());
             return Ok(next);
         }
         if let LayoutShellIntent::CopyPendingInput { recovery_id } = &intent {
@@ -2334,15 +2435,7 @@ impl LayoutController {
 
     /// Gracefully shuts down the active `LayoutClient` without blocking the caller's thread.
     pub async fn shutdown_async(&self) {
-        let client = self
-            .inner
-            .client
-            .write()
-            .unwrap_or_else(|p| p.into_inner())
-            .take();
-        if let Some(active) = client {
-            active.client.shutdown().await;
-        }
+        self.pause_window_work().await;
     }
 
     async fn move_pane_to_tab_async(
@@ -2518,6 +2611,11 @@ impl LayoutController {
         catalog: Option<ActiveCatalog>,
     ) -> Result<LayoutClient, ShellError> {
         let _attach = self.inner.attach_lock.lock().await;
+        if !self.inner.workbench.window_demand().is_open() {
+            return Err(ShellError::Workbench(String::from(
+                "The workbench window is closed.",
+            )));
+        }
         let current = self.inner.workbench.connected_core();
         let target_is_current = current.as_ref().is_some_and(|current| {
             current.core_id == handle.core_id && current.env.same_client(&handle.env)
@@ -2601,12 +2699,24 @@ impl LayoutController {
         self.reconcile_and_publish().await;
         let controller = self.clone();
         let shutdown = spawner.shutdown_token();
+        let task_cancel = CancellationToken::new();
+        *self
+            .inner
+            .active_task_cancel
+            .lock()
+            .unwrap_or_else(|p| p.into_inner()) = Some(task_cancel.clone());
         spawner.spawn_tracked(async move {
+            let _work = controller
+                .inner
+                .workbench
+                .window_demand()
+                .work("layout.subscription");
             let mut coalesce_tick = tokio::time::interval(METADATA_COALESCE_INTERVAL);
             coalesce_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
+                    () = task_cancel.cancelled() => break,
                     changed = rx.changed() => {
                         if changed.is_err() || controller.client_for_target(&handle).is_none() {
                             break;
@@ -3276,6 +3386,10 @@ fn find_split_child_ids(node: &SplitNode, target_split_id: &str) -> Option<Vec<S
     }
 }
 
+fn same_connected_core(a: &ConnectedCoreHandle, b: &ConnectedCoreHandle) -> bool {
+    a.core_id == b.core_id && a.state_dir == b.state_dir && a.env.same_client(&b.env)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3292,6 +3406,19 @@ mod tests {
         assert_eq!(snap.sidebar_toggle_x, 84);
         assert!(!snap.sidebar_toggle_aligned_with_search);
         assert!(!snap.peek.open);
+    }
+
+    #[test]
+    fn apply_persisted_theme_updates_snapshot_before_webview_or_client_attach() {
+        let store = ShellStore::new();
+        let wb = WorkbenchManager::new(store);
+        let controller = LayoutController::new(wb);
+        let before = controller.snapshot().revision;
+        controller.apply_persisted_theme(ThemeMode::Light);
+        let snap = controller.snapshot();
+        assert_eq!(snap.theme, "light");
+        assert!(snap.revision > before);
+        assert!(!snap.connected);
     }
 
     #[test]

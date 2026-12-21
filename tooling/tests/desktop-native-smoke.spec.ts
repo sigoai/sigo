@@ -121,12 +121,23 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       await session.client.answerQuitDialog("cancel");
       expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
-      // Pane grid returns a structured error for an unmounted pane.
+      // Pane grid returns a structured error for an unmounted pane, while the demand-allocated
+      // Web surface stays cold until first open and then evaluates JS via the automation seam.
       await expect(session.client.paneGridText("pane-1")).rejects.toMatchObject({
         data: { code: "pane_not_found" },
       });
-      await session.client.webviewOpenTab({ route: "/" });
-      await expect.poll(async () => (await session!.client.webviewState()).mounted).toBe(true);
+      expect(await session.client.webviewState()).toMatchObject({
+        mounted: false,
+        ready: false,
+        visible: false,
+      });
+      await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
+      await expect
+        .poll(async () => {
+          const state = await session!.client.webviewState();
+          return state.mounted && state.ready;
+        })
+        .toBe(true);
       const webEval = await session.client.evalWebSurface("typeof document.title");
       expect(webEval.value).toBe("string");
 

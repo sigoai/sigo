@@ -18,12 +18,13 @@ export interface WebSurfaceViewProps {
 }
 
 /**
- * Long-lived pre-warmed `sigo.webview` host inside `DeskShell`'s Main Stage (ADR-0087 §5,
- * SIGO-1059, SIGO-1104).
+ * Demand-allocated long-lived `sigo.webview` host inside `DeskShell`'s Main Stage (ADR-0093,
+ * SIGO-1059, SIGO-1104, SIGO-1150).
  *
- * Mounted once per window and hidden (never unmounted) when a native Terminal or Chat workbench
- * tab is active. Does not draw its own tab strip or take over the window chrome: the persistent
- * 44px TitleBar and 264px Sidebar remain mounted around it.
+ * Terminal-only launch leaves WebKit unallocated: the native view mounts on the first explicit
+ * open, Explainer Peek, or restored visible Web surface, then stays mounted hidden for the
+ * lifetime of the open window so tabs, drafts, selection, and scroll survive tab switches. The
+ * skeleton is rendered synchronously from the typed snapshot before WebKit is ready.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
   const isShown = computed(() =>
@@ -31,6 +32,9 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
       ? props.active() || props.webSurface().peekOpen
       : props.webSurface().visible || props.webSurface().peekOpen,
   );
+  // Sticky per-window demand latch: once shown, keep the native view mounted hidden so open tabs
+  // and edited drafts survive tab switches until the window closes and unmounts this subtree.
+  const mountNative = computed((previous: boolean | undefined) => previous === true || isShown());
   const showSkeleton = computed(() => isShown() && !props.webSurface().ready);
 
   return (
@@ -54,14 +58,18 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
         ) : null
       }
 
-      <NativeWebView
-        devOrigin={props.webSurface().devOrigin}
-        serviceOrigin={props.webSurface().serviceOrigin}
-        accountId={props.webSurface().accountId}
-        initialRoute={props.webSurface().activeRoute}
-        visible={isShown()}
-        class="flex-1"
-      />
+      {() =>
+        mountNative() ? (
+          <NativeWebView
+            devOrigin={props.webSurface().devOrigin}
+            serviceOrigin={props.webSurface().serviceOrigin}
+            accountId={props.webSurface().accountId}
+            initialRoute={props.webSurface().activeRoute}
+            visible={isShown()}
+            class="flex-1"
+          />
+        ) : null
+      }
     </View>
   );
 }

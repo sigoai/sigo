@@ -6,8 +6,10 @@ import type {
   SigoComputerModule,
   SigoComputersModule,
   SigoMenuProbeModule,
+  SigoNativeMetricsModule,
   SigoShortcutsModule,
   SigoUpdaterModule,
+  SigoWindowModule,
 } from "./sigo-native/platform.d.ts";
 import type { SigoProjectionModule } from "./sigo-native/projection.d.ts";
 import type { SigoWebSurfaceModule } from "./sigo-native/web-surface.d.ts";
@@ -36,6 +38,8 @@ export const SigoUpdater: SigoUpdaterModule;
 export const SigoComputer: SigoComputerModule;
 export const SigoShortcuts: SigoShortcutsModule;
 export const SigoMenuProbe: SigoMenuProbeModule;
+export const SigoNativeMetrics: SigoNativeMetricsModule;
+export const SigoWindow: SigoWindowModule;
 export const SigoScratch: SigoScratchModule;
 export const SigoInbox: SigoInboxModule;
 export const SigoProjection: SigoProjectionModule;

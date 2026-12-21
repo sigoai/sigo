@@ -160,12 +160,155 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  publish-nsh:
+  # Fail closed unless a fixed quiet Apple Silicon reference runner is configured. Hosted GitHub
+  # runners are not acceptable for ADR-0093 signed-candidate evidence.
+  idle-recovery-runner:
     needs: [release-tag, package-macos-arm64]
     if: >-
       ${{ !cancelled() && github.event_name == 'push' &&
           needs.release-tag.result == 'success' &&
           needs.package-macos-arm64.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      runner: ${{ steps.require.outputs.runner }}
+    steps:
+      - name: Require fixed quiet Apple Silicon reference runner
+        id: require
+        env:
+          BENCH_RUNNER: ${{ vars.SIGO_DESKTOP_BENCH_RUNNER }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${BENCH_RUNNER//[[:space:]]/}" ]]; then
+            echo "::error::SIGO_DESKTOP_BENCH_RUNNER must be configured with the fixed quiet Apple Silicon reference runner; hosted runner fallback is not allowed for signed-candidate idle/recovery evidence."
+            exit 1
+          fi
+          if [[ "$BENCH_RUNNER" =~ ^(macos|ubuntu|windows)- ]]; then
+            echo "::error::SIGO_DESKTOP_BENCH_RUNNER must name a fixed quiet self-hosted reference runner, not hosted label '$BENCH_RUNNER'."
+            exit 1
+          fi
+          printf 'runner=%s\n' "$BENCH_RUNNER" >> "$GITHUB_OUTPUT"
+
+  # Fixed quiet Apple Silicon reference runner for ADR-0093 signed-candidate idle/recovery evidence.
+  # Set repository variable SIGO_DESKTOP_BENCH_RUNNER to the dedicated runner label in production.
+  idle-recovery-gate:
+    needs: [release-tag, package-macos-arm64, idle-recovery-runner]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.release-tag.result == 'success' &&
+          needs.package-macos-arm64.result == 'success' &&
+          needs.idle-recovery-runner.result == 'success' }}
+    runs-on: ${{ needs.idle-recovery-runner.outputs.runner }}
+    timeout-minutes: 180
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.release-tag.outputs.version }}
+      COMMIT: ${{ needs.release-tag.outputs.commit }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ needs.release-tag.outputs.commit }}
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          playwright-cache: "false"
+      - uses: ./.github/actions/setup-herdr-core
+      - uses: ./.github/actions/setup-nsh
+      - name: Build workspace packages for local Relay/account fixture
+        run: pnpm exec turbo run build --filter=@sigo/server... --filter=@sigo/relay-worker... --filter=@sigo/web...
+      - name: Download verified signed release candidate package
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-nsh-release-macos-aarch64
+          path: nsh-artifacts
+      - name: Verify signed release candidate archive and extract signed app
+        env:
+          SIGO_DESKTOP_SIGNED: "true"
+        run: |
+          set -euo pipefail
+          archive="nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
+          manifest="nsh-artifacts/release-manifest.json"
+          test -s "$archive"
+          test -s "$manifest"
+          rm -rf .scratch/desktop-nsh-bench/signed-package
+          mkdir -p .scratch/desktop-nsh-bench/signed-package
+          tar -xzf "$archive" -C .scratch/desktop-nsh-bench/signed-package
+          node --input-type=module - "$manifest" "$archive" "$VERSION" "$COMMIT" <<'JS'
+          import { createHash } from "node:crypto";
+          import { readFileSync } from "node:fs";
+          import { basename } from "node:path";
+          const [manifestPath, archivePath, version, commit] = process.argv.slice(2);
+          const manifest = JSON.parse(readFileSync(manifestPath, "utf8"));
+          const archive = readFileSync(archivePath);
+          const sha256 = createHash("sha256").update(archive).digest("hex");
+          const name = basename(archivePath);
+          const entry = Array.isArray(manifest.files)
+            ? manifest.files.find((item) => item.name === name)
+            : undefined;
+          if (
+            manifest.version !== version ||
+            manifest.commit !== commit ||
+            manifest.tag !== `desktop-v${version}`
+          ) {
+            throw new Error("Signed release manifest identity does not match the protected tag commit/version.");
+          }
+          if (!entry || entry.size !== archive.length || entry.sha256 !== sha256) {
+            throw new Error(`Signed release manifest does not bind archive ${name}.`);
+          }
+          JS
+          bash apps/desktop/scripts/verify-nsh-bundle.sh \
+            --app ".scratch/desktop-nsh-bench/signed-package/Sigo.app" \
+            --archive "$archive" \
+            --mode release \
+            --expected-version "$VERSION"
+      - name: Build automation-feature benchmark app from candidate commit
+        env:
+          SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY || '' }}
+        run: |
+          set -euo pipefail
+          bash apps/desktop/scripts/package-nsh-mac.sh \
+            --version "$VERSION" \
+            --daemon ".scratch/desktop-nsh-bench/signed-package/Sigo.app/Contents/Resources/host-daemon/sigo" \
+            --out ".scratch/desktop-nsh-bench/package" \
+            --mode automation \
+            --signed false
+      - name: Run Gate 10 idle/recovery scenarios with signed Host daemon
+        run: |
+          set -euo pipefail
+          node tooling/bench/desktop-nsh/run.mjs --gates gate10 \
+            --app ".scratch/desktop-nsh-bench/package/Sigo.app" \
+            --mode automation \
+            --daemon-bin ".scratch/desktop-nsh-bench/signed-package/Sigo.app/Contents/Resources/host-daemon/sigo" \
+            --steady-duration 300 \
+            --steady-warmup 15 \
+            --candidate-commit "$COMMIT" \
+            --package-archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
+            --package-version "$VERSION" \
+            --signed-package-app ".scratch/desktop-nsh-bench/signed-package/Sigo.app" \
+            --signed-package-manifest "nsh-artifacts/release-manifest.json" \
+            --out ".scratch/desktop-nsh-bench/release-candidate"
+      - name: Upload signed-candidate idle/recovery evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-nsh-idle-recovery-evidence
+          path: |
+            .scratch/desktop-nsh-bench/release-candidate/release-evidence.json
+            .scratch/desktop-nsh-bench/release-candidate/gate10.json
+            .scratch/desktop-nsh-bench/release-candidate/summary.json
+            .scratch/desktop-nsh-bench/release-candidate/REPORT.md
+          if-no-files-found: warn
+          compression-level: 0
+
+  publish-nsh:
+    needs: [release-tag, package-macos-arm64, idle-recovery-gate]
+    if: >-
+      ${{ !cancelled() && github.event_name == 'push' &&
+          needs.release-tag.result == 'success' &&
+          needs.package-macos-arm64.result == 'success' &&
+          needs.idle-recovery-gate.result == 'success' }}
     runs-on: ubuntu-latest
     environment: desktop-release
     concurrency: desktop-nsh-stable
@@ -187,6 +330,21 @@ jobs:
         with:
           name: desktop-nsh-release-macos-aarch64
           path: nsh-artifacts
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: desktop-nsh-idle-recovery-evidence
+          path: idle-evidence
+      - name: Verify signed-candidate idle/recovery evidence
+        env:
+          RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
+        run: |
+          set -euo pipefail
+          node tooling/bench/desktop-nsh/release-evidence.mjs verify \
+            --evidence "idle-evidence/release-evidence.json" \
+            --policy "tooling/bench/desktop-nsh/release-limits.json" \
+            --commit "$RELEASE_COMMIT" \
+            --version "$VERSION" \
+            --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz"
       - name: Generate signed NSH latest.json and latest.json.sig
         env:
           SIGO_DESKTOP_UPDATE_SIGNING_KEY: ${{ secrets.SIGO_DESKTOP_UPDATE_SIGNING_KEY }}
@@ -204,6 +362,7 @@ jobs:
           R2_UPDATES_SECRET_ACCESS_KEY: ${{ secrets.R2_UPDATES_SECRET_ACCESS_KEY }}
           R2_UPDATES_BUCKET: ${{ vars.R2_UPDATES_BUCKET || secrets.R2_UPDATES_BUCKET }}
           SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}
+          RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
         run: |
           set -euo pipefail
           node apps/desktop/scripts/publish-nsh-update.ts publish \
@@ -211,11 +370,16 @@ jobs:
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
             --manifest "nsh-stage/latest.json" \
             --signature "nsh-stage/latest.json.sig" \
-            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" --pause --require-current-or-newer
+            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" \
+            --evidence "idle-evidence/release-evidence.json" \
+            --limits "tooling/bench/desktop-nsh/release-limits.json" \
+            --commit "$RELEASE_COMMIT" --pause --require-current-or-newer
       - name: Publish verified installer to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_COMMIT: ${{ needs.release-tag.outputs.commit }}
+          IDLE_EVIDENCE_PATH: idle-evidence/release-evidence.json
+          IDLE_LIMITS_PATH: tooling/bench/desktop-nsh/release-limits.json
         run: bash apps/desktop/scripts/publish-desktop-release.sh "$VERSION" nsh-artifacts
       - name: Advance NSH stable update feed
         env: *r2-publication
@@ -226,7 +390,10 @@ jobs:
             --archive "nsh-artifacts/Sigo-${VERSION}-macos-aarch64.tar.gz" \
             --manifest "nsh-stage/latest.json" \
             --signature "nsh-stage/latest.json.sig" \
-            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" --require-current-or-newer
+            --public-key "$SIGO_DESKTOP_UPDATE_PUBLIC_KEY" \
+            --evidence "idle-evidence/release-evidence.json" \
+            --limits "tooling/bench/desktop-nsh/release-limits.json" \
+            --commit "$RELEASE_COMMIT" --require-current-or-newer
       - name: Verify live signed NSH update feed
         env:
           SIGO_DESKTOP_UPDATE_PUBLIC_KEY: ${{ vars.SIGO_DESKTOP_UPDATE_PUBLIC_KEY }}

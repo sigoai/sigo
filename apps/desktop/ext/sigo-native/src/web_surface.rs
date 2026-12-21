@@ -29,6 +29,7 @@ use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
+use crate::window::WindowWorkGate;
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
 pub const MAX_WEB_TABS: usize = 8;
@@ -245,6 +246,11 @@ impl WebSurfaceController {
 
         let theme_str = theme.as_str().to_owned();
         let resolved = resolve_theme(&theme_str).to_owned();
+        let initial_layout_theme = if resolved == "light" {
+            ThemeMode::Light
+        } else {
+            ThemeMode::Dark
+        };
         let density_str = density.as_str().to_owned();
 
         let initial = WebSurfaceSnapshot {
@@ -258,6 +264,7 @@ impl WebSurfaceController {
             ..WebSurfaceSnapshot::default()
         };
         let (snapshot_tx, _) = watch::channel(initial.clone());
+        layout.apply_persisted_theme(initial_layout_theme);
         let carrier = CarrierBridge::new(computers, account.clone(), Arc::new(deliver_b64));
 
         Self {
@@ -355,23 +362,47 @@ impl WebSurfaceController {
             }
         });
 
-        // Watch shortcut preference updates and push `SyncShortcuts` into `WKWebView`.
+        // Watch shortcut preference updates and push `SyncShortcuts` into `WKWebView` while a
+        // window is present; reopen pushes the current binding snapshot.
         let controller_sc = self.clone();
+        let demand = self.layout.workbench().window_demand();
+        let shutdown_shortcuts = runtime.shutdown_token();
         let mut shortcuts_rx = self.shortcuts.subscribe();
+        let mut window_gate =
+            WindowWorkGate::new(&demand, &shutdown_shortcuts, "web-surface.shortcut-sync");
         runtime.spawn_tracked(async move {
-            while shortcuts_rx.changed().await.is_ok() {
-                let snap = shortcuts_rx.borrow_and_update().clone();
-                let globals: Vec<String> = snap
-                    .registered_bindings
-                    .iter()
-                    .filter(|b| b.when == "always")
-                    .map(|b| b.keystroke.clone())
-                    .collect();
-                controller_sc.push_outgoing(BridgeOutgoing::SyncShortcuts {
-                    request_id: String::new(),
-                    preferences_json: snap.preferences_json,
-                    global_keystrokes: globals,
-                });
+            'outer: loop {
+                if !window_gate.enter().await {
+                    break 'outer;
+                }
+                loop {
+                    let snap = shortcuts_rx.borrow_and_update().clone();
+                    let globals: Vec<String> = snap
+                        .registered_bindings
+                        .iter()
+                        .filter(|b| b.when == "always")
+                        .map(|b| b.keystroke.clone())
+                        .collect();
+                    controller_sc.push_outgoing(BridgeOutgoing::SyncShortcuts {
+                        request_id: String::new(),
+                        preferences_json: snap.preferences_json,
+                        global_keystrokes: globals,
+                    });
+                    tokio::select! {
+                        () = shutdown_shortcuts.cancelled() => break 'outer,
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
+                            }
+                            break;
+                        }
+                        changed = shortcuts_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
             }
         });
     }
@@ -384,6 +415,27 @@ impl WebSurfaceController {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<WebSurfaceSnapshot> {
         self.snapshot_tx.subscribe()
+    }
+
+    /// Whether the Web surface is currently presented (full tab or Explainer Peek).
+    fn surface_visible(snap: &WebSurfaceSnapshot) -> bool {
+        snap.visible || snap.peek_open
+    }
+
+    /// Delivers queued outgoing bridge frames once the SPA is ready and visible again.
+    fn flush_pending_frames(&self, snap: &WebSurfaceSnapshot) {
+        if !snap.ready || !Self::surface_visible(snap) {
+            return;
+        }
+        let queued: Vec<String> = {
+            let Ok(mut guard) = self.inner.lock() else {
+                return;
+            };
+            guard.pending_outgoing.drain(..).collect()
+        };
+        for frame in queued {
+            deliver_b64(frame);
+        }
     }
 
     /// Updates native mount tracking (synchronized with `ShellStore::web_surface_mounted`).
@@ -402,6 +454,8 @@ impl WebSurfaceController {
     /// Attaches the unified `ShellProjectionController` so validated bridge messages
     /// (`ReportExplainerSummary`, `PaletteSearchResponse`) update native projection slices.
     pub fn attach_projection(&self, projection: ShellProjectionController) {
+        let snap = self.snapshot();
+        projection.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
         if let Ok(mut guard) = self.inner.lock() {
             guard.projection = Some(projection);
         }
@@ -538,6 +592,7 @@ impl WebSurfaceController {
 
         #[cfg(target_os = "macos")]
         crate::appkit::webview::set_active_visible(true);
+        self.flush_pending_frames(&snap);
 
         self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
             request_id: String::new(),
@@ -584,6 +639,7 @@ impl WebSurfaceController {
         if let Some(route) = route_to_activate {
             #[cfg(target_os = "macos")]
             crate::appkit::webview::set_active_visible(true);
+            self.flush_pending_frames(&snap);
 
             self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
                 request_id: String::new(),
@@ -679,6 +735,7 @@ impl WebSurfaceController {
 
         #[cfg(target_os = "macos")]
         crate::appkit::webview::set_active_visible(true);
+        self.flush_pending_frames(&snap);
 
         self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
             request_id: String::new(),
@@ -799,7 +856,7 @@ impl WebSurfaceController {
         density: Option<BridgeDensityPreference>,
         reduced_motion: Option<bool>,
     ) -> WebSurfaceSnapshot {
-        let (next_theme, next_density, next_reduced, resolved, snap) = {
+        let (next_theme, next_density, next_reduced, resolved, snap, projection) = {
             let Ok(mut guard) = self.inner.lock() else {
                 return self.snapshot();
             };
@@ -827,8 +884,19 @@ impl WebSurfaceController {
             let next_reduced = guard.snapshot.reduced_motion;
             let resolved = guard.snapshot.resolved_theme.clone();
             let snap = self.publish_locked(&mut guard);
-            (next_theme, next_density, next_reduced, resolved, snap)
+            let projection = guard.projection.clone();
+            (
+                next_theme,
+                next_density,
+                next_reduced,
+                resolved,
+                snap,
+                projection,
+            )
         };
+        if let Some(proj) = projection {
+            proj.set_appearance(&snap.theme, &snap.resolved_theme, &snap.density);
+        }
 
         if let Some(rm) = reduced_motion {
             let _ = self
@@ -1037,19 +1105,25 @@ impl WebSurfaceController {
                     if mounted_tabs > 0 {
                         guard.snapshot.mounted_tabs = mounted_tabs;
                     }
-                    let queued: Vec<String> = guard.pending_outgoing.drain(..).collect();
+                    let visible = Self::surface_visible(&guard.snapshot);
+                    let queued: Vec<String> = if visible {
+                        guard.pending_outgoing.drain(..).collect()
+                    } else {
+                        Vec::new()
+                    };
                     let snap = self.publish_locked(&mut guard);
                     (queued, snap)
                 };
 
-                // Flush initial appearance, shortcut sync, and Account JWT immediately on WebSurfaceReady.
+                // Flush initial appearance, shortcut sync, and Account JWT immediately on WebSurfaceReady
+                // when presented; while hidden they queue so hidden presentation/work stays paused.
                 let prefs_bytes = encode_bridge_outgoing(&BridgeOutgoing::SyncPreferences {
                     request_id: String::new(),
                     theme: BridgeThemePreference::parse(&snap.theme),
                     density: BridgeDensityPreference::parse(&snap.density),
                     reduced_motion: snap.reduced_motion,
                 });
-                deliver_b64(BASE64_STD.encode(prefs_bytes));
+                let prefs_b64 = BASE64_STD.encode(prefs_bytes);
 
                 let sc_snap = self.shortcuts.snapshot();
                 let globals: Vec<String> = sc_snap
@@ -1063,37 +1137,60 @@ impl WebSurfaceController {
                     preferences_json: sc_snap.preferences_json,
                     global_keystrokes: globals,
                 });
-                deliver_b64(BASE64_STD.encode(sc_bytes));
+                let sc_b64 = BASE64_STD.encode(sc_bytes);
 
-                if self.account.snapshot().phase == "signedIn"
-                    && let Ok(jwt_frame_b64) = self.account.account_jwt_push_frame_b64(false).await
-                {
-                    deliver_b64(jwt_frame_b64);
-                }
+                let jwt_b64 = if self.account.snapshot().phase == "signedIn" {
+                    self.account.account_jwt_push_frame_b64(false).await.ok()
+                } else {
+                    None
+                };
 
-                for frame in queued {
-                    deliver_b64(frame);
-                }
-
-                if snap.peek_open && !snap.peek_route.is_empty() {
-                    let nav_bytes = encode_bridge_outgoing(&BridgeOutgoing::NavigateWebSurface {
-                        request_id: String::new(),
-                        tab_id: snap.peek_tab_id,
-                        route: snap.peek_route,
-                        activate: true,
-                        peek: true,
-                    });
-                    deliver_b64(BASE64_STD.encode(nav_bytes));
+                let nav_b64 = if snap.peek_open && !snap.peek_route.is_empty() {
+                    Some(BASE64_STD.encode(encode_bridge_outgoing(
+                        &BridgeOutgoing::NavigateWebSurface {
+                            request_id: String::new(),
+                            tab_id: snap.peek_tab_id.clone(),
+                            route: snap.peek_route.clone(),
+                            activate: true,
+                            peek: true,
+                        },
+                    )))
                 } else if !snap.active_tab_id.is_empty() {
-                    let nav_bytes = encode_bridge_outgoing(&BridgeOutgoing::NavigateWebSurface {
-                        request_id: String::new(),
-                        tab_id: snap.active_tab_id,
-                        route: snap.active_route,
-                        activate: true,
-                        peek: false,
-                    });
-                    deliver_b64(BASE64_STD.encode(nav_bytes));
+                    Some(BASE64_STD.encode(encode_bridge_outgoing(
+                        &BridgeOutgoing::NavigateWebSurface {
+                            request_id: String::new(),
+                            tab_id: snap.active_tab_id.clone(),
+                            route: snap.active_route.clone(),
+                            activate: true,
+                            peek: false,
+                        },
+                    )))
+                } else {
+                    None
+                };
+
+                if Self::surface_visible(&snap) {
+                    deliver_b64(prefs_b64);
+                    deliver_b64(sc_b64);
+                    if let Some(jwt) = jwt_b64 {
+                        deliver_b64(jwt);
+                    }
+                    for frame in queued {
+                        deliver_b64(frame);
+                    }
+                    if let Some(nav) = nav_b64 {
+                        deliver_b64(nav);
+                    }
+                } else {
+                    for frame in [Some(prefs_b64), Some(sc_b64), jwt_b64, nav_b64]
+                        .into_iter()
+                        .flatten()
+                    {
+                        self.queue_or_deliver(frame);
+                    }
                 }
+                #[cfg(target_os = "macos")]
+                crate::appkit::webview::set_active_visible(Self::surface_visible(&snap));
                 Ok(None)
             }
             BridgeIncoming::CarrierOpenStream {
@@ -1307,12 +1404,12 @@ impl WebSurfaceController {
         self.push_raw_b64(BASE64_STD.encode(bytes));
     }
 
-    fn push_raw_b64(&self, b64: String) {
-        let is_ready = {
+    fn queue_or_deliver(&self, b64: String) {
+        let deliver_now = {
             let Ok(mut guard) = self.inner.lock() else {
                 return;
             };
-            if guard.snapshot.ready {
+            if guard.snapshot.ready && Self::surface_visible(&guard.snapshot) {
                 true
             } else {
                 if guard.pending_outgoing.len() >= MAX_PENDING_OUTGOING_FRAMES {
@@ -1322,9 +1419,13 @@ impl WebSurfaceController {
                 false
             }
         };
-        if is_ready {
+        if deliver_now {
             deliver_b64(b64);
         }
+    }
+
+    fn push_raw_b64(&self, b64: String) {
+        self.queue_or_deliver(b64);
     }
 
     fn update_snapshot<F>(&self, mutate: F) -> WebSurfaceSnapshot

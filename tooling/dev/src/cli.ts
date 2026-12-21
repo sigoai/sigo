@@ -12,13 +12,19 @@ import {
   dailyCoreSocket,
   devHome,
   ensureSharedCore,
+  sharedCoreStatus,
   startIsolatedCore,
   type DevHome,
+  type IsolatedCoreStatus,
 } from "./dev-core.ts";
 import { buildDesktop, startDevDesktop } from "./dev-desktop.ts";
-import { devStateDirectory, readEnvLocal } from "./dev-environment.ts";
+import {
+  createDevInstanceStateDirectory,
+  devStateDirectory,
+  readEnvLocal,
+} from "./dev-environment.ts";
 import { DevHostDaemon, ensureProtoGenerated } from "./host-daemon-supervisor.ts";
-import { registerInstance } from "./instances.ts";
+import { registerInstance, updateInstance, type DevInstance } from "./instances.ts";
 import { startViteDev } from "./vite-dev.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
@@ -72,6 +78,9 @@ interface ConnectedCore {
   kind: CoreChoice["kind"];
   socket: string;
   label: string;
+  status?: IsolatedCoreStatus;
+  /** Resource cleanup owned by this core connection (isolated cores only). */
+  cleanup?: () => Promise<void>;
 }
 
 async function connectCore(choice: CoreChoice, home: DevHome): Promise<ConnectedCore> {
@@ -86,10 +95,18 @@ async function connectCore(choice: CoreChoice, home: DevHome): Promise<Connected
     }
     case "shared": {
       const started = await ensureSharedCore(home);
+      let status: IsolatedCoreStatus | undefined;
+      try {
+        status = await sharedCoreStatus(home);
+      } catch {
+        // The shared core is serving even if diagnostics status cannot be read.
+        status = undefined;
+      }
       return {
         kind: "shared",
         socket: home.socket,
         label: `shared dev core (${started ? "started" : "already running"})`,
+        ...(status && { status }),
       };
     }
     case "isolated": {
@@ -97,8 +114,9 @@ async function connectCore(choice: CoreChoice, home: DevHome): Promise<Connected
       return {
         kind: "isolated",
         socket: isolated.socket,
-        // Watchdog attached by startIsolatedCore stops and deletes this core when the process exits.
         label: "isolated core for this instance (removed on exit)",
+        ...(isolated.status && { status: isolated.status }),
+        cleanup: () => isolated.stop(),
       };
     }
     case "explicit":
@@ -143,7 +161,6 @@ async function main(): Promise<number> {
   const branch = currentBranch();
   if (parsed.desktop) buildDesktop();
   else ensureProtoGenerated();
-  const core = await connectCore(parsed.core, home);
   const cleanups: (() => Promise<void> | void)[] = [];
   let cleaning: Promise<void> | undefined;
   const cleanup = () =>
@@ -162,19 +179,48 @@ async function main(): Promise<number> {
   process.once("SIGHUP", exitAfterCleanup);
 
   try {
+    const core = await connectCore(parsed.core, home);
+    if (core.cleanup) cleanups.push(core.cleanup);
+
+    const isolated = parsed.core.kind === "isolated";
+    const ephemeralState = signedOut || isolated;
     const stateDirectory = signedOut
       ? mkdtempSync(join(tmpdir(), "sigo-dev-"))
-      : devStateDirectory(repositoryRoot, parsed.login === "pat" ? "login" : "default");
-    if (signedOut) cleanups.push(() => rmSync(stateDirectory, { recursive: true, force: true }));
+      : isolated
+        ? createDevInstanceStateDirectory(
+            repositoryRoot,
+            parsed.login === "pat" ? "login" : "default",
+          )
+        : devStateDirectory(repositoryRoot, parsed.login === "pat" ? "login" : "default");
+    if (ephemeralState)
+      cleanups.push(() => rmSync(stateDirectory, { recursive: true, force: true }));
     else mkdirSync(stateDirectory, { recursive: true, mode: 0o700 });
 
     const vitePort = await freePort(5173);
+    let instanceRecord: DevInstance | undefined;
+    let registered = false;
     const hostDaemon = new DevHostDaemon(
       {
         stateDirectory,
         coreSocket: core.socket,
       },
-      { computerName: agentEnv ? instance : undefined },
+      {
+        computerName: agentEnv ? instance : undefined,
+        onReady: (next) => {
+          if (!instanceRecord) return;
+          instanceRecord = {
+            ...instanceRecord,
+            daemon: { socket: next.socket, pid: next.pid, version: next.version },
+          };
+          if (registered) {
+            try {
+              updateInstance(home, instanceRecord);
+            } catch (error: unknown) {
+              console.error(`[dev] could not update instance diagnostics: ${String(error)}`);
+            }
+          }
+        },
+      },
     );
     cleanups.push(() => hostDaemon.stop());
     const ready = await hostDaemon.start();
@@ -187,16 +233,16 @@ async function main(): Promise<number> {
     });
     cleanups.push(() => vite.close());
 
-    const page = `http://127.0.0.1:${vitePort}/`;
+    const page = `http://127.0.0.1:${vite.port}/`;
     // Desktop window: connects to this instance's Host daemon over Unix socket and loads Web surfaces from Vite.
     const desktop = parsed.desktop
       ? startDevDesktop({
           ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
           signedOut,
-          webOrigin: `http://127.0.0.1:${vitePort}`,
+          webOrigin: `http://127.0.0.1:${vite.port}`,
           stateDirectory,
           userData:
-            signedOut || parsed.login === "pat"
+            signedOut || isolated || parsed.login === "pat"
               ? join(stateDirectory, "desktop")
               : join(repositoryRoot, ".scratch/dev/desktop"),
           coreSocket: core.socket,
@@ -215,24 +261,35 @@ async function main(): Promise<number> {
         })
       : undefined;
     if (desktop) cleanups.push(() => desktop.stop());
-    cleanups.push(
-      registerInstance(home, {
-        pid: process.pid,
-        name: instance,
-        branch,
-        worktree: repositoryRoot,
-        page,
-        companionPort: 0,
-        core: { kind: core.kind, socket: core.socket },
-        startedAt: Date.now(),
-      }),
-    );
+    const instanceId = `${instance}-${process.pid}`;
+    instanceRecord = {
+      schemaVersion: 1,
+      pid: process.pid,
+      instanceId,
+      name: instance,
+      branch,
+      worktree: repositoryRoot,
+      page,
+      companionPort: 0,
+      stateDirectory,
+      core: {
+        kind: core.kind,
+        socket: core.socket,
+        ...(core.status && { status: core.status }),
+      },
+      daemon: { socket: ready.socket, pid: ready.pid, version: ready.version },
+      ...(desktop && { desktop: { pid: desktop.pid } }),
+      startedAt: Date.now(),
+    };
+    cleanups.push(registerInstance(home, instanceRecord));
+    registered = true;
 
     console.log(`
-Sigo dev instance ${instance} (branch ${branch})
+Sigo dev instance ${instance} (${instanceId}, branch ${branch}, owner pid ${process.pid})
   Page        ${page}
-  Core        ${core.label}: ${core.socket}
-  Host daemon ${ready.socket} (state dir ${stateDirectory})${desktop ? `\n  Desktop     NSH Desktop pid ${desktop.pid} (loads Web surfaces from Vite above, connects via daemon.sock)` : ""}
+  State dir   ${stateDirectory}
+  Core        ${core.label}: ${core.socket}${core.status ? ` (pid ${core.status.pid}, version ${core.status.version})` : ""}
+  Host daemon pid ${ready.pid}, version ${ready.version}: ${ready.socket}${desktop ? `\n  Desktop     NSH Desktop pid ${desktop.pid} (loads Web surfaces from Vite above, connects via daemon.sock)` : ""}
 
 Edits under apps/web hot-reload; edits under crates/ or proto/ restart Host daemon automatically. Press Ctrl+C to stop this instance.
 `);

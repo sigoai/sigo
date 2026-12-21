@@ -263,6 +263,7 @@ impl ExplainerService<DaemonAuthorizer> for ExplainerFollowUps {
             });
             if ledger::save(&db, &scope, &attempt, &result).map_err(|_| unavailable())? {
                 let _ = clean_bundle(&self.state.state_dir, &scope, &result);
+                self.state.wake_follow_ups();
                 return Ok(response);
             }
         }

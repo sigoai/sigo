@@ -237,14 +237,16 @@ impl PaneRenderShared {
 
     pub(crate) fn set_prop_visible(&self, visible: bool) {
         let prev = self.prop_visible.swap(visible, Ordering::AcqRel);
-        if visible && !prev {
+        if visible != prev {
+            // Visible transitions wake a parked render loop; hidden transitions wake any pacing
+            // wait so hidden panes park immediately with zero further frame submissions.
             self.signal();
         }
     }
 
     pub(crate) fn set_window_visible(&self, visible: bool) {
         let prev = self.window_visible.swap(visible, Ordering::AcqRel);
-        if visible && !prev {
+        if visible != prev {
             self.signal();
         }
     }
@@ -1005,6 +1007,11 @@ fn render_loop(
             renderer.record_pane(&mut pass, clip);
         }
 
+        if !shared.effective_visible(&pane) {
+            was_hidden = true;
+            shared.signal();
+            continue;
+        }
         let job = SubmitJob {
             cmd: encoder.finish(),
             frame,
@@ -1092,5 +1099,26 @@ mod tests {
         shared.set_palette(&palette);
         assert_eq!(shared.theme(), light);
         assert!(!*shared.wake.lock().unwrap());
+    }
+
+    #[test]
+    fn visibility_transitions_wake_the_render_loop_in_both_directions() {
+        let shared = PaneRenderShared::new();
+        *shared.wake.lock().unwrap() = false;
+
+        shared.set_window_visible(false);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_window_visible(false);
+        assert!(!*shared.wake.lock().unwrap());
+
+        shared.set_window_visible(true);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_prop_visible(false);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_prop_visible(true);
+        assert!(*shared.wake.lock().unwrap());
     }
 }

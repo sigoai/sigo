@@ -31,6 +31,7 @@ import {
   updateHandoffSchema,
   updaterSnapshotSchema,
   webSurfaceSnapshotSchema,
+  windowLifecycleSnapshotSchema,
   windowPlacementSnapshotSchema,
   windowScreenshotResultSchema,
   windowSizeSnapshotSchema,
@@ -49,6 +50,7 @@ import {
   type UpdateHandoff,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
+  type WindowLifecycleSnapshot,
   type WindowPlacementSnapshot,
   type WindowScreenshotResult,
   type WindowSizeSnapshot,
@@ -457,6 +459,18 @@ export class NativeDesktopClient {
 
   async windowActivate(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.activate"));
+  }
+
+  async windowLifecycle(): Promise<WindowLifecycleSnapshot> {
+    return windowLifecycleSnapshotSchema.parse(await this.call("window.lifecycle"));
+  }
+
+  async windowMinimize(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.minimize"));
+  }
+
+  async windowRestore(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.restore"));
   }
 
   async windowSetSize(options?: {

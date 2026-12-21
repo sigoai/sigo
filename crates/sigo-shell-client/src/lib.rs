@@ -43,11 +43,12 @@ pub use projection::{
     parse_last_seen_at_ms,
 };
 pub use slices::{
-    ComputerGroupSlice, ExplainerOperationApprovalSlice, InboxAgentRequestSlice, InboxEntrySlice,
-    InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice, InboxPermissionOptionSlice,
-    InboxPermissionPromptSlice, OperationApprovalSlice, PaletteBotItem, PaletteComputerItem,
-    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
+    ComputerGroupSlice, Density, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
+    InboxEntrySlice, InboxFallbackSlice, InboxGroupSlice, InboxHandoffSlice,
+    InboxPermissionOptionSlice, InboxPermissionPromptSlice, OperationApprovalSlice, PaletteBotItem,
+    PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
+    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
+    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarWorkspaceItemSlice,
+    TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };

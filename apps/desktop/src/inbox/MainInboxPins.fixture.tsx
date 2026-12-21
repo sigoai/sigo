@@ -239,7 +239,7 @@ function makePinnedInboxSlice(): SidebarInboxSliceVm {
 }
 
 const boot = await readBootState();
-const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
+const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makePinnedInboxSlice());
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());

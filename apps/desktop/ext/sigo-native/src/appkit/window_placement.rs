@@ -370,36 +370,96 @@ pub(crate) async fn close_main_window() -> WindowPlacementSnapshot {
 /// and brings it to front (`DP-130`).
 #[cfg(feature = "automation")]
 pub(crate) async fn activate_and_center_main_window() -> WindowPlacementSnapshot {
+    WINDOW_CLOSED_BY_USER.store(false, Ordering::Release);
+    // A window closed through the controlled `<Window open>` signal is recreated asynchronously
+    // by NSH; wait briefly for the new main window before centering it.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let (tx, rx) = oneshot::channel();
+        DispatchQueue::main().exec_async(move || {
+            // SAFETY: Executing on `DispatchQueue::main()`.
+            let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
+            // SAFETY: Executing on `DispatchQueue::main()`.
+            let snap = unsafe {
+                if let Some(applied) = apply_center_on_main(true) {
+                    applied
+                } else {
+                    WindowPlacementSnapshot {
+                        visible: false,
+                        bounds: None,
+                        cursor,
+                        work_area,
+                    }
+                }
+            };
+            let _ = tx.send(snap);
+        });
+        let snap = rx.await.unwrap_or(WindowPlacementSnapshot {
+            visible: false,
+            bounds: None,
+            cursor: ScreenPoint { x: 0.0, y: 0.0 },
+            work_area: ScreenRect {
+                x: 0.0,
+                y: 0.0,
+                width: DEFAULT_MAX_WIDTH,
+                height: DEFAULT_MAX_HEIGHT,
+            },
+        });
+        if snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Minimizes the main workbench window (`SIGO-1146` occluded/minimized render gate verification).
+#[cfg(feature = "automation")]
+pub(crate) async fn minimize_main_window() -> WindowPlacementSnapshot {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        WINDOW_CLOSED_BY_USER.store(false, Ordering::Release);
         // SAFETY: Executing on `DispatchQueue::main()`.
-        let snap = unsafe {
-            if let Some(applied) = apply_center_on_main(true) {
-                applied
-            } else {
-                let (cursor, work_area) = cursor_and_work_area_on_main();
-                WindowPlacementSnapshot {
-                    visible: false,
-                    bounds: None,
-                    cursor,
-                    work_area,
-                }
+        unsafe {
+            if let Some(window) = find_main_window_on_main() {
+                let _: () = msg_send![&*window, miniaturize: std::ptr::null::<AnyObject>()];
             }
-        };
-        let _ = tx.send(snap);
+        }
+        let _ = tx.send(());
     });
-    rx.await.unwrap_or(WindowPlacementSnapshot {
-        visible: false,
-        bounds: None,
-        cursor: ScreenPoint { x: 0.0, y: 0.0 },
-        work_area: ScreenRect {
-            x: 0.0,
-            y: 0.0,
-            width: DEFAULT_MAX_WIDTH,
-            height: DEFAULT_MAX_HEIGHT,
-        },
-    })
+    let _ = rx.await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let snap = placement_snapshot().await;
+        if !snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Restores the minimized main workbench window.
+#[cfg(feature = "automation")]
+pub(crate) async fn restore_main_window() -> WindowPlacementSnapshot {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        // SAFETY: Executing on `DispatchQueue::main()`.
+        unsafe {
+            if let Some(window) = find_main_window_on_main() {
+                let _: () = msg_send![&*window, deminiaturize: std::ptr::null::<AnyObject>()];
+                let _: () =
+                    msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
+            }
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let snap = placement_snapshot().await;
+        if snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 #[cfg(test)]

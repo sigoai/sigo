@@ -191,6 +191,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       },
     });
 
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
@@ -449,6 +450,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       },
     });
 
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
@@ -727,6 +729,8 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       },
     });
 
+    expect((await session.client.webviewState()).mounted).toBe(false);
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {

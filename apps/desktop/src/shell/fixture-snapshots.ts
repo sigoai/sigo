@@ -166,7 +166,7 @@ export function makeFixtureLayoutSnapshot(
   };
 }
 
-export function makeFixtureWindowChrome(): WindowChromeSliceVm {
+export function makeFixtureWindowChrome(theme: "dark" | "light" = "dark"): WindowChromeSliceVm {
   return {
     windowTitle: "Sigo",
     activeEnvironmentId: "local",
@@ -181,6 +181,9 @@ export function makeFixtureWindowChrome(): WindowChromeSliceVm {
     reducedMotion: true,
     signedIn: false,
     computerFilter: "this",
+    themePreference: theme === "light" ? "light" : "dark",
+    theme,
+    density: "comfortable",
   };
 }
 

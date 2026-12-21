@@ -145,7 +145,7 @@ impl EnvironmentClient {
         match conn.open_conversations_channel() {
             Ok(stream) => Ok(stream),
             Err(err) => {
-                if let Some(fresh) = self.reconnect_after_disconnect(&err).await {
+                if let Some(fresh) = self.reconnect_after_disconnect(&err, &conn).await {
                     return fresh.open_conversations_channel();
                 }
                 Err(err)

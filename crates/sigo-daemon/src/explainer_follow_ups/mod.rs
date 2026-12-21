@@ -21,7 +21,7 @@ use sigo_service_client::explainer_delivery::{
 };
 use sigo_service_client::signing::EnvironmentSigner;
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio_util::task::TaskTracker;
 use uuid::Uuid;
 
@@ -57,11 +57,20 @@ pub(crate) struct ExplainerDeps {
     pub claude_home: PathBuf,
     pub allow_remote_writes: bool,
     pub explainer_outbox: Arc<OnceLock<ExplainerOutbox>>,
+    /// Explicit wake signal fired by local writes and authorization so the scheduler
+    /// re-evaluates immediately instead of polling SQLite.
+    pub follow_ups_wake: Arc<Notify>,
+    /// Account-link generation watched by the scheduler to react to link/unlink events.
+    pub link_changes: watch::Receiver<u64>,
 }
 
 impl ExplainerDeps {
     pub(crate) fn explainer_outbox(&self) -> Option<ExplainerOutbox> {
         self.explainer_outbox.get().cloned()
+    }
+
+    pub(crate) fn wake_follow_ups(&self) {
+        self.follow_ups_wake.notify_one();
     }
 
     pub(crate) fn conversations(&self) -> ConversationsDeps {
@@ -79,31 +88,139 @@ impl ExplainerDeps {
 const LABEL: &str = "sigo.explainer.follow-up";
 const CORE_TIMEOUT: Duration = Duration::from_secs(4);
 const ORIGINAL_WAIT_TIMEOUT_MS: u64 = 45_000;
+/// Service delivery has no push channel, so a linked Computer with remote writes enabled
+/// checks for queued follow-ups once per minute while it has no local work. One pull per minute
+/// keeps this worker within the ADR-0072 idle wakeup budget (<= 1/min) without dropping queued
+/// follow-ups; local writes/authorization and link changes still wake immediately.
+const REMOTE_PULL_INTERVAL: Duration = Duration::from_secs(60);
+const FAST_POLL_INTERVAL: Duration = Duration::from_millis(500);
+const ERROR_BACKOFF_MIN: Duration = Duration::from_secs(4);
+const ERROR_BACKOFF_MAX: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TickOutcome {
+    /// No active account link: park on link changes and explicit wakes only.
+    Unlinked,
+    /// Linked, no local work, and remote pulls disabled or impossible: park with no timer.
+    Park,
+    /// A local attempt needs reconciliation/reporting or delivery: poll quickly until settled.
+    Fast,
+    /// Linked idle: wait for the next remote pull cadence.
+    Pull,
+}
+
+impl TickOutcome {
+    fn next_delay(self) -> Option<Duration> {
+        match self {
+            Self::Unlinked | Self::Park => None,
+            Self::Fast => Some(FAST_POLL_INTERVAL),
+            Self::Pull => Some(REMOTE_PULL_INTERVAL),
+        }
+    }
+}
+
+struct CachedService {
+    key: String,
+    signer: EnvironmentSigner,
+    client: ServiceClient,
+}
+
+#[derive(Default)]
+struct ServiceCache {
+    current: Option<CachedService>,
+}
+
+impl ServiceCache {
+    fn get(
+        &mut self,
+        link: &LinkedEnvironmentSnapshot,
+    ) -> Result<
+        Option<(&EnvironmentSigner, &ServiceClient)>,
+        Box<dyn std::error::Error + Send + Sync>,
+    > {
+        let Some(pkcs8) = &link.identity_pkcs8 else {
+            return Ok(None);
+        };
+        let key = format!(
+            "{}|{}|{}|{}",
+            link.service_origin, link.account_id, link.environment_id, link.linked_at
+        );
+        if self.current.as_ref().is_none_or(|cached| cached.key != key) {
+            let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())?;
+            let client = ServiceClient::with_timeout(
+                ServiceOrigin::parse(&link.service_origin)?,
+                Duration::from_secs(12),
+            )?;
+            self.current = Some(CachedService {
+                key,
+                signer,
+                client,
+            });
+        }
+        Ok(self
+            .current
+            .as_ref()
+            .map(|cached| (&cached.signer, &cached.client)))
+    }
+}
 
 pub(crate) fn spawn(
     tasks: &TaskTracker,
     state: Arc<ExplainerDeps>,
-    mut shutdown: watch::Receiver<bool>,
+    shutdown: watch::Receiver<bool>,
 ) {
-    tasks.spawn(async move {
-        let mut delay = Duration::from_secs(1);
-        loop {
-            tokio::select! {
-                _ = shutdown.wait_for(|&stop| stop) => return,
-                _ = tokio::time::sleep(delay) => {}
+    tasks.spawn(run_loop(state, shutdown, None));
+}
+
+async fn run_loop(
+    state: Arc<ExplainerDeps>,
+    mut shutdown: watch::Receiver<bool>,
+    wakeups: Option<Arc<std::sync::atomic::AtomicU64>>,
+) {
+    use std::sync::atomic::Ordering as AtomicOrdering;
+
+    let mut link_changes = state.link_changes.clone();
+    let _ = link_changes.borrow_and_update();
+    let mut cache = ServiceCache::default();
+    let mut error_delay = ERROR_BACKOFF_MIN;
+    loop {
+        if *shutdown.borrow() {
+            return;
+        }
+        if let Some(counter) = &wakeups {
+            counter.fetch_add(1, AtomicOrdering::Relaxed);
+        }
+        let delay = match tick(&state, &mut cache).await {
+            Ok(outcome) => {
+                error_delay = ERROR_BACKOFF_MIN;
+                outcome.next_delay()
             }
-            tokio::select! {
-                _ = shutdown.wait_for(|&stop| stop) => return,
-                result = tick(&state) => {
-                    delay = match result {
-                        Ok(true) => Duration::from_millis(500),
-                        Ok(false) => Duration::from_secs(4),
-                        Err(_) => (delay * 2).clamp(Duration::from_secs(4), Duration::from_secs(60)),
-                    };
+            Err(error) => {
+                tracing::debug!(error = %error, "explainer follow-up tick failed");
+                error_delay = (error_delay * 2).clamp(ERROR_BACKOFF_MIN, ERROR_BACKOFF_MAX);
+                Some(error_delay)
+            }
+        };
+        let wait = async {
+            match delay {
+                Some(duration) => {
+                    tokio::time::sleep_until(tokio::time::Instant::now() + duration).await;
+                }
+                None => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = shutdown.wait_for(|&stop| stop) => return,
+            changed = link_changes.changed() => {
+                if changed.is_err() {
+                    return;
                 }
             }
+            _ = state.follow_ups_wake.notified() => {}
+            _ = wait => {}
         }
-    });
+    }
 }
 
 fn current_link(state_dir: &Path) -> Option<LinkedEnvironmentSnapshot> {
@@ -196,12 +313,16 @@ pub(crate) fn save_authorization(
     Ok(Some(capability))
 }
 
-async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error + Send + Sync>> {
+async fn tick(
+    state: &ExplainerDeps,
+    cache: &mut ServiceCache,
+) -> Result<TickOutcome, Box<dyn std::error::Error + Send + Sync>> {
     let Some(link) = current_link(&state.state_dir) else {
-        return Ok(false);
+        return Ok(TickOutcome::Unlinked);
     };
     let scope = ledger::scope(&link);
-    let attempts = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
+    let db = ledger::open(&state.state_dir)?;
+    let attempts = ledger::outstanding(&db, &scope)?;
     for attempt in &attempts {
         if attempt.phase == Phase::WaitingForOriginal {
             advance_waiting_original(state, &scope, attempt).await?;
@@ -219,27 +340,27 @@ async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error +
             clean_bundle(&state.state_dir, &scope, attempt)?;
         }
     }
-    let Some(pkcs8) = &link.identity_pkcs8 else {
-        return Ok(false);
+    let Some((signer, client)) = cache.get(&link)? else {
+        let remaining = ledger::outstanding(&db, &scope)?;
+        return Ok(if should_fast_poll(&remaining, state.allow_remote_writes) {
+            TickOutcome::Fast
+        } else {
+            TickOutcome::Park
+        });
     };
-    let signer = EnvironmentSigner::from_pkcs8(pkcs8.expose_secret())?;
-    let client = ServiceClient::with_timeout(
-        ServiceOrigin::parse(&link.service_origin)?,
-        Duration::from_secs(12),
-    )?;
-    let attempts = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
+    let attempts = ledger::outstanding(&db, &scope)?;
     for attempt in attempts {
-        reconcile(state, &client, &signer, &link, &scope, attempt).await?;
+        reconcile(state, client, signer, &link, &scope, attempt).await?;
     }
-    let revisions = ledger::revisions(&ledger::open(&state.state_dir)?, &scope)?;
+    let revisions = ledger::revisions(&db, &scope)?;
     for (claim, version) in revisions {
         if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
-            return Ok(false);
+            return Ok(TickOutcome::Unlinked);
         }
         let result = client
             .report_explainer_follow_up(
                 &link.environment_id,
-                &signer,
+                signer,
                 &claim,
                 &FollowUpOutcome::Revision { version },
             )
@@ -252,13 +373,19 @@ async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error +
     }
     if state.allow_remote_writes
         && let Some(job) = client
-            .pull_explainer_follow_up(&link.environment_id, &signer)
+            .pull_explainer_follow_up(&link.environment_id, signer)
             .await?
     {
-        Box::pin(deliver(state, &client, &signer, &link, &scope, job)).await?;
+        Box::pin(deliver(state, client, signer, &link, &scope, job)).await?;
     }
-    let remaining = ledger::outstanding(&ledger::open(&state.state_dir)?, &scope)?;
-    Ok(should_fast_poll(&remaining, state.allow_remote_writes))
+    let remaining = ledger::outstanding(&db, &scope)?;
+    Ok(if should_fast_poll(&remaining, state.allow_remote_writes) {
+        TickOutcome::Fast
+    } else if state.allow_remote_writes {
+        TickOutcome::Pull
+    } else {
+        TickOutcome::Park
+    })
 }
 
 fn should_fast_poll(remaining: &[Attempt], allow_remote_writes: bool) -> bool {
@@ -1471,5 +1598,176 @@ mod tests {
         assert!(check_prompt.contains("sigo explainer answer --checked --stdin"));
 
         let _ = fs::remove_dir_all(&state_dir);
+    }
+}
+
+#[cfg(test)]
+mod scheduler_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    #[test]
+    fn tick_outcomes_schedule_only_required_timers() {
+        assert_eq!(TickOutcome::Unlinked.next_delay(), None);
+        assert_eq!(TickOutcome::Park.next_delay(), None);
+        assert_eq!(
+            TickOutcome::Fast.next_delay(),
+            Some(Duration::from_millis(500))
+        );
+        assert_eq!(
+            TickOutcome::Pull.next_delay(),
+            Some(Duration::from_secs(60))
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn unlinked_follow_up_loop_parks_with_zero_polling() {
+        let base = std::env::temp_dir().join(format!("sigo-followup-park-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let wiring = crate::test_support::make_test_wiring(&state_dir);
+        let state = wiring.explainer_deps();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let wakeups = Arc::new(AtomicU64::new(0));
+        let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(
+            wakeups.load(Ordering::Relaxed),
+            1,
+            "unlinked follow-up worker must not poll while idle"
+        );
+
+        stop_tx.send(true).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn linked_idle_follow_up_loop_without_remote_writes_parks_without_polling() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-linked-park-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        env_store.load_or_create_environment_id().unwrap();
+        env_store
+            .save_account_link_at("http://127.0.0.1:9", "acct-1", 1000, None, None)
+            .unwrap();
+        let wiring = crate::test_support::make_test_wiring(&state_dir);
+        let state = wiring.explainer_deps();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let wakeups = Arc::new(AtomicU64::new(0));
+        let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+
+        tokio::time::advance(Duration::from_secs(3600)).await;
+        tokio::time::sleep(Duration::from_millis(1)).await;
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+
+        stop_tx.send(true).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn linked_idle_follow_up_loop_with_remote_writes_pulls_at_wake_budget_cadence() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        use tokio::net::TcpListener;
+
+        let base =
+            std::env::temp_dir().join(format!("sigo-followup-linked-pull-{}", Uuid::new_v4()));
+        let state_dir = base.join("state");
+        fs::create_dir_all(&state_dir).unwrap();
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (handled_tx, mut handled_rx) = tokio::sync::mpsc::unbounded_channel();
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((mut stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let handled_tx = handled_tx.clone();
+                tokio::spawn(async move {
+                    let mut request = vec![0u8; 4096];
+                    let _ = stream.read(&mut request).await;
+                    let body = r#"{"job":null}"#;
+                    let response = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                    let _ = handled_tx.send(());
+                });
+            }
+        });
+
+        let env_store = sigo_host_core::EnvironmentStore::new(&state_dir);
+        env_store.load_or_create_environment_id().unwrap();
+        let signer = EnvironmentSigner::generate().unwrap();
+        env_store.save_relay_identity(&signer).unwrap();
+        let origin = format!("http://{address}");
+        env_store
+            .save_account_link_at(&origin, "acct-1", 1000, None, None)
+            .unwrap();
+        let mut wiring = crate::test_support::make_test_wiring(&state_dir);
+        Arc::get_mut(&mut wiring).unwrap().allow_remote_writes = true;
+        let state = wiring.explainer_deps();
+        let (stop_tx, stop_rx) = watch::channel(false);
+        let wakeups = Arc::new(AtomicU64::new(0));
+
+        // Keep one task runnable so paused time only moves on explicit `advance` calls while the
+        // local HTTP fixture and loop still progress on real I/O.
+        let keep_busy = tokio::spawn(async move {
+            loop {
+                tokio::task::yield_now().await;
+            }
+        });
+        let handle = tokio::spawn(run_loop(state, stop_rx, Some(Arc::clone(&wakeups))));
+        // Wait for the initial tick to hit the fixture Service, then let tick arm its deadline.
+        let _ = handled_rx.recv().await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+
+        // No 5 s polling: the pull timer stays parked until the one-minute budget deadline.
+        tokio::time::advance(Duration::from_secs(59)).await;
+        for _ in 0..100 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 1);
+        tokio::time::advance(Duration::from_secs(1)).await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+            if wakeups.load(Ordering::Relaxed) >= 2 {
+                break;
+            }
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 2);
+        let _ = handled_rx.recv().await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::advance(Duration::from_secs(60)).await;
+        for _ in 0..1_000 {
+            tokio::task::yield_now().await;
+            if wakeups.load(Ordering::Relaxed) >= 3 {
+                break;
+            }
+        }
+        assert_eq!(wakeups.load(Ordering::Relaxed), 3);
+
+        stop_tx.send(true).unwrap();
+        let _ = tokio::time::timeout(Duration::from_secs(1), handle).await;
+        keep_busy.abort();
+        server.abort();
+        let _ = fs::remove_dir_all(&base);
     }
 }

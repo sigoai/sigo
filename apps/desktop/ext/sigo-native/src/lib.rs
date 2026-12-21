@@ -31,6 +31,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod models;
+pub mod native_metrics;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -41,6 +42,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod updater;
 pub mod web_surface;
+pub mod window;
 pub mod workbench;
 
 use std::sync::OnceLock;
@@ -81,6 +83,9 @@ pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
+pub use crate::native_metrics::{
+    DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
+};
 pub use crate::power::PowerMonitor;
 pub use crate::projection::{
     ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
@@ -103,13 +108,14 @@ pub use crate::shortcuts::{
 };
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
-    ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
+    ShellIntent, ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
 pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
+pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 
 struct CompositionRoot {
@@ -471,6 +477,8 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
     registry.module::<SigoMenuProbe>();
+    registry.module::<SigoNativeMetrics>();
+    registry.module::<SigoWindow>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
@@ -591,6 +599,59 @@ impl SigoMenuProbe {
     /// Acknowledges that TSX processed the selection request for `revision`.
     pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
         menu_probe::shared().ack_selection(revision)
+    }
+}
+
+/// Native desktop workbench window lifecycle bridge exposed to TSX via `SigoWindow`.
+///
+/// `open()` publishes the single window-demand bit owned by [`WindowDemand`]; closing the last
+/// window releases window-only work while the app root/tray stay alive (`ADR-0093`, `SIGO-1146`).
+#[module]
+pub struct SigoWindow;
+
+#[module]
+impl SigoWindow {
+    /// Returns a read-only latest-value signal of workbench window demand.
+    pub fn open(_cx: &mut ModuleCx) -> Signal<bool> {
+        match root() {
+            Ok(active) => {
+                let mut rx = active.workbench.window_demand().subscribe();
+                let initial = *rx.borrow_and_update();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(true),
+        }
+    }
+
+    /// Updates the window-demand bit from the controlled `<Window open>` callback or tray reopen.
+    pub fn set_open(open: bool) -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().set_open(open))
+    }
+
+    /// Returns the current window-demand lifecycle snapshot for diagnostics.
+    pub fn lifecycle() -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().snapshot())
+    }
+}
+
+/// Native desktop runtime measurement bridge exposed to TSX via `SigoNativeMetrics`.
+#[module]
+pub struct SigoNativeMetrics;
+
+#[module]
+impl SigoNativeMetrics {
+    /// Records one native `Tray.set` commit and returns whether the displayed projection matched
+    /// the immediately previous commit.
+    pub fn record_tray_commit(signature_json: String) -> bool {
+        native_metrics::shared().record_tray_commit(&signature_json)
+    }
+
+    /// Returns the current process-wide runtime metrics snapshot JSON for diagnostics/tests.
+    pub fn snapshot_json() -> Result<String, ShellError> {
+        native_metrics::snapshot_json()
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize runtime metrics: {err}")))
     }
 }
 
@@ -1514,25 +1575,28 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
-    /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
-    pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
-        let active = root()?;
-        let tray = active.computer.tray_snapshot()?;
-        serde_json::to_string(&tray)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))
+    /// Returns a read-only latest-value signal of the displayed tray menu projection (`DF-06`, SIGO-1143).
+    pub fn tray_projection(_cx: &mut ModuleCx) -> Signal<TrayProjection> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let mut rx = active.store.subscribe_tray_projection();
+                let initial = rx.borrow_and_update().clone();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(TrayProjection::default()),
+        }
     }
 
-    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`) and returns updated JSON.
-    pub async fn click_tray_item(item_id: String) -> Result<String, ShellError> {
+    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`).
+    pub async fn click_tray_item(item_id: String) -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
-        let tray = active
+        let _ = active
             .runtime
             .run_tracked(async move { computer.click_tray_item(&item_id).await })
             .await??;
-        serde_json::to_string(&tray).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize tray click response: {err}"))
-        })
+        Ok(())
     }
 
     /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).

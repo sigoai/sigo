@@ -112,11 +112,15 @@ const CAPABILITIES: &[&str] = &[
     "test.confirmDialog",
     "test.menu",
     "test.tray",
+    "test.runtimeMetrics",
     "test.motion",
     "updater",
     "shortcuts",
     "scratch",
     "window.placement",
+    "window.lifecycle",
+    "window.minimize",
+    "window.restore",
     "window.settingsSnapshot",
     "window.setSize",
     "window.screenshot",
@@ -1320,6 +1324,23 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, err),
         },
         "test.tray.click" => handle_tray_click(id, params, store, updater, computer, tracker).await,
+        "test.runtimeMetrics.snapshot" => match crate::native_metrics::snapshot_json() {
+            Ok(json_text) => match serde_json::from_str::<Value>(&json_text) {
+                Ok(value) => RpcResponse::ok(id, value),
+                Err(err) => RpcResponse::err(
+                    id,
+                    -32603,
+                    format!("invalid runtime metrics payload: {err}"),
+                    None,
+                ),
+            },
+            Err(err) => RpcResponse::err(
+                id,
+                -32603,
+                format!("failed to serialize runtime metrics: {err}"),
+                None,
+            ),
+        },
         "test.motion.setReduced" => handle_set_reduced_motion(id, params, store),
         "updater.snapshot" => match updater.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -1662,9 +1683,11 @@ async fn dispatch_method(
                 )
             }
         }
+        "window.lifecycle" => RpcResponse::ok(id, json!(workbench.window_demand().snapshot())),
         "window.close" => {
             #[cfg(target_os = "macos")]
             {
+                let _ = workbench.window_demand().set_open(false);
                 let snap = crate::appkit::window_placement::close_main_window().await;
                 RpcResponse::ok(id, json!(snap))
             }
@@ -1676,6 +1699,7 @@ async fn dispatch_method(
         "window.activate" => {
             #[cfg(target_os = "macos")]
             {
+                let _ = workbench.window_demand().set_open(true);
                 let snap = crate::appkit::window_placement::activate_and_center_main_window().await;
                 RpcResponse::ok(id, json!(snap))
             }
@@ -1685,6 +1709,38 @@ async fn dispatch_method(
                     id,
                     -32005,
                     "window.activate is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.minimize" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::minimize_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.minimize is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.restore" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::restore_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.restore is only available on macOS",
                     None,
                 )
             }
@@ -2568,6 +2624,22 @@ mod tests {
             .await;
             assert_eq!(health["result"]["protocol"], AUTOMATION_PROTOCOL);
             assert_eq!(health["result"]["runtimeReady"], true);
+
+            // Runtime measurement hooks expose tray commit and periodic probe counters (SIGO-1140).
+            let metrics = rpc_call(
+                &mut stream,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 21,
+                    "token": "test-secret",
+                    "method": "test.runtimeMetrics.snapshot"
+                }),
+            )
+            .await;
+            assert!(metrics["result"]["desktop"]["periodicSupervisorTicks"].is_number());
+            assert!(metrics["result"]["tray"]["commits"].is_number());
+            assert!(metrics["result"]["tray"]["equivalentCommits"].is_number());
+            assert!(metrics["result"]["environment"]["statusCalls"].is_number());
 
             // Dispatch intent updates reactive snapshot.
             let updated = rpc_call(

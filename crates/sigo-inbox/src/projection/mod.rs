@@ -9,6 +9,7 @@ mod feed;
 mod fresh;
 
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as StdMutex, RwLock as StdRwLock};
 use std::time::Duration;
 
@@ -92,6 +93,8 @@ struct AgentProjectionInner {
     last_cached_agents: StdMutex<Option<Vec<CachedLocalAgent>>>,
     in_flight_replies: Mutex<HashSet<String>>,
     handlers: StdMutex<HashMap<String, u64>>,
+    feed_started: AtomicBool,
+    feed_shutdown: StdMutex<Option<watch::Receiver<bool>>>,
 }
 
 impl AgentProjectionManager {
@@ -111,6 +114,8 @@ impl AgentProjectionManager {
                 last_cached_agents: StdMutex::new(None),
                 in_flight_replies: Mutex::new(HashSet::new()),
                 handlers: StdMutex::new(HashMap::new()),
+                feed_started: AtomicBool::new(false),
+                feed_shutdown: StdMutex::new(None),
             }),
         }
     }
@@ -199,41 +204,48 @@ impl AgentProjectionManager {
         HashMap::new()
     }
 
-    /// Spawns the background `herdr-core` event-subscription watcher and coalesced cache writer.
-    ///
-    /// Runs completely off the daemon `hello` critical path and exits cleanly when `shutdown` fires.
+    /// Spawns the coalesced cache writer and stores the shutdown signal for on-demand feed
+    /// startup. The `herdr-core` event subscription is NOT opened here; it starts on first
+    /// demand via [`Self::ensure_started`] so an unlinked/no-client Host daemon stays dormant
+    /// with zero core-heartbeat wakeups.
     pub fn spawn(&self, shutdown: watch::Receiver<bool>) {
-        // 1. Coalesced `cli-cache/local-agents.json` writer task.
-        {
-            let mgr = self.clone();
-            let mut shutdown_cache = shutdown.clone();
-            self.inner.config.tasks.spawn(async move {
-                loop {
-                    tokio::select! {
-                        _ = mgr.inner.cache_dirty.notified() => {}
-                        _ = shutdown_cache.wait_for(|&v| v) => break,
-                    }
-                    // Coalesce bursts of core events before writing atomically; cancel cleanly
-                    // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
-                    // offline overview retains the last live observation timestamp.
-                    tokio::select! {
-                        _ = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
-                        _ = shutdown_cache.wait_for(|&v| v) => break,
-                    }
-                    mgr.flush_local_agent_cache();
+        *self.inner.feed_shutdown.lock_unpoisoned() = Some(shutdown.clone());
+        let mgr = self.clone();
+        let mut shutdown_cache = shutdown;
+        self.inner.config.tasks.spawn(async move {
+            loop {
+                tokio::select! {
+                    _ = mgr.inner.cache_dirty.notified() => {}
+                    _ = shutdown_cache.wait_for(|&v| v) => break,
                 }
-            });
-        }
+                // Coalesce bursts of core events before writing atomically; cancel cleanly
+                // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
+                // offline overview retains the last live observation timestamp.
+                tokio::select! {
+                    _ = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
+                    _ = shutdown_cache.wait_for(|&v| v) => break,
+                }
+                mgr.flush_local_agent_cache();
+            }
+        });
+    }
 
-        // 2. Shared single-connection `herdr-core` event-feed consumer (reuses
-        //    `TerminalStreamManager`'s single `CoreSession` and `EnvironmentProjectionHub`'s
-        //    single `events.subscribe` channel per core).
-        {
-            let mgr = self.clone();
-            self.inner.config.tasks.spawn(async move {
-                mgr.run_shared_feed(shutdown).await;
-            });
+    /// Starts the shared single-connection `herdr-core` event-feed consumer on first demand.
+    ///
+    /// Reuses `TerminalStreamManager`'s single `CoreSession` and `EnvironmentProjectionHub`'s
+    /// single `events.subscribe` channel per core. Idempotent; does nothing until [`Self::spawn`]
+    /// has supplied the daemon shutdown receiver.
+    pub fn ensure_started(&self) {
+        let Some(shutdown) = self.inner.feed_shutdown.lock_unpoisoned().clone() else {
+            return;
+        };
+        if self.inner.feed_started.swap(true, Ordering::AcqRel) {
+            return;
         }
+        let mgr = self.clone();
+        self.inner.config.tasks.spawn(async move {
+            mgr.run_shared_feed(shutdown).await;
+        });
     }
 
     /// Returns the injected narrow terminal-core port.
@@ -402,5 +414,91 @@ mod tests {
         assert!(!is_valid_quick_reply_text("bad\x1b[31m"));
         assert!(!is_valid_quick_reply_text("bidi\u{202e}spoof"));
         assert!(!is_valid_quick_reply_text(&"a".repeat(1001)));
+    }
+}
+
+#[cfg(test)]
+mod lazy_feed_tests {
+    use super::*;
+    use crate::ports::{CoreFeedEvent, CoreSessionRef, TerminalCorePort};
+    use std::sync::atomic::AtomicUsize;
+    use tokio::sync::mpsc;
+    use tokio_util::task::TaskTracker;
+
+    struct CountingCorePort {
+        subscriptions: AtomicUsize,
+    }
+
+    impl TerminalCorePort for CountingCorePort {
+        fn local_environment_id(&self) -> String {
+            "env-test".to_owned()
+        }
+        fn list_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+            Box::pin(async { Vec::new() })
+        }
+        fn live_core_sessions(&self) -> crate::ports::PortFuture<'_, Vec<CoreSessionRef>> {
+            Box::pin(async { Vec::new() })
+        }
+        fn find_core_session<'a>(
+            &'a self,
+            _core_id: &'a str,
+        ) -> crate::ports::PortFuture<'a, Option<CoreSessionRef>> {
+            Box::pin(async { None })
+        }
+        fn subscribe_core_feed<'a>(
+            &'a self,
+            _environment_id: String,
+            _shutdown: watch::Receiver<bool>,
+        ) -> crate::ports::PortFuture<'a, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+            self.subscriptions.fetch_add(1, Ordering::SeqCst);
+            let (_tx, rx) = mpsc::unbounded_channel();
+            Box::pin(async move { rx })
+        }
+        fn is_machine_target<'a>(
+            &'a self,
+            _core_id: &'a str,
+            _terminal_id: &'a str,
+        ) -> crate::ports::PortFuture<'a, bool> {
+            Box::pin(async { false })
+        }
+    }
+
+    #[tokio::test]
+    async fn core_feed_starts_only_on_demand_and_is_idempotent() {
+        let dir =
+            std::env::temp_dir().join(format!("sigo-inbox-lazy-feed-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let port = Arc::new(CountingCorePort {
+            subscriptions: AtomicUsize::new(0),
+        });
+        let config = crate::config::Config::new("env-test", &dir, TaskTracker::new());
+        let agents = AgentProjectionManager::new(config.clone(), port.clone());
+        let (stop_tx, stop_rx) = watch::channel(false);
+        agents.spawn(stop_rx);
+        tokio::task::yield_now().await;
+        assert_eq!(
+            port.subscriptions.load(Ordering::SeqCst),
+            0,
+            "spawn must not open a core event subscription at boot"
+        );
+
+        agents.ensure_started();
+        tokio::task::yield_now().await;
+        tokio::task::yield_now().await;
+        assert_eq!(port.subscriptions.load(Ordering::SeqCst), 1);
+
+        agents.ensure_started();
+        agents.ensure_started();
+        tokio::task::yield_now().await;
+        assert_eq!(
+            port.subscriptions.load(Ordering::SeqCst),
+            1,
+            "ensure_started must start the shared feed at most once"
+        );
+
+        let _ = stop_tx.send(true);
+        config.tasks.close();
+        let _ = tokio::time::timeout(Duration::from_secs(1), config.tasks.wait()).await;
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

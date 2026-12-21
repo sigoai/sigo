@@ -405,19 +405,74 @@ pub struct QuitDialogRecord {
     pub answer: Option<String>,
 }
 
-/// Tray menu item representation exposed to the automation tray probe.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Stable action keys carried by tray projection items.
+pub mod tray_action {
+    pub const NONE: &str = "none";
+    pub const OPEN_WINDOW: &str = "open-window";
+    pub const GO_OFFLINE: &str = "go-offline";
+    pub const GO_ONLINE: &str = "go-online";
+    pub const UPDATE_DOWNLOAD: &str = "update-download";
+    pub const UPDATE_INSTALL: &str = "update-install";
+    pub const UPDATE_OPEN_DOWNLOAD: &str = "update-open-download";
+    pub const QUIT: &str = "quit";
+}
+
+/// One displayed tray menu item in the typed latest-value projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-pub struct TrayItemSnapshot {
+pub struct TrayItemProjection {
     /// Stable menu item identifier.
     pub id: String,
     /// Visible menu label.
     pub label: String,
     /// Whether the item is enabled.
     pub enabled: bool,
+    /// Canonical action key dispatched for a click on this displayed item.
+    pub action: String,
 }
 
-/// Current tray probe snapshot.
+/// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayProjection {
+    /// Current tray status line shown in the menu and tooltip.
+    pub status: String,
+    /// Ordered displayed menu items.
+    pub items: Vec<TrayItemProjection>,
+}
+
+impl Default for TrayProjection {
+    fn default() -> Self {
+        Self {
+            status: String::from("idle"),
+            items: vec![
+                TrayItemProjection {
+                    id: String::from("open-sigo"),
+                    label: String::from("Open Sigo"),
+                    enabled: true,
+                    action: String::from(tray_action::OPEN_WINDOW),
+                },
+                TrayItemProjection {
+                    id: String::from("quit-sigo"),
+                    label: String::from("Quit Sigo"),
+                    enabled: true,
+                    action: String::from(tray_action::QUIT),
+                },
+            ],
+        }
+    }
+}
+
+impl From<&TraySnapshot> for TrayProjection {
+    fn from(snapshot: &TraySnapshot) -> Self {
+        Self {
+            status: snapshot.status.clone(),
+            items: snapshot.items.clone(),
+        }
+    }
+}
+
+/// Current tray probe snapshot (displayed projection plus automation diagnostics).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraySnapshot {
@@ -426,7 +481,7 @@ pub struct TraySnapshot {
     /// Ordered menu labels matching `trayLabels()` in the Electron fixture.
     pub labels: Vec<String>,
     /// Structured menu items.
-    pub items: Vec<TrayItemSnapshot>,
+    pub items: Vec<TrayItemProjection>,
     /// Ordered log of clicked tray item ids.
     pub clicked_ids: Vec<String>,
 }
@@ -434,15 +489,17 @@ pub struct TraySnapshot {
 impl Default for TraySnapshot {
     fn default() -> Self {
         let items = vec![
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("open-sigo"),
                 label: String::from("Open Sigo"),
                 enabled: true,
+                action: String::from(tray_action::OPEN_WINDOW),
             },
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("quit-sigo"),
                 label: String::from("Quit Sigo"),
                 enabled: true,
+                action: String::from(tray_action::QUIT),
             },
         ];
         let labels = items.iter().map(|item| item.label.clone()).collect();
@@ -486,6 +543,7 @@ pub struct ShellStore {
     inner: Arc<RwLock<InnerState>>,
     snapshot_tx: watch::Sender<ShellSnapshot>,
     quit_tx: watch::Sender<bool>,
+    tray_projection_tx: watch::Sender<TrayProjection>,
 }
 
 impl Default for ShellStore {
@@ -500,13 +558,13 @@ impl ShellStore {
         let snapshot = ShellSnapshot::default();
         let (snapshot_tx, _) = watch::channel(snapshot.clone());
         let (quit_tx, _) = watch::channel(false);
+        let hooks = AutomationHooksState::default();
+        let (tray_projection_tx, _) = watch::channel(TrayProjection::from(&hooks.tray));
         Self {
-            inner: Arc::new(RwLock::new(InnerState {
-                snapshot,
-                hooks: AutomationHooksState::default(),
-            })),
+            inner: Arc::new(RwLock::new(InnerState { snapshot, hooks })),
             snapshot_tx,
             quit_tx,
+            tray_projection_tx,
         }
     }
 
@@ -524,6 +582,18 @@ impl ShellStore {
     /// Subscribes to graceful app quit requests.
     pub fn subscribe_quit(&self) -> watch::Receiver<bool> {
         self.quit_tx.subscribe()
+    }
+
+    /// Returns the latest typed tray projection.
+    #[must_use]
+    pub fn tray_projection(&self) -> TrayProjection {
+        self.tray_projection_tx.borrow().clone()
+    }
+
+    /// Subscribes to typed tray projection changes (notified only when displayed state changes).
+    #[must_use]
+    pub fn subscribe_tray_projection(&self) -> watch::Receiver<TrayProjection> {
+        self.tray_projection_tx.subscribe()
     }
 
     /// Requests graceful application exit.
@@ -615,6 +685,8 @@ impl ShellStore {
             ShellIntent::Reset => {
                 guard.snapshot = ShellSnapshot::default();
                 guard.hooks = AutomationHooksState::default();
+                let projection = TrayProjection::from(&guard.hooks.tray);
+                self.publish_tray_projection(projection);
             }
             ShellIntent::ConnectLocal { .. }
             | ShellIntent::MountPane { .. }
@@ -674,6 +746,29 @@ impl ShellStore {
         let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
         guard.hooks.panes.insert(grid.pane_id.clone(), grid);
         Ok(())
+    }
+
+    /// Mutates tray state and publishes the typed projection only when displayed fields change.
+    pub fn with_tray_mut(
+        &self,
+        f: impl FnOnce(&mut TraySnapshot),
+    ) -> Result<TraySnapshot, ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        f(&mut guard.hooks.tray);
+        let tray = guard.hooks.tray.clone();
+        self.publish_tray_projection(TrayProjection::from(&tray));
+        Ok(tray)
+    }
+
+    fn publish_tray_projection(&self, projection: TrayProjection) {
+        let _ = self.tray_projection_tx.send_if_modified(|current| {
+            if *current == projection {
+                false
+            } else {
+                *current = projection;
+                true
+            }
+        });
     }
 
     /// Runs a closure with mutable access to test capability hook state.
