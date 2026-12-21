@@ -314,3 +314,16 @@ export interface SigoNativeMetricsModule {
   recordTrayCommit(signatureJson: string): boolean;
   snapshotJson(): string;
 }
+
+export interface WindowLifecycleSnapshot {
+  readonly open: boolean;
+  readonly releases: number;
+  readonly reopens: number;
+  readonly activeWork: readonly string[];
+}
+
+export interface SigoWindowModule {
+  open(): Promise<Accessor<boolean>>;
+  setOpen(open: boolean): WindowLifecycleSnapshot;
+  lifecycle(): WindowLifecycleSnapshot;
+}

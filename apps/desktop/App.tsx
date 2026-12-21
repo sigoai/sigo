@@ -11,6 +11,7 @@ import {
   SigoShortcuts,
   SigoUpdater,
   SigoWebSurface,
+  SigoWindow,
 } from "sigo-native";
 
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
@@ -37,6 +38,7 @@ const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
+const windowDemandOpen = await SigoWindow.open();
 
 const mainWindowOpen = signal(true);
 const windowWidth = signal(1280);
@@ -45,15 +47,28 @@ const theme = computed(() => (webSurface().resolvedTheme === "light" ? "light" :
 const confirmationWindow = signal("main");
 
 Application.setQuitMode("platform");
+function reportWindowDemand(open: boolean) {
+  try {
+    SigoWindow.setOpen(open);
+  } catch {
+    // Standalone NSH shell component tests can render without the native window lifecycle module.
+  }
+}
 function openMainWindow() {
+  reportWindowDemand(true);
+  mainWindowOpen.set(true);
   const existing = Window.get("main");
   if (existing) {
     existing.focus();
-  } else {
-    mainWindowOpen.set(true);
   }
 }
 Application.on("reopen", openMainWindow);
+effect(() => {
+  const open = windowDemandOpen();
+  if (open !== mainWindowOpen()) {
+    mainWindowOpen.set(open);
+  }
+});
 
 mount(() => (
   <>
@@ -70,9 +85,10 @@ mount(() => (
     />
     <Window
       id="main"
-      open={mainWindowOpen()}
+      open={mainWindowOpen() && windowDemandOpen()}
       onOpenChange={(event) => {
         mainWindowOpen.set(event.open);
+        reportWindowDemand(event.open);
       }}
       title={windowChrome().windowTitle || snapshot().windowTitle}
       titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}

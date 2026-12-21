@@ -1068,74 +1068,100 @@ impl ShellProjectionController {
     fn spawn_shell_and_account_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let account = self.account.clone();
+        let demand = self.workbench.window_demand();
         let mut shell_rx = self.store.subscribe_snapshots();
         let mut account_rx = self.account.subscribe();
+        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
-            let mut last_signed_in = false;
-            loop {
-                let shell = shell_rx.borrow_and_update().clone();
-                let acct = account_rx.borrow_and_update().clone();
-                let signed_in = acct.phase == "signedIn";
-                projection.set_shell_flags(shell.connection_state, signed_in, shell.reduced_motion);
-                if signed_in && !last_signed_in {
-                    // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
-                    // waiting for `sigo.webview`.
-                    let origin = account.service_origin();
-                    if let Ok(bearer) = account.session_bearer().await
-                        && let Ok(client) = sigo_service_client::ServiceClient::new(origin)
-                        && let Ok(workspaces) = client.list_workspaces(bearer.expose_secret()).await
-                    {
-                        let mapped = workspaces
-                            .into_iter()
-                            .map(|w| sigo_shell_client::SidebarWorkspaceItemSlice {
-                                route: format!("/?workspaces={}", w.id),
-                                workspace_id: w.id,
-                                name: w.name,
-                                shared: w.member_count > 1,
-                            })
-                            .collect();
-                        projection.set_workspaces(mapped);
-                    }
-                } else if !signed_in && last_signed_in {
-                    projection.set_workspaces(Vec::new());
-                    projection.reset_web_bridge_summaries();
-                }
-                last_signed_in = signed_in;
-                let now_ms = now_unix_ms();
-                for pane in shell.panes {
-                    projection.push_pane_title(&pane.pane_id, pane.title, now_ms);
-                    projection.set_pane_runtime(
-                        pane.pane_id,
-                        PaneRuntimeInput {
-                            cols: pane.cols,
-                            rows: pane.rows,
-                            visible: pane.visible,
-                            focused: pane.focused,
-                            control_state: pane.control_state,
-                            other_holder: pane.other_holder,
-                            viewers: pane.viewers,
-                            viewer_presence: pane.viewer_presence_label,
-                            fit_locked: false,
-                            is_remote_machine: pane.is_remote_machine,
-                            machine_name: None,
-                            exited: false,
-                            exit_code: None,
-                        },
-                    );
-                }
-
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    res = shell_rx.changed() => {
-                        if res.is_err() {
-                            break;
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
                         }
                     }
-                    res = account_rx.changed() => {
-                        if res.is_err() {
-                            break;
+                    continue;
+                }
+                let _work = demand.work("projection.shell");
+                let mut last_signed_in = false;
+                loop {
+                    let shell = shell_rx.borrow_and_update().clone();
+                    let acct = account_rx.borrow_and_update().clone();
+                    let signed_in = acct.phase == "signedIn";
+                    projection.set_shell_flags(
+                        shell.connection_state,
+                        signed_in,
+                        shell.reduced_motion,
+                    );
+                    if signed_in && !last_signed_in {
+                        // Fetch Workspaces from `sigo-service-client` on startup/sign-in without
+                        // waiting for `sigo.webview`.
+                        let origin = account.service_origin();
+                        if let Ok(bearer) = account.session_bearer().await
+                            && let Ok(client) = sigo_service_client::ServiceClient::new(origin)
+                            && let Ok(workspaces) =
+                                client.list_workspaces(bearer.expose_secret()).await
+                        {
+                            let mapped = workspaces
+                                .into_iter()
+                                .map(|w| sigo_shell_client::SidebarWorkspaceItemSlice {
+                                    route: format!("/?workspaces={}", w.id),
+                                    workspace_id: w.id,
+                                    name: w.name,
+                                    shared: w.member_count > 1,
+                                })
+                                .collect();
+                            projection.set_workspaces(mapped);
+                        }
+                    } else if !signed_in && last_signed_in {
+                        projection.set_workspaces(Vec::new());
+                        projection.reset_web_bridge_summaries();
+                    }
+                    last_signed_in = signed_in;
+                    let now_ms = now_unix_ms();
+                    for pane in shell.panes {
+                        projection.push_pane_title(&pane.pane_id, pane.title, now_ms);
+                        projection.set_pane_runtime(
+                            pane.pane_id,
+                            PaneRuntimeInput {
+                                cols: pane.cols,
+                                rows: pane.rows,
+                                visible: pane.visible,
+                                focused: pane.focused,
+                                control_state: pane.control_state,
+                                other_holder: pane.other_holder,
+                                viewers: pane.viewers,
+                                viewer_presence: pane.viewer_presence_label,
+                                fit_locked: false,
+                                is_remote_machine: pane.is_remote_machine,
+                                machine_name: None,
+                                exited: false,
+                                exit_code: None,
+                            },
+                        );
+                    }
+
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
+                        }
+                        res = shell_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
+                        res = account_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
                         }
                     }
                 }
@@ -1145,40 +1171,61 @@ impl ShellProjectionController {
 
     fn spawn_computers_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
+        let demand = self.workbench.window_demand();
         let mut rx = self.computers.subscribe();
+        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
-            loop {
-                let snap = rx.borrow_and_update().clone();
-                projection.set_computer_filter(snap.filter);
-                let mut footer_attention = false;
-                for comp in snap.computers {
-                    if comp.status == "pending_approval" || comp.status == "refused" {
-                        footer_attention = true;
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
                     }
-                    let online = comp.status == "online";
-                    projection.upsert_computer(ComputerMetadataInput {
-                        environment_id: comp.environment_id,
-                        name: comp.name,
-                        is_self: comp.is_self,
-                        status: comp.status,
-                        online,
-                        service_online: comp.service_online,
-                        last_seen_at_ms: comp.last_seen_at_ms,
-                        latency_ms: comp.latency_ms,
-                        status_message: comp.status_message,
-                        can_create: comp.can_create,
-                        can_remove: comp.can_remove,
-                    });
+                    continue;
                 }
-                projection.set_footer_attention_dot(footer_attention);
+                let _work = demand.work("projection.computers");
+                loop {
+                    let snap = rx.borrow_and_update().clone();
+                    projection.set_computer_filter(snap.filter);
+                    let mut footer_attention = false;
+                    for comp in snap.computers {
+                        if comp.status == "pending_approval" || comp.status == "refused" {
+                            footer_attention = true;
+                        }
+                        let online = comp.status == "online";
+                        projection.upsert_computer(ComputerMetadataInput {
+                            environment_id: comp.environment_id,
+                            name: comp.name,
+                            is_self: comp.is_self,
+                            status: comp.status,
+                            online,
+                            service_online: comp.service_online,
+                            last_seen_at_ms: comp.last_seen_at_ms,
+                            latency_ms: comp.latency_ms,
+                            status_message: comp.status_message,
+                            can_create: comp.can_create,
+                            can_remove: comp.can_remove,
+                        });
+                    }
+                    projection.set_footer_attention_dot(footer_attention);
 
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    res = rx.changed() => {
-                        if res.is_err() {
-                            break;
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
+                        }
+                        res = rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
                         }
                     }
                 }
@@ -1189,26 +1236,47 @@ impl ShellProjectionController {
     fn spawn_layout_scene_watcher(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
         let store = self.store.clone();
+        let demand = self.workbench.window_demand();
         let mut rx = self.layout.subscribe_scene();
+        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
-            loop {
-                if let Some(scene) = rx.borrow_and_update().clone() {
-                    let env_id = store
-                        .snapshot()
-                        .ok()
-                        .map(|s| s.environment_id)
-                        .filter(|id| !id.is_empty())
-                        .unwrap_or_else(|| String::from("local"));
-                    projection.set_layout(&env_id, scene);
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    continue;
                 }
+                let _work = demand.work("projection.layout");
+                loop {
+                    if let Some(scene) = rx.borrow_and_update().clone() {
+                        let env_id = store
+                            .snapshot()
+                            .ok()
+                            .map(|s| s.environment_id)
+                            .filter(|id| !id.is_empty())
+                            .unwrap_or_else(|| String::from("local"));
+                        projection.set_layout(&env_id, scene);
+                    }
 
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    res = rx.changed() => {
-                        if res.is_err() {
-                            break;
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
+                        }
+                        res = rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
                         }
                     }
                 }
@@ -1220,13 +1288,27 @@ impl ShellProjectionController {
         let projection = self.projection.clone();
         let store = self.store.clone();
         let workbench = self.workbench.clone();
+        let demand = workbench.window_demand();
         let mut connected_rx = workbench.subscribe_connected_core();
+        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
-            loop {
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let handle = connected_rx.borrow_and_update().clone();
                 if let Some(core_handle) = handle {
+                    let _work = demand.work("projection.core-streams");
                     let env_id = store
                         .snapshot()
                         .ok()
@@ -1305,14 +1387,21 @@ impl ShellProjectionController {
                     tokio::select! {
                         () = shutdown.cancelled() => {
                             stream_cancel.cancel();
-                            break;
+                            break 'outer;
+                        }
+                        res = window_rx.changed() => {
+                            stream_cancel.cancel();
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                            continue 'outer;
                         }
                         res = connected_rx.changed() => {
                             stream_cancel.cancel();
                             if res.is_err() {
-                                break;
+                                break 'outer;
                             }
-                            continue;
+                            continue 'outer;
                         }
                         _ = async {
                             tokio::join!(dir_fut, inbox_fut, bots_fut);
@@ -1320,20 +1409,32 @@ impl ShellProjectionController {
                     }
 
                     tokio::select! {
-                        () = shutdown.cancelled() => break,
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                            continue 'outer;
+                        }
                         res = connected_rx.changed() => {
                             if res.is_err() {
-                                break;
+                                break 'outer;
                             }
+                            continue 'outer;
                         }
                         () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
                     }
                 } else {
                     tokio::select! {
-                        () = shutdown.cancelled() => break,
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() {
+                                break 'outer;
+                            }
+                        }
                         res = connected_rx.changed() => {
                             if res.is_err() {
-                                break;
+                                break 'outer;
                             }
                         }
                     }
@@ -1344,17 +1445,38 @@ impl ShellProjectionController {
 
     fn spawn_coalesce_ticker(&self, runtime: &ShellRuntime) {
         let projection = self.projection.clone();
+        let demand = self.workbench.window_demand();
+        let mut window_rx = demand.subscribe();
         let shutdown = runtime.shutdown_token();
 
         runtime.spawn_tracked(async move {
-            let mut interval =
-                tokio::time::interval(Duration::from_millis(FRAME_COALESCE_INTERVAL_MS));
-            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    _ = interval.tick() => {
-                        let _ = projection.flush_coalesced(now_unix_ms());
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                let _work = demand.work("projection.coalesce");
+                let mut interval =
+                    tokio::time::interval(Duration::from_millis(FRAME_COALESCE_INTERVAL_MS));
+                interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+                loop {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        res = window_rx.changed() => {
+                            if res.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
+                        }
+                        _ = interval.tick() => {
+                            let _ = projection.flush_coalesced(now_unix_ms());
+                        }
                     }
                 }
             }

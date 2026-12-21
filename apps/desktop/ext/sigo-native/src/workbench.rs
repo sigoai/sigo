@@ -37,6 +37,7 @@ use crate::state::{
 use crate::terminal_interactions::{
     DropOutcome, LinkActivationOutcome, PasteOutcome, TerminalInteractionController,
 };
+use crate::window::{WindowDemand, WindowWorkLease};
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
@@ -168,6 +169,11 @@ struct WorkbenchInner {
     viewer_fit_locked: AtomicBool,
     interactions: TerminalInteractionController,
     file_peek_listener: RwLock<Option<FilePeekListener>>,
+    window_demand: WindowDemand,
+    stream_work_lock: tokio::sync::Mutex<()>,
+    stream_work_lease: Mutex<Option<WindowWorkLease>>,
+    streams_suspended: AtomicBool,
+    pending_fallback_terminal: Mutex<Option<String>>,
 }
 
 /// Process-wide workbench controller coordinating local environment access and mounted panes.
@@ -184,6 +190,7 @@ impl WorkbenchManager {
         let (environment_tx, _) = watch::channel(None);
         let initial_dir = default_local_state_dir();
         let interactions = TerminalInteractionController::new(Some(&initial_dir));
+        let initial_window_open = !crate::login_item::detect_started_hidden();
         let wb = Self {
             inner: Arc::new(WorkbenchInner {
                 store,
@@ -203,6 +210,11 @@ impl WorkbenchManager {
                 viewer_fit_locked: AtomicBool::new(false),
                 interactions,
                 file_peek_listener: RwLock::new(None),
+                window_demand: WindowDemand::new(initial_window_open),
+                stream_work_lock: tokio::sync::Mutex::new(()),
+                stream_work_lease: Mutex::new(None),
+                streams_suspended: AtomicBool::new(false),
+                pending_fallback_terminal: Mutex::new(None),
             }),
         };
         let settings = wb.inner.interactions.settings();
@@ -218,6 +230,162 @@ impl WorkbenchManager {
     #[must_use]
     pub fn interactions(&self) -> &TerminalInteractionController {
         &self.inner.interactions
+    }
+
+    /// Returns the shared workbench window demand owner (`ADR-0093`, `SIGO-1146`).
+    #[must_use]
+    pub fn window_demand(&self) -> WindowDemand {
+        self.inner.window_demand.clone()
+    }
+
+    fn acquire_terminal_stream_lease(&self) {
+        let lease = self.inner.window_demand.work("workbench.terminal-streams");
+        let mut guard = self
+            .inner
+            .stream_work_lease
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(lease);
+        self.inner.streams_suspended.store(false, Ordering::Release);
+    }
+
+    fn release_terminal_stream_lease(&self) {
+        let mut guard = self
+            .inner
+            .stream_work_lease
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = None;
+    }
+
+    async fn ensure_session_for_env(
+        &self,
+        env: &EnvironmentClient,
+    ) -> Result<TerminalSession, ShellError> {
+        if let Some(existing) = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+        {
+            return Ok(existing);
+        }
+        if !self.inner.window_demand.is_open() {
+            return Err(ShellError::Workbench(String::from(
+                "workbench window is closed",
+            )));
+        }
+        let created = TerminalSession::connect(env)
+            .await
+            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        *self
+            .inner
+            .session
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(created.clone());
+        self.acquire_terminal_stream_lease();
+        Ok(created)
+    }
+
+    /// Releases window-only terminal streams and render-linked state when the last window closes,
+    /// keeping mounted pane VT state and resume cursors for a prompt reopen (`ADR-0093`).
+    pub async fn pause_window_work(&self) {
+        let _guard = self.inner.stream_work_lock.lock().await;
+        self.inner.streams_suspended.store(true, Ordering::Release);
+        self.release_terminal_stream_lease();
+        let session = self
+            .inner
+            .session
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(session) = session {
+            session.close_streams();
+        }
+    }
+
+    /// Resumes window-only terminal streams after reopen using the preserved resume cursors.
+    pub async fn resume_window_work(&self) -> Result<(), ShellError> {
+        if !self.inner.window_demand.is_open() {
+            return Ok(());
+        }
+        let _guard = self.inner.stream_work_lock.lock().await;
+        if !self.inner.window_demand.is_open() {
+            return Ok(());
+        }
+        if self.inner.streams_suspended.load(Ordering::Acquire) {
+            let Some(env) = self.active_environment() else {
+                return Ok(());
+            };
+            let session = self
+                .inner
+                .session
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .clone();
+            if let Some(session) = session {
+                session
+                    .reconnect_on(&env)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                self.acquire_terminal_stream_lease();
+            }
+        }
+        let pending = self
+            .inner
+            .pending_fallback_terminal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        if let Some(terminal_id) = pending {
+            let panes_empty = self
+                .inner
+                .pane_order
+                .read()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .is_empty();
+            if panes_empty {
+                let _ = self
+                    .mount_pane_async(MountPaneArgs {
+                        pane_id: String::from("pane-0"),
+                        requested_terminal: Some(terminal_id),
+                        cols: 80,
+                        rows: 24,
+                        visible: true,
+                        focused: true,
+                        auto_take: true,
+                    })
+                    .await;
+            }
+        }
+        Ok(())
+    }
+
+    fn start_window_work_watcher(&self, runtime: &ShellRuntime) {
+        let manager = self.clone();
+        let mut rx = self.inner.window_demand.subscribe();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    changed = rx.changed() => {
+                        if changed.is_err() {
+                            break;
+                        }
+                        let open = *rx.borrow_and_update();
+                        if open {
+                            if let Err(err) = manager.resume_window_work().await {
+                                tracing::debug!(error = %err, "terminal streams resume deferred");
+                            }
+                        } else {
+                            manager.pause_window_work().await;
+                        }
+                    }
+                }
+            }
+        });
     }
 
     /// Pastes clipboard contents into `pane` and refreshes the shell snapshot.
@@ -382,6 +550,7 @@ impl WorkbenchManager {
     /// Leaves the default shell snapshot untouched when neither is present so skeleton tests
     /// (`App.test.tsx`, `desktop-native-smoke.spec.ts`) see initial defaults cleanly.
     pub fn start_auto_connect(&self, runtime: &ShellRuntime) {
+        self.start_window_work_watcher(runtime);
         let state_dir = self.state_dir();
         let socket_exists = resolve_local_socket_endpoint(&state_dir)
             .map(|ep| ep.path.exists())
@@ -582,6 +751,12 @@ impl WorkbenchManager {
     /// Seamlessly reconnects the active [`TerminalSession`] onto the reconnected
     /// [`EnvironmentClient`] without dropping any mounted [`TerminalPane`] or its VT history.
     pub async fn reconnect_terminal_session(&self) -> Result<(), ShellError> {
+        if !self.inner.window_demand.is_open() {
+            return Ok(());
+        }
+        if self.inner.streams_suspended.load(Ordering::Acquire) {
+            return self.resume_window_work().await;
+        }
         let env = self.require_env()?;
         let session = self
             .inner
@@ -604,6 +779,13 @@ impl WorkbenchManager {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
+        self.release_terminal_stream_lease();
+        self.inner.streams_suspended.store(false, Ordering::Release);
+        *self
+            .inner
+            .pending_fallback_terminal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let session = self
             .inner
             .session
@@ -641,6 +823,13 @@ impl WorkbenchManager {
         self.allow_local_connection(false);
         self.cancel_pending_connect();
         let _guard = self.inner.local_connect.lock().await;
+        self.release_terminal_stream_lease();
+        self.inner.streams_suspended.store(false, Ordering::Release);
+        *self
+            .inner
+            .pending_fallback_terminal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let session = self
             .inner
             .session
@@ -1114,6 +1303,8 @@ impl WorkbenchManager {
     /// Gracefully shuts down terminal streams, environment connection, and any managed Host daemon.
     pub async fn shutdown_async(&self) {
         self.cancel_pending_connect();
+        self.release_terminal_stream_lease();
+        self.inner.streams_suspended.store(false, Ordering::Release);
         self.inner.interactions.shutdown();
         let session = self
             .inner
@@ -1196,6 +1387,13 @@ impl WorkbenchManager {
         let _ = self.inner.interactions.bind_state_dir(&state_dir);
 
         // Shut down any previous session before replacing it.
+        self.release_terminal_stream_lease();
+        self.inner.streams_suspended.store(false, Ordering::Release);
+        *self
+            .inner
+            .pending_fallback_terminal
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
         let prev_session = self
             .inner
             .session
@@ -1284,46 +1482,61 @@ impl WorkbenchManager {
                 terminals: terminals.clone(),
             });
 
-            let session = match TerminalSession::connect(&env).await {
-                Ok(session) => session,
-                Err(err) => {
-                    *self
-                        .inner
-                        .environment
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
-                    env.shutdown().await;
-                    return Err(ShellError::Workbench(err.to_string()));
-                }
-            };
-            *self
-                .inner
-                .session
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+            if self.inner.window_demand.is_open() {
+                let session = match TerminalSession::connect(&env).await {
+                    Ok(session) => session,
+                    Err(err) => {
+                        *self
+                            .inner
+                            .environment
+                            .write()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                        env.shutdown().await;
+                        return Err(ShellError::Workbench(err.to_string()));
+                    }
+                };
+                *self
+                    .inner
+                    .session
+                    .write()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+                self.acquire_terminal_stream_lease();
 
-            // When a layout document already exists on this core, `LayoutController`
-            // owns mounting panes under their real layout pane IDs so each terminal is
-            // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
-            if layout_terminal_ids.is_empty() {
+                // When a layout document already exists on this core, `LayoutController`
+                // owns mounting panes under their real layout pane IDs so each terminal is
+                // mounted exactly once. Fall back to `pane-0` only when no layout exists yet.
+                if layout_terminal_ids.is_empty() {
+                    let fallback = terminals
+                        .iter()
+                        .find(|(_, _, _, live)| *live)
+                        .or_else(|| terminals.first())
+                        .map(|(tid, _, _, _)| tid.clone());
+                    if let Some(tid) = fallback {
+                        let _ = self
+                            .mount_pane_async(MountPaneArgs {
+                                pane_id: String::from("pane-0"),
+                                requested_terminal: Some(tid),
+                                cols: 80,
+                                rows: 24,
+                                visible: true,
+                                focused: true,
+                                auto_take: true,
+                            })
+                            .await;
+                    }
+                }
+            } else if layout_terminal_ids.is_empty() {
+                // No window is open yet: defer stream allocation and fallback mount until reopen.
                 let fallback = terminals
                     .iter()
                     .find(|(_, _, _, live)| *live)
                     .or_else(|| terminals.first())
                     .map(|(tid, _, _, _)| tid.clone());
-                if let Some(tid) = fallback {
-                    let _ = self
-                        .mount_pane_async(MountPaneArgs {
-                            pane_id: String::from("pane-0"),
-                            requested_terminal: Some(tid),
-                            cols: 80,
-                            rows: 24,
-                            visible: true,
-                            focused: true,
-                            auto_take: true,
-                        })
-                        .await;
-                }
+                *self
+                    .inner
+                    .pending_fallback_terminal
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = fallback;
             }
             let _ = self
                 .inner
@@ -1568,28 +1781,7 @@ impl WorkbenchManager {
             auto_take,
         } = args;
         let env = self.require_env()?;
-        let session = {
-            let existing = self
-                .inner
-                .session
-                .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .clone();
-            match existing {
-                Some(s) => s,
-                None => {
-                    let created = TerminalSession::connect(&env)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    *self
-                        .inner
-                        .session
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(created.clone());
-                    created
-                }
-            }
-        };
+        let session = self.ensure_session_for_env(&env).await?;
 
         let (environment_id, core_id, terminal_id) = self
             .resolve_terminal_target(&env, requested_terminal.as_deref())

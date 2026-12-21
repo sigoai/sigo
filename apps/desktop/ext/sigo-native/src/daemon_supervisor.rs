@@ -899,6 +899,7 @@ impl ComputerController {
         match label_or_id {
             "Open Sigo" | "open-sigo" => {
                 let _ = self.login_item.activate_window();
+                self.workbench.window_demand().set_open(true);
                 let _ = self.refresh_projection();
             }
             "Go offline" | "go-offline" => {
@@ -988,12 +989,14 @@ impl ComputerController {
     /// Activates the window after a `--hidden` login launch (`DP-021`).
     pub fn activate_window(&self) -> ComputerSnapshot {
         let _ = self.login_item.activate_window();
+        self.workbench.window_demand().set_open(true);
         self.refresh_projection()
     }
 
     /// Closes the main window while keeping the managed Host daemon running (`DP-016`).
     pub fn close_window(&self) -> ComputerSnapshot {
         let _ = self.login_item.close_window();
+        self.workbench.window_demand().set_open(false);
         self.refresh_projection()
     }
 

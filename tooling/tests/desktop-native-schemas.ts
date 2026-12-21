@@ -371,6 +371,15 @@ export const settingsWindowSnapshotSchema = z
 
 export type SettingsWindowSnapshot = z.infer<typeof settingsWindowSnapshotSchema>;
 
+export const windowLifecycleSnapshotSchema = z.object({
+  open: z.boolean(),
+  releases: z.number(),
+  reopens: z.number(),
+  activeWork: z.array(z.string()),
+});
+
+export type WindowLifecycleSnapshot = z.infer<typeof windowLifecycleSnapshotSchema>;
+
 export const windowSizeSnapshotSchema = z.object({
   visible: z.boolean(),
   contentWidth: z.number(),

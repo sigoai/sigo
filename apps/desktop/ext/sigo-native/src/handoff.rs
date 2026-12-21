@@ -93,33 +93,61 @@ impl HandoffController {
     pub fn start_auto_watch(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
+        let demand = self.inner.workbench.window_demand();
         let mut layout_rx = self.inner.layout.subscribe();
         let mut core_rx = self.inner.workbench.subscribe_connected_core();
+        let mut window_rx = demand.subscribe();
 
         runtime.spawn_tracked(async move {
-            let mut last_connected = false;
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    changed = core_rx.changed() => {
-                        if changed.is_err() {
-                            break;
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
                         }
-                        let connected_handle = core_rx.borrow_and_update().clone();
-                        let now_connected = connected_handle.is_some();
-                        if now_connected && !last_connected {
-                            // Announce Desktop is actively present (`away = false`) when connecting
-                            // to the local Host daemon, then re-report current focus if any.
-                            let _ = controller.report_initial_presence_and_focus().await;
-                        }
-                        last_connected = now_connected;
                     }
-                    changed = layout_rx.changed() => {
-                        if changed.is_err() {
-                            break;
+                    continue;
+                }
+                let _work = demand.work("handoff.watch");
+                let mut last_connected = false;
+                let connected_handle = core_rx.borrow_and_update().clone();
+                if connected_handle.is_some() {
+                    let _ = controller.report_initial_presence_and_focus().await;
+                    last_connected = true;
+                }
+                let snap = layout_rx.borrow_and_update().clone();
+                controller.sync_from_layout_snapshot(&snap).await;
+                loop {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
                         }
-                        let snap = layout_rx.borrow_and_update().clone();
-                        controller.sync_from_layout_snapshot(&snap).await;
+                        changed = core_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                            let connected_handle = core_rx.borrow_and_update().clone();
+                            let now_connected = connected_handle.is_some();
+                            if now_connected && !last_connected {
+                                // Announce Desktop is actively present (`away = false`) when connecting
+                                // to the local Host daemon, then re-report current focus if any.
+                                let _ = controller.report_initial_presence_and_focus().await;
+                            }
+                            last_connected = now_connected;
+                        }
+                        changed = layout_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                            let snap = layout_rx.borrow_and_update().clone();
+                            controller.sync_from_layout_snapshot(&snap).await;
+                        }
                     }
                 }
             }

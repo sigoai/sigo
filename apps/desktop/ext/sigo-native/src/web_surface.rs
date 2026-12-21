@@ -355,23 +355,54 @@ impl WebSurfaceController {
             }
         });
 
-        // Watch shortcut preference updates and push `SyncShortcuts` into `WKWebView`.
+        // Watch shortcut preference updates and push `SyncShortcuts` into `WKWebView` while a
+        // window is present; reopen pushes the current binding snapshot.
         let controller_sc = self.clone();
+        let demand = self.layout.workbench().window_demand();
+        let shutdown_shortcuts = runtime.shutdown_token();
         let mut shortcuts_rx = self.shortcuts.subscribe();
+        let mut window_rx = demand.subscribe();
         runtime.spawn_tracked(async move {
-            while shortcuts_rx.changed().await.is_ok() {
-                let snap = shortcuts_rx.borrow_and_update().clone();
-                let globals: Vec<String> = snap
-                    .registered_bindings
-                    .iter()
-                    .filter(|b| b.when == "always")
-                    .map(|b| b.keystroke.clone())
-                    .collect();
-                controller_sc.push_outgoing(BridgeOutgoing::SyncShortcuts {
-                    request_id: String::new(),
-                    preferences_json: snap.preferences_json,
-                    global_keystrokes: globals,
-                });
+            'outer: loop {
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown_shortcuts.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    continue;
+                }
+                let _work = demand.work("web-surface.shortcut-sync");
+                loop {
+                    let snap = shortcuts_rx.borrow_and_update().clone();
+                    let globals: Vec<String> = snap
+                        .registered_bindings
+                        .iter()
+                        .filter(|b| b.when == "always")
+                        .map(|b| b.keystroke.clone())
+                        .collect();
+                    controller_sc.push_outgoing(BridgeOutgoing::SyncShortcuts {
+                        request_id: String::new(),
+                        preferences_json: snap.preferences_json,
+                        global_keystrokes: globals,
+                    });
+                    tokio::select! {
+                        () = shutdown_shortcuts.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() || !*window_rx.borrow_and_update() {
+                                break;
+                            }
+                        }
+                        changed = shortcuts_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                }
             }
         });
     }

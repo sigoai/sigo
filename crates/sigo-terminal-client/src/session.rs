@@ -3,7 +3,7 @@
 //! structured concurrency (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`).
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -37,6 +37,7 @@ struct SessionInner {
     pane_priorities: Mutex<HashMap<String, TerminalStreamPriority>>,
     presence: Arc<SessionPresenceTracker>,
     next_mount_id: AtomicU32,
+    streams_open: AtomicBool,
     tracker: TaskTracker,
     shutdown: CancellationToken,
 }
@@ -107,6 +108,7 @@ impl TerminalSession {
                 pane_priorities: Mutex::new(HashMap::new()),
                 presence,
                 next_mount_id: AtomicU32::new(1),
+                streams_open: AtomicBool::new(true),
                 tracker,
                 shutdown,
             }),
@@ -187,6 +189,7 @@ impl TerminalSession {
             bg.stream.close();
         }
 
+        self.inner.streams_open.store(true, Ordering::Release);
         let panes_and_priorities: Vec<(Arc<TerminalPane>, TerminalStreamPriority)> = {
             let by_name = self
                 .inner
@@ -233,7 +236,7 @@ impl TerminalSession {
         config: TerminalPaneConfig,
         priority: TerminalStreamPriority,
     ) -> Result<Arc<TerminalPane>, TerminalClientError> {
-        if self.inner.shutdown.is_cancelled() {
+        if self.inner.shutdown.is_cancelled() || !self.inner.streams_open.load(Ordering::Acquire) {
             return Err(TerminalClientError::StreamClosed);
         }
         {
@@ -390,8 +393,26 @@ impl TerminalSession {
         self.inner.presence.label_for_panes(pane_ids)
     }
 
+    /// Releases the active rev-7 streams for window close while keeping mounted [`TerminalPane`]
+    /// state, VT buffers, and resume cursors intact for a later [`Self::reconnect_on`] resume.
+    pub fn close_streams(&self) {
+        self.inner.streams_open.store(false, Ordering::Release);
+        let lanes = self
+            .inner
+            .lanes
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        lanes.interactive.cancel.cancel();
+        lanes.interactive.stream.close();
+        if let Some(bg) = &lanes.background {
+            bg.cancel.cancel();
+            bg.stream.close();
+        }
+    }
+
     /// Gracefully closes all streams and joins tracked reader/writer tasks.
     pub async fn shutdown(&self) {
+        self.inner.streams_open.store(false, Ordering::Release);
         self.inner.shutdown.cancel();
         let panes: Vec<Arc<TerminalPane>> = {
             let mut by_name = self

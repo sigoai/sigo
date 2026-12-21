@@ -229,28 +229,55 @@ impl InboxController {
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
+        let demand = self.inner.workbench.window_demand();
         let mut connected_rx = self.inner.workbench.subscribe_connected_core();
+        let mut window_rx = demand.subscribe();
 
         runtime.spawn_tracked(async move {
             let mut active_handle = connected_rx.borrow_and_update().clone();
-            loop {
+            'outer: loop {
                 if shutdown.is_cancelled() {
                     break;
                 }
+                if !*window_rx.borrow_and_update() {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
+                    }
+                    continue;
+                }
                 if let Some(handle) = active_handle.clone() {
+                    let _work = demand.work("inbox.stream");
                     let stream_ended_by_core_change = controller
-                        .run_stream_until_disconnect(&handle, &mut connected_rx, &shutdown)
+                        .run_stream_until_disconnect(
+                            &handle,
+                            &mut connected_rx,
+                            &mut window_rx,
+                            &shutdown,
+                        )
                         .await;
                     if stream_ended_by_core_change {
                         active_handle = connected_rx.borrow_and_update().clone();
                         continue;
                     }
+                    if !*window_rx.borrow_and_update() {
+                        continue;
+                    }
                     // Brief backoff before re-subscribing on transient stream close.
                     tokio::select! {
-                        () = shutdown.cancelled() => break,
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {
-                                break;
+                                break 'outer;
                             }
                             active_handle = connected_rx.borrow_and_update().clone();
                         }
@@ -258,10 +285,15 @@ impl InboxController {
                     }
                 } else {
                     tokio::select! {
-                        () = shutdown.cancelled() => break,
+                        () = shutdown.cancelled() => break 'outer,
+                        changed = window_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                        }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {
-                                break;
+                                break 'outer;
                             }
                             active_handle = connected_rx.borrow_and_update().clone();
                         }
@@ -557,6 +589,7 @@ impl InboxController {
         &self,
         handle: &ConnectedCoreHandle,
         connected_rx: &mut watch::Receiver<Option<ConnectedCoreHandle>>,
+        window_rx: &mut watch::Receiver<bool>,
         shutdown: &tokio_util::sync::CancellationToken,
     ) -> bool {
         let resume_cursor = self
@@ -583,6 +616,12 @@ impl InboxController {
                 () = shutdown.cancelled() => {
                     stream.close();
                     return false;
+                }
+                changed = window_rx.changed() => {
+                    if changed.is_err() || !*window_rx.borrow_and_update() {
+                        stream.close();
+                        return false;
+                    }
                 }
                 changed = connected_rx.changed() => {
                     stream.close();

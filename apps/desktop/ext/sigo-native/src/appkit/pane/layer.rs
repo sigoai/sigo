@@ -94,7 +94,7 @@ define_class!(
 
         #[unsafe(method(viewDidUnhide))]
         fn did_unhide(&self) {
-            self.sync_geometry_inner(false);
+            self.sync_geometry_inner(true);
         }
 
         #[unsafe(method(sigoWindowVisibilityChanged:))]
@@ -217,9 +217,10 @@ impl SigoPaneSurfaceView {
                 let scale = window.backingScaleFactor();
                 let miniaturized = window.isMiniaturized();
                 let occluded = check_occlusion
-                    && !window
-                        .occlusionState()
-                        .contains(NSWindowOcclusionState::Visible);
+                    && (!window.isVisible()
+                        || !window
+                            .occlusionState()
+                            .contains(NSWindowOcclusionState::Visible));
                 // SAFETY: `NSWindow.screen` and `NSScreen.maximumFramesPerSecond` are standard
                 // AppKit properties available on macOS 12+.
                 let screen: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, screen] };

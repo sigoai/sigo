@@ -42,6 +42,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod updater;
 pub mod web_surface;
+pub mod window;
 pub mod workbench;
 
 use std::sync::OnceLock;
@@ -114,6 +115,7 @@ pub use crate::updater::{
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
+pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 
 struct CompositionRoot {
@@ -481,6 +483,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoShortcuts>();
     registry.module::<SigoMenuProbe>();
     registry.module::<SigoNativeMetrics>();
+    registry.module::<SigoWindow>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
@@ -601,6 +604,40 @@ impl SigoMenuProbe {
     /// Acknowledges that TSX processed the selection request for `revision`.
     pub fn ack_selection(revision: u64) -> Result<(), ShellError> {
         menu_probe::shared().ack_selection(revision)
+    }
+}
+
+/// Native desktop workbench window lifecycle bridge exposed to TSX via `SigoWindow`.
+///
+/// `open()` publishes the single window-demand bit owned by [`WindowDemand`]; closing the last
+/// window releases window-only work while the app root/tray stay alive (`ADR-0093`, `SIGO-1146`).
+#[module]
+pub struct SigoWindow;
+
+#[module]
+impl SigoWindow {
+    /// Returns a read-only latest-value signal of workbench window demand.
+    pub fn open(_cx: &mut ModuleCx) -> Signal<bool> {
+        match root() {
+            Ok(active) => {
+                let mut rx = active.workbench.window_demand().subscribe();
+                let initial = *rx.borrow_and_update();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(true),
+        }
+    }
+
+    /// Updates the window-demand bit from the controlled `<Window open>` callback or tray reopen.
+    pub fn set_open(open: bool) -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().set_open(open))
+    }
+
+    /// Returns the current window-demand lifecycle snapshot for diagnostics.
+    pub fn lifecycle() -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().snapshot())
     }
 }
 
