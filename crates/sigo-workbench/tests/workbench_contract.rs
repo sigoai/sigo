@@ -363,6 +363,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
             layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: "missing-core".to_owned(),
+                create_operation_id: None,
             },
             RpcCallOptions::default(),
         )

@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | partial | 0 |
+| platform=desktop | desktop | partial | 1 |
 | — | ios | partial | 0 |
 | platform=web | web | not-started | 1 |
 

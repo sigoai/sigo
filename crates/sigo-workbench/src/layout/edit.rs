@@ -189,6 +189,20 @@ impl LayoutManager {
     /// Handles `LayoutService/ReadLayout`.
     pub async fn read_layout(&self, req: ReadLayoutRequest) -> Result<ReadLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
+        let create_proof = if let Some(id) = req.create_operation_id {
+            validate_id(&id, "create_operation_id")?;
+            let progress = self
+                .creates
+                .lock_unpoisoned()
+                .get(&(req.core_id.clone(), id.clone()))
+                .cloned();
+            match progress {
+                Some(CreateProgress::Launched(binding)) => Some((id, binding)),
+                _ => None,
+            }
+        } else {
+            None
+        };
         let Some((session, on)) = self.resolve_layout_target(&req.core_id).await else {
             return Err(Trailer::error(
                 StatusCode::NotFound,
@@ -208,12 +222,28 @@ impl LayoutManager {
             crate::worktree::project_space_repositories(snapshot.value.as_ref(), &cwds).await
         };
 
+        let verified_create_placement = if let Some((operation_id, binding)) = create_proof
+            && let Some(position) = snapshot.value.as_ref().and_then(|doc| {
+                created_terminal_position(doc, &operation_id, Some(&binding.address))
+            })
+            && binding.exists(&session, on.as_deref()).await
+        {
+            Some(sigo_protocol::layout::v1::VerifiedCreatePlacement {
+                operation_id,
+                pane_id: position.pane_id,
+                terminal_id: binding.address,
+            })
+        } else {
+            None
+        };
+
         Ok(ReadLayoutResponse {
             snapshot: Some(snapshot.to_proto()?),
             places,
             home: home_dir(),
             pending_repositories,
             repositories_json,
+            verified_create_placement,
         })
     }
 
@@ -1093,6 +1123,11 @@ impl LayoutManager {
             .as_ref()
             .map_or((session, on), |(session, on)| (session, on.as_deref()));
         *progress = CreateProgress::Launched(binding.clone());
+        // Retain provenance before placement so cancelling the caller cannot erase the
+        // identity of a terminal whose layout write may already have been submitted.
+        self.creates
+            .lock_unpoisoned()
+            .insert((core_id.to_owned(), req.id.clone()), progress.clone());
         let address = binding.address.clone();
         let actual_cwd = if launch_cwd.trim().is_empty() {
             let routed_address = route_terminal_address(on, &address);
@@ -1129,13 +1164,7 @@ impl LayoutManager {
                 .reconcile_create_placement(core_id, &req.id, &binding)
                 .await;
         }
-        let reclaim = || async {
-            if recovered {
-                return Err(launch_outcome_unknown());
-            }
-            self.reclaim_unplaced_create(core_id, &binding).await;
-            Ok(())
-        };
+        let reclaim = || self.reclaim_unplaced_create(core_id, &binding);
         for attempt in 1..=PLACE_ATTEMPTS {
             if recovered && !binding.exists(session, on).await {
                 return Err(launch_outcome_unknown());
@@ -1152,7 +1181,7 @@ impl LayoutManager {
                     current_target.source_terminal != target.source_terminal
                 })
             {
-                reclaim().await?;
+                reclaim().await;
                 return settled_response(&current, true, None, None, None);
             }
 
@@ -1164,7 +1193,7 @@ impl LayoutManager {
                 Some(&started),
             );
             let Some(after_doc) = edited.after else {
-                reclaim().await?;
+                reclaim().await;
                 let obsolete = matches!(
                     edited.outcome,
                     LayoutEditOutcome::Settled { obsolete: true, .. }
@@ -1174,7 +1203,7 @@ impl LayoutManager {
 
             let Some(position) = created_terminal_position(&after_doc, &req.id, Some(&address))
             else {
-                reclaim().await?;
+                reclaim().await;
                 return Ok(rejected_response("placement_unavailable"));
             };
             match write_layout_doc(session, on, current.version, after_doc.clone()).await {
@@ -1190,7 +1219,7 @@ impl LayoutManager {
                     let latest = match read_layout_doc(session, on).await {
                         Ok(snap) => snap,
                         Err(read_err) => {
-                            reclaim().await?;
+                            reclaim().await;
                             return Err(map_layout_core_error(read_err));
                         }
                     };
@@ -1207,12 +1236,12 @@ impl LayoutManager {
                                 .await;
                         }
                         if already_placed(latest_doc, &req.id) {
-                            reclaim().await?;
+                            reclaim().await;
                             return Ok(rejected_response("placement_unavailable"));
                         }
                     }
                     if attempt >= PLACE_ATTEMPTS {
-                        reclaim().await?;
+                        reclaim().await;
                         return Ok(rejected_response("placement_conflict"));
                     }
                     current = latest;
@@ -1223,13 +1252,13 @@ impl LayoutManager {
                         .await;
                 }
                 Err(err) => {
-                    reclaim().await?;
+                    reclaim().await;
                     return Err(map_layout_core_error(err));
                 }
             }
         }
 
-        reclaim().await?;
+        reclaim().await;
         Ok(rejected_response("placement_conflict"))
     }
 

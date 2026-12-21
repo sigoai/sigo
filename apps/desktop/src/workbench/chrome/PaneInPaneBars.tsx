@@ -180,7 +180,7 @@ export function PaneUploadBar(props: PaneUploadBarProps) {
 
 export interface PaneBottomBarProps {
   readonly paneId: string;
-  readonly offline: Accessor<boolean>;
+  readonly connectionIssue: Accessor<string>;
   readonly exited: Accessor<boolean>;
   readonly exitCode: Accessor<number | null>;
   readonly agentState: Accessor<string | null | undefined>;
@@ -202,7 +202,7 @@ export function PaneBottomBar(props: PaneBottomBarProps) {
   return (
     <View>
       {() => {
-        if (props.offline()) {
+        if (props.connectionIssue()) {
           return (
             <View
               testID={`pane-offline-bar-${props.paneId}`}
@@ -212,7 +212,7 @@ export function PaneBottomBar(props: PaneBottomBarProps) {
               <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
                 <Icon name="alert-triangle" size="xs" tone="muted" />
                 <Text class="text-(--text-body-sm) text-fg-muted truncate select-none">
-                  Computer offline
+                  {props.connectionIssue()}
                 </Text>
               </View>
               <Button

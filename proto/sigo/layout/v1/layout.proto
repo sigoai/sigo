@@ -57,6 +57,8 @@ message VersionedLayoutDocument {
 
 message ReadLayoutRequest {
   string core_id = 1;
+  // Read-only check of a create operation already dispatched by this Host.
+  optional string create_operation_id = 2;
 }
 
 message ReadLayoutResponse {
@@ -65,6 +67,14 @@ message ReadLayoutResponse {
   optional string home = 3;
   repeated string pending_repositories = 4;
   map<string, string> repositories_json = 5;
+  // Omitted when this Host cannot prove the original terminal still occupies its pane.
+  VerifiedCreatePlacement verified_create_placement = 6;
+}
+
+message VerifiedCreatePlacement {
+  string operation_id = 1;
+  string pane_id = 2;
+  string terminal_id = 3;
 }
 
 message SpacePlacement {

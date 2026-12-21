@@ -21,9 +21,9 @@ import {
   resolveStageDropZone,
 } from "../drag/index.ts";
 
-const StageMarker = nativeComponent<{ readonly revision: number }>("sigo.stage-marker", {
-  props: ["revision"],
-});
+const StageMarker = nativeComponent<{
+  readonly frame: { readonly revision: number; readonly visiblePaneIds: readonly string[] };
+}>("sigo.stage-marker", { props: ["frame"] });
 
 const SplitDivider = nativeComponent<{
   readonly splitId: string;
@@ -360,7 +360,15 @@ export function SplitTree(props: SplitTreeProps) {
     >
       {() =>
         props.stageHidden?.() ? null : (
-          <StageMarker revision={props.layout().paneEditFrame} class="absolute size-0" />
+          <StageMarker
+            frame={{
+              revision: props.layout().paneEditFrame,
+              visiblePaneIds: (props.layout().stagePanes ?? [])
+                .filter((pane) => pane.visible)
+                .map((pane) => pane.paneId),
+            }}
+            class="absolute size-0"
+          />
         )
       }
       <Each of={paneIds()} key={(id) => id}>

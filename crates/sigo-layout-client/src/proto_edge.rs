@@ -44,16 +44,16 @@ impl EnvironmentLayoutTransport {
     pub fn new(env: EnvironmentClient) -> Self {
         Self { env }
     }
-}
 
-impl LayoutTransportPort for EnvironmentLayoutTransport {
-    fn read_layout<'a>(
-        &'a self,
-        core_id: &'a str,
-    ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
+    fn read_layout_with_create(
+        &self,
+        core_id: &str,
+        create_operation_id: Option<String>,
+    ) -> BoxFuture<'static, Result<LayoutReadResult, LayoutClientError>> {
         let env = self.env.clone();
         let req = ReadLayoutRequest {
             core_id: core_id.to_owned(),
+            create_operation_id,
         };
         Box::pin(async move {
             let bytes = env
@@ -67,6 +67,23 @@ impl LayoutTransportPort for EnvironmentLayoutTransport {
                 .map_err(|err| LayoutClientError::Transport(format!("decode ReadLayout: {err}")))?;
             map_read_response(resp)
         })
+    }
+}
+
+impl LayoutTransportPort for EnvironmentLayoutTransport {
+    fn read_layout<'a>(
+        &'a self,
+        core_id: &'a str,
+    ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
+        self.read_layout_with_create(core_id, None)
+    }
+
+    fn read_create_placement<'a>(
+        &'a self,
+        core_id: &'a str,
+        operation_id: &'a str,
+    ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
+        self.read_layout_with_create(core_id, Some(operation_id.to_owned()))
     }
 
     fn edit_layout<'a>(
@@ -155,6 +172,13 @@ fn map_proto_doc(
 
 fn map_read_response(resp: ReadLayoutResponse) -> Result<LayoutReadResult, LayoutClientError> {
     Ok(LayoutReadResult {
+        verified_create_placement: resp.verified_create_placement.map(|proof| {
+            crate::VerifiedCreatePlacement {
+                operation_id: proof.operation_id,
+                pane_id: proof.pane_id,
+                terminal_id: proof.terminal_id,
+            }
+        }),
         document: map_proto_doc(resp.snapshot)?,
         places: resp.places.into_iter().collect::<BTreeMap<_, _>>(),
         home: resp.home,
@@ -641,6 +665,7 @@ mod tests {
             home: Some(String::from("/Users/dev")),
             pending_repositories: vec![String::from("sp-2")],
             repositories_json: repos.clone(),
+            verified_create_placement: None,
         };
         let mapped = map_read_response(read_resp).expect("map read response");
         assert_eq!(mapped.pending_repositories, vec![String::from("sp-2")]);

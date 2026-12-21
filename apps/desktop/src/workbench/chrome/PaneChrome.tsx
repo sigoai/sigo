@@ -73,10 +73,6 @@ function dispatchShell(intent: Record<string, unknown>): void {
   });
 }
 
-function handleRetryOffline(): void {
-  dispatchLayout({ type: "syncLayout" });
-}
-
 function handleNextNeedsYou(): void {
   void SigoInbox.nextNeedsYou().catch(() => {
     // Non-fatal in standalone fixtures.
@@ -182,13 +178,24 @@ export function PaneChrome(props: PaneChromeProps) {
   const agentState = computed<string | null>(() => slice().agentState ?? null);
   const attentionMessage = computed<string | null>(() => slice().attentionMessage ?? null);
   const observing = computed(() => slice().controlState === "Observing");
+  const connectionIssue = computed(() => {
+    if (offline()) return "Computer offline";
+    const pane = livePane();
+    if (
+      !exited() &&
+      showTerminal() &&
+      pane?.terminalId === terminalId() &&
+      pane.controlState === "Unmounted"
+    )
+      return "Terminal disconnected";
+    return "";
+  });
   const keyboardStatus = computed(() => {
-    if (!props.snapshot || !showTerminal() || offline() || exited()) return "";
+    if (!props.snapshot || !showTerminal() || connectionIssue() || exited()) return "";
     const pane = livePane();
     if (!pane || pane.terminalId !== terminalId() || pane.controlState === "Mounting") {
       return "Waiting for terminal...";
     }
-    if (pane.controlState === "Unmounted") return "Terminal disconnected";
     if (pane.inputGated) return "Waiting for terminal input...";
     if (pane.keyboardAccess === "output") return "Reviewing output. Press Enter to resume input.";
     if (pane.controlState === "Taking") return "Taking control...";
@@ -424,13 +431,13 @@ export function PaneChrome(props: PaneChromeProps) {
 
       <PaneBottomBar
         paneId={props.paneId}
-        offline={offline}
+        connectionIssue={connectionIssue}
         exited={exited}
         exitCode={exitCode}
         agentState={agentState}
         attentionMessage={attentionMessage}
         needsYouCount={needsYouCount}
-        onRetryOffline={handleRetryOffline}
+        onRetryOffline={() => dispatchLayout({ type: "syncLayout", retryPaneId: props.paneId })}
         onRerun={handleRerun}
         onClosePane={handleClosePane}
         onNextNeedsYou={handleNextNeedsYou}

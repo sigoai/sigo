@@ -1700,6 +1700,16 @@
       },
       "fixture": "manual:verify-desktop",
       "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "platform": "desktop"
+          },
+          "what": "A disconnected terminal stream shows a Terminal disconnected bar with a Retry button in its pane.",
+          "reason": "A single terminal stream can disconnect while its computer is still online. Retry refreshes the layout and reconnects the existing terminal.",
+          "ticket": "SIGO-1132"
+        }
+      ],
       "legacyDeviations": [
         {
           "what": "Implementation is still tiled panes; the board has changed to pane cards (DeskShell → PaneCard); the notice bar, exit bar and disconnected bar use a neutral seg-bg background, and when sized to the other side the local sides use hover striped edges",

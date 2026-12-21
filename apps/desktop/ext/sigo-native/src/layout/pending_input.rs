@@ -122,6 +122,30 @@ impl PendingInput {
             .is_some_and(|split| matches!(split.destination, Destination::Layout))
     }
 
+    /// Reconciles the receipt owner before admitting or draining committed text.
+    pub(super) fn reconcile_binding(
+        &mut self,
+        id: &str,
+        current: Option<(&str, &str, &str)>,
+    ) -> bool {
+        let matches = match self.splits.get(id).map(|split| &split.destination) {
+            Some(Destination::Layout) => true,
+            Some(Destination::Terminal(address) | Destination::Ready(address)) => {
+                current
+                    == Some((
+                        &address.environment_id,
+                        &address.core_id,
+                        &address.terminal_id,
+                    ))
+            }
+            None => return false,
+        };
+        if !matches {
+            self.fail(id);
+        }
+        matches
+    }
+
     pub(super) fn commit(
         &mut self,
         id: &str,
@@ -208,5 +232,38 @@ impl PendingInput {
             self.recovered
                 .insert(uuid::Uuid::new_v4().to_string(), text);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_confirmed_but_unready_split_only_admits_text_for_its_receipt_binding() {
+        let mut input = PendingInput::default();
+        input.register("split");
+        input.commit("split", "first", None, false);
+        input.confirm(
+            "split",
+            TerminalAddress {
+                environment_id: "env".into(),
+                core_id: "core".into(),
+                terminal_id: "original".into(),
+            },
+        );
+        assert!(input.reconcile_binding("split", Some(("env", "core", "original"))));
+        input.commit("split", " second", None, false);
+        assert!(input.recovery_ids().is_empty());
+
+        assert!(!input.reconcile_binding("split", Some(("env", "core", "replacement"))));
+        input.commit("split", "later", None, false);
+        assert!(!input.waits("split"));
+        let ids = input.recovery_ids();
+        assert_eq!(ids.len(), 1);
+        assert_eq!(
+            input.recovery_text(&ids[0]).as_deref(),
+            Some("first second")
+        );
     }
 }

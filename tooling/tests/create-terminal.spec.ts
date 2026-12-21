@@ -472,12 +472,14 @@ for (const fault of [
           }
         }
         response = await editing;
+        if (fault === "lost launch then rebound") {
+          obsolete = true;
+        }
       }
       expect(startedAddress).toBeDefined();
-      if (fault.startsWith("lost launch then") || fault === "committed then removed") {
+      if (fault === "lost launch then removed" || fault === "committed then removed") {
         expect(response.status).toBe(504);
-        const version =
-          fault === "committed then removed" ? 3 : fault === "lost launch then rebound" ? 2 : 1;
+        const version = fault === "committed then removed" ? 3 : 1;
         expect((await owner("/api/layout/edit", { ...edit, version })).status).toBe(504);
         expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
           version,
@@ -493,7 +495,15 @@ for (const fault of [
         expect((await layoutRpc(machine.socketPath, "doc.get")).result).toEqual(receipt.snapshot);
         if (obsolete) {
           expect(receipt.createdPaneId).toBeUndefined();
-          expect(receipt.snapshot.value?.spaces[0]?.name).toBe("Independent edit");
+          if (fault.startsWith("concurrent")) {
+            expect(receipt.snapshot.value?.spaces[0]?.name).toBe("Independent edit");
+          }
+          if (fault === "lost launch then rebound") {
+            expect(proxy.stats().methodCounts["doc.set"] ?? 0).toBe(0);
+            expect(
+              (await owner("/api/layout/edit", { ...edit, version: expectedVersion })).status,
+            ).toBe(504);
+          }
         } else {
           const paneId = layoutIds(edit.intent).paneId;
           expect(receipt.createdPaneId).toBe(paneId);

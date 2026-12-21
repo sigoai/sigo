@@ -22,6 +22,10 @@ pub enum LayoutClientError {
     #[error("layout domain error ({code}): {message}")]
     Domain { code: String, message: String },
 
+    /// A read proved the original split was placed after the edit reply was lost.
+    #[error("split placement verified after the reply was lost")]
+    SplitPlacementVerified,
+
     /// Failed to decode or validate a layout document or patch.
     #[error("layout model error: {0}")]
     Model(#[from] LayoutMachineError),
@@ -167,11 +171,20 @@ pub(crate) fn parse_repositories_value(
 /// Result of `LayoutService/ReadLayout`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutReadResult {
+    pub verified_create_placement: Option<VerifiedCreatePlacement>,
     pub document: VersionedLayoutDocument,
     pub places: BTreeMap<String, String>,
     pub home: Option<String>,
     pub pending_repositories: Vec<String>,
     pub repositories: BTreeMap<String, SpaceRepositoryInfo>,
+}
+
+/// Binding verified against the original Host's operation record and live core identity.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VerifiedCreatePlacement {
+    pub operation_id: String,
+    pub pane_id: String,
+    pub terminal_id: String,
 }
 
 /// Partial failure releasing a terminal after closing a pane or tab.

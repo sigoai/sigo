@@ -24,7 +24,15 @@ struct Completion {
     pane_id: String,
     created_ms: u64,
     finished_ms: u64,
-    attempted: bool,
+    disposition: Disposition,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Disposition {
+    #[default]
+    Available,
+    Claimed,
+    Dispatched,
 }
 
 impl CoreCompletions {
@@ -34,15 +42,16 @@ impl CoreCompletions {
                 pane_id: completion.pane_id.clone(),
                 created_ms: completion.created_ms,
                 finished_ms: u64::try_from(terminal.finished_at_ms?).ok()?,
-                attempted: false,
+                disposition: Disposition::Available,
             })
         });
         if let Some(mut proof) = proof {
-            if let Some(previous) = self.terminals.get(&terminal.terminal_id) {
-                proof.attempted = previous.attempted
-                    && previous.pane_id == proof.pane_id
-                    && previous.created_ms == proof.created_ms
-                    && previous.finished_ms == proof.finished_ms;
+            if let Some(previous) = self.terminals.get(&terminal.terminal_id)
+                && previous.pane_id == proof.pane_id
+                && previous.created_ms == proof.created_ms
+                && previous.finished_ms == proof.finished_ms
+            {
+                proof.disposition = previous.disposition;
             }
             self.terminals.insert(terminal.terminal_id.clone(), proof);
         } else if !self
@@ -61,21 +70,21 @@ impl CoreCompletions {
         }
     }
 
-    fn take_matches(&mut self, model: &LayoutModel) -> Vec<LayoutIntent> {
+    fn take_matches(&mut self, model: &LayoutModel, active_tab: Option<&str>) -> Vec<LayoutIntent> {
         if !self.fresh {
             return Vec::new();
         }
         self.terminals
             .iter_mut()
             .filter_map(|(terminal, completion)| {
-                if completion.attempted {
+                if completion.disposition != Disposition::Available {
                     return None;
                 }
                 let (space, tab, pane) = model.locate_pane(&completion.pane_id)?;
-                if pane.terminal_id() != Some(terminal) {
+                if Some(tab.id.as_str()) != active_tab || pane.terminal_id() != Some(terminal) {
                     return None;
                 }
-                completion.attempted = true;
+                completion.disposition = Disposition::Claimed;
                 Some(LayoutIntent::CollapseFinishedShell {
                     space_id: space.id.clone(),
                     tab_id: tab.id.clone(),
@@ -86,6 +95,33 @@ impl CoreCompletions {
                 })
             })
             .collect()
+    }
+
+    fn update_claim(&mut self, intent: &LayoutIntent, dispatch: bool) -> bool {
+        let LayoutIntent::CollapseFinishedShell {
+            terminal,
+            pane_id,
+            created_ms,
+            finished_ms,
+            ..
+        } = intent
+        else {
+            return false;
+        };
+        let Some(proof) = self.terminals.get_mut(terminal).filter(|proof| {
+            proof.pane_id == *pane_id
+                && proof.created_ms == *created_ms
+                && proof.finished_ms == *finished_ms
+                && proof.disposition == Disposition::Claimed
+        }) else {
+            return false;
+        };
+        if dispatch && self.fresh {
+            proof.disposition = Disposition::Dispatched;
+            return true;
+        }
+        proof.disposition = Disposition::Available;
+        false
     }
 }
 
@@ -104,8 +140,9 @@ impl ShellCompletions {
                 directory: Some(directory),
                 ..
             } => {
-                self.cores
-                    .retain(|id, _| directory.cores.iter().any(|core| &core.core_id == id));
+                for retained in self.cores.values_mut() {
+                    retained.fresh = false;
+                }
                 for core in &directory.cores {
                     let retained = self.cores.entry(core.core_id.clone()).or_default();
                     retained.fresh = core.freshness == DirectoryFreshnessKind::Fresh;
@@ -128,11 +165,11 @@ impl ShellCompletions {
                 core,
                 ..
             } => {
+                let retained = self.cores.entry(core_id.clone()).or_default();
                 if *remove_core {
-                    self.cores.remove(core_id);
+                    retained.fresh = false;
                     return;
                 }
-                let retained = self.cores.entry(core_id.clone()).or_default();
                 retained.fresh = *freshness == DirectoryFreshnessKind::Fresh;
                 if retained.fresh {
                     if let Some(core) = core {
@@ -166,21 +203,33 @@ impl ShellCompletions {
         }
     }
 
+    fn core_for(&mut self, env: &EnvironmentClient, core_id: &str) -> Option<&mut CoreCompletions> {
+        self.environment
+            .as_ref()
+            .filter(|active| active.same_client(env))?;
+        self.cores.get_mut(core_id)
+    }
+
     pub(super) fn take_matches(
         &mut self,
         env: &EnvironmentClient,
         view: &LayoutSceneView,
     ) -> Vec<LayoutIntent> {
-        if !self
-            .environment
-            .as_ref()
-            .is_some_and(|active| active.same_client(env))
-        {
-            return Vec::new();
-        }
-        self.cores
-            .get_mut(&view.core_id)
-            .map_or_else(Vec::new, |core| core.take_matches(&view.model))
+        self.core_for(env, &view.core_id)
+            .map_or_else(Vec::new, |core| {
+                core.take_matches(&view.model, view.active_tab_id.as_deref())
+            })
+    }
+
+    pub(super) fn update_claim(
+        &mut self,
+        env: &EnvironmentClient,
+        core_id: &str,
+        intent: &LayoutIntent,
+        dispatch: bool,
+    ) -> bool {
+        self.core_for(env, core_id)
+            .is_some_and(|core| core.update_claim(intent, dispatch))
     }
 }
 
@@ -235,15 +284,19 @@ mod tests {
             scratch: None,
         };
         retained.ingest(&completion);
-        assert!(retained.take_matches(&model("origin", None)).is_empty());
         assert!(
             retained
-                .take_matches(&model("origin", Some("t20")))
+                .take_matches(&model("origin", None), Some("tb"))
                 .is_empty()
         );
         assert!(
             retained
-                .take_matches(&model("copy", Some("t19")))
+                .take_matches(&model("origin", Some("t20")), Some("tb"))
+                .is_empty()
+        );
+        assert!(
+            retained
+                .take_matches(&model("copy", Some("t19")), Some("tb"))
                 .is_empty()
         );
 
@@ -252,12 +305,38 @@ mod tests {
         duplicate_delta.shell_completion = None;
         retained.ingest(&duplicate_delta);
         retained.fresh = false;
-        assert!(retained.take_matches(&confirmed).is_empty());
+        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
         retained.fresh = true;
-        assert!(matches!(retained.take_matches(&confirmed).as_slice(), [
+        assert!(
+            matches!(retained.take_matches(&confirmed, Some("tb")).as_slice(), [
             LayoutIntent::CollapseFinishedShell { space_id, tab_id, pane_id, terminal, created_ms: 413, finished_ms: 757 }
-        ] if space_id == "sp" && tab_id == "tb" && pane_id == "origin" && terminal == "t19"));
+        ] if space_id == "sp" && tab_id == "tb" && pane_id == "origin" && terminal == "t19")
+        );
         retained.ingest(&completion);
-        assert!(retained.take_matches(&confirmed).is_empty());
+        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+
+        // An unsent claim can be selected again, but only while the proof is fresh.
+        let intent = LayoutIntent::CollapseFinishedShell {
+            space_id: "sp".into(),
+            tab_id: "tb".into(),
+            pane_id: "origin".into(),
+            terminal: "t19".into(),
+            created_ms: 413,
+            finished_ms: 757,
+        };
+        retained.fresh = false;
+        assert!(!retained.update_claim(&intent, true));
+        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+        retained.fresh = true;
+        assert!(
+            retained
+                .take_matches(&confirmed, Some("other-tab"))
+                .is_empty()
+        );
+        assert_eq!(retained.take_matches(&confirmed, Some("tb")).len(), 1);
+        assert!(retained.update_claim(&intent, true));
+        assert!(!retained.update_claim(&intent, false));
+        retained.ingest(&completion);
+        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
     }
 }

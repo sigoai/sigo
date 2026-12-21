@@ -45,6 +45,18 @@ impl StageHandoff {
             overlay.removeFromSuperview();
         }
     }
+
+    fn restore_visible(&mut self, visible: impl Fn(&str) -> bool) {
+        self.hidden.retain(|(id, view)| {
+            if visible(id) {
+                view.setHidden(false);
+                return false;
+            }
+            // Once detached, the retained slot cannot obscure a pane in this stage.
+            // SAFETY: The slot hierarchy is accessed only on the AppKit main queue.
+            unsafe { view.superview().is_some() }
+        });
+    }
 }
 
 pub(crate) fn present(
@@ -70,27 +82,34 @@ pub(crate) fn present(
         let Some((stage, marker)) = stage else {
             return;
         };
-        if marker.frame.get() >= frame {
+        if marker.frame.get() >= frame
+            || HANDOFF.with(|handoff| {
+                let handoff = handoff.borrow();
+                handoff.is_owned_by(&marker) && handoff.frame >= frame
+            })
+        {
             return;
         }
         CATransaction::begin();
         CATransaction::setDisableActions(true);
         HANDOFF.with(|handoff| {
             let mut handoff = handoff.borrow_mut();
+            if !handoff.is_owned_by(&marker) {
+                handoff.restore_visible(|_| true);
+            }
             handoff.frame = frame;
             handoff.owner = Some(marker);
             handoff.clear_overlays();
-            for (id, hidden) in handoff.hidden.drain(..) {
-                if geometry
+            handoff.restore_visible(|id| {
+                geometry
                     .panes
                     .iter()
                     .any(|pane| pane.pane_id == id && pane.visible)
-                {
-                    hidden.setHidden(false);
-                }
-            }
+            });
             for id in closing_pane_ids {
-                if let Some(view) = pane_slot(&id, &stage) {
+                if let Some(view) = pane_slot(&id, &stage)
+                    && !view.isHidden()
+                {
                     view.setHidden(true);
                     handoff.hidden.push((id, view));
                 }
@@ -161,17 +180,32 @@ impl NativeComponent for MarkerComponent {
     }
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
-        if name == "revision"
-            && let Some(frame) = value.and_then(JsonValue::as_u64)
-        {
-            self.0.frame.set(frame);
-            HANDOFF.with(|handoff| {
-                let mut handoff = handoff.borrow_mut();
-                if frame >= handoff.frame && handoff.is_owned_by(&self.0) {
-                    handoff.clear_overlays();
-                }
-            });
+        let Some(acknowledgement) = value.filter(|_| name == "frame") else {
+            return;
+        };
+        let Some(frame) = acknowledgement.get("revision").and_then(JsonValue::as_u64) else {
+            return;
+        };
+        let Some(visible) = acknowledgement
+            .get("visiblePaneIds")
+            .and_then(JsonValue::as_array)
+        else {
+            return;
+        };
+        if frame < self.0.frame.get() {
+            return;
         }
+        self.0.frame.set(frame);
+        HANDOFF.with(|handoff| {
+            let mut handoff = handoff.borrow_mut();
+            if frame >= handoff.frame && handoff.is_owned_by(&self.0) {
+                // NSH can commit a rejection before the corrective native frame runs.
+                handoff.clear_overlays();
+                handoff.restore_visible(|pane_id| {
+                    visible.iter().any(|id| id.as_str() == Some(pane_id))
+                });
+            }
+        });
     }
 }
 
@@ -187,9 +221,7 @@ impl Drop for MarkerComponent {
             if handoff.is_owned_by(&self.0) {
                 handoff.owner = None;
                 handoff.clear_overlays();
-                for (_, hidden) in handoff.hidden.drain(..) {
-                    hidden.setHidden(false);
-                }
+                handoff.restore_visible(|_| true);
             }
         });
     }

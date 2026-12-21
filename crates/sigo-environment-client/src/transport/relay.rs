@@ -449,7 +449,13 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         Box::pin(async move {
             let rpc = rpc?;
             let resp = LayoutServiceClient::new(rpc)
-                .read_layout(&ReadLayoutRequest { core_id }, rpc_options(timeout))
+                .read_layout(
+                    &ReadLayoutRequest {
+                        core_id,
+                        create_operation_id: None,
+                    },
+                    rpc_options(timeout),
+                )
                 .await
                 .map_err(map_rpc_error)?;
             Ok(map_read_layout(resp))

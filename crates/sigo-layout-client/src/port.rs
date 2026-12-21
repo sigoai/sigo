@@ -25,6 +25,15 @@ pub trait LayoutTransportPort: Send + Sync {
         core_id: &'a str,
     ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>>;
 
+    /// Reads the current layout and asks for proof of an already dispatched create.
+    fn read_create_placement<'a>(
+        &'a self,
+        core_id: &'a str,
+        _operation_id: &'a str,
+    ) -> BoxFuture<'a, Result<LayoutReadResult, LayoutClientError>> {
+        self.read_layout(core_id)
+    }
+
     fn edit_layout<'a>(
         &'a self,
         core_id: &'a str,

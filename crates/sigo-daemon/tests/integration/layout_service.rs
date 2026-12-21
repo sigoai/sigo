@@ -196,6 +196,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
             layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: core_id.clone(),
+                create_operation_id: None,
             },
             RpcCallOptions::default(),
         )
@@ -393,6 +394,61 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     assert_eq!(created.tab_id, tab_id);
     assert!(created.tab_created);
     assert_eq!(created.pane_id, format!("p{}", create_id.replace('-', "")));
+    let verify_create = |id: String| {
+        let request = ReadLayoutRequest {
+            core_id: core_id.clone(),
+            create_operation_id: Some(id),
+        };
+        let rpc = &rpc;
+        async move {
+            rpc.unary::<ReadLayoutRequest, ReadLayoutResponse>(
+                layout_methods::READ_LAYOUT,
+                &request,
+                RpcCallOptions::default(),
+            )
+            .await
+            .expect("read-only create placement verification")
+        }
+    };
+    let layout_value =
+        |json: Option<String>| serde_json::from_str::<serde_json::Value>(&json.unwrap()).unwrap();
+    let verified = verify_create(create_id.clone()).await;
+    let verified_snapshot = verified.snapshot.expect("verified snapshot");
+    assert_eq!(verified_snapshot.version, 4);
+    assert_eq!(
+        layout_value(verified_snapshot.value_json),
+        layout_value(created.snapshot.as_ref().unwrap().value_json.clone()),
+    );
+    let proof = verified
+        .verified_create_placement
+        .expect("original placement proof");
+    assert_eq!(proof.operation_id, create_id);
+    assert_eq!(proof.pane_id, created.pane_id);
+    assert_eq!(
+        herdr_client::layout::created_terminal_position(
+            &serde_json::from_str(
+                created
+                    .snapshot
+                    .as_ref()
+                    .unwrap()
+                    .value_json
+                    .as_deref()
+                    .unwrap()
+            )
+            .unwrap(),
+            &create_id,
+            Some(&proof.terminal_id),
+        )
+        .unwrap()
+        .pane_id,
+        created.pane_id,
+    );
+    assert!(
+        verify_create(Uuid::new_v4().to_string())
+            .await
+            .verified_create_placement
+            .is_none()
+    );
     // Repeating the same request, even with its original version, returns the same creation.
     let duplicate: EditLayoutResponse = rpc
         .unary(
@@ -412,8 +468,6 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     let previous = created.snapshot.unwrap();
     let replayed = duplicate.snapshot.unwrap();
     assert_eq!(replayed.version, previous.version);
-    let layout_value =
-        |json: Option<String>| serde_json::from_str::<serde_json::Value>(&json.unwrap()).unwrap();
     assert_eq!(
         layout_value(replayed.value_json),
         layout_value(previous.value_json)
@@ -443,12 +497,17 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         other => panic!("expected settled close-tab, got {other:?}"),
     }
 
+    let after_close = verify_create(create_id).await;
+    assert_eq!(after_close.snapshot.unwrap().version, 5);
+    assert!(after_close.verified_create_placement.is_none());
+
     // 7. Missing core returns NotFound / core_unavailable.
     let missing_err = rpc
         .unary::<ReadLayoutRequest, ReadLayoutResponse>(
             layout_methods::READ_LAYOUT,
             &ReadLayoutRequest {
                 core_id: "missing-core".to_owned(),
+                create_operation_id: None,
             },
             RpcCallOptions::default(),
         )
