@@ -46,6 +46,8 @@ mod linux_allocator {
     }
 }
 
+mod output;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
@@ -132,15 +134,15 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
     };
 
     if args.len() != 1 || args[0].is_empty() {
-        eprintln!("Migration rehearsal requires a single copy directory path.");
+        output::error_line("Migration rehearsal requires a single copy directory path.");
         return 1;
     }
     let copy_dir = Path::new(&args[0]);
     if !copy_dir.is_dir() {
-        eprintln!(
+        output::error_line(format_args!(
             "Migration rehearsal directory does not exist: {}",
             copy_dir.display()
-        );
+        ));
         return 1;
     }
     let present: Vec<&str> = REHEARSED_SQLITE_STORES
@@ -198,16 +200,18 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
             _ => verify_existing_wal_database(&path),
         };
         if let Err(err) = step_result {
-            eprintln!("Migration rehearsal failed for {store_name}: {err}");
+            output::error_line(format_args!(
+                "Migration rehearsal failed for {store_name}: {err}"
+            ));
             return 1;
         }
         let elapsed_ms = started.elapsed().as_millis() as u64;
         if elapsed_ms > 2_000 {
             let secs = (elapsed_ms as f64) / 1000.0;
             let completed = idx + 1;
-            eprintln!(
+            output::error_line(format_args!(
                 "{MIGRATION_PROGRESS_PREFIX}Migrating {namespace} ({completed}/{total}, {secs:.1}s)..."
-            );
+            ));
         }
     }
     0

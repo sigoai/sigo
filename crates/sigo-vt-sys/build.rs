@@ -66,6 +66,10 @@ fn resolve_lib_dir(root: &Path, target: &str) -> Result<PathBuf, String> {
         .map_err(|err| format!("failed to canonicalize {}: {err}", dir.display()))
 }
 
+#[expect(
+    clippy::print_stderr,
+    reason = "build script: cargo shows stderr when the build fails, so failure messages go there"
+)]
 fn main() -> ExitCode {
     println!("cargo:rerun-if-env-changed=SIGO_GHOSTTY_VT_LIB");
     println!("cargo:rerun-if-env-changed=SIGO_GHOSTTY_NODE");
