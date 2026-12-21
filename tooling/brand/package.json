@@ -2,7 +2,7 @@
   "name": "@sigo/brand-assets",
   "version": "0.0.0",
   "private": true,
-  "description": "从 @sigo/brand 的标识几何导出各端图标：SVG、PNG、macOS .icns、favicon、手机图标。",
+  "description": "Exports SVG and PNG app icons and brand assets from @sigo/brand.",
   "type": "module",
   "scripts": {
     "types:check": "tsc --noEmit"

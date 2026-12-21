@@ -68,6 +68,7 @@ function stageAutomationApp(stageDir) {
   mkdirSync(stageDir, { recursive: true });
   cpSync(join(APP_DIR, "App.tsx"), join(stageDir, "App.tsx"));
   cpSync(join(APP_DIR, "theme.json"), join(stageDir, "theme.json"));
+  cpSync(join(APP_DIR, "assets"), join(stageDir, "assets"), { recursive: true });
   cpSync(join(APP_DIR, "src"), join(stageDir, "src"), { recursive: true });
   cpSync(join(APP_DIR, "types"), join(stageDir, "types"), { recursive: true });
 

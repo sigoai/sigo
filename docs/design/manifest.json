@@ -3054,7 +3054,14 @@
         "component": "packages/brand/src/mark.ts#nebulaColor"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "The macOS app icon uses the color mark at 32 px and smaller",
+          "reason": "NSH generates every macOS icon size from one app icon source"
+        }
+      ]
     },
     {
       "board": "BrandColor",

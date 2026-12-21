@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "build": 1,
   "nsh": ">=0.10.1",
+  "icon": "assets/app-icon.svg",
   "theme": "theme.json",
   "dependencies": {
     "sigo-native": {

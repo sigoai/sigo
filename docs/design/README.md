@@ -600,16 +600,16 @@ Coverage: 133 boards, 546 records, implemented 116, partial 357, not started 73;
 
 ### Brand
 
-| Board                                                          | State | Platform | Landing point                                                                                            | Implementation |
-| -------------------------------------------------------------- | ----- | -------- | -------------------------------------------------------------------------------------------------------- | -------------- |
-| [Brand · Sigo mark (final)](./BrandHalftone.dc.html)           | —     | Desktop  | [MenuBarController](../../apps/desktop/ext/sigo-native/src/menu_bar.rs), fixture `manual:verify-desktop` | partial        |
-|                                                                | —     | Web      | [markSvg](../../packages/brand/src/svg.ts), fixture `manual:verify-web`                                  | implemented    |
-|                                                                | —     | iOS      | [mainMarkDots](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                         | implemented    |
-|                                                                | —     | Android  | [mainMarkDots](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                         | implemented    |
-| [Brand · Sigo mark nebula color version](./BrandColor.dc.html) | —     | Desktop  | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-desktop`                         | implemented    |
-|                                                                | —     | Web      | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-web`                             | implemented    |
-|                                                                | —     | iOS      | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented    |
-|                                                                | —     | Android  | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented    |
+| Board                                                          | State | Platform | Landing point                                                                                            | Implementation             |
+| -------------------------------------------------------------- | ----- | -------- | -------------------------------------------------------------------------------------------------------- | -------------------------- |
+| [Brand · Sigo mark (final)](./BrandHalftone.dc.html)           | —     | Desktop  | [MenuBarController](../../apps/desktop/ext/sigo-native/src/menu_bar.rs), fixture `manual:verify-desktop` | partial                    |
+|                                                                | —     | Web      | [markSvg](../../packages/brand/src/svg.ts), fixture `manual:verify-web`                                  | implemented                |
+|                                                                | —     | iOS      | [mainMarkDots](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                         | implemented                |
+|                                                                | —     | Android  | [mainMarkDots](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                         | implemented                |
+| [Brand · Sigo mark nebula color version](./BrandColor.dc.html) | —     | Desktop  | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-desktop`                         | implemented · exceptions 1 |
+|                                                                | —     | Web      | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-web`                             | implemented                |
+|                                                                | —     | iOS      | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented                |
+|                                                                | —     | Android  | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented                |
 
 <!-- design:boards:end -->
 
@@ -916,6 +916,10 @@ Lines marked Legacy are deviations migrated from the hand-maintained manifest: i
 - Legacy: Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback. Reason: Reuses the same settings route and editor. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation; presented with existing cards and dialogs. (SIGO-243 · Desktop platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict)
 - Legacy: The open test area of Test a shortcut (Preview context, Test area, Close test, result) is not on the board; the Test a shortcut row is. Reason: The board has no diagnostic state; reuses settings cards and existing components; states see docs/design/SIGO-244-shortcut-diagnostic.md. (SIGO-244 · Desktop platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict, Web platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict)
 - Legacy: Shortcut settings adds an import preview, per-item conflict exclusion and corruption feedback. Reason: Reuses the same settings route and editor, and explicitly keeps the exit key that was test-pressed locally. The board lacks states for file read/write, per-item conflict exclusion and device-scope confirmation. (SIGO-243 · Web platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict)
+
+### Brand · Sigo mark nebula color version (BrandColor)
+
+- The macOS app icon uses the color mark at 32 px and smaller. Reason: NSH generates every macOS icon size from one app icon source (Desktop)
 
 ### Desktop · Workbench · Inbox pins (MainInboxPins)
 
