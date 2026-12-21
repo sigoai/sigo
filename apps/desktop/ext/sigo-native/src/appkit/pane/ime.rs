@@ -263,11 +263,17 @@ impl ImeSession {
     }
 }
 
+enum CompositionOwner {
+    Live,
+    Pending { pane_id: String, secure: bool },
+}
+
 pub(crate) struct ImeIvars {
     pane: RefCell<Option<Arc<TerminalPane>>>,
     shared: Arc<PaneRenderShared>,
     session: RefCell<ImeSession>,
     focus_on_attach: Cell<bool>,
+    composition_owner: RefCell<Option<CompositionOwner>>,
 }
 
 fn mods_from_flags(flags: NSEventModifierFlags) -> KeyMods {
@@ -362,7 +368,28 @@ define_class!(
         #[unsafe(method(insertText:replacementRange:))]
         unsafe fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
             let text = extract_ns_text(string);
+            let owns_composition = self.ivars().composition_owner.borrow_mut().take();
+            let interpreting = self.ivars().session.borrow().current_key.is_some();
             let action = self.ivars().session.borrow_mut().insert_text(text);
+            let owns_composition_is_pending = matches!(&owns_composition, Some(CompositionOwner::Pending { .. }));
+            let route = owns_composition.or_else(|| self.composition_owner());
+            if let Some(CompositionOwner::Pending { pane_id, secure }) = route {
+                self.ivars().shared.set_preedit(None);
+                // InterpretKeyEvents and a marked-text composition are explicit text sources.
+                // An unowned async insertion can be paste or another AppKit service.
+                if interpreting || owns_composition_is_pending {
+                    match action {
+                        ImeCommitAction::CommitText { text, .. } | ImeCommitAction::EncodeKey { text, .. } => {
+                            if let Ok((_, layout)) = crate::layout_handles() {
+                                self.with_pane(|pane| layout.commit_pending_text(&pane_id, &text, pane, secure));
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                super::resume_split_responder(&pane_id);
+                return;
+            }
             match action {
                 ImeCommitAction::Noop => {}
                 ImeCommitAction::ClearPreeditOnly => {
@@ -403,6 +430,10 @@ define_class!(
             _replacement_range: NSRange,
         ) {
             let text = extract_ns_text(string);
+            if !text.is_empty() && self.ivars().composition_owner.borrow().is_none() {
+                let owner = self.composition_owner().unwrap_or(CompositionOwner::Live);
+                self.ivars().composition_owner.replace(Some(owner));
+            }
             let preedit = self.ivars().session.borrow_mut().set_marked_text(
                 text,
                 selected_range.location,
@@ -511,6 +542,7 @@ impl SigoPaneImeView {
             shared,
             session: RefCell::new(ImeSession::default()),
             focus_on_attach: Cell::new(false),
+            composition_owner: RefCell::new(None),
         });
         // SAFETY: `NSView`'s designated initializer `init`.
         unsafe { msg_send![super(this), init] }
@@ -520,6 +552,16 @@ impl SigoPaneImeView {
     pub(crate) fn request_focus(&self) {
         if let Some(window) = self.window() {
             self.ivars().focus_on_attach.set(false);
+            let pane = self.ivars().pane.borrow().clone();
+            if let Some(pane) = pane
+                && let Ok((_, layout)) = crate::layout_handles()
+                && layout.selected_pane().is_some_and(|id| {
+                    pane.pane_id() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
+                        || super::holds_split_composition(pane.pane_id())
+                })
+            {
+                return;
+            }
             window.makeFirstResponder(Some(self));
         } else {
             self.ivars().focus_on_attach.set(true);
@@ -535,7 +577,24 @@ impl SigoPaneImeView {
         if unmarked {
             self.ivars().shared.set_preedit(None);
         }
+        self.ivars().composition_owner.replace(None);
         *self.ivars().pane.borrow_mut() = pane;
+    }
+
+    fn composition_owner(&self) -> Option<CompositionOwner> {
+        let pane = self.ivars().pane.borrow().clone()?;
+        let (_, layout) = crate::layout_handles().ok()?;
+        let pane_id = layout.pending_text_owner(pane.pane_id())?;
+        Some(CompositionOwner::Pending {
+            pane_id,
+            secure: layout.pending_text_is_secure(&pane),
+        })
+    }
+
+    pub(super) fn holds_composition_for(&self, id: &str) -> bool {
+        self.ivars().session.borrow().has_marked_text()
+            && matches!(&*self.ivars().composition_owner.borrow(),
+                Some(CompositionOwner::Pending { pane_id, .. }) if pane_id == id)
     }
 
     pub(crate) fn handle_key_down(&self, event: &NSEvent) {
@@ -561,9 +620,18 @@ impl SigoPaneImeView {
                 self.send_encoded_key(key_ctx, "");
             }
             KeyDownDecision::InterpretWithIme => {
+                if !self.ivars().session.borrow().has_marked_text() {
+                    self.ivars().composition_owner.replace(None);
+                }
                 let events = NSArray::from_retained_slice(&[event.retain()]);
                 self.interpretKeyEvents(&events);
                 self.ivars().session.borrow_mut().end_key_down();
+                if ctx.key_code == 53 && !self.ivars().session.borrow().has_marked_text() {
+                    let owner = self.ivars().composition_owner.borrow_mut().take();
+                    if let Some(CompositionOwner::Pending { pane_id, .. }) = owner {
+                        super::resume_split_responder(&pane_id);
+                    }
+                }
             }
         }
     }

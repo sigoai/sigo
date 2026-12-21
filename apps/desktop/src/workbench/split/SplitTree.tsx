@@ -67,7 +67,7 @@ function PaneStageSlot(props: {
   });
   const slotVisible = computed(() => (rect()?.visible ?? false) && !props.stageHidden?.());
   const slotHidden = computed(() => !slotVisible());
-  const waiting = computed(() => props.layout().waitingPaneId === props.paneId);
+  const waiting = computed(() => props.layout().waitingPaneIds?.includes(props.paneId));
 
   return (
     <View

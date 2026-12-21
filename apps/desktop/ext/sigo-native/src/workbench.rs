@@ -231,6 +231,14 @@ impl WorkbenchManager {
         pane: &TerminalPane,
         paths: &[PathBuf],
     ) -> Result<DropOutcome, ShellError> {
+        #[cfg(target_os = "macos")]
+        if crate::layout_handles()
+            .is_ok_and(|(_, layout)| layout.blocks_pending_pane_input(pane.pane_id()))
+        {
+            return Err(ShellError::Workbench(String::from(
+                "Wait for the focused terminal before dropping files.",
+            )));
+        }
         let outcome = self.inner.interactions.handle_file_drop(pane, paths)?;
         let _ = self.sync_store_snapshot();
         Ok(outcome)

@@ -1,11 +1,12 @@
 import { type Accessor, computed, effect, View } from "nsh";
-import type {
-  LayoutShellSnapshot,
-  ScratchSnapshot,
-  ShellSnapshot,
-  SidebarInboxSliceVm,
-  SidebarSpacesSliceVm,
-  WebSurfaceSnapshot,
+import {
+  SigoLayout,
+  type LayoutShellSnapshot,
+  type ScratchSnapshot,
+  type ShellSnapshot,
+  type SidebarInboxSliceVm,
+  type SidebarSpacesSliceVm,
+  type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import type { DeskShellOverlaySlots } from "../../shell/index.ts";
@@ -48,6 +49,25 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     shown = id;
     const title = props.layout?.()?.paneEditNotice;
     if (title) toast({ tone: "attention", title });
+  });
+
+  let shownRecoveries = new Set<string>();
+  effect(() => {
+    const ids = props.layout?.()?.pendingInputRecoveryIds ?? [];
+    for (const recoveryId of ids) {
+      if (shownRecoveries.has(recoveryId)) continue;
+      toast({
+        title: "Terminal input was not sent",
+        tone: "attention",
+        durationMs: Number.POSITIVE_INFINITY,
+        action: {
+          label: "Copy unsent text",
+          onPress: () =>
+            void SigoLayout.dispatch(JSON.stringify({ type: "copyPendingInput", recoveryId })),
+        },
+      });
+    }
+    shownRecoveries = new Set(ids);
   });
 
   return (

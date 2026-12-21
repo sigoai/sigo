@@ -184,7 +184,8 @@ export interface LayoutShellSnapshot {
   readonly activeSpaceId: string;
   readonly activeTabId: string;
   readonly focusedPaneId: string;
-  readonly waitingPaneId?: string;
+  readonly waitingPaneIds?: readonly string[];
+  readonly pendingInputRecoveryIds?: readonly string[];
   readonly closingPaneId?: string;
   readonly paneEditNotice?: string;
   readonly paneEditNoticeId?: number;

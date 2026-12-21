@@ -219,7 +219,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         await expect.poll(async () => (await client.layoutSnapshot()).stagePanes?.length).toBe(3);
         await heldSplit.held;
         const pending = await client.layoutSnapshot();
-        waitingPaneId = pending.waitingPaneId ?? "";
+        waitingPaneId = pending.waitingPaneIds?.[0] ?? "";
         expect(waitingPaneId).not.toBe("");
         expect(pending.version).toBe(before.version);
         const shared = await layoutRpc(coreSocket, "doc.get");
@@ -239,7 +239,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         heldSplit.release();
         await firstSplit;
       }
-      await expect.poll(async () => (await client.layoutSnapshot()).waitingPaneId).toBe("");
+      await expect.poll(async () => (await client.layoutSnapshot()).waitingPaneIds).toEqual([]);
       const first = await client.layoutSnapshot();
       const firstPane = first.stagePanes?.find(
         ({ paneId }) => paneId !== "neighbor" && paneId !== "source",

@@ -37,7 +37,7 @@ impl StageHandoff {
 
 pub(crate) fn present(
     geometry: SolvedLayoutGeometry,
-    waiting_pane_id: Option<String>,
+    waiting_pane_ids: Vec<String>,
     closing_pane_id: Option<String>,
 ) {
     DispatchQueue::main().exec_async(move || {
@@ -87,9 +87,11 @@ pub(crate) fn present(
                 handoff.overlays.push(line);
             }
 
-            if let Some(pane) = geometry.panes.iter().find(|pane| {
-                pane.visible && waiting_pane_id.as_deref() == Some(pane.pane_id.as_str())
-            }) {
+            for pane in geometry
+                .panes
+                .iter()
+                .filter(|pane| pane.visible && waiting_pane_ids.contains(&pane.pane_id))
+            {
                 let mtm = super::require_main_thread();
                 let placeholder = NSView::initWithFrame(mtm.alloc(), native_rect(pane.rect));
                 placeholder.setWantsLayer(true);

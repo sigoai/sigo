@@ -47,7 +47,7 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         active_tab_id,
         focused_pane_id,
         zoomed_pane_id: None,
-        waiting_pane_id: None,
+        waiting_pane_ids: Vec::new(),
         closing_pane_id: None,
         visible_pane_ids: Vec::new(),
         peek: None,

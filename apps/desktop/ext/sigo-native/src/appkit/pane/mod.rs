@@ -51,6 +51,21 @@ thread_local! {
         const { RefCell::new(BTreeMap::new()) };
 }
 
+fn holds_split_composition(pane_id: &str) -> bool {
+    LIVE_PANE_RESPONDERS.with(|cell| {
+        cell.borrow()
+            .values()
+            .any(|view| view.holds_composition_for(pane_id))
+    })
+}
+
+fn resume_split_responder(pane_id: &str) {
+    let view = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(pane_id).cloned());
+    if let Some(view) = view {
+        view.request_focus();
+    }
+}
+
 /// Makes the target `sigo.pane` (or the first live pane when `pane_id` is empty) the window's
 /// first responder on the AppKit main queue.
 pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {

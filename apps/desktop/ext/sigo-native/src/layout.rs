@@ -34,6 +34,9 @@ use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 /// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
 pub const PEEK_PANE_ID: &str = "__sigo_peek__";
 
+#[cfg(target_os = "macos")]
+mod pending_input;
+
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
 
@@ -279,7 +282,8 @@ pub struct LayoutShellSnapshot {
     pub active_space_id: String,
     pub active_tab_id: String,
     pub focused_pane_id: String,
-    pub waiting_pane_id: String,
+    pub waiting_pane_ids: Vec<String>,
+    pub pending_input_recovery_ids: Vec<String>,
     pub closing_pane_id: String,
     pub pane_edit_notice: String,
     pub pane_edit_notice_id: u32,
@@ -324,7 +328,8 @@ impl Default for LayoutShellSnapshot {
             active_space_id: String::new(),
             active_tab_id: String::new(),
             focused_pane_id: String::new(),
-            waiting_pane_id: String::new(),
+            waiting_pane_ids: Vec::new(),
+            pending_input_recovery_ids: Vec::new(),
             closing_pane_id: String::new(),
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
@@ -352,6 +357,10 @@ impl Default for LayoutShellSnapshot {
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum LayoutShellIntent {
     SyncLayout,
+    CopyPendingInput {
+        #[serde(rename = "recoveryId")]
+        recovery_id: String,
+    },
     CreateSpace {
         name: Option<String>,
         folder: Option<String>,
@@ -668,6 +677,8 @@ struct LayoutControllerInner {
     /// Tracks mounted layout pane IDs managed by this controller (`pane_id -> terminal_id`).
     mounted_layout_panes: Mutex<BTreeMap<String, String>>,
     pane_edit_notice: Mutex<(u32, String)>,
+    #[cfg(target_os = "macos")]
+    pending_input: Mutex<pending_input::PendingInput>,
     /// Coalesced per-pane custom agent state overrides (when catalog reports attention/active/done/error).
     agent_states: RwLock<BTreeMap<String, AgentState>>,
     /// Persisted/active shell theme even before a local `herdr-core` connects (`DP-118`).
@@ -771,6 +782,8 @@ impl LayoutController {
                 clipboard: Mutex::new(String::new()),
                 mounted_layout_panes: Mutex::new(BTreeMap::new()),
                 pane_edit_notice: Mutex::default(),
+                #[cfg(target_os = "macos")]
+                pending_input: Mutex::default(),
                 agent_states: RwLock::new(BTreeMap::new()),
                 preferred_theme: RwLock::new(ThemeMode::Dark),
                 worktree_picker: Mutex::new(WorktreePickerState::default()),
@@ -837,19 +850,95 @@ impl LayoutController {
         }
     }
 
-    // Until SIGO-1134 hands input to a waiting pane, discard input addressed to a stale responder.
+    #[cfg(target_os = "macos")]
+    fn pending_input(&self) -> std::sync::MutexGuard<'_, pending_input::PendingInput> {
+        self.inner
+            .pending_input
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn selected_pane(&self) -> Option<String> {
+        self.current_client()
+            .and_then(|client| client.with_current_view(|view| view.focused_pane_id.clone()))
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pending_text_owner(&self, responder_pane_id: &str) -> Option<String> {
+        if responder_pane_id == PEEK_PANE_ID {
+            return None;
+        }
+        let focused = self.selected_pane()?;
+        let input = self.pending_input();
+        (input.waits(&focused) || focused != responder_pane_id && input.contains(&focused))
+            .then_some(focused)
+    }
+
     #[cfg(target_os = "macos")]
     pub(crate) fn blocks_pending_pane_input(&self, responder_pane_id: &str) -> bool {
-        let blocks = |view: &LayoutSceneView| {
-            let focused = view.focused_pane_id.as_deref();
-            (view.waiting_pane_id.as_deref() == focused
-                && focused.is_some()
-                && focused != Some(responder_pane_id))
-                || view.closing_pane_id.as_deref() == Some(responder_pane_id)
+        if responder_pane_id == PEEK_PANE_ID {
+            return false;
+        }
+        let Some(client) = self.current_client() else {
+            return false;
         };
-        self.current_client()
-            .is_some_and(|client| client.with_current_view(blocks))
-            || self.inner.scene_tx.borrow().as_ref().is_some_and(blocks)
+        client.with_current_view(|view| {
+            let input = self.pending_input();
+            view.closing_pane_id.as_deref() == Some(responder_pane_id)
+                || input.waits(responder_pane_id)
+                || view.focused_pane_id.as_deref().is_some_and(|focused| {
+                    input.waits(focused)
+                        || focused != responder_pane_id
+                            && (input.has_waiters() || input.contains(focused))
+                })
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn secure_pending_input(&self) -> bool {
+        let secure = self.inner.workbench.interactions().secure_input_snapshot();
+        secure.manual_enabled
+            || secure.password_prompt_active
+            || secure.os_active
+            || secure.os_reported_enabled
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn commit_pending_text(
+        &self,
+        id: &str,
+        text: &str,
+        responder: &sigo_terminal_client::TerminalPane,
+        secure_at_admission: bool,
+    ) {
+        let secure = secure_at_admission
+            || responder.is_input_gated()
+            || self.pending_text_is_secure(responder);
+        let pane = self.inner.workbench.terminal_pane(id);
+        self.pending_input()
+            .commit(id, text, pane.as_deref(), secure);
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(crate) fn pending_text_is_secure(&self, pane: &sigo_terminal_client::TerminalPane) -> bool {
+        pane.is_password_input() || self.secure_pending_input()
+    }
+
+    #[cfg(target_os = "macos")]
+    fn drain_pending_input(&self, view: &LayoutSceneView) {
+        let mut input = self.pending_input();
+        let secure = input.has_waiters() && self.secure_pending_input();
+        for id in input.ids() {
+            if input.is_layout_pending(&id) {
+                continue;
+            }
+            if view.model.locate_pane(&id).is_none() {
+                input.fail(&id);
+            } else if let Some(pane) = self.inner.workbench.terminal_pane(&id) {
+                input.drain(&id, &pane, secure);
+            }
+        }
     }
 
     pub(crate) fn can_split_focused_terminal(&self) -> bool {
@@ -857,7 +946,10 @@ impl LayoutController {
             return false;
         };
         let scene = client.snapshot();
-        (scene.waiting_pane_id.is_some() && scene.waiting_pane_id == scene.focused_pane_id)
+        scene
+            .focused_pane_id
+            .as_ref()
+            .is_some_and(|id| scene.waiting_pane_ids.contains(id))
             || scene
                 .focused_pane_id
                 .as_deref()
@@ -1075,8 +1167,21 @@ impl LayoutController {
             let _ = self.inner.snapshot_tx.send(next.clone());
             return Ok(next);
         }
+        if let LayoutShellIntent::CopyPendingInput { recovery_id } = &intent {
+            #[cfg(target_os = "macos")]
+            self.pending_input().copy(recovery_id, |text| {
+                self.inner
+                    .workbench
+                    .interactions()
+                    .write_clipboard_text(text)
+            });
+            #[cfg(not(target_os = "macos"))]
+            let _ = recovery_id;
+            return Ok(self.reconcile_and_publish().await);
+        }
         let client = self.ensure_client().await?;
         match intent {
+            LayoutShellIntent::CopyPendingInput { .. } => unreachable!(),
             LayoutShellIntent::SyncLayout => {
                 client
                     .refresh()
@@ -1131,10 +1236,44 @@ impl LayoutController {
                     Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
                     _ => TerminalLaunch::Shell,
                 };
-                if let Err(error) = client
-                    .create_split(pane_id.as_deref(), direction, run, name)
-                    .await
+                #[cfg(target_os = "macos")]
+                let mut registration = None;
+                #[cfg(target_os = "macos")]
+                let environment_id = self
+                    .inner
+                    .workbench
+                    .connected_core()
+                    .map(|core| core.env.snapshot().environment_id);
+                let result = client
+                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |_id| {
+                        #[cfg(target_os = "macos")]
+                        {
+                            registration = Some(pending_input::SplitRegistration::new(
+                                &self.inner.pending_input,
+                                _id,
+                            ));
+                        }
+                    })
+                    .await;
+                #[cfg(target_os = "macos")]
+                if let Some(registration) = registration
+                    && let Ok(Some(sigo_layout_client::LayoutEditResult::Settled {
+                        document, ..
+                    })) = &result
+                    && let Some((_, _, pane)) = document.model.locate_pane(&registration.id)
+                    && let Some(terminal_id) = pane.terminal_id()
+                    && let Some(environment_id) = environment_id
                 {
+                    self.pending_input().confirm(
+                        &registration.id,
+                        sigo_terminal_client::TerminalAddress {
+                            environment_id,
+                            core_id: client.core_id().to_owned(),
+                            terminal_id: terminal_id.to_owned(),
+                        },
+                    );
+                }
+                if let Err(error) = result {
                     let message =
                         if matches!(error, sigo_layout_client::LayoutClientError::Transport(_)) {
                             "Check the terminal list before trying the split again."
@@ -2133,7 +2272,7 @@ impl LayoutController {
                         #[cfg(target_os = "macos")]
                         {
                             let next = rx.borrow_and_update().clone();
-                            let preview = next.waiting_pane_id.is_some() || next.closing_pane_id.is_some();
+                            let preview = !next.waiting_pane_ids.is_empty() || next.closing_pane_id.is_some();
                             if preview || had_native_preview {
                                 controller.present_native_pane_edit(&next);
                             }
@@ -2146,6 +2285,8 @@ impl LayoutController {
                             break;
                         };
                         let current = active_client.snapshot();
+                        #[cfg(target_os = "macos")]
+                        controller.drain_pending_input(&current);
                         // Detect first frame arrival on active Peek automatically (covers both
                         // live PTY output chunks and initial VT snapshot delivery).
                         if let Some(peek) = &current.peek
@@ -2173,7 +2314,7 @@ impl LayoutController {
     fn present_native_pane_edit(&self, view: &LayoutSceneView) {
         crate::appkit::pane_edit::present(
             self.solve_active_geometry(view),
-            view.waiting_pane_id.clone(),
+            view.waiting_pane_ids.clone(),
             view.closing_pane_id.clone(),
         );
     }
@@ -2204,6 +2345,8 @@ impl LayoutController {
         while let Some(client) = self.current_client() {
             let view = client.snapshot();
             self.reconcile_mounted_panes(&view).await;
+            #[cfg(target_os = "macos")]
+            self.drain_pending_input(&view);
             let published = client.with_current_view(|current| {
                 if current != &view {
                     return None;
@@ -2661,7 +2804,11 @@ impl LayoutController {
             active_space_id: view.active_space_id.clone().unwrap_or_default(),
             active_tab_id: view.active_tab_id.clone().unwrap_or_default(),
             focused_pane_id: view.focused_pane_id.clone().unwrap_or_default(),
-            waiting_pane_id: view.waiting_pane_id.clone().unwrap_or_default(),
+            waiting_pane_ids: view.waiting_pane_ids.clone(),
+            #[cfg(target_os = "macos")]
+            pending_input_recovery_ids: self.pending_input().recovery_ids(),
+            #[cfg(not(target_os = "macos"))]
+            pending_input_recovery_ids: Vec::new(),
             closing_pane_id: view.closing_pane_id.clone().unwrap_or_default(),
             zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
             spaces,

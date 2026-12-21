@@ -51,6 +51,18 @@ const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
 
+/// Maximum buffered text that can be submitted as a single terminal input record.
+pub const MAX_PENDING_TEXT_BYTES: usize = sigo_terminal_machine::MAX_INPUT_CHUNK_BYTES;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PendingTextSubmission {
+    NotReady,
+    Secure,
+    Disconnected,
+    /// Offered to the live stream exactly once. The PTY has not acknowledged it yet.
+    Submitted,
+}
+
 struct PaneCore {
     vt: Terminal,
     scrollback_config: ScrollbackConfig,
@@ -592,6 +604,61 @@ impl TerminalPane {
             self.mark_dirty_and_wake();
         }
         bytes.len()
+    }
+
+    /// Submits one buffered ordinary-text record directly to a live, held lease. This
+    /// deliberately bypasses the terminal machine's queue for input that may request control.
+    pub fn submit_pending_text(&self, text: &str, secure_entry: bool) -> PendingTextSubmission {
+        let mut core = self.lock_core();
+        let tx = self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner());
+        if tx.is_closed() || core.unmounted_reason.is_some() {
+            return PendingTextSubmission::Disconnected;
+        }
+        if self.is_input_gated() || !core.machine.is_controlled() {
+            return PendingTextSubmission::NotReady;
+        }
+        if secure_entry || core.password_input {
+            return PendingTextSubmission::Secure;
+        }
+        if text.is_empty() {
+            return PendingTextSubmission::Submitted;
+        }
+        assert!(
+            text.len() <= MAX_PENDING_TEXT_BYTES,
+            "pending text must fit in one record"
+        );
+        let actions = core.machine.transition(TerminalEvent::UserInput {
+            data: text.as_bytes().to_vec(),
+        });
+        let [TerminalAction::SendInput { epoch, seq, data }] = actions.as_slice() else {
+            unreachable!("one controlled input produces one record");
+        };
+        if tx
+            .send(UpstreamRecord::Input {
+                mount_id: self.mount_id,
+                epoch: *epoch,
+                seq: *seq,
+                data: data.clone(),
+                trace: false,
+            })
+            .is_err()
+        {
+            return PendingTextSubmission::Disconnected;
+        }
+        let snapped = {
+            let PaneCore { vt, scrollback, .. } = &mut *core;
+            scrollback.snap_to_bottom(vt)
+        };
+        self.input_bytes
+            .fetch_add(text.len() as u64, Ordering::Relaxed);
+        self.pending_key_echo.store(true, Ordering::Release);
+        self.publish_view_model_locked(&core);
+        drop(tx);
+        drop(core);
+        if snapped {
+            self.mark_dirty_and_wake();
+        }
+        PendingTextSubmission::Submitted
     }
 
     /// Pastes UTF-8 text with DEC 2004 bracketed-paste framing, taking control on `Observing` panes
@@ -1683,15 +1750,9 @@ impl TerminalPane {
 
     pub(crate) fn reattach_and_remount(&self, new_tx: mpsc::UnboundedSender<UpstreamRecord>) {
         self.pending_redraw_token.store(0, Ordering::Release);
-        *self
-            .upstream_tx
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = new_tx;
         let actions = {
-            let mut core = self
-                .core
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut core = self.lock_core();
+            *self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner()) = new_tx;
             let grid = core.machine.grid();
             let auto_take = core.auto_take;
             let _ = core.machine.transition(TerminalEvent::StreamReset);

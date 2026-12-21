@@ -722,6 +722,12 @@ mod tests {
             }
         ));
 
+        assert_eq!(
+            pane.submit_pending_text("early", false),
+            crate::PendingTextSubmission::NotReady,
+        );
+        assert!(up_rx.try_recv().is_err());
+
         // Daemon acknowledges Mount -> auto_take sends Take with presize 90x28.
         down_tx
             .send(encode_downstream(&DownstreamRecord::Mounted { mount_id: 1 }).unwrap())
@@ -761,6 +767,22 @@ mod tests {
         })
         .await
         .unwrap();
+
+        assert_eq!(
+            pane.submit_pending_text("protected", true),
+            crate::PendingTextSubmission::Secure,
+        );
+        assert!(up_rx.try_recv().is_err());
+        for text in ["early", "你好"] {
+            assert_eq!(
+                pane.submit_pending_text(text, false),
+                crate::PendingTextSubmission::Submitted,
+            );
+            assert!(matches!(
+                read_upstream_record(&mut up_rx, &mut up_dec).await,
+                UpstreamRecord::Input { mount_id: 1, epoch: 5, ref data, .. } if data == text.as_bytes()
+            ));
+        }
 
         // Encode key 'a' via sigo-vt::KeyEncoder and verify UpstreamRecord::Input.
         let (key, unshifted) = keys::from_w3c_code("KeyA");

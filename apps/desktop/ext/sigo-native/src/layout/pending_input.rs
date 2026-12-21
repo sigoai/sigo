@@ -1,0 +1,177 @@
+//! Native-only ownership of committed text while a split is awaiting a terminal stream.
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
+use sigo_terminal_client::{
+    MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalAddress, TerminalPane,
+};
+
+/// Cancelling a desktop dispatch also ends that dispatch's text admission.
+pub(super) struct SplitRegistration<'a> {
+    input: &'a Mutex<PendingInput>,
+    pub(super) id: String,
+}
+
+impl<'a> SplitRegistration<'a> {
+    pub(super) fn new(input: &'a Mutex<PendingInput>, id: &str) -> Self {
+        input.lock().unwrap_or_else(|p| p.into_inner()).register(id);
+        Self {
+            input,
+            id: id.to_owned(),
+        }
+    }
+}
+
+impl Drop for SplitRegistration<'_> {
+    fn drop(&mut self) {
+        let mut input = self.input.lock().unwrap_or_else(|p| p.into_inner());
+        if input.is_layout_pending(&self.id) {
+            input.fail(&self.id);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct PendingInput {
+    splits: BTreeMap<String, SplitInput>,
+    recovered: BTreeMap<String, String>,
+}
+
+#[derive(Default)]
+struct SplitInput {
+    destination: Destination,
+    text: String,
+}
+
+#[derive(Default)]
+enum Destination {
+    #[default]
+    Layout,
+    Terminal(TerminalAddress),
+    Ready(TerminalAddress),
+}
+
+impl PendingInput {
+    fn register(&mut self, id: &str) {
+        self.splits.insert(id.to_owned(), SplitInput::default());
+    }
+
+    pub(super) fn confirm(&mut self, id: &str, address: TerminalAddress) {
+        if let Some(split) = self.splits.get_mut(id) {
+            split.destination = Destination::Terminal(address);
+        }
+    }
+
+    pub(super) fn waits(&self, id: &str) -> bool {
+        self.splits.get(id).is_some_and(|split| {
+            !split.text.is_empty() || !matches!(split.destination, Destination::Ready(_))
+        })
+    }
+
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.splits.contains_key(id)
+    }
+
+    pub(super) fn has_waiters(&self) -> bool {
+        self.splits.values().any(|split| {
+            !split.text.is_empty() || !matches!(split.destination, Destination::Ready(_))
+        })
+    }
+
+    pub(super) fn ids(&self) -> Vec<String> {
+        self.splits.keys().cloned().collect()
+    }
+
+    pub(super) fn is_layout_pending(&self, id: &str) -> bool {
+        self.splits
+            .get(id)
+            .is_some_and(|split| matches!(split.destination, Destination::Layout))
+    }
+
+    pub(super) fn commit(
+        &mut self,
+        id: &str,
+        text: &str,
+        pane: Option<&TerminalPane>,
+        secure: bool,
+    ) {
+        // The AppKit caller only forwards commits from text interpretation or an owned IME
+        // composition. Reject control characters as well, even when embedded in an IME commit.
+        if secure || text.is_empty() || text.chars().any(char::is_control) {
+            return;
+        }
+        let Some(split) = self.splits.get_mut(id) else {
+            return;
+        };
+        if matches!(split.destination, Destination::Ready(_))
+            && pane.is_none_or(|pane| {
+                !matches!(&split.destination, Destination::Ready(address) if address == pane.address())
+            })
+        {
+            self.recover(text.to_owned());
+            return;
+        }
+        split.text.push_str(text);
+        if split.text.len() > MAX_PENDING_TEXT_BYTES {
+            let text = std::mem::take(&mut split.text);
+            self.recover(text);
+            return;
+        }
+        if let Some(pane) = pane {
+            self.drain(id, pane, secure);
+        }
+    }
+
+    pub(super) fn drain(&mut self, id: &str, pane: &TerminalPane, secure: bool) {
+        let Some(split) = self.splits.get_mut(id) else {
+            return;
+        };
+        match &split.destination {
+            Destination::Layout => return,
+            Destination::Terminal(address) | Destination::Ready(address)
+                if address != pane.address() =>
+            {
+                return;
+            }
+            Destination::Ready(_) if split.text.is_empty() => return,
+            _ => {}
+        }
+        match pane.submit_pending_text(&split.text, secure) {
+            PendingTextSubmission::NotReady => {}
+            PendingTextSubmission::Submitted => {
+                split.text.clear();
+                split.destination = Destination::Ready(pane.address().clone());
+            }
+            PendingTextSubmission::Secure => {
+                split.destination = Destination::Ready(pane.address().clone());
+                let text = std::mem::take(&mut split.text);
+                self.recover(text);
+            }
+            PendingTextSubmission::Disconnected => self.fail(id),
+        }
+    }
+
+    pub(super) fn fail(&mut self, id: &str) {
+        if let Some(split) = self.splits.remove(id) {
+            self.recover(split.text);
+        }
+    }
+
+    pub(super) fn recovery_ids(&self) -> Vec<String> {
+        self.recovered.keys().cloned().collect()
+    }
+
+    pub(super) fn copy(&mut self, id: &str, write: impl FnOnce(&str) -> bool) {
+        if self.recovered.get(id).is_some_and(|text| write(text)) {
+            self.recovered.remove(id);
+        }
+    }
+
+    fn recover(&mut self, text: String) {
+        if !text.is_empty() {
+            self.recovered
+                .insert(uuid::Uuid::new_v4().to_string(), text);
+        }
+    }
+}
