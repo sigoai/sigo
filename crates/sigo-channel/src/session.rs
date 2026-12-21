@@ -1244,14 +1244,11 @@ impl MuxStream {
             if let Some(err) = &state.failure {
                 return Err(err.clone());
             }
-            let stream = match state.streams.get_mut(&self.id) {
-                Some(s) => s,
-                None => {
-                    if *self.cancel_rx.borrow() {
-                        return Err(MuxError::StreamReset);
-                    }
-                    return Ok(None);
+            let Some(stream) = state.streams.get_mut(&self.id) else {
+                if *self.cancel_rx.borrow() {
+                    return Err(MuxError::StreamReset);
                 }
+                return Ok(None);
             };
             if let Some(err) = &stream.failure {
                 return Err(err.clone());

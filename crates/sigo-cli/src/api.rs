@@ -1251,15 +1251,12 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
     }
 
     // 3. Strictly encode JSON input against the method's request descriptor before connecting.
-    let req_bytes = match registry.encode_json_to_proto(&method.input_type, &input_json) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            return output.failure(&CliError::new(
-                ErrorCode::Usage,
-                "JSON input does not match the procedure contract.",
-                API_HELP,
-            ));
-        }
+    let Ok(req_bytes) = registry.encode_json_to_proto(&method.input_type, &input_json) else {
+        return output.failure(&CliError::new(
+            ErrorCode::Usage,
+            "JSON input does not match the procedure contract.",
+            API_HELP,
+        ));
     };
 
     // 4. Enforce `--yes` (or interactive confirmation) for mutating procedures before connecting.
@@ -1304,18 +1301,15 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
                     return Err(map_api_rpc_error(err));
                 }
             } {
-                let decoded = match registry.decode_proto_to_json(&method.output_type, &frame_bytes)
-                {
-                    Ok(val) => val,
-                    Err(_) => {
-                        stream.cancel();
-                        client.close();
-                        return Err(CliError::new(
-                            ErrorCode::Failed,
-                            "Could not confirm a valid procedure reply.",
-                            "Check the Computer service with sigo status.",
-                        ));
-                    }
+                let Ok(decoded) = registry.decode_proto_to_json(&method.output_type, &frame_bytes)
+                else {
+                    stream.cancel();
+                    client.close();
+                    return Err(CliError::new(
+                        ErrorCode::Failed,
+                        "Could not confirm a valid procedure reply.",
+                        "Check the Computer service with sigo status.",
+                    ));
                 };
                 output.record(&ApiResultRecord {
                     record_type: "api_result",

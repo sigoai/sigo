@@ -840,9 +840,8 @@ impl UpdaterStore {
             candidate.version
         ));
 
-        let mut file = match create_private_file(&tmp_path) {
-            Ok(file) => file,
-            Err(_) => return self.finish_download_error(),
+        let Ok(mut file) = create_private_file(&tmp_path) else {
+            return self.finish_download_error();
         };
 
         let total_expected = candidate

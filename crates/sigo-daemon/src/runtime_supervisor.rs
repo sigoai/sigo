@@ -981,9 +981,8 @@ impl RuntimeSupervisorActor {
     }
 
     async fn trigger_background_wake(&mut self, source: RuntimeWakeSource) {
-        let active = match self.ensure_active(source).await {
-            Ok(active) => active,
-            Err(_) => return,
+        let Ok(active) = self.ensure_active(source).await else {
+            return;
         };
         self.begin_operation();
         let options = RpcCallOptions {

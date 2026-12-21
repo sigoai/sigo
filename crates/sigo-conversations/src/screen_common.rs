@@ -96,9 +96,8 @@ pub(crate) fn is_input_prompt_line(line: &str, prefixes: &[char]) -> bool {
         .or_else(|| trimmed.strip_prefix('┃'))
         .map_or(trimmed, str::trim_start);
 
-    let after = match prefixes.iter().find_map(|&p| inner.strip_prefix(p)) {
-        Some(rest) => rest,
-        None => return false,
+    let Some(after) = prefixes.iter().find_map(|&p| inner.strip_prefix(p)) else {
+        return false;
     };
 
     // Prompt glyph must be either end-of-line or followed by whitespace (not `>>`, `>_`, or `>foo`).

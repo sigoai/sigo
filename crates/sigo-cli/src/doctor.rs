@@ -196,13 +196,11 @@ pub fn run_doctor(offline: bool, output: &mut OutputWriter<'_>) -> ExitCode {
 
 fn registration_check(state_dir: &Path) -> DoctorCheck {
     let id = "daemon_registration";
-    let reg = match daemon_registration(state_dir) {
-        Ok(reg) => reg,
-        Err(_) => return registration_unverified_check(),
+    let Ok(reg) = daemon_registration(state_dir) else {
+        return registration_unverified_check();
     };
-    let status = match query_service_status(&reg) {
-        Ok(status) => status,
-        Err(_) => return registration_unverified_check(),
+    let Ok(status) = query_service_status(&reg) else {
+        return registration_unverified_check();
     };
     if !status.installed {
         return DoctorCheck::fail(

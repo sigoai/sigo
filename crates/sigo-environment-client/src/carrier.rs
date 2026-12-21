@@ -821,6 +821,8 @@ mod tests {
         incoming: tokio::sync::Mutex<
             mpsc::UnboundedReceiver<Result<Option<Vec<u8>>, EnvironmentClientError>>,
         >,
+        /// Holds the sender for keep-open streams so `incoming` stays pending, not closed.
+        _keep_open: Option<mpsc::UnboundedSender<Result<Option<Vec<u8>>, EnvironmentClientError>>>,
     }
 
     impl CarrierStreamPort for FakeCarrierStream {
@@ -935,19 +937,13 @@ mod tests {
             for item in planned {
                 let _ = tx.send(item);
             }
-            if !self.keep_open {
-                drop(tx);
-            } else {
-                // Keep sender alive in a leaked-free static? Instead send only when keep_open is false;
-                // for keep_open tests we forget only inside a short-lived task canceled on test exit.
-                std::mem::forget(tx);
-            }
             Ok(Box::new(FakeCarrierStream {
                 sent_frames: Arc::clone(&self.sent_frames),
                 bytes_sent: Arc::clone(&self.bytes_sent),
                 closed_count: Arc::clone(&self.closed_count),
                 reset_count: Arc::clone(&self.reset_count),
                 incoming: tokio::sync::Mutex::new(rx),
+                _keep_open: self.keep_open.then_some(tx),
             }))
         }
 

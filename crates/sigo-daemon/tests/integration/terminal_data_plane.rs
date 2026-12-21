@@ -448,7 +448,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     );
 
     let state_dir = dir.path().join("state");
-    let daemon = match start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.0.0-test".to_owned(),
         host: "127.0.0.1".to_owned(),
@@ -459,9 +459,8 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
         replica_credential_reader: None,
     })
     .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        _ => panic!("daemon failed to start"),
+    else {
+        panic!("daemon failed to start")
     };
 
     let c1 = LocalDaemonClient::connect(&state_dir, Duration::from_secs(2))

@@ -244,21 +244,18 @@ pub(crate) fn spawn_relay_supervisor_tracked(
                 }
             };
 
-            let service_origin = match ServiceOrigin::parse(&snapshot.service_origin) {
-                Ok(origin) => origin,
-                Err(_) => {
-                    rpc_state.relay_state.set(RelayHealthState::Unconfigured);
-                    rpc_state.supervision.degrade(
-                        "relay",
-                        DegradedCapabilityCode::RelayDisconnected,
-                        "Invalid Service origin recorded for this Computer.",
-                        "sigo computer link",
-                    );
-                    tokio::select! {
-                        biased;
-                        () = relay_token.cancelled() => break,
-                        () = rpc_state.relay_state.link_notify.notified() => continue,
-                    }
+            let Ok(service_origin) = ServiceOrigin::parse(&snapshot.service_origin) else {
+                rpc_state.relay_state.set(RelayHealthState::Unconfigured);
+                rpc_state.supervision.degrade(
+                    "relay",
+                    DegradedCapabilityCode::RelayDisconnected,
+                    "Invalid Service origin recorded for this Computer.",
+                    "sigo computer link",
+                );
+                tokio::select! {
+                    biased;
+                    () = relay_token.cancelled() => break,
+                    () = rpc_state.relay_state.link_notify.notified() => continue,
                 }
             };
 
@@ -915,7 +912,7 @@ fn spawn_relay_data_tunnel(
     let cleanup_set = Arc::clone(active_tunnels);
     let cleanup_ticket = ticket.clone();
     tasks.spawn(async move {
-        let mut data_channel = match tokio::select! {
+        let Ok(Ok(mut data_channel)) = (tokio::select! {
             biased;
             () = session_token.cancelled() => {
                 cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
@@ -925,12 +922,9 @@ fn spawn_relay_data_tunnel(
                 Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS),
                 RelayDataChannel::connect_host(&relay_origin, &environment_id, &ticket),
             ) => res,
-        } {
-            Ok(Ok(ch)) => ch,
-            _ => {
-                cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
-                return;
-            }
+        }) else {
+            cleanup_set.lock_unpoisoned().remove(&cleanup_ticket);
+            return;
         };
 
         let dial_timeout = (!pooled).then_some(Duration::from_millis(RELAY_V2_DIAL_TIMEOUT_MS));

@@ -703,7 +703,7 @@ pub(crate) fn build_run_asked_from_questions_json(
             .get("options")
             .and_then(Value::as_array)
             .map(Vec::as_slice)
-            .unwrap_or(&[]);
+            .unwrap_or_default();
 
         let mut options: Vec<QuestionDecisionOption> = Vec::new();
         for (idx, opt_val) in raw_opts.iter().take(9).enumerate() {

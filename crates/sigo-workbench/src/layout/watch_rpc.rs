@@ -42,9 +42,8 @@ impl LayoutManager {
             let Some((session, on)) = self.resolve_layout_target(core_id).await else {
                 continue;
             };
-            let fresh = match read_layout_doc(&session, on.as_deref()).await {
-                Ok(snap) => snap,
-                Err(_) => continue,
+            let Ok(fresh) = read_layout_doc(&session, on.as_deref()).await else {
+                continue;
             };
             let mut sub = self.subscribe_core(core_id, fresh, on.is_some()).await;
             let fresh = sub.rx.borrow_and_update().clone();

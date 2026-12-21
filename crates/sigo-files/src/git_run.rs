@@ -103,9 +103,8 @@ pub(crate) async fn run_local_git_full(
         .stderr(Stdio::piped())
         .kill_on_drop(true);
 
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => return GitRunOutcome::SpawnFailed,
+    let Ok(mut child) = cmd.spawn() else {
+        return GitRunOutcome::SpawnFailed;
     };
 
     let stdin_pipe = child.stdin.take();

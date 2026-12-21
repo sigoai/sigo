@@ -389,12 +389,9 @@ pub(crate) async fn accept_relay_channel_with_token(
             }
         };
 
-    let current_cert_json = match serde_json::to_vec(&key_set.current.certificate) {
-        Ok(bytes) => bytes,
-        Err(_) => {
-            carrier.closer.close("channel certificate encode error");
-            return;
-        }
+    let Ok(current_cert_json) = serde_json::to_vec(&key_set.current.certificate) else {
+        carrier.closer.close("channel certificate encode error");
+        return;
     };
 
     let selector_keys = key_set.clone();

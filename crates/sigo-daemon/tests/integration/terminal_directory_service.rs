@@ -209,7 +209,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .expect("kill rerun target");
 
     // Start real Rust Host daemon.
-    let daemon = match start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
@@ -223,9 +223,8 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         replica_credential_reader: None,
     })
     .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        _ => panic!("daemon failed to start"),
+    else {
+        panic!("daemon failed to start")
     };
 
     let (session, rpc) = connect_rpc(&daemon.socket_path).await;

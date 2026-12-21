@@ -848,9 +848,13 @@ async fn unreachable_daemon() {
             let mode = if failure == "insecure" { 0o666 } else { 0o600 };
             fs::set_permissions(&socket, fs::Permissions::from_mode(mode)).unwrap();
         }
-        match failure {
+        // Held until this case's commands finish; dropped earlier, the socket would refuse.
+        let _held_listener = match failure {
             // The socket file outlives its listener, as after a crash.
-            "refused" => drop(listener),
+            "refused" => {
+                drop(listener);
+                None
+            }
             "not_a_daemon" => {
                 let listener = listener.unwrap();
                 tokio::spawn(async move {
@@ -858,9 +862,10 @@ async fn unreachable_daemon() {
                         drop(stream);
                     }
                 });
+                None
             }
-            _ => std::mem::forget(listener),
-        }
+            _ => listener,
+        };
         actual += &on_worker(move || {
             COMMANDS
                 .iter()

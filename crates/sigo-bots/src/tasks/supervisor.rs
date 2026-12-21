@@ -209,7 +209,7 @@ impl RunSupervisor {
             .filter(|s| !s.is_empty())
             .map_or_else(
                 || {
-                    let extra = hook.as_ref().map(|h| h.args.as_slice()).unwrap_or(&[]);
+                    let extra = hook.as_ref().map(|h| h.args.as_slice()).unwrap_or_default();
                     default_command_for_driver(&input.agent_driver, &input.title, extra)
                 },
                 ToOwned::to_owned,

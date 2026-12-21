@@ -415,14 +415,11 @@ async fn run_readonly_git(args: &[&str], repo_path: &str, timeout: Duration) -> 
     .stderr(Stdio::piped())
     .kill_on_drop(true);
 
-    let child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(_) => {
-            return GitRunResult::Failed {
-                reason: "spawn_failed",
-                stderr: String::new(),
-            };
-        }
+    let Ok(child) = cmd.spawn() else {
+        return GitRunResult::Failed {
+            reason: "spawn_failed",
+            stderr: String::new(),
+        };
     };
 
     match tokio::time::timeout(timeout, child.wait_with_output()).await {

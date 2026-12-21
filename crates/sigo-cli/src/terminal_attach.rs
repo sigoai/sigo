@@ -1145,10 +1145,7 @@ async fn run_single_connection(
                 }
             }
             recv_res = stream_rx.recv() => {
-                let raw = match recv_res {
-                    Some(Ok(bytes)) => bytes,
-                    Some(Err(())) | None => break AttemptOutcome::Disconnected,
-                };
+                let Some(Ok(raw)) = recv_res else { break AttemptOutcome::Disconnected };
                 if raw.len() > ATTACH_NOTICE_SENTINEL.len()
                     && raw[..ATTACH_NOTICE_SENTINEL.len()] == ATTACH_NOTICE_SENTINEL
                 {
@@ -1193,16 +1190,13 @@ async fn run_single_connection(
                     }
                     continue;
                 }
-                let records = match decoder.push(&raw) {
-                    Ok(recs) => recs,
-                    Err(_) => {
+                let Ok(records) = decoder.push(&raw) else {
                         break AttemptOutcome::Fatal(CliError::new(
                             ErrorCode::Failed,
                             "The Computer sent invalid Terminal records.",
                             "sigo status",
                         ));
-                    }
-                };
+                    };
                 let mut fatal_or_end: Option<AttemptOutcome> = None;
                 for rec in records {
                     match rec {

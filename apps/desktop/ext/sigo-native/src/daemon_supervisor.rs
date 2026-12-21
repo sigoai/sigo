@@ -1330,13 +1330,10 @@ impl ComputerController {
                 if shutdown.is_cancelled() {
                     break;
                 }
-                let stream = match env.stream_environment(cursor.clone()).await {
-                    Ok(s) => s,
-                    Err(_) => {
-                        tokio::select! {
-                            () = shutdown.cancelled() => break,
-                            () = tokio::time::sleep(Duration::from_millis(500)) => continue,
-                        }
+                let Ok(stream) = env.stream_environment(cursor.clone()).await else {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break,
+                        () = tokio::time::sleep(Duration::from_millis(500)) => continue,
                     }
                 };
                 loop {

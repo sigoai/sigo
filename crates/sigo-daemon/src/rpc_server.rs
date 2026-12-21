@@ -250,9 +250,8 @@ async fn handle_unix_connection(
     router: Arc<DaemonRouter>,
     session_token: CancellationToken,
 ) {
-    let peer = match identify_unix_peer(&stream) {
-        Ok(peer) => peer,
-        Err(_) => return,
+    let Ok(peer) = identify_unix_peer(&stream) else {
+        return;
     };
 
     let Ok(session) =

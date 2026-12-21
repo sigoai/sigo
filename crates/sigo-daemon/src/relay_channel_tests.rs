@@ -186,7 +186,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     assert!(matches!(outcome, EnvironmentLinkOutcome::Linked { .. }));
 
     // 2. Start Rust Host daemon and wait for Relay registration (`RelayHealthState::Connected`).
-    let daemon = match start_daemon(DaemonOptions {
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
         state_dir: state_dir.clone(),
         app_version: "0.1.0".to_owned(),
         host: "cli".to_owned(),
@@ -200,9 +200,8 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
         replica_credential_reader: None,
     })
     .await
-    {
-        DaemonRestartOutcome::Started(d) => d,
-        _ => panic!("expected daemon to start"),
+    else {
+        panic!("expected daemon to start")
     };
 
     let deadline = Instant::now() + Duration::from_secs(10);

@@ -63,15 +63,14 @@ impl TerminalDirectoryManager {
         let mut projected_cores = Vec::with_capacity(cores.len());
 
         for (core_id, socket_path, session) in cores {
-            let list = match session
+            let Ok(list) = session
                 .terminal_list(TerminalListParams {
                     all: Some(true),
                     labels: None,
                 })
                 .await
-            {
-                Ok(list) => list,
-                Err(_) => continue,
+            else {
+                continue;
             };
 
             let core_name = core_display_name(&socket_path);

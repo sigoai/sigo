@@ -327,16 +327,16 @@ mod tests {
             backends: wgpu::Backends::METAL,
             ..wgpu::InstanceDescriptor::new_without_display_handle()
         });
-        let adapter =
-            match futures_poll_once(instance.request_adapter(&wgpu::RequestAdapterOptions {
+        let Ok(adapter) =
+            futures_poll_once(instance.request_adapter(&wgpu::RequestAdapterOptions {
                 power_preference: wgpu::PowerPreference::HighPerformance,
                 force_fallback_adapter: false,
                 compatible_surface: None,
                 apply_limit_buckets: false,
-            })) {
-                Ok(adapter) => adapter,
-                Err(_) => return,
-            };
+            }))
+        else {
+            return;
+        };
         let Ok((device, queue)) =
             futures_poll_once(adapter.request_device(&wgpu::DeviceDescriptor {
                 label: Some("sigo-shared-atlas-test"),

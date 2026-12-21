@@ -244,9 +244,8 @@ pub(crate) async fn pull_workspace_replica(
                 let mut gap = false;
                 for change in changes {
                     let change_seq = change.seq;
-                    let projected = match project_change(change) {
-                        Ok(c) => c,
-                        Err(_) => return PullOutcome::Offline,
+                    let Ok(projected) = project_change(change) else {
+                        return PullOutcome::Offline;
                     };
                     match store.apply_delta(&credential.scope, workspace_id, change_seq, projected)
                     {
@@ -521,9 +520,8 @@ where
                     break StreamOutcome::Closed;
                 }
                 let change_seq = change.seq;
-                let projected = match project_change(change) {
-                    Ok(c) => c,
-                    Err(_) => break StreamOutcome::Closed,
+                let Ok(projected) = project_change(change) else {
+                    break StreamOutcome::Closed;
                 };
                 match store.apply_delta(&credential.scope, workspace_id, change_seq, projected) {
                     Ok(SyncResult::Ok) => {}

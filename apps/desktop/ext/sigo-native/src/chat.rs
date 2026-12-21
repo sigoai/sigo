@@ -385,9 +385,8 @@ impl ChatController {
         session_id: &str,
         after_version: u64,
     ) -> Result<Option<ConversationSnapshot>, ShellError> {
-        let rec = match self.resolve_session(session_id) {
-            Ok(r) => r,
-            Err(_) => return Ok(None),
+        let Ok(rec) = self.resolve_session(session_id) else {
+            return Ok(None);
         };
         let mut rx = rec.session.subscribe();
         loop {

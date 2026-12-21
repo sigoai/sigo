@@ -173,8 +173,7 @@ fn skill_files(folder: &Path) -> Vec<ConversationCommand> {
         let name = fields
             .get("name")
             .filter(|s| !s.is_empty())
-            .map(String::as_str)
-            .unwrap_or(&dir_name);
+            .map_or(dir_name.as_str(), String::as_str);
         if let Some(cmd) = to_command(name, &head) {
             out.push(cmd);
         }

@@ -253,28 +253,22 @@ impl AccountLinker {
 
         // Device-code flow (Local workbench): obtain user_code first, then poll in background.
         let (round_id, mut cancel_rx) = self.begin_round(&service_str);
-        let client = match ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) {
-            Ok(c) => c,
-            Err(_) => {
-                self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
-                let status = self.status();
-                return Ok(LinkAccountResponse {
-                    linked: status.linked,
-                    login: status.login,
-                });
-            }
+        let Ok(client) = ServiceClient::with_timeout(origin.clone(), LINK_TIMEOUT) else {
+            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            let status = self.status();
+            return Ok(LinkAccountResponse {
+                linked: status.linked,
+                login: status.login,
+            });
         };
 
-        let code = match client.request_device_code().await {
-            Ok(code) => code,
-            Err(_) => {
-                self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
-                let status = self.status();
-                return Ok(LinkAccountResponse {
-                    linked: status.linked,
-                    login: status.login,
-                });
-            }
+        let Ok(code) = client.request_device_code().await else {
+            self.set_login_if_current(round_id, terminal_login(&service_str, "failed"));
+            let status = self.status();
+            return Ok(LinkAccountResponse {
+                linked: status.linked,
+                login: status.login,
+            });
         };
 
         let expires_at_ms = SystemClock
@@ -426,7 +420,7 @@ impl AccountLinker {
         };
 
         let computer_name = resolve_environment_name();
-        let outcome = match client
+        let Ok(outcome) = client
             .link_environment(
                 bearer,
                 &EnvironmentLinkRequest {
@@ -438,9 +432,8 @@ impl AccountLinker {
                 },
             )
             .await
-        {
-            Ok(outcome) => outcome,
-            Err(_) => return RegistrationResult::Failed,
+        else {
+            return RegistrationResult::Failed;
         };
 
         match outcome {
