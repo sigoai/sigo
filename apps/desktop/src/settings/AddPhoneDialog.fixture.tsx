@@ -24,14 +24,9 @@ async function readPhase(): Promise<string | undefined> {
   try {
     const raw = await Storage.getItem("sigo_fixture_state");
     const parsed: unknown = raw ? JSON.parse(raw) : undefined;
-    if (
-      parsed &&
-      typeof parsed === "object" &&
-      "state" in parsed &&
-      typeof parsed.state === "string"
-    ) {
-      return parsed.state;
-    }
+    const state =
+      parsed && typeof parsed === "object" && "state" in parsed ? parsed.state : undefined;
+    return typeof state === "string" ? state : undefined;
   } catch {
     return undefined;
   }
