@@ -142,8 +142,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
     };
 
     let mut i = 0usize;
-    while i < tokens.len() {
-        let raw = tokens[i];
+    while let Some(&raw) = tokens.get(i) {
         i += 1;
         if raw.is_empty() {
             continue;
@@ -197,8 +196,7 @@ pub(crate) fn parse_diff_numstat(stdout: &[u8]) -> HashMap<String, ParsedNumstat
     }
     let tokens: Vec<&[u8]> = stdout.split(|&b| b == 0).collect();
     let mut i = 0usize;
-    while i < tokens.len() {
-        let raw = tokens[i];
+    while let Some(&raw) = tokens.get(i) {
         i += 1;
         if raw.is_empty() {
             continue;
@@ -432,11 +430,8 @@ pub(crate) async fn compute_working_tree_changes(
     let parsed_status = parse_porcelain_v2_status(&status_stdout);
     let numstat_by_path = parse_diff_numstat(&numstat_stdout);
     let truncated = parsed_status.len() > FILES_CHANGES_MAX_ENTRIES;
-    let bounded = if truncated {
-        parsed_status[..FILES_CHANGES_MAX_ENTRIES].to_vec()
-    } else {
-        parsed_status
-    };
+    let mut bounded = parsed_status;
+    bounded.truncate(FILES_CHANGES_MAX_ENTRIES);
 
     let root_owned = root_path.to_path_buf();
     let root_handle_owned = root_handle.to_owned();
@@ -863,6 +858,33 @@ fn broadcast_changes_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Empty output and records cut before their path parse to nothing instead of panicking
+    /// (SIGO-1173).
+    #[test]
+    fn truncated_git_records_parse_to_nothing() {
+        assert!(parse_porcelain_v2_status(b"").is_empty());
+        assert!(parse_porcelain_v2_status(b"\0\0").is_empty());
+        for record in ["1 ", "1 .M", "2 R. N... 100644", "u UU", "? "] {
+            let raw = format!("{record}\0");
+            assert!(
+                parse_porcelain_v2_status(raw.as_bytes()).is_empty(),
+                "{record}"
+            );
+        }
+        // A rename record whose paired original path is missing still yields the new path.
+        let parsed = parse_porcelain_v2_status(b"2 R. N... 1 1 1 a b R100 new.txt");
+        assert_eq!(
+            parsed.iter().map(|e| e.path.as_str()).collect::<Vec<_>>(),
+            ["new.txt"]
+        );
+
+        assert!(parse_diff_numstat(b"").is_empty());
+        for record in ["1", "1\t2", "1\t2\t", "\t\t"] {
+            let raw = format!("{record}\0");
+            assert!(parse_diff_numstat(raw.as_bytes()).is_empty(), "{record:?}");
+        }
+    }
 
     #[test]
     fn parses_porcelain_v2_and_numstat_including_renames_and_binary() {
