@@ -298,6 +298,7 @@ for (const fault of [
   "concurrent close",
   "lost launch",
   "lost launch then rebound",
+  "lost launch then pane ID collision",
   "lost launch then removed",
 ] as const) {
   test(`routed split handles ${fault}`, async () => {
@@ -407,6 +408,17 @@ for (const fault of [
             (await layoutRpc(machine.socketPath, "doc.set", { version: 1, value: next })).result,
           ).toEqual({ version: 2 });
         }
+        if (fault === "lost launch then pane ID collision") {
+          const next = structuredClone(seed);
+          next.spaces[0]!.tabs[0]!.root.children.push({
+            id: layoutIds(edit.intent).paneId,
+            type: "block",
+            content: { terminal: "t6" },
+          });
+          expect(
+            (await layoutRpc(machine.socketPath, "doc.set", { version: 1, value: next })).result,
+          ).toEqual({ version: 2 });
+        }
         if (fault === "lost launch then removed") {
           expect(startedAddress).toBeDefined();
           expect(
@@ -477,7 +489,14 @@ for (const fault of [
         }
       }
       expect(startedAddress).toBeDefined();
-      if (fault === "lost launch then removed" || fault === "committed then removed") {
+      if (fault === "lost launch then pane ID collision") {
+        expect(response.status).toBe(400);
+        expect(await response.json()).toEqual({ error: "placement_unavailable" });
+        expect((await layoutRpc(machine.socketPath, "doc.get")).result).toMatchObject({
+          version: 2,
+        });
+        expect(proxy.stats().methodCounts["doc.set"] ?? 0).toBe(0);
+      } else if (fault === "lost launch then removed" || fault === "committed then removed") {
         expect(response.status).toBe(504);
         const version = fault === "committed then removed" ? 3 : 1;
         expect((await owner("/api/layout/edit", { ...edit, version })).status).toBe(504);
@@ -545,7 +564,9 @@ for (const fault of [
         ).toBe(504);
       }
       expect(await listTerminals()).toEqual(
-        obsolete || fault === "lost launch then removed"
+        obsolete ||
+          fault === "lost launch then removed" ||
+          fault === "lost launch then pane ID collision"
           ? originalAddresses
           : [...originalAddresses, startedAddress],
       );

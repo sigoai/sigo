@@ -1149,22 +1149,29 @@ impl LayoutManager {
             name: req.name.clone(),
         };
 
+        let reclaim = || self.reclaim_unplaced_create(core_id, &binding);
         let mut current = if recovered {
-            read_layout_doc(session, on)
-                .await
-                .map_err(|_| launch_outcome_unknown())?
+            match read_layout_doc(session, on).await {
+                Ok(snapshot) => snapshot,
+                Err(_) => {
+                    reclaim().await;
+                    return Err(launch_outcome_unknown());
+                }
+            }
         } else {
             initial
         };
-        if recovered
-            && let Some(doc) = current.value.as_ref()
-            && (layout_shows_terminal(doc, &address) || already_placed(doc, &req.id))
-        {
-            return self
-                .reconcile_create_placement(core_id, &req.id, &binding)
-                .await;
+        if recovered && let Some(doc) = current.value.as_ref() {
+            if layout_shows_terminal(doc, &address) {
+                return self
+                    .reconcile_create_placement(core_id, &req.id, &binding)
+                    .await;
+            }
+            if already_placed(doc, &req.id) {
+                reclaim().await;
+                return Ok(rejected_response("placement_unavailable"));
+            }
         }
-        let reclaim = || self.reclaim_unplaced_create(core_id, &binding);
         for attempt in 1..=PLACE_ATTEMPTS {
             if recovered && !binding.exists(session, on).await {
                 return Err(launch_outcome_unknown());
