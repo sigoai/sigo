@@ -89,6 +89,8 @@ impl SessionPresenceTracker {
 
 #[cfg(test)]
 mod tests {
+    use sigo_terminal_machine::TakePolicy;
+
     use super::*;
 
     #[test]
@@ -194,7 +196,7 @@ mod tests {
             80,
             24,
         );
-        cfg.auto_take = false;
+        cfg.take = TakePolicy::Observe;
         let pane = session
             .mount_pane(cfg, TerminalStreamPriority::Interactive)
             .unwrap();

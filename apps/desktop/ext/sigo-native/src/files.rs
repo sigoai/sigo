@@ -33,6 +33,10 @@ use crate::workbench::WorkbenchManager;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct FilesRailEntrySliceVm {
     pub path: String,
     pub name: String,
@@ -99,6 +103,10 @@ impl From<FilesChangeEntrySlice> for FilesChangeEntrySliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct FilesRailSliceVm {
     pub open: bool,
     pub active_tab: String,
@@ -157,6 +165,10 @@ impl From<FilesRailSlice> for FilesRailSliceVm {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct FilePeekSliceVm {
     pub open: bool,
     pub source: String,

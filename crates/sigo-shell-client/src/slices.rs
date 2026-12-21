@@ -49,6 +49,10 @@ impl Default for WindowChromeSlice {
 /// nesting metadata.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct SidebarSpaceSlice {
     pub environment_id: String,
     pub space_id: String,
@@ -90,6 +94,10 @@ pub struct RemoteMachineGroupSlice {
 /// One Computer group in the sidebar Spaces section.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct ComputerGroupSlice {
     pub environment_id: String,
     pub name: String,
@@ -212,6 +220,10 @@ pub struct InboxGroupSlice {
 /// One projected row in the unified cross-Computer Inbox.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct InboxEntrySlice {
     pub environment_id: String,
     pub computer_name: String,
@@ -289,6 +301,10 @@ pub struct SidebarInboxSlice {
 /// One Tab item in the active Space's TabBar slice.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct TabItemSlice {
     pub id: String,
     /// Canonical display title computed by `sigo_layout_client::tab_display_title`.
@@ -321,6 +337,10 @@ pub struct TabBarSlice {
 /// Per-pane chrome slice keyed by `pane_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct PaneChromeSlice {
     pub pane_id: String,
     pub environment_id: String,
@@ -457,6 +477,10 @@ pub struct SidebarWorkspaceItemSlice {
 /// available over `sigo.desktop_bridge.v1`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct SidebarBotsSlice {
     pub signed_in: bool,
     pub active_bots: Vec<SidebarBotItemSlice>,

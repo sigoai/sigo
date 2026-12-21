@@ -48,13 +48,13 @@ pub use daemon_host::{
 };
 pub use files::{
     FilesAgentWriteInfo, FilesChangeEntryInfo, FilesChangeStatusInfo, FilesChangesSnapshotInfo,
-    FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo, FilesDiffMetaInfo,
-    FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo, FilesFileKindInfo, FilesHelloInfo,
-    FilesReadDiffResult, FilesReadFileMetaInfo, FilesReadFileResult, FilesReadPurpose,
-    FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo, FilesSearchEntryInfo,
-    FilesSearchMatchSpanInfo, FilesSearchStreamPort, FilesTerminalResolveModeInfo,
-    FilesTerminalTarget, FilesTerminalTargetKind, FilesWatchChangesEvent,
-    FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
+    FilesDiffBodyInfo, FilesDiffHunkInfo, FilesDiffHunkLineInfo, FilesDiffLineKindInfo,
+    FilesDiffMetaInfo, FilesDiffStatusInfo, FilesDirEntryInfo, FilesEntryKindInfo,
+    FilesFileKindInfo, FilesHelloInfo, FilesReadDiffResult, FilesReadFileMetaInfo,
+    FilesReadFileResult, FilesReadPurpose, FilesRootInfo, FilesRootKindInfo, FilesSearchBatchInfo,
+    FilesSearchEntryInfo, FilesSearchMatchSpanInfo, FilesSearchStreamPort,
+    FilesTerminalResolveModeInfo, FilesTerminalTarget, FilesTerminalTargetKind,
+    FilesWatchChangesEvent, FilesWatchChangesStreamPort, FilesWatchEvent, FilesWatchEventKindInfo,
     FilesWatchFileChangeInfo, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
     ResolveTerminalPathInfo,
 };
@@ -98,8 +98,8 @@ pub use types::{
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayTarget, RevokedDeviceInfo,
-    TerminalStreamPriority, TransportTarget,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
+    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

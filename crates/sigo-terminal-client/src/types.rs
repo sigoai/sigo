@@ -5,7 +5,7 @@
 
 use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
-use sigo_terminal_machine::ViewerPresence;
+use sigo_terminal_machine::{TakePolicy, ViewerPresence};
 use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
@@ -176,8 +176,8 @@ pub struct TerminalPaneConfig {
     pub visible: bool,
     /// Whether the pane starts focused.
     pub focused: bool,
-    /// Whether the pane automatically takes write control once mounted.
-    pub auto_take: bool,
+    /// Whether the pane takes write control once mounted or stays `Observing`.
+    pub take: TakePolicy,
     /// Whether this terminal is hosted on a Remote machine target (`hc machine` alias).
     pub is_remote_machine: bool,
     /// Optional fallback working directory when OSC 7 has not been emitted by the shell yet.
@@ -201,7 +201,7 @@ impl TerminalPaneConfig {
             cell_height_px: 0,
             visible: true,
             focused: true,
-            auto_take: true,
+            take: TakePolicy::Auto,
             is_remote_machine: false,
             fallback_cwd: None,
             font: TerminalFontSettings::default(),
@@ -212,6 +212,10 @@ impl TerminalPaneConfig {
 
 /// Plain acyclic view-model snapshot for one terminal pane (never contains raw terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "read model published to the Desktop bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct TerminalViewModel {
     pub pane_id: String,
     pub terminal_id: String,

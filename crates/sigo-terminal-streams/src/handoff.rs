@@ -25,6 +25,10 @@ pub struct HandoffCredit {
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "prost message persisted in handoff.pb across daemon restarts; reshaping needs HANDOFF_FORMAT_VERSION bump (P4)"
+)]
 pub struct HandoffCore {
     #[prost(string, tag = "1")]
     pub socket_path: String,
@@ -68,6 +72,10 @@ pub struct HandoffSizeEvent {
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "prost message persisted in handoff.pb across daemon restarts; reshaping needs HANDOFF_FORMAT_VERSION bump (P4)"
+)]
 pub struct HandoffStream {
     #[prost(string, tag = "1")]
     pub stream_id: String,

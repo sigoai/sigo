@@ -36,7 +36,7 @@ pub use sigo_records::records::{
 };
 pub use sigo_terminal_machine::{
     HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent, HandoffMachine,
-    HandoffPhase, HandoffTarget, ObservingBanner, ViewerPresence,
+    HandoffPhase, HandoffTarget, ObservingBanner, TakePolicy, ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,

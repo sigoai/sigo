@@ -5,8 +5,8 @@ use herdr_client::framing::{
     encode_resize_payload,
 };
 use herdr_client::session::{
-    AdoptedAttachSpec, CoreRpcCallOptions, CoreSession, CoreSessionOptions, HeartbeatOutcome,
-    HeartbeatTrigger, probe_core_alive,
+    AdoptedAttachSpec, AttachFeatures, CoreRpcCallOptions, CoreSession, CoreSessionOptions,
+    HeartbeatOutcome, HeartbeatTrigger, probe_core_alive,
 };
 use herdr_client::types::{
     AgentStatusState, BlockedKind, CoreErrorKind, EventsSubscribeParams, InterruptOutcome,
@@ -844,9 +844,11 @@ async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_stat
         .adopt_attach_channel(AdoptedAttachSpec {
             channel: 9,
             terminal: terminal_meta,
-            resize_notifications: true,
-            size_control: false,
-            automatic_input: true,
+            features: AttachFeatures {
+                resize_notifications: true,
+                size_control: false,
+                automatic_input: true,
+            },
         })
         .await
         .unwrap();

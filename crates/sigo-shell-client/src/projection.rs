@@ -36,6 +36,10 @@ use crate::slices::{
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct ComputerMetadataInput {
     pub environment_id: String,
     pub name: String,
@@ -96,6 +100,10 @@ pub struct ComputerOfflineState {
 
 /// Runtime presentation metadata for a mounted terminal pane (sourced from `sigo-terminal-client`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct PaneRuntimeInput {
     pub cols: u16,
     pub rows: u16,
@@ -383,6 +391,10 @@ impl ComputerRecord {
 }
 
 #[derive(Debug)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
+)]
 struct ProjectionState {
     window_title: String,
     active_environment_id: String,

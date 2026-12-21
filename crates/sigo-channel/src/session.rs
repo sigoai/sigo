@@ -104,13 +104,22 @@ struct IncomingMessage {
     completed: Option<Vec<u8>>,
 }
 
+/// Local sending half of a stream: `close()` queues `CLOSE` after any pending write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SendHalf {
+    Open,
+    /// `close()` was called; `CLOSE` goes out once the queued write drains.
+    Closing,
+    /// `CLOSE` was written to the wire.
+    Closed,
+}
+
 struct StreamState {
     id: u32,
     options: StreamOptions,
     max_incoming_bytes: usize,
     opened: bool,
-    closing: bool,
-    sent_close: bool,
+    send_half: SendHalf,
     received_close: bool,
     outgoing: Option<OutgoingMessage>,
     incoming: Option<IncomingMessage>,
@@ -134,8 +143,7 @@ impl StreamState {
             options,
             max_incoming_bytes: max_incoming_bytes.min(MAX_STREAM_MESSAGE),
             opened,
-            closing: false,
-            sent_close: false,
+            send_half: SendHalf::Open,
             received_close: false,
             outgoing: None,
             incoming: None,
@@ -161,11 +169,11 @@ impl StreamState {
     }
 
     fn is_ready(&self) -> bool {
-        if !self.opened || self.failure.is_some() || self.sent_close {
+        if !self.opened || self.failure.is_some() || self.send_half == SendHalf::Closed {
             return false;
         }
         let Some(out) = &self.outgoing else {
-            return self.closing;
+            return self.send_half == SendHalf::Closing;
         };
         if out.offset == 0 {
             !self.awaiting_consumption && self.outgoing_credit >= 9
@@ -176,7 +184,7 @@ impl StreamState {
 
     fn take_frame(&mut self, max_frame_bytes: usize) -> (Vec<u8>, bool, bool) {
         let Some(out) = self.outgoing.as_mut() else {
-            self.sent_close = true;
+            self.send_half = SendHalf::Closed;
             return (encode_mux_frame(FRAME_CLOSE, self.id, &[]), false, true);
         };
         let first = out.offset == 0;
@@ -302,10 +310,9 @@ impl SessionState {
     }
 
     fn try_retire(&mut self, id: u32) {
-        let should_retire = self
-            .streams
-            .get(&id)
-            .is_some_and(|s| s.received_close && s.sent_close && s.incoming.is_none());
+        let should_retire = self.streams.get(&id).is_some_and(|s| {
+            s.received_close && s.send_half == SendHalf::Closed && s.incoming.is_none()
+        });
         if should_retire && let Some(stream) = self.remove_stream(id) {
             let _ = stream.close_sent_tx.send(true);
             let _ = stream.finished_tx.send(true);
@@ -1212,7 +1219,7 @@ impl MuxStream {
                 if let Some(err) = &stream.failure {
                     return Err(err.clone());
                 }
-                if stream.closing || stream.outgoing.is_some() {
+                if stream.send_half != SendHalf::Open || stream.outgoing.is_some() {
                     return Err(MuxError::StreamCannotSend);
                 }
             }
@@ -1314,10 +1321,10 @@ impl MuxStream {
         let should_wake = {
             let mut state = self.session.state.lock_unpoisoned();
             if let Some(stream) = state.streams.get_mut(&self.id)
-                && !stream.closing
+                && stream.send_half == SendHalf::Open
                 && stream.failure.is_none()
             {
-                stream.closing = true;
+                stream.send_half = SendHalf::Closing;
                 true
             } else {
                 false

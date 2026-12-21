@@ -50,10 +50,48 @@ pub(super) struct Attempt {
     pub device_id: Option<String>,
     #[serde(default)]
     pub source: Option<Provenance>,
+    #[serde(flatten)]
+    pub kind: FollowUpKind,
+}
+
+/// What the owner asked the follow-up agent to do; it decides the agent prompt.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(from = "FollowUpKindFlags", into = "FollowUpKindFlags")]
+pub(super) enum FollowUpKind {
+    #[default]
+    Question,
+    /// A question that quotes untrusted third-party comments.
+    QuotedQuestion,
+    /// Check the Explainer against the current repository code (quotes do not change the prompt).
+    CodeCheck,
+}
+
+/// Ledger JSON shape of [`FollowUpKind`], kept so rows written before the enum still parse (P4).
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+struct FollowUpKindFlags {
     #[serde(default)]
-    pub is_code_check: bool,
+    is_code_check: bool,
     #[serde(default)]
-    pub has_comment_quotes: bool,
+    has_comment_quotes: bool,
+}
+
+impl From<FollowUpKindFlags> for FollowUpKind {
+    fn from(flags: FollowUpKindFlags) -> Self {
+        match (flags.is_code_check, flags.has_comment_quotes) {
+            (true, _) => Self::CodeCheck,
+            (false, true) => Self::QuotedQuestion,
+            (false, false) => Self::Question,
+        }
+    }
+}
+
+impl From<FollowUpKind> for FollowUpKindFlags {
+    fn from(kind: FollowUpKind) -> Self {
+        Self {
+            is_code_check: kind == FollowUpKind::CodeCheck,
+            has_comment_quotes: kind == FollowUpKind::QuotedQuestion,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -464,6 +502,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn follow_up_kind_keeps_the_persisted_flag_shape() {
+        let read =
+            |json: serde_json::Value| -> FollowUpKind { serde_json::from_value(json).unwrap() };
+        assert_eq!(read(serde_json::json!({})), FollowUpKind::Question);
+        assert_eq!(
+            read(serde_json::json!({ "is_code_check": false, "has_comment_quotes": true })),
+            FollowUpKind::QuotedQuestion
+        );
+        assert_eq!(
+            read(serde_json::json!({ "is_code_check": true, "has_comment_quotes": true })),
+            FollowUpKind::CodeCheck
+        );
+        assert_eq!(
+            serde_json::to_value(FollowUpKind::QuotedQuestion).unwrap(),
+            serde_json::json!({ "is_code_check": false, "has_comment_quotes": true })
+        );
+        assert_eq!(
+            serde_json::to_value(FollowUpKind::CodeCheck).unwrap(),
+            serde_json::json!({ "is_code_check": true, "has_comment_quotes": false })
+        );
+    }
+
+    #[test]
     fn reservation_survives_restart_and_answer_wins_stale_terminal_exit() {
         let state =
             std::env::temp_dir().join(format!("sigo-follow-up-test-{}", uuid::Uuid::new_v4()));
@@ -490,8 +551,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         {
             let db = open(&state).unwrap();
@@ -583,8 +643,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         let bundle = directory(&state)
             .unwrap()
@@ -786,8 +845,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         let second = Attempt {
             claim: FollowUpClaim {
@@ -812,8 +870,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         let db = open(&state).unwrap();
         assert!(reserve(&db, scope, &first).unwrap());
@@ -862,8 +919,7 @@ mod tests {
             wait_started_ms: None,
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         // Even if a legacy WaitingForOriginal row had terminal/pane_created_at populated, for_pane ignores it.
         let waiting_second = Attempt {
@@ -886,8 +942,7 @@ mod tests {
             wait_started_ms: Some(1234),
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         // New WaitingForOriginal attempts leave terminal/pane_created_at unset, so failing them also never binds the pane.
         let failed_wait = Attempt {
@@ -912,8 +967,7 @@ mod tests {
             wait_started_ms: Some(1234),
             device_id: None,
             source: None,
-            is_code_check: false,
-            has_comment_quotes: false,
+            kind: FollowUpKind::Question,
         };
         let db = open(&state).unwrap();
         // Before any active follow-up, a waiting or failed-wait attempt never binds the pane (normal publish stays unblocked).

@@ -407,10 +407,8 @@ pub(crate) fn map_link_account(resp: LinkAccountResponse) -> LinkAccountResult {
 fn map_trusted_device(d: TrustedDevice) -> DeviceAccessInfo {
     DeviceAccessInfo {
         id: d.id,
-        name: if d.has_name { d.name } else { String::new() },
-        has_name: d.has_name,
-        kind: if d.has_kind { d.kind } else { String::new() },
-        has_kind: d.has_kind,
+        name: d.has_name.then_some(d.name),
+        kind: d.has_kind.then_some(d.kind),
         added_via: d.added_via,
         added_at_ms: d.has_added_at.then_some(d.added_at_ms),
         last_active_at_ms: d.has_last_active_at.then_some(d.last_active_at_ms),
@@ -422,10 +420,8 @@ fn map_trusted_device(d: TrustedDevice) -> DeviceAccessInfo {
 fn map_pending_approval(a: PendingApproval) -> PendingDeviceApprovalInfo {
     PendingDeviceApprovalInfo {
         device_id: a.device_id,
-        name: if a.has_name { a.name } else { String::new() },
-        has_name: a.has_name,
-        kind: if a.has_kind { a.kind } else { String::new() },
-        has_kind: a.has_kind,
+        name: a.has_name.then_some(a.name),
+        kind: a.has_kind.then_some(a.kind),
         code: a.code,
         expires_at_ms: a.expires_at_ms,
     }

@@ -161,6 +161,8 @@ assigning_clones = "warn"
 str_to_string = "warn"
 clone_on_ref_ptr = "warn"
 mem_forget = "warn"
+# Several bools encoding one state become an enum so illegal combinations are unrepresentable (ADR-0096).
+struct_excessive_bools = "warn"
 
 # Optimized for the resident Host daemon and CLI (ADR-0072).
 [profile.release]

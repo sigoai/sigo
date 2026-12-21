@@ -95,13 +95,59 @@ impl CursorStyle {
     }
 }
 
-/// Cursor geometry and visibility flags captured with a [`RenderState`].
+/// Where the cursor is drawn relative to the viewport (`GhosttyRenderStateCursor` flags).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum CursorVisibility {
+    /// The cursor row is scrolled out of the viewport, so nothing is drawn.
+    #[default]
+    OutsideViewport,
+    /// The cursor is in the viewport but hidden (DECTCEM off).
+    Hidden,
+    /// The cursor is in the viewport and drawn.
+    Visible,
+}
+
+impl CursorVisibility {
+    const fn from_flags(in_viewport: bool, visible: bool) -> Self {
+        match (in_viewport, visible) {
+            (false, _) => Self::OutsideViewport,
+            (true, false) => Self::Hidden,
+            (true, true) => Self::Visible,
+        }
+    }
+
+    /// True when the cursor position lies inside the viewport, whether drawn or not.
+    pub const fn in_viewport(self) -> bool {
+        !matches!(self, Self::OutsideViewport)
+    }
+
+    /// True when the cursor is drawn.
+    pub const fn is_visible(self) -> bool {
+        matches!(self, Self::Visible)
+    }
+}
+
+/// Which screen buffer is active.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ActiveScreen {
+    #[default]
+    Primary,
+    /// DEC 1049 / 47 alternate screen (full-screen programs, no scrollback).
+    Alternate,
+}
+
+impl ActiveScreen {
+    pub const fn is_alternate(self) -> bool {
+        matches!(self, Self::Alternate)
+    }
+}
+
+/// Cursor geometry and visibility captured with a [`RenderState`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CursorState {
     pub x: u16,
     pub y: u16,
-    pub in_viewport: bool,
-    pub visible: bool,
+    pub visibility: CursorVisibility,
     pub blinking: bool,
     pub wide_tail: bool,
     pub password_input: bool,
@@ -121,6 +167,23 @@ impl TerminalModes {
     /// Raw packed DEC mode bitmask.
     pub const fn bits(self) -> u32 {
         self.0
+    }
+
+    /// DEC 1 (DECCKM) alone.
+    pub const CURSOR_KEYS: Self = Self(1 << 0);
+    /// DEC 66 (DECNKM) alone.
+    pub const KEYPAD: Self = Self(1 << 1);
+    /// DEC 67 (DECBKM) alone.
+    pub const BACKARROW: Self = Self(1 << 18);
+    /// DEC 1035 alone.
+    pub const IGNORE_KEYPAD_WITH_NUMLOCK: Self = Self(1 << 19);
+    /// DEC 1036 alone.
+    pub const ALT_ESC_PREFIX: Self = Self(1 << 20);
+
+    /// Modes set in either `self` or `other`.
+    #[must_use]
+    pub const fn union(self, other: Self) -> Self {
+        Self(self.0 | other.0)
     }
 
     const fn has_bit(self, index: u32) -> bool {
@@ -311,7 +374,7 @@ pub struct RenderState<'a> {
     pub modes: TerminalModes,
     pub kitty_keyboard_flags: u8,
     pub modify_other_keys_2: bool,
-    pub alt_screen: bool,
+    pub screen: ActiveScreen,
     pub scrollback_rows: u32,
     pub scrollback_trimmed: bool,
     /// Indices of rows repacked during this capture.
@@ -335,8 +398,10 @@ impl<'a> RenderState<'a> {
         let cursor = CursorState {
             x: u16::try_from(info[ffi::INFO_CURSOR_X]).unwrap_or(0),
             y: u16::try_from(info[ffi::INFO_CURSOR_Y]).unwrap_or(0),
-            in_viewport: (cursor_flags & 1) != 0,
-            visible: (cursor_flags & 2) != 0,
+            visibility: CursorVisibility::from_flags(
+                (cursor_flags & 1) != 0,
+                (cursor_flags & 2) != 0,
+            ),
             blinking: (cursor_flags & 4) != 0,
             wide_tail: (cursor_flags & 8) != 0,
             password_input: (cursor_flags & 16) != 0,
@@ -365,7 +430,11 @@ impl<'a> RenderState<'a> {
             kitty_keyboard_flags: u8::try_from(info[ffi::INFO_KITTY]).unwrap_or(0),
             modify_other_keys_2: (info[ffi::INFO_KEY_FLAGS] & ffi::KEY_FLAG_MODIFY_OTHER_KEYS_2)
                 != 0,
-            alt_screen: info[ffi::INFO_ALT_SCREEN] != 0,
+            screen: if info[ffi::INFO_ALT_SCREEN] != 0 {
+                ActiveScreen::Alternate
+            } else {
+                ActiveScreen::Primary
+            },
             scrollback_rows: info[ffi::INFO_SCROLLBACK],
             scrollback_trimmed: info[ffi::INFO_SCROLLBACK_TRIMMED] != 0,
             dirty_rows,
@@ -379,13 +448,9 @@ impl<'a> RenderState<'a> {
     /// Key encoding modes corresponding to this snapshot.
     pub fn key_modes(&self) -> KeyModes {
         KeyModes {
-            cursor_keys: self.modes.cursor_keys(),
-            keypad: self.modes.keypad(),
+            dec: self.modes,
             kitty_flags: self.kitty_keyboard_flags,
             modify_other_keys_2: self.modify_other_keys_2,
-            alt_esc_prefix: self.modes.alt_esc_prefix(),
-            backarrow: self.modes.backarrow(),
-            ignore_keypad_with_numlock: self.modes.ignore_keypad_with_numlock(),
         }
     }
 

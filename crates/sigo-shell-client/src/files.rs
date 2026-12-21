@@ -29,6 +29,10 @@ const DEFAULT_SEARCH_LIMIT: u32 = 120;
 /// One flattened row in the lazy-loaded `Files` right rail tree (`DeskFiles.dc.html`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct FilesRailEntrySlice {
     pub path: String,
     pub name: String,
@@ -64,6 +68,10 @@ pub struct FilesChangeEntrySlice {
 /// Equality-checked `Files` right rail projection slice (zero monotonic revision counters).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct FilesRailSlice {
     pub open: bool,
     /// `"files"` | `"changes"`.
@@ -124,6 +132,10 @@ impl Default for FilesRailSlice {
 /// Equality-checked `FilePeek` floating viewer projection slice (`FilePeek.dc.html`, `FilePeekWide.dc.html`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
 pub struct FilePeekSlice {
     pub open: bool,
     /// `"rail"` | `"terminal"` | `"chat"` | `"pane"`.
@@ -282,6 +294,10 @@ pub trait ShellFilesPort: Send + Sync {
 }
 
 #[derive(Default)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "projection-layer state feeding the UI slices: each flag mirrors one independent display fact (SIGO-1176 follow-up)"
+)]
 struct FilesState {
     open: bool,
     active_tab: String,

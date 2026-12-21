@@ -131,6 +131,10 @@ pub const fn format_option_as_alt(mode: OptionAsAlt) -> &'static str {
 /// Secure Keyboard Entry status snapshot (`NT-10`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct SecureInputSnapshot {
     pub manual_enabled: bool,
     pub password_prompt_active: bool,

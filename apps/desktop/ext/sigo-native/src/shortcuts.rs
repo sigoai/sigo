@@ -101,6 +101,10 @@ pub struct RegisteredKeyBindingVm {
 /// Acyclic view-model snapshot exposed from Rust to NSH TSX as `SigoShortcuts.snapshot()`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ShortcutsSnapshot {
     pub preferences_json: String,
     pub palette_memory_json: String,
@@ -250,6 +254,10 @@ pub struct MenuInvokeResult {
 /// Key transition dispatched over the automation seam (`shortcuts.dispatchKey`).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "TSX key event payload: each flag is one modifier or IME fact reported by the browser engine (SIGO-1176 follow-up)"
+)]
 pub struct ShortcutKeyEvent {
     /// `"keyDown"` or `"keyUp"`.
     #[serde(default = "default_event_phase")]

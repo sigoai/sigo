@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex as StdMutex};
 use std::time::Instant;
 
-use herdr_client::session::CoreTerminalChannel;
+use herdr_client::session::{AttachFeatures, CoreTerminalChannel};
 use herdr_client::types::{Terminal as CoreTerminal, TerminalState};
 use sigo_records::records::{TerminalReference, UnmountReason};
 use sigo_types::sync::MutexExt;
@@ -25,9 +25,7 @@ pub(crate) struct StreamInnerState {
     pub(crate) cols: u16,
     pub(crate) rows: u16,
     pub(crate) observe_channel_id: u32,
-    pub(crate) resize_notifications: bool,
-    pub(crate) size_control: bool,
-    pub(crate) automatic_input: bool,
+    pub(crate) features: AttachFeatures,
     pub(crate) active_viewers: usize,
     /// Timestamp of the last byte arrival from core (for daemon hop latency measurement).
     pub(crate) last_core_rx_at: Option<Instant>,

@@ -20,16 +20,16 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     BoxFuture as EnvBoxFuture, CreateTerminalSpec, EnvironmentCatalog, EnvironmentClient,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayCredentialPort, RelayTarget,
-    TerminalStreamPriority,
+    EnvironmentDevicesInfo, EnvironmentInbox, LayoutEditOutcome, RelayAccessInfo,
+    RelayCredentialPort, RelayTarget, TerminalStreamPriority,
 };
 use sigo_relay_initiator::sanitize_computer_label;
 use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments};
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress, TerminalImageType,
-    TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TakePolicy, TerminalAddress,
+    TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
@@ -75,6 +75,10 @@ pub struct ComputerInboxEntrySnapshot {
 /// Acyclic view-model summary of one Computer in `My computers` and the sidebar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
@@ -98,6 +102,10 @@ pub struct ComputerEntrySnapshot {
 /// Acyclic view-model snapshot for `SigoComputers` (zero secrets, zero terminal bytes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct ComputersSnapshot {
     pub signed_in: bool,
     pub quota: u64,
@@ -947,7 +955,7 @@ impl ComputersManager {
                         apply_connection_snapshot(entry, &snap);
                         if snap.connected {
                             connected_remotes.push((env_info.id.clone(), client));
-                        } else if env_info.online && !snap.revoked {
+                        } else if env_info.online && snap.relay_access != RelayAccessInfo::Revoked {
                             client.request_reconnect();
                         }
                     } else if env_info.online {
@@ -1321,7 +1329,7 @@ impl ComputersManager {
                 );
                 cfg.visible = false;
                 cfg.focused = false;
-                cfg.auto_take = req.auto_take;
+                cfg.take = TakePolicy::from_auto_take(req.auto_take);
                 match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
                     Ok(mounted) => mounted,
                     Err(err) => {
@@ -2049,17 +2057,21 @@ fn apply_connection_snapshot(
         "Online".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
-    } else if snap.revoked {
+    } else if snap.relay_access == RelayAccessInfo::Revoked {
         "refused".clone_into(&mut entry.status);
         "This computer refused access".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
-    } else if let Some(ref code) = snap.approval_pending_code {
+    } else if let RelayAccessInfo::ApprovalPending {
+        verification_code,
+        expires_at_ms,
+    } = &snap.relay_access
+    {
         "pending_approval".clone_into(&mut entry.status);
         "Waiting for approval on this computer".clone_into(&mut entry.status_message);
-        entry.verification_code.clone_from(code);
-        entry.pending_expires_at_ms = snap.approval_expires_at_ms;
-    } else if snap.offline || !entry.service_online {
+        entry.verification_code.clone_from(verification_code);
+        entry.pending_expires_at_ms = *expires_at_ms;
+    } else if snap.relay_access == RelayAccessInfo::Offline || !entry.service_online {
         "offline".clone_into(&mut entry.status);
         "Computer offline".clone_into(&mut entry.status_message);
         entry.verification_code.clear();

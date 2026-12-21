@@ -121,6 +121,24 @@ impl ControlState {
     }
 }
 
+/// Whether a mounted pane takes write control on its own once the mount is acknowledged.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum TakePolicy {
+    /// Take write control as soon as the Host daemon acknowledges the mount.
+    #[default]
+    Auto,
+    /// Stay `Observing` until the user takes control (Terminal Peek, deep links).
+    Observe,
+}
+
+impl TakePolicy {
+    /// `Auto` when `auto_take` is set, `Observe` otherwise.
+    #[must_use]
+    pub const fn from_auto_take(auto_take: bool) -> Self {
+        if auto_take { Self::Auto } else { Self::Observe }
+    }
+}
+
 /// Events fed into [`TerminalMachine::transition`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
@@ -129,7 +147,7 @@ pub enum TerminalEvent {
         grid: GridSize,
         cell: Option<CellSize>,
         visible: bool,
-        auto_take: bool,
+        take: TakePolicy,
     },
     /// Host daemon confirmed the mount (`DownstreamRecord::Mounted`).
     MountedAck,
@@ -204,7 +222,7 @@ pub struct TerminalMachine {
     visible: bool,
     focused: bool,
     attention_active: bool,
-    auto_take: bool,
+    take: TakePolicy,
     grid: GridSize,
     cell: Option<CellSize>,
     viewers: Vec<ViewerPresence>,
@@ -232,7 +250,7 @@ impl TerminalMachine {
             visible: true,
             focused: false,
             attention_active: true,
-            auto_take: true,
+            take: TakePolicy::Auto,
             grid: GridSize::new(80, 24),
             cell: None,
             viewers: Vec::new(),
@@ -344,13 +362,13 @@ impl TerminalMachine {
                 grid,
                 cell,
                 visible,
-                auto_take,
+                take,
             } => {
                 let normalized = GridSize::new(grid.cols, grid.rows);
                 self.grid = normalized;
                 self.cell = cell.filter(|c| c.width > 0 && c.height > 0);
                 self.visible = visible;
-                self.auto_take = auto_take;
+                self.take = take;
                 self.pending_resize = None;
                 self.pending_cell = self.cell;
                 self.pending_inputs.clear();
@@ -366,7 +384,7 @@ impl TerminalMachine {
             TerminalEvent::MountedAck => {
                 if matches!(self.state, ControlState::Mounting) {
                     self.state = ControlState::Observing { other_holder: None };
-                    if self.auto_take || !self.pending_inputs.is_empty() {
+                    if self.take == TakePolicy::Auto || !self.pending_inputs.is_empty() {
                         self.emit_take(&mut actions);
                     }
                 }
@@ -613,7 +631,7 @@ mod tests {
                 height: 34,
             }),
             visible: true,
-            auto_take: false,
+            take: TakePolicy::Observe,
         });
         assert_eq!(
             a1,
@@ -699,7 +717,7 @@ mod tests {
             grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            auto_take: false,
+            take: TakePolicy::Observe,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::UserInput {
@@ -743,7 +761,7 @@ mod tests {
             grid: GridSize::new(80, 24),
             cell: None,
             visible: true,
-            auto_take: true,
+            take: TakePolicy::Auto,
         });
         let _ = machine.transition(TerminalEvent::MountedAck);
         let _ = machine.transition(TerminalEvent::ControlUpdate {
@@ -775,7 +793,7 @@ mod tests {
                         height: 32,
                     }),
                     visible,
-                    auto_take,
+                    take: TakePolicy::from_auto_take(auto_take),
                 }
             ),
             Just(TerminalEvent::MountedAck),
@@ -920,7 +938,7 @@ mod tests {
                     grid: GridSize::new(80, 24),
                     cell: None,
                     visible: true,
-                    auto_take: false,
+                    take: TakePolicy::Observe,
                 });
                 let _ = m.transition(TerminalEvent::MountedAck);
             }
@@ -1001,7 +1019,7 @@ mod tests {
                             grid: GridSize::new(80, 24),
                             cell: None,
                             visible: true,
-                            auto_take: false,
+                            take: TakePolicy::Observe,
                         });
                         let _ = client_b.transition(TerminalEvent::MountedAck);
                     }

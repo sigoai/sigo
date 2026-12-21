@@ -352,14 +352,34 @@ impl Drop for CoreEventSubscription {
     }
 }
 
+/// Frame features `herdr-core` negotiated for one `terminal.attach` channel.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct AttachFeatures {
+    /// Core sends `RESIZE` frames when the PTY grid changes.
+    pub resize_notifications: bool,
+    /// Core accepts `SIZE_CONTROL` frames from this viewer.
+    pub size_control: bool,
+    /// Core accepts `AUTOMATIC_INPUT` frames for terminal-generated replies.
+    pub automatic_input: bool,
+}
+
+impl AttachFeatures {
+    fn automatic_input_kind(self) -> FrameKind {
+        if self.automatic_input {
+            FrameKind::AutomaticInput
+        } else {
+            FrameKind::Data
+        }
+    }
+}
+
 /// Lightweight cloneable writer half of a `CoreTerminalChannel` (`send_input`, `send_resize`,
 /// `send_facts`, `close`), allowing a background task to drain inbound frames and return byte
 /// credits independently.
 #[derive(Clone)]
 pub struct CoreTerminalWriter {
     channel: u32,
-    size_control: bool,
-    automatic_input: bool,
+    features: AttachFeatures,
     cmd_tx: mpsc::UnboundedSender<DriverCmd>,
 }
 
@@ -369,7 +389,7 @@ impl CoreTerminalWriter {
     }
 
     pub fn size_control(&self) -> bool {
-        self.size_control
+        self.features.size_control
     }
 
     pub fn send_input(&self, data: &[u8]) -> Result<(), CoreError> {
@@ -377,12 +397,7 @@ impl CoreTerminalWriter {
     }
 
     pub fn send_automatic_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        let kind = if self.automatic_input {
-            FrameKind::AutomaticInput
-        } else {
-            FrameKind::Data
-        };
-        self.send_raw_frame(kind, data.to_vec())
+        self.send_raw_frame(self.features.automatic_input_kind(), data.to_vec())
     }
 
     pub fn send_resize(&self, grid: Grid) -> Result<(), CoreError> {
@@ -428,9 +443,7 @@ impl CoreTerminalWriter {
 pub struct CoreTerminalChannel {
     channel: u32,
     terminal: Terminal,
-    resize_notifications: bool,
-    size_control: bool,
-    automatic_input: bool,
+    features: AttachFeatures,
     rx: mpsc::UnboundedReceiver<Result<AttachFrame, CoreError>>,
     cmd_tx: mpsc::UnboundedSender<DriverCmd>,
     closed: bool,
@@ -445,16 +458,20 @@ impl CoreTerminalChannel {
         &self.terminal
     }
 
+    pub fn features(&self) -> AttachFeatures {
+        self.features
+    }
+
     pub fn resize_notifications(&self) -> bool {
-        self.resize_notifications
+        self.features.resize_notifications
     }
 
     pub fn size_control(&self) -> bool {
-        self.size_control
+        self.features.size_control
     }
 
     pub fn automatic_input(&self) -> bool {
-        self.automatic_input
+        self.features.automatic_input
     }
 
     /// Returns a cloneable writer handle for sending input/resize/facts while another task drains
@@ -462,8 +479,7 @@ impl CoreTerminalChannel {
     pub fn writer(&self) -> CoreTerminalWriter {
         CoreTerminalWriter {
             channel: self.channel,
-            size_control: self.size_control,
-            automatic_input: self.automatic_input,
+            features: self.features,
             cmd_tx: self.cmd_tx.clone(),
         }
     }
@@ -489,12 +505,7 @@ impl CoreTerminalChannel {
 
     /// Send terminal-generated query reply (`AUTOMATIC_INPUT` when supported, else `DATA`).
     pub fn send_automatic_input(&self, data: &[u8]) -> Result<(), CoreError> {
-        let kind = if self.automatic_input {
-            FrameKind::AutomaticInput
-        } else {
-            FrameKind::Data
-        };
-        self.send_raw_frame(kind, data.to_vec())
+        self.send_raw_frame(self.features.automatic_input_kind(), data.to_vec())
     }
 
     /// Send a 4-byte LE `RESIZE` frame.
@@ -586,9 +597,7 @@ impl Drop for CoreTerminalChannel {
 pub struct AdoptedAttachSpec {
     pub channel: u32,
     pub terminal: Terminal,
-    pub resize_notifications: bool,
-    pub size_control: bool,
-    pub automatic_input: bool,
+    pub features: AttachFeatures,
 }
 
 /// Long-lived asynchronous session to `herdr-core` over a Unix domain socket.
@@ -713,9 +722,7 @@ impl CoreSession {
             .map(|(spec, rx)| CoreTerminalChannel {
                 channel: spec.channel,
                 terminal: spec.terminal,
-                resize_notifications: spec.resize_notifications,
-                size_control: spec.size_control,
-                automatic_input: spec.automatic_input,
+                features: spec.features,
                 rx,
                 cmd_tx: session.inner.cmd_tx.clone(),
                 closed: false,
@@ -749,9 +756,7 @@ impl CoreSession {
         Ok(CoreTerminalChannel {
             channel: spec.channel,
             terminal: spec.terminal,
-            resize_notifications: spec.resize_notifications,
-            size_control: spec.size_control,
-            automatic_input: spec.automatic_input,
+            features: spec.features,
             rx,
             cmd_tx: self.inner.cmd_tx.clone(),
             closed: false,
@@ -1255,9 +1260,11 @@ impl CoreSession {
         Ok(CoreTerminalChannel {
             channel: attached.channel,
             terminal: attached.terminal,
-            resize_notifications: attached.resize_notifications,
-            size_control: attached.size_control.unwrap_or(false),
-            automatic_input: attached.automatic_input,
+            features: AttachFeatures {
+                resize_notifications: attached.resize_notifications,
+                size_control: attached.size_control.unwrap_or(false),
+                automatic_input: attached.automatic_input,
+            },
             rx: frame_rx,
             cmd_tx: self.inner.cmd_tx.clone(),
             closed: false,

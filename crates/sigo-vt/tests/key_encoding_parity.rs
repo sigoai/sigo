@@ -4,6 +4,7 @@
 use sigo_vt::keys::{from_macos_keycode, from_w3c_code};
 use sigo_vt::{
     KeyAction, KeyEncoder, KeyInput, KeyModes, KeyMods, OptionAsAlt, ScrollbackConfig, Terminal,
+    TerminalModes,
 };
 
 struct Vector {
@@ -224,7 +225,7 @@ fn legacy_and_modify_other_keys_vectors_match_ghostty_and_herdr_core() {
             mods: KeyMods::NONE,
             text: "",
             modes: KeyModes {
-                backarrow: true,
+                dec: legacy.dec.union(TerminalModes::BACKARROW),
                 ..legacy
             },
             option_as_alt: OptionAsAlt::True,
@@ -247,7 +248,7 @@ fn legacy_and_modify_other_keys_vectors_match_ghostty_and_herdr_core() {
             mods: KeyMods::NONE,
             text: "",
             modes: KeyModes {
-                cursor_keys: true,
+                dec: legacy.dec.union(TerminalModes::CURSOR_KEYS),
                 ..legacy
             },
             option_as_alt: OptionAsAlt::True,

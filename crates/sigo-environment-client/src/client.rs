@@ -80,16 +80,8 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, RelayTarget, TerminalStreamPriority, TransportTarget,
+    LinkAccountResult, RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget,
 };
-
-#[derive(Debug, Default, Clone)]
-struct RelayStateDetail {
-    approval_pending_code: Option<String>,
-    approval_expires_at_ms: i64,
-    revoked: bool,
-    offline: bool,
-}
 
 struct ClientInner {
     target: TransportTarget,
@@ -98,7 +90,7 @@ struct ClientInner {
     clock: Arc<dyn Clock>,
     machine: Mutex<EnvironmentMachine>,
     reconnect: Mutex<ReconnectTracker>,
-    relay_detail: std::sync::Mutex<RelayStateDetail>,
+    relay_access: std::sync::Mutex<RelayAccessInfo>,
     connection: Mutex<Option<Arc<dyn EnvironmentConnectionPort>>>,
     snapshot_tx: watch::Sender<EnvironmentConnectionSnapshot>,
     wakeup: Notify,
@@ -186,7 +178,7 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
-            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
+            relay_access: std::sync::Mutex::new(RelayAccessInfo::Clear),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -225,7 +217,7 @@ impl EnvironmentClient {
             clock,
             machine: Mutex::new(machine),
             reconnect: Mutex::new(reconnect),
-            relay_detail: std::sync::Mutex::new(RelayStateDetail::default()),
+            relay_access: std::sync::Mutex::new(RelayAccessInfo::Clear),
             connection: Mutex::new(None),
             snapshot_tx,
             wakeup: Notify::new(),
@@ -1291,11 +1283,13 @@ impl EnvironmentClient {
         {
             let mut detail = self
                 .inner
-                .relay_detail
+                .relay_access
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            detail.revoked = false;
-            detail.offline = false;
+            // Retry clears a refusal or offline mark; a pending approval code stays valid.
+            if matches!(*detail, RelayAccessInfo::Revoked | RelayAccessInfo::Offline) {
+                *detail = RelayAccessInfo::Clear;
+            }
         }
         let res = self.attempt_connect_once().await;
         self.inner.wakeup.notify_one();
@@ -1396,7 +1390,7 @@ impl EnvironmentClient {
     fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
         let mut detail = self
             .inner
-            .relay_detail
+            .relay_access
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         match err {
@@ -1404,24 +1398,20 @@ impl EnvironmentClient {
                 verification_code,
                 expires_at_ms,
             } => {
-                detail.approval_pending_code = Some(verification_code.clone());
-                detail.approval_expires_at_ms = *expires_at_ms;
-                detail.revoked = false;
-                detail.offline = false;
+                *detail = RelayAccessInfo::ApprovalPending {
+                    verification_code: verification_code.clone(),
+                    expires_at_ms: *expires_at_ms,
+                };
             }
             EnvironmentClientError::DeviceRevoked => {
-                detail.approval_pending_code = None;
-                detail.approval_expires_at_ms = 0;
-                detail.revoked = true;
-                detail.offline = false;
+                *detail = RelayAccessInfo::Revoked;
             }
             EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
-                detail.approval_pending_code = None;
-                detail.approval_expires_at_ms = 0;
-                detail.revoked = false;
-                if matches!(self.inner.target, TransportTarget::Relay(_)) {
-                    detail.offline = true;
-                }
+                *detail = if matches!(self.inner.target, TransportTarget::Relay(_)) {
+                    RelayAccessInfo::Offline
+                } else {
+                    RelayAccessInfo::Clear
+                };
             }
             _ => {}
         }
@@ -1430,10 +1420,10 @@ impl EnvironmentClient {
     fn clear_relay_detail(&self) {
         let mut detail = self
             .inner
-            .relay_detail
+            .relay_access
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *detail = RelayStateDetail::default();
+        *detail = RelayAccessInfo::Clear;
     }
 
     async fn record_transport_lost(&self, reason: DisconnectReason) {
@@ -1635,11 +1625,10 @@ impl EnvironmentClient {
     fn publish_snapshot(&self, machine: &EnvironmentMachine) {
         let planned_restart = machine.is_planned_restart();
         let power_suspended = machine.is_power_suspended();
-        let suppress_interruption_notice = machine.suppress_interruption_notice();
         let consecutive_failures = machine.consecutive_failures();
         let detail = self
             .inner
-            .relay_detail
+            .relay_access
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
@@ -1658,12 +1647,8 @@ impl EnvironmentClient {
                 protocol_version: *protocol_version,
                 planned_restart,
                 power_suspended,
-                suppress_interruption_notice,
                 consecutive_failures,
-                approval_pending_code: None,
-                approval_expires_at_ms: 0,
-                revoked: false,
-                offline: false,
+                relay_access: RelayAccessInfo::Clear,
             },
             other => EnvironmentConnectionSnapshot {
                 state_label: other.label(),
@@ -1677,12 +1662,8 @@ impl EnvironmentClient {
                 protocol_version: 0,
                 planned_restart,
                 power_suspended,
-                suppress_interruption_notice,
                 consecutive_failures,
-                approval_pending_code: detail.approval_pending_code,
-                approval_expires_at_ms: detail.approval_expires_at_ms,
-                revoked: detail.revoked,
-                offline: detail.offline,
+                relay_access: detail,
             },
         };
         let _ = self.inner.snapshot_tx.send_replace(snapshot);

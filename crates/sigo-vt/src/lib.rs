@@ -14,9 +14,9 @@ pub use input::{
     MouseFormat, MouseInput, MouseModes, MouseTracking, OptionAsAlt,
 };
 pub use terminal::{
-    CursorState, CursorStyle, DecodedCell, HistoryChunk, KittyImageData, KittyPlacement,
-    RenderState, RowSpan, ScrollViewport, ScrollbackConfig, ScrollbarMetrics, SearchMatch,
-    SearchResult, Terminal, TerminalEvent, TerminalModes,
+    ActiveScreen, CursorState, CursorStyle, CursorVisibility, DecodedCell, HistoryChunk,
+    KittyImageData, KittyPlacement, RenderState, RowSpan, ScrollViewport, ScrollbackConfig,
+    ScrollbarMetrics, SearchMatch, SearchResult, Terminal, TerminalEvent, TerminalModes,
 };
 
 /// Errors produced by native VT terminal and encoder operations.

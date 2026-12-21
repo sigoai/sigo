@@ -903,6 +903,7 @@ mod tests {
     use sigo_types::time::{FakeClock, UnixMs};
 
     use super::*;
+    use crate::types::RelayAccessInfo;
     use crate::{EnvironmentClient, EnvironmentClientOptions, RelayTarget};
 
     struct FakeCredentials {
@@ -1441,7 +1442,10 @@ mod tests {
 
         let mut rx = client.subscribe();
         tokio::time::timeout(Duration::from_secs(5), async {
-            while rx.borrow().approval_pending_code.is_none() {
+            while !matches!(
+                rx.borrow().relay_access,
+                RelayAccessInfo::ApprovalPending { .. }
+            ) {
                 rx.changed().await.unwrap();
             }
         })
@@ -1449,8 +1453,13 @@ mod tests {
         .unwrap();
         let pending_snap = client.snapshot();
         assert!(!pending_snap.connected);
-        assert!(pending_snap.approval_pending_code.is_some());
-        assert_eq!(pending_snap.approval_expires_at_ms, 88_000);
+        assert!(matches!(
+            pending_snap.relay_access,
+            RelayAccessInfo::ApprovalPending {
+                expires_at_ms: 88_000,
+                ..
+            }
+        ));
 
         // Approve on remote -> next poll upgrades existing Noise NK channel to Connected!
         *approval_state.lock().unwrap() = ApprovalState::Approved;
@@ -1465,9 +1474,7 @@ mod tests {
         let connected_snap = client.snapshot();
         assert!(connected_snap.connected);
         assert_eq!(connected_snap.environment_id, env_id);
-        assert!(connected_snap.approval_pending_code.is_none());
-        assert!(!connected_snap.offline);
-        assert!(!connected_snap.revoked);
+        assert_eq!(connected_snap.relay_access, RelayAccessInfo::Clear);
 
         let catalog = client.get_catalog().await.unwrap();
         assert_eq!(catalog.name, "vps-tokyo");
@@ -1523,7 +1530,7 @@ mod tests {
         );
         let mut rx2 = client2.subscribe();
         tokio::time::timeout(Duration::from_secs(5), async {
-            while !rx2.borrow().revoked {
+            while rx2.borrow().relay_access != RelayAccessInfo::Revoked {
                 rx2.changed().await.unwrap();
             }
         })
@@ -1531,12 +1538,12 @@ mod tests {
         .unwrap();
         // Verify revoked state does NOT auto-recover even after 150ms (> 3x backoff).
         tokio::time::sleep(Duration::from_millis(150)).await;
-        assert!(client2.snapshot().revoked);
+        assert_eq!(client2.snapshot().relay_access, RelayAccessInfo::Revoked);
         assert!(!client2.snapshot().connected);
         // Explicit Retry reconnects immediately once restored!
         client2.retry_connect().await.unwrap();
         assert!(client2.snapshot().connected);
-        assert!(!client2.snapshot().revoked);
+        assert_eq!(client2.snapshot().relay_access, RelayAccessInfo::Clear);
         client2.shutdown().await;
     }
 }
