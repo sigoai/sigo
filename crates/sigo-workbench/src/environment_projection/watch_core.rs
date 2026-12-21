@@ -420,7 +420,7 @@ impl EnvironmentProjectionHub {
                 if let Some(term) = existing {
                     term.title = cleaned;
                     let mut proj = term.clone();
-                    proj.successful_shell_exit_created_ms = None;
+                    proj.shell_completion = None;
                     g.revision = g.revision.saturating_add(1);
                     let rev = g.revision;
                     let delta = EnvironmentDelta {
@@ -481,9 +481,14 @@ impl EnvironmentProjectionHub {
                     let mut projected = project_core_terminal(&term);
                     if successful_finish_ms.is_some()
                         && term.finished_ms == successful_finish_ms
-                        && crate::shell_completion::successful_interactive_shell_exit(&term)
+                        && let Some(pane_id) =
+                            crate::shell_completion::completed_interactive_shell_pane(&term)
                     {
-                        projected.successful_shell_exit_created_ms = Some(term.created_ms);
+                        projected.shell_completion =
+                            Some(sigo_protocol::terminals::v1::ProjectedShellCompletion {
+                                pane_id: pane_id.to_owned(),
+                                created_ms: term.created_ms,
+                            });
                     }
                     (Some(projected), Some(raw))
                 }
@@ -508,15 +513,16 @@ impl EnvironmentProjectionHub {
 
             let (upserts, removes) = if let Some(mut proj) = fetched {
                 if let Some(existing) = list.iter_mut().find(|t| t.terminal_id == stripped_addr) {
-                    let previous_completion = (existing.finished_at_ms == proj.finished_at_ms)
-                        .then_some(existing.successful_shell_exit_created_ms)
-                        .flatten();
+                    let previous_completion = existing
+                        .shell_completion
+                        .take()
+                        .filter(|_| existing.finished_at_ms == proj.finished_at_ms);
                     *existing = proj.clone();
-                    if let Some(created_ms) = previous_completion {
-                        existing.successful_shell_exit_created_ms = Some(created_ms);
-                        if proj.successful_shell_exit_created_ms == Some(created_ms) {
-                            proj.successful_shell_exit_created_ms = None;
-                        }
+                    if proj.shell_completion == previous_completion {
+                        proj.shell_completion = None;
+                    }
+                    if existing.shell_completion.is_none() {
+                        existing.shell_completion = previous_completion;
                     }
                 } else {
                     list.push(proj.clone());

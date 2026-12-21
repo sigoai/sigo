@@ -814,7 +814,7 @@ impl LayoutController {
         env: &sigo_environment_client::EnvironmentClient,
         core_id: &str,
         terminal: &str,
-        created_ms: u64,
+        completion: &sigo_environment_client::ProjectedShellCompletionInfo,
         finished_ms: u64,
         spawner: &crate::runtime::RuntimeSpawner,
     ) {
@@ -830,14 +830,16 @@ impl LayoutController {
             return;
         };
         let intent = client.with_current_view(|view| {
-            let (space, tab, pane) = view.model.locate_terminal(terminal)?;
-            (view.core_id == core_id).then(|| LayoutIntent::CollapseFinishedShell {
-                space_id: space.id.clone(),
-                tab_id: tab.id.clone(),
-                pane_id: pane.id.clone(),
-                terminal: terminal.to_owned(),
-                created_ms,
-                finished_ms,
+            let (space, tab, pane) = view.model.locate_pane(&completion.pane_id)?;
+            (view.core_id == core_id && pane.terminal_id() == Some(terminal)).then(|| {
+                LayoutIntent::CollapseFinishedShell {
+                    space_id: space.id.clone(),
+                    tab_id: tab.id.clone(),
+                    pane_id: pane.id.clone(),
+                    terminal: terminal.to_owned(),
+                    created_ms: completion.created_ms,
+                    finished_ms,
+                }
             })
         });
         if let Some(intent) = intent {

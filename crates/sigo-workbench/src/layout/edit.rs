@@ -269,12 +269,20 @@ impl LayoutManager {
                     .await
             }
             ParsedIntent::CollapseFinishedShell {
-                intent,
+                space_id,
+                tab_id,
+                pane_id,
                 terminal,
                 created_ms,
                 finished_ms,
             } => {
                 let on = on.as_deref();
+                let intent = LayoutIntent::ClosePane {
+                    space_id,
+                    tab_id,
+                    pane_id: pane_id.clone(),
+                    disposition: None,
+                };
                 let before = read_layout_doc(&session, on)
                     .await
                     .map_err(map_layout_core_error)?;
@@ -295,9 +303,9 @@ impl LayoutManager {
                     Ok(record)
                         if record.created_ms == created_ms
                             && record.finished_ms == Some(finished_ms)
-                            && crate::shell_completion::successful_interactive_shell_exit(
+                            && crate::shell_completion::completed_interactive_shell_pane(
                                 &record,
-                            ) => {}
+                            ) == Some(pane_id.as_str()) => {}
                     Ok(_) => return settled_response(&before, true, None, None, None),
                     Err(CoreError::Rpc(err)) if err.is_not_found() => {
                         return settled_response(&before, true, None, None, None);
@@ -795,6 +803,10 @@ impl LayoutManager {
             labels.insert(
                 crate::shell_completion::LAUNCH_KIND_LABEL.to_owned(),
                 crate::shell_completion::INTERACTIVE_SHELL.to_owned(),
+            );
+            labels.insert(
+                crate::shell_completion::LAUNCH_PANE_LABEL.to_owned(),
+                ids.pane_id.clone(),
             );
         }
         if let Some(ref name) = req.name

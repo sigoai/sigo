@@ -450,8 +450,21 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .toContain("SIGO_SHELL_READY>");
     expect(await coreTerminal(success.terminalId)).toMatchObject({
       state: "live",
-      labels: { "sigo.launch-kind": "interactive-shell" },
+      labels: { "sigo.launch-kind": "interactive-shell", "sigo.launch-pane": success.paneId },
     });
+    const withMirror = await client.layoutDispatchIntent({
+      type: "splitPane",
+      paneId: success.paneId,
+      terminal: success.terminalId,
+      direction: "left",
+    });
+    const mirror = withMirror.panes.find(
+      (pane) => pane.terminalId === success.terminalId && pane.paneId !== success.paneId,
+    );
+    if (!mirror) throw new Error("The second pane showing the same terminal was not created.");
+    expect(withMirror.panes.findIndex((pane) => pane.paneId === mirror.paneId)).toBeLessThan(
+      withMirror.panes.findIndex((pane) => pane.paneId === success.paneId),
+    );
     fault.setFreezeControl(true);
     fault.closeAllConnections();
     try {
@@ -465,7 +478,7 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
         }),
       );
       expect(await coreTerminal(success.terminalId)).toMatchObject({ state: "live" });
-      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 2 });
+      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 3 });
     } finally {
       fault.setFreezeControl(false);
     }
@@ -488,17 +501,23 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
         });
       await expect
         .poll(async () => (await client.layoutSnapshot()).panes.map((item) => item.paneId))
-        .toEqual(["exit-anchor"]);
+        .toEqual(["exit-anchor", mirror.paneId]);
       await confirmation.held;
-      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 2 });
+      expect((await layoutRpc(coreSocket, "doc.get")).result).toMatchObject({ version: 3 });
     } finally {
       confirmation.release();
     }
     await expect
       .poll(async () => (await layoutRpc(coreSocket, "doc.get")).result)
       .toMatchObject({
-        version: 3,
-        value: { spaces: [{ tabs: [{ root: { id: "exit-anchor" } }] }] },
+        version: 4,
+        value: {
+          spaces: [
+            {
+              tabs: [{ root: { children: [{ id: "exit-anchor" }, { id: mirror.paneId }] } }],
+            },
+          ],
+        },
       });
     expect((await client.layoutSnapshot()).closedHistoryLen).toBe(0);
 

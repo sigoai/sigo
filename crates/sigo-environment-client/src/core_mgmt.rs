@@ -221,6 +221,13 @@ pub struct ProjectedMachineTargetInfo {
     pub actual_id: Option<String>,
 }
 
+/// Original pane binding for a confirmed interactive shell exit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectedShellCompletionInfo {
+    pub pane_id: String,
+    pub created_ms: u64,
+}
+
 /// Projected terminal summary from `EnvironmentStreamService`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectedTerminalInfo {
@@ -234,7 +241,7 @@ pub struct ProjectedTerminalInfo {
     pub program: Option<ProjectedTerminalProgramInfo>,
     pub chat_hook: bool,
     pub scratch: Option<ProjectedTerminalScratchInfo>,
-    pub successful_shell_exit_created_ms: Option<u64>,
+    pub shell_completion: Option<ProjectedShellCompletionInfo>,
 }
 
 /// Projected local or remote core directory.

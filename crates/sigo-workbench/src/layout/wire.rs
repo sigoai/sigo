@@ -418,7 +418,9 @@ pub(super) enum ParsedIntent {
     /// `close-pane` that ends the terminal only when nothing would be lost.
     EndIfIdle(LayoutIntent),
     CollapseFinishedShell {
-        intent: LayoutIntent,
+        space_id: String,
+        tab_id: String,
+        pane_id: String,
         terminal: String,
         created_ms: u64,
         finished_ms: u64,
@@ -817,12 +819,9 @@ pub(super) fn parse_proto_intent(
                 return Err(invalid_req("Invalid shell completion timestamps."));
             }
             Ok(ParsedIntent::CollapseFinishedShell {
-                intent: LayoutIntent::ClosePane {
-                    space_id: collapse.space_id,
-                    tab_id: collapse.tab_id,
-                    pane_id: collapse.pane_id,
-                    disposition: None,
-                },
+                space_id: collapse.space_id,
+                tab_id: collapse.tab_id,
+                pane_id: collapse.pane_id,
                 terminal: collapse.terminal,
                 created_ms: collapse.created_ms,
                 finished_ms: collapse.finished_ms,

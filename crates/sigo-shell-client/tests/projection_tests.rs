@@ -233,7 +233,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
                     }),
                     freshness: DirectoryFreshnessKind::Fresh,
                     terminals: vec![ProjectedTerminalInfo {
-                        successful_shell_exit_created_ms: None,
+                        shell_completion: None,
                         terminal_id: String::from("term-gpu-1"),
                         name: Some(String::from("train")),
                         title: String::from("python train.py"),
@@ -329,7 +329,7 @@ fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
                 freshness: DirectoryFreshnessKind::Fresh,
                 terminals: vec![
                     ProjectedTerminalInfo {
-                        successful_shell_exit_created_ms: None,
+                        shell_completion: None,
                         terminal_id: String::from("term-agent"),
                         name: None,
                         title: String::from("Refactor projection"),
@@ -346,7 +346,7 @@ fn tab_bar_naming_and_agent_state_strictly_from_inbox() {
                         scratch: None,
                     },
                     ProjectedTerminalInfo {
-                        successful_shell_exit_created_ms: None,
+                        shell_completion: None,
                         terminal_id: String::from("term-shell"),
                         name: None,
                         title: String::from("zsh"),
@@ -732,7 +732,7 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
                 }),
                 freshness: DirectoryFreshnessKind::Fresh,
                 terminals: vec![ProjectedTerminalInfo {
-                    successful_shell_exit_created_ms: None,
+                    shell_completion: None,
                     terminal_id: String::from("term-1"),
                     name: None,
                     title: String::from("initial"),
@@ -997,7 +997,7 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
                     machine: None,
                     freshness: DirectoryFreshnessKind::Fresh,
                     terminals: vec![ProjectedTerminalInfo {
-                        successful_shell_exit_created_ms: None,
+                        shell_completion: None,
                         terminal_id: String::from("term-r1"),
                         name: None,
                         title: String::from("agent run"),

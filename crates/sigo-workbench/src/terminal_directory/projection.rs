@@ -97,7 +97,7 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
         program: Some(program),
         chat_hook,
         scratch,
-        successful_shell_exit_created_ms: None,
+        shell_completion: None,
     }
 }
 

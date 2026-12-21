@@ -52,6 +52,11 @@ message ProjectedTerminalScratch {
   optional bool foreground_busy = 2;
 }
 
+message ProjectedShellCompletion {
+  string pane_id = 1;
+  uint64 created_ms = 2 [jstype = JS_NUMBER];
+}
+
 message ProjectedTerminal {
   string terminal_id = 1;
   optional string name = 2;
@@ -63,9 +68,9 @@ message ProjectedTerminal {
   optional ProjectedTerminalProgram program = 8;
   bool chat_hook = 9;
   optional ProjectedTerminalScratch scratch = 10;
-  // Creation identity for a confirmed successful interactive shell completion.
+  // Launch pane and creation identity for a confirmed successful interactive shell completion.
   // Desktop acts only on fresh completion deltas.
-  optional uint64 successful_shell_exit_created_ms = 11 [jstype = JS_NUMBER];
+  optional ProjectedShellCompletion shell_completion = 11;
 }
 
 message ProjectedMachineTarget {

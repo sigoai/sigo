@@ -909,7 +909,7 @@ impl ShellEnvironmentStreamPort for EnvStreamAdapter {
                 && *freshness == sigo_environment_client::DirectoryFreshnessKind::Fresh
             {
                 for terminal in upserts {
-                    if let Some(created_ms) = terminal.successful_shell_exit_created_ms
+                    if let Some(completion) = &terminal.shell_completion
                         && let Some(finished_ms) = terminal
                             .finished_at_ms
                             .and_then(|ms| u64::try_from(ms).ok())
@@ -918,7 +918,7 @@ impl ShellEnvironmentStreamPort for EnvStreamAdapter {
                             &self.env,
                             core_id,
                             &terminal.terminal_id,
-                            created_ms,
+                            completion,
                             finished_ms,
                             &self.spawner,
                         );
