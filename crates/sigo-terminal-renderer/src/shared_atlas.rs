@@ -373,7 +373,7 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
-    fn futures_poll_once<F: std::future::Future>(future: F) -> F::Output {
+    fn futures_poll_once<F: Future>(future: F) -> F::Output {
         use std::pin::pin;
         use std::task::{Context, Poll, Waker};
 

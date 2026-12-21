@@ -65,14 +65,14 @@ pub trait TerminalApprovalPort: Send + Sync {
         peer: Arc<dyn Any + Send + Sync>,
         streams: TerminalStreams,
         request: SendInputRequest,
-    ) -> Pin<Box<dyn std::future::Future<Output = Result<SendInputResponse, Trailer>> + Send>>;
+    ) -> Pin<Box<dyn Future<Output = Result<SendInputResponse, Trailer>> + Send>>;
 
     fn admit_exec_program(
         &self,
         peer: Arc<dyn Any + Send + Sync>,
         streams: TerminalStreams,
         request: ExecProgramRequest,
-    ) -> Pin<Box<dyn std::future::Future<Output = Result<ExecProgramResponse, Trailer>> + Send>>;
+    ) -> Pin<Box<dyn Future<Output = Result<ExecProgramResponse, Trailer>> + Send>>;
 }
 
 /// Default keepalive/probe timing used by the core connection pool.

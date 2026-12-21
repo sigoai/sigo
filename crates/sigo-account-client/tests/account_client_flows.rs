@@ -463,7 +463,7 @@ impl TestHarness {
             browser: Arc::clone(&browser) as Arc<dyn ExternalBrowserPort>,
             confirmation: Arc::clone(&confirmation) as Arc<dyn ConfirmationPort>,
             sign_out_listener: Arc::clone(&sign_out_listener) as Arc<dyn SignOutListenerPort>,
-            clock: Arc::clone(&clock) as Arc<dyn sigo_types::time::Clock>,
+            clock: Arc::clone(&clock) as Arc<dyn Clock>,
             computer_name: Some("Studio MacBook".into()),
         });
 
@@ -617,7 +617,7 @@ async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persist
         browser: Arc::clone(&h.browser) as Arc<dyn ExternalBrowserPort>,
         confirmation: Arc::clone(&h.confirmation) as Arc<dyn ConfirmationPort>,
         sign_out_listener: Arc::clone(&h.sign_out_listener) as Arc<dyn SignOutListenerPort>,
-        clock: Arc::clone(&h.clock) as Arc<dyn sigo_types::time::Clock>,
+        clock: Arc::clone(&h.clock) as Arc<dyn Clock>,
         computer_name: None,
     });
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedIn);

@@ -850,8 +850,8 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access_mgr.clone(),
-            tokio::sync::watch::channel(false).1,
-            tokio_util::task::TaskTracker::new(),
+            watch::channel(false).1,
+            TaskTracker::new(),
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -861,7 +861,7 @@ mod tests {
             &state_dir,
             &streams,
             &agents,
-            tokio_util::task::TaskTracker::new(),
+            TaskTracker::new(),
             false,
         );
         let (layout, terminal_directory, worktree) =
@@ -881,7 +881,7 @@ mod tests {
                 &streams,
                 &agents,
                 "env-test",
-                tokio_util::task::TaskTracker::new(),
+                TaskTracker::new(),
             ),
             streams: streams.clone(),
             agents,
@@ -1026,8 +1026,8 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            tokio::sync::watch::channel(false).1,
-            tokio_util::task::TaskTracker::new(),
+            watch::channel(false).1,
+            TaskTracker::new(),
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -1037,7 +1037,7 @@ mod tests {
             &state_dir,
             &streams,
             &agents,
-            tokio_util::task::TaskTracker::new(),
+            TaskTracker::new(),
             false,
         );
         let (layout, terminal_directory, worktree) =
@@ -1057,7 +1057,7 @@ mod tests {
                 &streams,
                 &agents,
                 "env-test",
-                tokio_util::task::TaskTracker::new(),
+                TaskTracker::new(),
             ),
             streams: streams.clone(),
             agents,
@@ -1166,8 +1166,8 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            tokio::sync::watch::channel(false).1,
-            tokio_util::task::TaskTracker::new(),
+            watch::channel(false).1,
+            TaskTracker::new(),
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -1177,7 +1177,7 @@ mod tests {
             &state_dir,
             &streams,
             &agents,
-            tokio_util::task::TaskTracker::new(),
+            TaskTracker::new(),
             false,
         );
         let (layout, terminal_directory, worktree) =
@@ -1197,7 +1197,7 @@ mod tests {
                 &streams,
                 &agents,
                 "env-test",
-                tokio_util::task::TaskTracker::new(),
+                TaskTracker::new(),
             ),
             streams: streams.clone(),
             agents,
@@ -1288,7 +1288,7 @@ mod tests {
                 domain_code,
                 ..
             } if status == sigo_rpc::StatusCode::PermissionDenied as i32
-                && domain_code == sigo_types::error::codes::DEVICE_ONLY
+                && domain_code == codes::DEVICE_ONLY
         ));
 
         let _ = disc_tx.send(true);
@@ -1370,8 +1370,8 @@ mod tests {
             SupervisionRegistry::new(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            tokio::sync::watch::channel(false).1,
-            tokio_util::task::TaskTracker::new(),
+            watch::channel(false).1,
+            TaskTracker::new(),
         );
         let agents = inbox_stack.agents;
         let inbox = inbox_stack.inbox;
@@ -1381,7 +1381,7 @@ mod tests {
             &state_dir,
             &streams,
             &agents,
-            tokio_util::task::TaskTracker::new(),
+            TaskTracker::new(),
             false,
         );
         let (layout, terminal_directory, worktree) =
@@ -1401,7 +1401,7 @@ mod tests {
                 &streams,
                 &agents,
                 "env-test",
-                tokio_util::task::TaskTracker::new(),
+                TaskTracker::new(),
             ),
             streams: streams.clone(),
             agents,

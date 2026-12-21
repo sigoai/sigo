@@ -712,7 +712,7 @@ mod tests {
         settled: Duration,
     ) -> (OperationApprovals, watch::Sender<bool>) {
         let (tx, rx) = watch::channel(false);
-        let config = crate::config::Config::new("env-1", "/tmp", TaskTracker::new());
+        let config = Config::new("env-1", "/tmp", TaskTracker::new());
         let approvals = OperationApprovals::with_timings(
             config,
             Arc::new(FakeClassifier(context)),

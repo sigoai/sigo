@@ -900,7 +900,7 @@ impl LayoutController {
         &self,
         env: &sigo_environment_client::EnvironmentClient,
         event: &sigo_environment_client::EnvironmentStreamEvent,
-        spawner: &crate::runtime::RuntimeSpawner,
+        spawner: &RuntimeSpawner,
     ) {
         if !self
             .inner
@@ -1337,11 +1337,7 @@ impl LayoutController {
     }
 
     /// Called directly from native AppKit `sigo.divider` on double-click — equalizes split weights.
-    pub fn handle_native_divider_double_click(
-        &self,
-        split_id: String,
-        spawner: &crate::runtime::RuntimeSpawner,
-    ) {
+    pub fn handle_native_divider_double_click(&self, split_id: String, spawner: &RuntimeSpawner) {
         let controller = self.clone();
         spawner.spawn_tracked(async move {
             let _ = controller.equalize_split_async(&split_id).await;

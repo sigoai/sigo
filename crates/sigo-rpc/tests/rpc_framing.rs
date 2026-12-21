@@ -322,8 +322,8 @@ async fn response_sink_from_push_sends_typed_messages_on_server_initiated_stream
         false,
     )
     .unwrap();
-    let sink = sigo_rpc::ResponseSink::<sigo_rpc::OpenHeader>::from_push(push.clone());
-    let expected = sigo_rpc::OpenHeader {
+    let sink = sigo_rpc::ResponseSink::<OpenHeader>::from_push(push.clone());
+    let expected = OpenHeader {
         method: "/sigo.terminals.v1.InboxService/StreamInbox".to_owned(),
         deadline_ms: 0,
         trace_id: "frame-1".to_owned(),
@@ -339,11 +339,11 @@ async fn response_sink_from_push_sends_typed_messages_on_server_initiated_stream
         .unwrap()
         .unwrap();
     assert_eq!(received.stream_id() % 2, 0);
-    let frame: sigo_rpc::OpenHeader = received.recv_response().await.unwrap().unwrap();
+    let frame: OpenHeader = received.recv_response().await.unwrap().unwrap();
     assert_eq!(frame, expected);
     assert!(
         received
-            .recv_response::<sigo_rpc::OpenHeader>()
+            .recv_response::<OpenHeader>()
             .await
             .unwrap()
             .is_none()

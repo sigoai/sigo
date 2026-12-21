@@ -1064,7 +1064,7 @@ async fn with_device_session<T, F, Fut>(
 ) -> Result<DeviceSessionOutcome<T>, CliError>
 where
     F: FnOnce(SecretString) -> Fut,
-    Fut: std::future::Future<Output = Result<T, CliError>>,
+    Fut: Future<Output = Result<T, CliError>>,
 {
     let client = ServiceClient::new(service.clone()).map_err(|_| {
         CliError::new(

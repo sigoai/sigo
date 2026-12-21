@@ -624,7 +624,7 @@ impl AccountController {
 
     /// Returns the Keychain-held session bearer for native composition-root operations
     /// (BootstrapGrant requests and local Host daemon Account linking). Never expose to JS/TSX.
-    pub async fn session_bearer(&self) -> Result<sigo_types::secret::SecretString, ShellError> {
+    pub async fn session_bearer(&self) -> Result<SecretString, ShellError> {
         self.client
             .session_bearer()
             .await
@@ -635,7 +635,7 @@ impl AccountController {
     pub async fn account_jwt_secret(
         &self,
         force_refresh: bool,
-    ) -> Result<sigo_types::secret::SecretString, ShellError> {
+    ) -> Result<SecretString, ShellError> {
         let jwt = self
             .client
             .account_jwt(force_refresh)

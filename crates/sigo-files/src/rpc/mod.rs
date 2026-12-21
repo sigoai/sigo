@@ -112,8 +112,7 @@ where
     C: WorkbenchCall,
     F: FnOnce(
         watch::Receiver<bool>,
-    )
-        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
 {
     let ctx = caller.rpc_context();
     if ctx.is_cancelled() {

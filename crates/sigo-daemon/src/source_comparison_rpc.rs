@@ -95,8 +95,7 @@ async fn run_cancellable<T, F>(
 where
     F: FnOnce(
         watch::Receiver<bool>,
-    )
-        -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, FilesError>> + Send>>,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<T, FilesError>> + Send>>,
 {
     if ctx.is_cancelled() {
         return Err(FilesError::cancelled().into_trailer());

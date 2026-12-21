@@ -252,7 +252,7 @@ impl LayoutManager {
         &self,
         req: EditLayoutRequest,
         may_control: bool,
-        state_dir: Option<&std::path::Path>,
+        state_dir: Option<&Path>,
     ) -> Result<EditLayoutResponse, Trailer> {
         validate_id(&req.core_id, "core_id")?;
         let parsed = parse_proto_intent(req.intent)?;
@@ -275,7 +275,7 @@ impl LayoutManager {
                     ));
                 }
                 let manager = self.clone();
-                let state_dir = state_dir.map(std::path::Path::to_path_buf);
+                let state_dir = state_dir.map(Path::to_path_buf);
                 // A disconnected caller must not cancel reconciliation of a dispatched write.
                 self.config
                     .tasks
@@ -1078,7 +1078,7 @@ impl LayoutManager {
             Some(self.terminal_argv(&shell, &req.run, &agent_extra_args))
         };
 
-        let launch_token = uuid::Uuid::new_v4().to_string();
+        let launch_token = Uuid::new_v4().to_string();
         labels.insert(CREATE_LAUNCH_LABEL.to_owned(), launch_token.clone());
         let (binding, launch_cwd, recovered) = match run_session_terminal(
             session,

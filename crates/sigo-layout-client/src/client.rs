@@ -1108,7 +1108,7 @@ impl LayoutClient {
         let detach_uuid = Uuid::new_v4().to_string();
         let new_tab_id = format!("t_{}", &detach_uuid[..8]);
         let new_pane_id = format!("p_{}", &detach_uuid[..8]);
-        let mut block = serde_json::Map::new();
+        let mut block = Map::new();
         block.insert(String::from("id"), Value::String(new_pane_id.clone()));
         block.insert(String::from("type"), Value::String(String::from("block")));
         block.insert(String::from("weight"), Value::from(1.0));

@@ -411,7 +411,7 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
         }
     };
     let layout_value =
-        |json: Option<String>| serde_json::from_str::<serde_json::Value>(&json.unwrap()).unwrap();
+        |json: Option<String>| serde_json::from_str::<Value>(&json.unwrap()).unwrap();
     let verified = verify_create(create_id.clone()).await;
     let verified_snapshot = verified.snapshot.expect("verified snapshot");
     assert_eq!(verified_snapshot.version, 4);

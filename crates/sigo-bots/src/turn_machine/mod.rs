@@ -23,12 +23,12 @@ use sigo_types::time::UnixMs;
 
 /// Pure state transition: `(TurnSnapshot, TurnEvent, UnixMs) -> next snapshot + TurnEffects`.
 pub fn step(
-    state: types::TurnSnapshot,
-    event: types::TurnEvent,
+    state: TurnSnapshot,
+    event: TurnEvent,
     now: UnixMs,
-) -> Result<(types::TurnSnapshot, Vec<types::TurnEffect>), types::TurnError> {
+) -> Result<(TurnSnapshot, Vec<TurnEffect>), TurnError> {
     let effects = decide::decide(&state, event, now.0)?;
-    let mut next: types::BotDurableState = state;
+    let mut next: BotDurableState = state;
     for effect in &effects {
         apply_effect(&mut next, effect);
     }

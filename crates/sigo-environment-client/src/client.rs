@@ -1205,7 +1205,7 @@ impl EnvironmentClient {
             .reconnect
             .lock()
             .await
-            .record_log(crate::reconnect::ClientConnectionLogEntry {
+            .record_log(ClientConnectionLogEntry {
                 at_ms: now.0,
                 stage: "restart".to_owned(),
                 code: "planned_restart".to_owned(),

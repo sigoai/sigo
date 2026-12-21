@@ -722,9 +722,7 @@ fn validate_and_normalize_condition(
     Ok(cond)
 }
 
-fn validate_webhook_input(
-    wh: &sigo_protocol::routines::v1::WebhookTriggerInput,
-) -> Result<(), Trailer> {
+fn validate_webhook_input(wh: &WebhookTriggerInput) -> Result<(), Trailer> {
     if !wh.hmac_algorithm.is_empty() && wh.hmac_algorithm != "sha256" {
         return Err(invalid_request("Only sha256 HMAC algorithm is supported."));
     }

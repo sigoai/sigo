@@ -10,7 +10,7 @@ impl TurnEngine {
         intent_key: &str,
         payload: &Value,
         mark_read_after: bool,
-    ) -> Result<Option<DecisionCardView>, sigo_store::StoreError> {
+    ) -> Result<Option<DecisionCardView>, StoreError> {
         let now_ms = self.core.now_ms();
         let Some(outcome) = self
             .core

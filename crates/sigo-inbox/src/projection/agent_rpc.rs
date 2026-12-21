@@ -198,7 +198,7 @@ impl AgentProjectionManager {
             return if ctx.is_revoked() {
                 Err(Trailer::error(
                     StatusCode::Unauthenticated,
-                    sigo_types::error::codes::DEVICE_REVOKED,
+                    codes::DEVICE_REVOKED,
                     "Device access was revoked.",
                 ))
             } else {
@@ -258,7 +258,7 @@ impl AgentProjectionManager {
                 return if ctx.is_revoked() {
                     Err(Trailer::error(
                         StatusCode::Unauthenticated,
-                        sigo_types::error::codes::DEVICE_REVOKED,
+                        codes::DEVICE_REVOKED,
                         "Device access was revoked.",
                     ))
                 } else {
@@ -363,7 +363,7 @@ impl AgentProjectionManager {
                     return if ctx.is_revoked() {
                         Err(Trailer::error(
                             StatusCode::Unauthenticated,
-                            sigo_types::error::codes::DEVICE_REVOKED,
+                            codes::DEVICE_REVOKED,
                             "Device access was revoked.",
                         ))
                     } else {
@@ -821,7 +821,7 @@ where
         &self,
         _caller: A::LocalOwnerCtx,
         _request: sigo_protocol::terminals::v1::ListAgentsRequest,
-    ) -> Result<sigo_protocol::terminals::v1::ListAgentsResponse, Trailer> {
+    ) -> Result<ListAgentsResponse, Trailer> {
         Ok(self.agents.list_agents().await)
     }
 

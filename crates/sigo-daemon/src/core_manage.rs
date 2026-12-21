@@ -1211,7 +1211,7 @@ mod tests {
         let core_manager = CoreManager::new(dir.clone(), &core_config, supervision.clone());
         let account_linker =
             crate::account_link::AccountLinker::new(dir.clone(), relay_state.clone(), shutdown_rx);
-        let streams = crate::streams::TerminalStreamManager::with_services(
+        let streams = TerminalStreamManager::with_services(
             dir.clone(),
             core_config.clone(),
             core_manager,
@@ -1225,7 +1225,7 @@ mod tests {
             supervision.clone(),
             sigo_inbox::DEFAULT_SNOOZE_MS,
             access.clone(),
-            tokio::sync::watch::channel(false).1,
+            watch::channel(false).1,
             tokio_util::task::TaskTracker::new(),
         );
         let agents = inbox_stack.agents;

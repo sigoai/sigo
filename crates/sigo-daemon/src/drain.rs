@@ -367,7 +367,7 @@ mod tests {
         drop(stream_guard);
         cancel.cancel();
         tracker.close();
-        let hard_deadline = tokio::time::Instant::now() + config.hard_cancel_timeout;
+        let hard_deadline = Instant::now() + config.hard_cancel_timeout;
         assert!(
             tokio::time::timeout_at(hard_deadline, tracker.wait())
                 .await

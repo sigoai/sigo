@@ -318,9 +318,9 @@ pub type SaveImageFn = std::sync::Arc<
             String,
             Vec<u8>,
             watch::Receiver<bool>,
-        ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<String, ImageFailureReason>> + Send>,
-        > + Send
+        )
+            -> std::pin::Pin<Box<dyn Future<Output = Result<String, ImageFailureReason>> + Send>>
+        + Send
         + Sync,
 >;
 

@@ -291,9 +291,8 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         peer: Arc<dyn std::any::Any + Send + Sync>,
         streams: TerminalStreams,
         request: SendInputRequest,
-    ) -> std::pin::Pin<
-        Box<dyn std::future::Future<Output = Result<SendInputResponse, sigo_rpc::Trailer>> + Send>,
-    > {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<SendInputResponse, sigo_rpc::Trailer>> + Send>>
+    {
         let approvals = self.approvals.clone();
         Box::pin(async move {
             let Some(peer) = peer_from_port(peer) else {
@@ -340,9 +339,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
         streams: TerminalStreams,
         request: ExecProgramRequest,
     ) -> std::pin::Pin<
-        Box<
-            dyn std::future::Future<Output = Result<ExecProgramResponse, sigo_rpc::Trailer>> + Send,
-        >,
+        Box<dyn Future<Output = Result<ExecProgramResponse, sigo_rpc::Trailer>> + Send>,
     > {
         let approvals = self.approvals.clone();
         Box::pin(async move {

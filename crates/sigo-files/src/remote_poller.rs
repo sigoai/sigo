@@ -894,8 +894,7 @@ mod tests {
     impl TerminalRootPort for NoCore {
         fn list_core_sessions(
             &self,
-        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Vec<CoreSessionRef>> + Send + '_>>
-        {
+        ) -> std::pin::Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
             Box::pin(async { Vec::new() })
         }
     }

@@ -439,7 +439,7 @@ fn spawn_replacement_daemon(
     exe: &Path,
     handoff_path: &Path,
     state_dir: &Path,
-) -> Result<std::process::Child, std::io::Error> {
+) -> Result<std::process::Child, io::Error> {
     let mut cmd = Command::new(exe);
     cmd.args(["daemon", "run"])
         .env(ENV_HANDOFF_PATH, handoff_path)

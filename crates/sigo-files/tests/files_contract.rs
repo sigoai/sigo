@@ -34,9 +34,7 @@ use uuid::Uuid;
 struct NoCore;
 
 impl TerminalRootPort for NoCore {
-    fn list_core_sessions(
-        &self,
-    ) -> Pin<Box<dyn std::future::Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
+    fn list_core_sessions(&self) -> Pin<Box<dyn Future<Output = Vec<CoreSessionRef>> + Send + '_>> {
         Box::pin(async { Vec::new() })
     }
 }
@@ -49,7 +47,7 @@ struct StaticAgents {
 impl AgentActivityPort for StaticAgents {
     fn working_agents(
         &self,
-    ) -> Pin<Box<dyn std::future::Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>> {
+    ) -> Pin<Box<dyn Future<Output = Vec<ActiveAgentTerminal>> + Send + '_>> {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let terminals = self.terminals.lock().unwrap().clone();
         Box::pin(async move { terminals })

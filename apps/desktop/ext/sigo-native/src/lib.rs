@@ -391,7 +391,7 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
     let mut quit_rx = store.subscribe_quit();
     drop(spawn(async move {
         loop {
-            let url = nsh_core::prelude::next_url_scheme_open().await;
+            let url = next_url_scheme_open().await;
             let Ok(active_root) = root() else {
                 continue;
             };
@@ -401,7 +401,7 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
             let computers = active_root.computers.clone();
             let web_surface = active_root.web_surface.clone();
             active_root.runtime.spawn_tracked(async move {
-                match crate::deep_link::dispatch_incoming_deep_link(
+                match dispatch_incoming_deep_link(
                     &url,
                     &store,
                     &account,
@@ -873,12 +873,10 @@ impl SigoAccount {
             .runtime
             .run_tracked(async move {
                 account
-                    .execute_sensitive_action(
-                        crate::account::SensitiveActionRequest::ApproveDeviceCode {
-                            user_code,
-                            approve,
-                        },
-                    )
+                    .execute_sensitive_action(account::SensitiveActionRequest::ApproveDeviceCode {
+                        user_code,
+                        approve,
+                    })
                     .await
             })
             .await??;
@@ -895,7 +893,7 @@ impl SigoAccount {
             .runtime
             .run_tracked(async move {
                 account
-                    .execute_sensitive_action(crate::account::SensitiveActionRequest::DeleteAccount)
+                    .execute_sensitive_action(account::SensitiveActionRequest::DeleteAccount)
                     .await
             })
             .await??;
@@ -948,7 +946,7 @@ impl SigoAccount {
             .run_tracked(async move {
                 account
                     .execute_sensitive_action(
-                        crate::account::SensitiveActionRequest::CreatePersonalAccessToken {
+                        account::SensitiveActionRequest::CreatePersonalAccessToken {
                             name,
                             expires_in_days: days,
                         },
@@ -988,9 +986,9 @@ impl SigoModels {
         let computers = active.computers.clone();
         let res = active
             .runtime
-            .run_tracked(async move {
-                crate::models::get_overview(&computers, &environment_id, &bot_id).await
-            })
+            .run_tracked(
+                async move { models::get_overview(&computers, &environment_id, &bot_id).await },
+            )
             .await??;
         serde_json::to_string(&res)
             .map_err(|err| ShellError::InvalidIntent(format!("serialize model overview: {err}")))
@@ -1001,9 +999,9 @@ impl SigoModels {
         let computers = active.computers.clone();
         let res = active
             .runtime
-            .run_tracked(async move {
-                crate::models::detect_cli_agents(&computers, &environment_id).await
-            })
+            .run_tracked(
+                async move { models::detect_cli_agents(&computers, &environment_id).await },
+            )
             .await??;
         serde_json::to_string(&res)
             .map_err(|err| ShellError::InvalidIntent(format!("serialize CLI agents: {err}")))
@@ -1020,7 +1018,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::update_slots(
+                models::update_slots(
                     &computers,
                     &environment_id,
                     &bot_id,
@@ -1046,7 +1044,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::connect_credential(
+                models::connect_credential(
                     &computers,
                     &environment_id,
                     &provider,
@@ -1074,7 +1072,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::connect_custom_endpoint(
+                models::connect_custom_endpoint(
                     &computers,
                     &environment_id,
                     &base_url,
@@ -1101,7 +1099,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::replace_credential(
+                models::replace_credential(
                     &computers,
                     &environment_id,
                     &credential_id,
@@ -1124,7 +1122,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::recheck_credential(&computers, &environment_id, &credential_id).await
+                models::recheck_credential(&computers, &environment_id, &credential_id).await
             })
             .await??;
         serde_json::to_string(&res)
@@ -1141,7 +1139,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::disconnect_credential(
+                models::disconnect_credential(
                     &computers,
                     &environment_id,
                     &credential_id,
@@ -1163,8 +1161,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::get_credential_balance(&computers, &environment_id, &credential_id)
-                    .await
+                models::get_credential_balance(&computers, &environment_id, &credential_id).await
             })
             .await??;
         serde_json::to_string(&res)
@@ -1182,7 +1179,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::discover_custom_models(
+                models::discover_custom_models(
                     &computers,
                     &environment_id,
                     &base_url,
@@ -1201,7 +1198,7 @@ impl SigoModels {
         let computers = active.computers.clone();
         let res = active
             .runtime
-            .run_tracked(async move { crate::models::get_quota(&computers, &environment_id).await })
+            .run_tracked(async move { models::get_quota(&computers, &environment_id).await })
             .await??;
         serde_json::to_string(&res)
             .map_err(|err| ShellError::InvalidIntent(format!("serialize quota: {err}")))
@@ -1216,8 +1213,7 @@ impl SigoModels {
         let res = active
             .runtime
             .run_tracked(async move {
-                crate::models::start_coding_plan_sign_in(&computers, &environment_id, &coding_plan)
-                    .await
+                models::start_coding_plan_sign_in(&computers, &environment_id, &coding_plan).await
             })
             .await??;
         serde_json::to_string(&res)

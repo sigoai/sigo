@@ -560,7 +560,7 @@ impl RoutineStore {
     pub fn list_pushable_outputs(
         &self,
         limit: i64,
-    ) -> Result<Vec<crate::store::PushableRoutineOutput>, StoreError> {
+    ) -> Result<Vec<PushableRoutineOutput>, StoreError> {
         self.sqlite.read(move |conn| {
             let mut stmt = conn.prepare(
                 "SELECT o.id, o.routine_id, o.bot_id, o.turn_id, r.name,
@@ -572,7 +572,7 @@ impl RoutineStore {
                  LIMIT ?1",
             )?;
             let rows = stmt.query_map(params![limit], |row| {
-                Ok(crate::store::PushableRoutineOutput {
+                Ok(PushableRoutineOutput {
                     output_id: row.get(0)?,
                     routine_id: row.get(1)?,
                     bot_id: row.get(2)?,

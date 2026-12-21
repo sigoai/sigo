@@ -14,7 +14,7 @@ impl LayoutRpcService {
 impl<A> LayoutService<A> for LayoutRpcService
 where
     A: RpcAuthorizer,
-    A::WorkbenchCtx: sigo_rpc::WorkbenchCall,
+    A::WorkbenchCtx: WorkbenchCall,
 {
     async fn read_layout(
         &self,
