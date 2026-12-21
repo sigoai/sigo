@@ -263,7 +263,7 @@ pub struct BotDurableState {
     pub needs_you_count: u32,
 }
 
-/// Alias used by [`step`]: the snapshot is one Bot's complete durable state.
+/// Alias used by [`super::step`]: the snapshot is one Bot's complete durable state.
 pub type TurnSnapshot = BotDurableState;
 
 impl BotDurableState {

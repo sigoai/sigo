@@ -311,6 +311,12 @@ function buildChecks({ scoped, scope, packages, ci }) {
     },
     // nextest does not run doctests.
     { tool: "cargo", args: ["test", "--doc", "--locked", ...scope] },
+    // Rustdoc warnings beyond the [workspace.lints.rustdoc] deny set fail the gate too.
+    {
+      tool: "cargo",
+      args: ["doc", "--no-deps", "--locked", ...scope],
+      env: { RUSTDOCFLAGS: "-D warnings" },
+    },
     { tool: "cargo-deny", workspaceOnly: true, args: ["deny", "check"] },
     // --with-metadata resolves renamed library targets; ignores live in [workspace.metadata.cargo-machete].
     { tool: "cargo-machete", workspaceOnly: true, args: ["machete", "--with-metadata"] },
@@ -411,12 +417,14 @@ async function main() {
 
   printDegraded();
   const missingNames = new Set(missing.map(({ name }) => name));
-  for (const { tool, command = "cargo", args, fallback } of CHECKS) {
+  for (const { tool, command = "cargo", args, fallback, env } of CHECKS) {
     const commandArgs = missingNames.has(tool) ? fallback : args;
     if (!commandArgs) continue;
-    console.error(`$ ${command} ${commandArgs.join(" ")}`);
+    const envPrefix = Object.entries(env ?? {}).map(([name, value]) => `${name}="${value}" `);
+    console.error(`$ ${envPrefix.join("")}${command} ${commandArgs.join(" ")}`);
     const { status, error } = spawnSync(command, commandArgs, {
       cwd: workspaceRoot,
+      env: { ...process.env, ...env },
       stdio: "inherit",
     });
     if (error) throw error;

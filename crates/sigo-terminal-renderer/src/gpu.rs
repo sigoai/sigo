@@ -1,4 +1,4 @@
-//! wgpu rendering: one instanced pipeline for cells (background, underline, strikethrough, cursor) and another pass for glyphs ([`crate::gpu_glyphs`], two-page atlas).
+//! wgpu rendering: one instanced pipeline for cells (background, underline, strikethrough, cursor) and another pass for glyphs (`gpu_glyphs`, two-page atlas).
 //! Order: cells -> glyphs -> cursor (solid block cursor covers glyphs, matching the existing renderer). Platform-independent: renders into a caller-supplied texture--on wasm,
 //! the WebGPU canvas current texture (`web.rs`); on native, a CAMetalLayer drawable (SIGO-190).
 //!
