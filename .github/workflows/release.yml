@@ -136,7 +136,9 @@ jobs:
       - run: pnpm --filter @sigo/release... install --frozen-lockfile --ignore-scripts
       - run: pnpm install --frozen-lockfile
         working-directory: candidate
-      - uses: dtolnay/rust-toolchain@1.99.1
+      - uses: ./.github/actions/setup-rust
+        with:
+          checkout: candidate
       - uses: ./.github/actions/setup-terminal-vt
         with:
           checkout: candidate

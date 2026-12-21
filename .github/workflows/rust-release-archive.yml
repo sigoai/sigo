@@ -105,7 +105,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
       - uses: taiki-e/install-action@v2
@@ -189,7 +188,6 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup
         with:
-          rust-components: rustfmt, clippy
           terminal-vt: "false"
           playwright-cache: "false"
       - name: Install Linux musl toolchain target

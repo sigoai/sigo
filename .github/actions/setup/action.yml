@@ -4,11 +4,8 @@ description: >-
   Export the runner and compiler identities for Turbo task hashing.
 inputs:
   rust:
-    description: Install the pinned Rust toolchain.
+    description: Install the Rust toolchain and components pinned in rust-toolchain.toml.
     default: "true"
-  rust-components:
-    description: Extra rustup components (for example "rustfmt, clippy").
-    default: ""
   terminal-vt:
     description: Install the pinned Zig that builds the native libghostty-vt archive for sigo-vt-sys.
     default: "true"
@@ -40,9 +37,7 @@ runs:
     - if: inputs.terminal-vt == 'true'
       uses: ./.github/actions/setup-terminal-vt
     - if: inputs.rust == 'true'
-      uses: dtolnay/rust-toolchain@1.99.1
-      with:
-        components: ${{ inputs.rust-components }}
+      uses: ./.github/actions/setup-rust
     # Playwright browser downloads, keyed by the lockfile that pins Playwright.
     - if: inputs.playwright-cache == 'true'
       uses: actions/cache@v4
