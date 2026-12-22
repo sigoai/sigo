@@ -191,8 +191,7 @@ mod tests {
                 core_id: String::from("core-1"),
                 terminal_id: String::from("t7"),
             },
-            80,
-            24,
+            sigo_terminal_machine::GridSize::new(80, 24),
         );
         cfg.auto_take = false;
         let pane = session

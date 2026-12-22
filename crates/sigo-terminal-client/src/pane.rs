@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use sigo_records::records::{
     ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
-    UnmountReason, UpstreamRecord,
+    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalImageType, TerminalResumeCursor, UnmountReason,
+    UpstreamRecord,
 };
 use sigo_terminal_machine::{
     CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
@@ -52,6 +52,8 @@ use crate::wheel::{InputModes, WheelContext, WheelInput, WheelMotion, WheelPoint
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
+/// Local VT size until the layout measures the pane. Never sent to the Host daemon.
+const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
 /// Maximum buffered text that can be submitted as a single terminal input record.
 pub const MAX_PENDING_TEXT_BYTES: usize = sigo_terminal_machine::MAX_INPUT_CHUNK_BYTES;
@@ -81,7 +83,8 @@ struct PaneCore {
     is_remote_machine: bool,
     fallback_cwd: Option<String>,
     resume: PaneResumeState,
-    auto_take: bool,
+    /// Size of the local VT, which follows the PTY only while this pane holds control.
+    vt_grid: GridSize,
     title: String,
     bell_count: u64,
     synchronized_output: bool,
@@ -136,8 +139,8 @@ impl TerminalPane {
         tracker: TaskTracker,
         shutdown: CancellationToken,
     ) -> Result<Self, TerminalClientError> {
-        let cols = config.cols.max(1);
-        let rows = config.rows.max(1);
+        let vt_grid = config.grid.unwrap_or(UNMEASURED_VT_GRID);
+        let GridSize { cols, rows } = vt_grid;
         let mut vt = Terminal::new(cols, rows, config.scrollback)?;
         if config.cell_width_px > 0 && config.cell_height_px > 0 {
             let _ = vt.resize(
@@ -162,7 +165,7 @@ impl TerminalPane {
             height: config.cell_height_px,
         });
         let actions = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(cols, rows),
+            grid: config.grid,
             cell,
             // Keep upstream visibility active on mount so `sigo-vt` stays continuously fed even
             // when a tab or window starts hidden (ADR-0087 section 4). Local GPU rendering is
@@ -228,7 +231,7 @@ impl TerminalPane {
                 is_remote_machine: config.is_remote_machine,
                 fallback_cwd: config.fallback_cwd.clone(),
                 resume: PaneResumeState::default(),
-                auto_take: config.auto_take,
+                vt_grid,
                 title: String::new(),
                 bell_count: 0,
                 synchronized_output: false,
@@ -801,7 +804,7 @@ impl TerminalPane {
             let Some(epoch) = core.machine.state().epoch() else {
                 return false;
             };
-            let grid = core.machine.grid();
+            let grid = core.vt_grid;
             if grid.rows <= 1 {
                 return false;
             }
@@ -923,7 +926,7 @@ impl TerminalPane {
     pub fn handle_mouse_event(&self, input: &MouseInput) -> MouseRouteOutcome {
         let outcome = {
             let mut core = self.lock_core();
-            let modes = mouse_modes(core.vt_modes, core.machine.grid());
+            let modes = mouse_modes(core.vt_modes, core.vt_grid);
             core.mouse.handle_event(input, &modes)
         };
         if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
@@ -963,7 +966,7 @@ impl TerminalPane {
                     );
                 }
                 SelectionMode::Line => {
-                    let last_col = core.machine.grid().cols.saturating_sub(1);
+                    let last_col = core.vt_grid.cols.saturating_sub(1);
                     core.selection.begin_span(
                         AbsCellPos { abs_row, col: 0 },
                         AbsCellPos {
@@ -1330,6 +1333,7 @@ impl TerminalPane {
                 u32::from(cell_width_px),
                 u32::from(cell_height_px),
             );
+            core.vt_grid = GridSize::new(cols, rows);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.sync(vt);
@@ -1344,6 +1348,30 @@ impl TerminalPane {
         };
         self.dispatch_actions(actions);
         self.mark_dirty_and_wake();
+    }
+
+    /// Reports the grid the pane's viewport fits while it observes, without resizing the local VT
+    /// (which keeps showing the PTY at the holder's size). Observing never resizes the PTY; the
+    /// grid only presizes this pane's next take, and an opened pane that waited for a measured grid
+    /// takes control now (ADR-0095).
+    pub fn measure_viewport(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
+        let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
+            width: cell_width_px,
+            height: cell_height_px,
+        });
+        let actions = {
+            let mut core = self.lock_core();
+            if !core.machine.is_observing() {
+                return;
+            }
+            let actions = core.machine.transition(TerminalEvent::GridResized {
+                grid: GridSize::new(cols, rows),
+                cell,
+            });
+            self.publish_view_model_locked(&core);
+            actions
+        };
+        self.dispatch_actions(actions);
     }
 
     /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
@@ -1668,7 +1696,7 @@ impl TerminalPane {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let disposition = core.resume.on_resume_started(cursor, snapshot);
         if disposition == ResumeDisposition::ResetForFreshSnapshot {
-            let grid = core.machine.grid();
+            let grid = core.vt_grid;
             if let Ok(mut fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
                 core.vt_modes = read_input_modes(&mut fresh_vt);
                 core.vt = fresh_vt;
@@ -1687,15 +1715,7 @@ impl TerminalPane {
         let actions = {
             let mut core = self.lock_core();
             *self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner()) = new_tx;
-            let grid = core.machine.grid();
-            let auto_take = core.auto_take;
-            let _ = core.machine.transition(TerminalEvent::StreamReset);
-            let actions = core.machine.transition(TerminalEvent::MountRequested {
-                grid,
-                cell: None,
-                visible: true,
-                auto_take,
-            });
+            let actions = core.machine.transition(TerminalEvent::Remount);
             core.unmounted_reason = None;
             core.needs_full_render = true;
             self.publish_view_model_locked(&core);
@@ -1869,7 +1889,7 @@ impl TerminalPane {
 
     /// Publishes the modes and control state wheel routing reads without the VT lock.
     fn sync_wheel_context_locked(&self, core: &PaneCore) {
-        let grid = core.machine.grid();
+        let grid = core.vt_grid;
         let context = WheelContext {
             input: core.vt_modes,
             cols: grid.cols,
@@ -1922,22 +1942,13 @@ impl TerminalPane {
             .clone();
         for action in actions {
             let record = match action {
-                TerminalAction::SendMount {
-                    visible,
-                    initial_grid,
-                } => {
+                TerminalAction::SendMount { visible } => {
                     let mode = self
                         .core
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
                         .resume
-                        .mount_mode(
-                            true,
-                            TerminalGrid {
-                                cols: initial_grid.cols,
-                                rows: initial_grid.rows,
-                            },
-                        );
+                        .mount_mode();
                     UpstreamRecord::Mount {
                         mount_id: self.mount_id,
                         visible,
@@ -2000,7 +2011,7 @@ impl TerminalPane {
     }
 
     fn publish_view_model_locked(&self, core: &PaneCore) {
-        let grid = core.machine.grid();
+        let grid = core.vt_grid;
         let other_holder = match core.machine.state() {
             sigo_terminal_machine::ControlState::Observing { other_holder } => other_holder.clone(),
             _ => None,

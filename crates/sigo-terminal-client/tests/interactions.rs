@@ -81,8 +81,7 @@ async fn setup_controlled_pane(
             core_id: String::from("core-1"),
             terminal_id: String::from("t7"),
         },
-        cols,
-        rows,
+        sigo_terminal_client::GridSize::new(cols, rows),
     );
     cfg.cell_width_px = 16;
     cfg.cell_height_px = 32;
