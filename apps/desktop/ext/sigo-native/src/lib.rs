@@ -27,6 +27,8 @@ pub mod files_root;
 pub mod handoff;
 pub mod inbox;
 pub mod keychain;
+#[cfg(target_os = "macos")]
+mod launch;
 pub mod layout;
 pub mod login_item;
 pub mod menu_bar;
@@ -145,6 +147,9 @@ static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         runtime::install_panic_hook();
+        // Reject an invalid development launch before any state or window exists.
+        #[cfg(target_os = "macos")]
+        launch::current();
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).

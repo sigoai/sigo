@@ -11,6 +11,7 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -110,7 +111,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
@@ -231,7 +232,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
@@ -376,7 +377,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin!,
         SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });

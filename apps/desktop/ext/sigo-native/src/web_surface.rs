@@ -76,7 +76,6 @@ pub struct WebSurfaceSnapshot {
     pub resolved_theme: String,
     pub density: String,
     pub reduced_motion: bool,
-    pub dev_origin: String,
     pub service_origin: String,
     pub account_id: String,
     pub last_focus_target: String,
@@ -106,7 +105,6 @@ impl Default for WebSurfaceSnapshot {
             resolved_theme: "dark".into(),
             density: "comfortable".into(),
             reduced_motion: false,
-            dev_origin: String::new(),
             service_origin: String::new(),
             account_id: String::new(),
             last_focus_target: "pane".into(),
@@ -322,19 +320,6 @@ impl WebSurfaceController {
     ) -> Self {
         let data_dir = default_data_dir();
         let (theme, density) = load_persisted_appearance(&data_dir);
-        let dev_origin = {
-            #[cfg(any(debug_assertions, feature = "automation"))]
-            {
-                std::env::var("SIGO_WEB_DEV_ORIGIN")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-                    .unwrap_or_default()
-            }
-            #[cfg(not(any(debug_assertions, feature = "automation")))]
-            {
-                String::new()
-            }
-        };
         let reduced_motion = store.snapshot().map(|s| s.reduced_motion).unwrap_or(false);
         let account_snap = account.snapshot();
         let launch_system_browser = {
@@ -362,7 +347,6 @@ impl WebSurfaceController {
             resolved_theme: resolved,
             density: density_str,
             reduced_motion,
-            dev_origin,
             service_origin: account_snap.service_origin,
             account_id: account_snap.account_id,
             ..WebSurfaceSnapshot::default()

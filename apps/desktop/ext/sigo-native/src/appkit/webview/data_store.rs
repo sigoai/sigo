@@ -11,15 +11,13 @@ use nsh_platform_macos::objc2::runtime::{AnyClass, AnyObject, Bool};
 use nsh_platform_macos::objc2::{msg_send, sel};
 use nsh_platform_macos::objc2_foundation::NSString;
 
-use crate::appkit::webview::policy;
-
 /// Maximum retries for `WKWebsiteDataStore.removeDataStoreForIdentifier:` after `WKWebView`
 /// deallocation so WebKit's NetworkProcess has time to close file handles.
 const MAX_REMOVE_ATTEMPTS: u8 = 4;
 
 /// Configures `config.websiteDataStore` on the main thread for `account_id`.
 ///
-/// - When `account_id` is non-empty and not `"ephemeral"`, assigns the deterministic per-account
+/// - When the launch configuration keeps Web data for `account_id`, assigns the deterministic per-account
 ///   persistent `WKWebsiteDataStore` via `dataStoreForIdentifier:` (macOS 14+) and returns its
 ///   UUIDv5 string.
 /// - Otherwise assigns `nonPersistentDataStore` and returns `None`.
@@ -31,10 +29,8 @@ pub(crate) unsafe fn configure_website_data_store(
     account_id: Option<&str>,
 ) -> Option<String> {
     let store_cls = AnyClass::get(c"WKWebsiteDataStore")?;
-    let trimmed_account = account_id.map(str::trim).filter(|s| !s.is_empty());
-    let store_uuid = trimmed_account
-        .filter(|acct| *acct != "ephemeral")
-        .map(policy::account_store_uuid);
+    let store_uuid =
+        account_id.and_then(|account| crate::launch::current().web_data.store_uuid(account));
 
     // SAFETY: Caller guarantees main thread and valid `WKWebViewConfiguration`.
     unsafe {

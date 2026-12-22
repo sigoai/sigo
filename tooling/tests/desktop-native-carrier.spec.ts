@@ -13,6 +13,7 @@ import { getModelAccessOverview } from "../../contexts/model-access/src/client.t
 import { listRoutines } from "../../contexts/routines/src/client.ts";
 import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
@@ -232,7 +233,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       serviceOrigin: site.service.origin.origin,
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
         SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: provider.baseUrl }),
       },
@@ -454,7 +455,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       serviceOrigin: site.service.origin.origin,
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
       },
     });
 

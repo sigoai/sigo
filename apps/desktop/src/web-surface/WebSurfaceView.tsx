@@ -2,14 +2,13 @@ import { type Accessor, computed, nativeComponent, Text, View } from "nsh";
 import type { WebSurfaceSnapshot } from "sigo-native";
 
 const NativeWebView = nativeComponent<{
-  readonly devOrigin?: string;
   readonly serviceOrigin?: string;
   readonly accountId?: string;
   readonly visible?: boolean;
   readonly headerInset?: number;
   readonly inspectable?: boolean;
 }>("sigo.webview", {
-  props: ["devOrigin", "serviceOrigin", "accountId", "visible", "headerInset", "inspectable"],
+  props: ["serviceOrigin", "accountId", "visible", "headerInset", "inspectable"],
 });
 
 export interface WebSurfaceViewProps {
@@ -57,7 +56,6 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
       }
 
       <NativeWebView
-        devOrigin={props.webSurface().devOrigin}
         serviceOrigin={props.webSurface().serviceOrigin}
         accountId={props.webSurface().accountId}
         visible={isShown()}

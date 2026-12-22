@@ -1,9 +1,9 @@
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 
 import { AGENT_MODE_DEFAULT_SERVICE } from "@sigo/accounts/contract";
 
+import { desktopLaunchEnvironment, type DesktopLaunch } from "./desktop-launch.ts";
 import { scrubCoreEnvironment } from "./dev-core.ts";
 import { withoutToken } from "./dev-environment.ts";
 import { resolveDevSigningIdentity } from "./dev-signing.ts";
@@ -11,7 +11,7 @@ import { repositoryRoot } from "./workspace-sources.ts";
 
 // `pnpm dev:desktop`: launch the native NSH Desktop app (`apps/desktop`) on top of `pnpm dev`.
 // The app connects directly to this instance's Host daemon over the local Unix socket (`SIGO_STATE_DIR`)
-// and loads Web surfaces from this instance's Vite dev server (`SIGO_DEV_WEB_ORIGIN`) without spawning a
+// and loads Web surfaces from this instance's Vite dev server (`SIGO_DEV_LAUNCH`) without spawning a
 // second Host daemon. Cleanup relies on a watchdog because Ctrl+C kills the pnpm child directly.
 
 const DESKTOP = join(repositoryRoot, "apps/desktop");
@@ -30,12 +30,10 @@ export function buildDesktop(): void {
 }
 
 export interface DevDesktopOptions {
-  /** Vite origin for Web surfaces in this dev instance. */
-  webOrigin: string;
+  /** Web surface origin and storage of this dev instance. */
+  launch: DesktopLaunch;
   /** Host daemon state directory for this instance (Desktop connects via `daemon.sock`). */
   stateDirectory: string;
-  /** Desktop data directory for this instance: keeps local state isolated per worktree. */
-  userData: string;
   /** Connected core socket (shown in Desktop connection logs). */
   coreSocket: string;
   /** Watched process: terminate this Desktop instance when it exits. */
@@ -76,7 +74,7 @@ export function devDesktopArguments(
 export function devDesktopEnvironment(
   options: Pick<
     DevDesktopOptions,
-    "webOrigin" | "stateDirectory" | "userData" | "coreSocket" | "agent" | "signedOut"
+    "launch" | "stateDirectory" | "coreSocket" | "agent" | "signedOut"
   >,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
@@ -93,8 +91,7 @@ export function devDesktopEnvironment(
     HC_SOCKET: options.coreSocket,
     SIGO_SERVICE_ORIGIN: service,
     SIGO_STATE_DIR: options.stateDirectory,
-    SIGO_DEV_WEB_ORIGIN: options.webOrigin,
-    SIGO_DEV_USER_DATA: options.userData,
+    ...desktopLaunchEnvironment(options.launch),
   };
 }
 
@@ -118,7 +115,6 @@ function signalDesktop(pid: number, signal: NodeJS.Signals): void {
 
 /** Start this instance's NSH Desktop app with a detached watchdog that terminates it when owner exits. */
 export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
-  mkdirSync(options.userData, { recursive: true, mode: 0o700 });
   const env = options.env ?? process.env;
   // A signed-out Desktop never opens the Keychain, so its signature does not matter.
   const signingIdentity = options.signedOut ? undefined : resolveDevSigningIdentity(env);

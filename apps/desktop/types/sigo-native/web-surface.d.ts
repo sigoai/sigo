@@ -23,7 +23,6 @@ export interface WebSurfaceSnapshot {
   readonly resolvedTheme: string;
   readonly density: string;
   readonly reducedMotion: boolean;
-  readonly devOrigin: string;
   readonly serviceOrigin: string;
   readonly accountId: string;
   readonly lastFocusTarget: string;

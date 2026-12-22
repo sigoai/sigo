@@ -326,7 +326,6 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     resolvedTheme: theme,
     density: "comfortable",
     reducedMotion: true,
-    devOrigin: "",
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
     lastFocusTarget: "pane",

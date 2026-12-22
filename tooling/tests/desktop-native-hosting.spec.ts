@@ -181,7 +181,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     expect(assetFiles.some((f) => f.endsWith(".js"))).toBe(true);
     expect(assetFiles.some((f) => f.endsWith(".css"))).toBe(true);
 
-    // 2. Launch packaged Sigo.app completely offline without SIGO_WEB_DEV_ORIGIN or loopback server.
+    // 2. Launch packaged Sigo.app completely offline without SIGO_DEV_LAUNCH or loopback server.
     root = mkdtempSync("/tmp/sigo-n1061-dp119-");
     chmodSync(root, 0o700);
     session = await launchNativeDesktop(root, {

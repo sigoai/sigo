@@ -293,7 +293,6 @@ export const webSurfaceSnapshotSchema = z.object({
   resolvedTheme: z.string(),
   density: z.string(),
   reducedMotion: z.boolean(),
-  devOrigin: z.string(),
   serviceOrigin: z.string(),
   accountId: z.string(),
   lastFocusTarget: z.string(),

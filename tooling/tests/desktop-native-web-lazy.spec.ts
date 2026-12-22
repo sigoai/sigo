@@ -6,6 +6,7 @@ import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { discoverWebKitHelperPids } from "../bench/desktop-nsh/lib/memory-sampler.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { seedSinglePaneSpace, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -88,7 +89,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin,
         SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
       },
     });
 

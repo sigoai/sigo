@@ -35,7 +35,6 @@ function initialWebSurface(): WebSurfaceSnapshot {
     resolvedTheme: "dark",
     density: "comfortable",
     reducedMotion: true,
-    devOrigin: "",
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
     lastFocusTarget: "webview",

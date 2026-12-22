@@ -3,9 +3,8 @@ import { expect, test } from "vitest";
 import { devDesktopArguments, devDesktopEnvironment } from "./dev-desktop.ts";
 
 const options = {
-  webOrigin: "http://127.0.0.1:5173",
+  launch: { webOrigin: "http://127.0.0.1:5173", webData: "instance" as const },
   stateDirectory: "/tmp/sigo-state",
-  userData: "/tmp/sigo-desktop",
   coreSocket: "/tmp/sigo-core.sock",
 };
 

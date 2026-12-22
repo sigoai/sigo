@@ -23,7 +23,6 @@ mod scheme_handler;
 
 use std::cell::{Cell, RefCell};
 use std::ffi::CStr;
-use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -45,10 +44,10 @@ use crate::appkit::webview::data_store::{
 };
 use crate::appkit::webview::delegate::SigoWebDelegate;
 use crate::appkit::webview::policy::{
-    BUNDLED_SCHEME, WebOriginMode, account_store_uuid, build_csp, initial_url, js_string_literal,
-    resolve_bundled_web_dist,
+    BUNDLED_SCHEME, WebOriginMode, build_csp, initial_url, js_string_literal,
 };
 use crate::appkit::webview::scheme_handler::SigoSchemeHandler;
+use crate::launch;
 #[cfg(feature = "automation")]
 use crate::state::ShellError;
 
@@ -151,26 +150,11 @@ fn notify_surface_visibility(web: &AnyObject, visible: bool) {
 
 #[derive(Default, Clone)]
 struct WebViewProps {
-    dev_origin: Option<String>,
-    bundle_root: Option<PathBuf>,
     service_origin: Option<String>,
     account_id: Option<String>,
     visible: bool,
     header_inset: u64,
     inspectable: bool,
-}
-
-impl WebViewProps {
-    fn origin_mode(&self) -> Option<WebOriginMode> {
-        #[cfg(any(debug_assertions, feature = "automation"))]
-        if let Some(dev) = self.dev_origin.as_deref().filter(|s| !s.trim().is_empty()) {
-            return Some(WebOriginMode::DevOrigin(dev.trim().to_owned()));
-        }
-        if let Some(root) = self.bundle_root.clone() {
-            return Some(WebOriginMode::BundledScheme { root });
-        }
-        None
-    }
 }
 
 struct LiveWebView {
@@ -180,7 +164,6 @@ struct LiveWebView {
     /// Retained while `WKWebView` holds weak/unowned delegate references.
     _delegate: Retained<SigoWebDelegate>,
     scheme_handler: Option<Retained<SigoSchemeHandler>>,
-    store_uuid: Option<String>,
 }
 
 impl LiveWebView {
@@ -259,7 +242,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
         (st.props.clone(), st.container.clone(), st.cx.clone())
     };
 
-    let Some(origin_mode) = props.origin_mode() else {
+    let Some(origin_mode) = launch::current().web_origin.clone() else {
         return;
     };
     let Some(target_url) = initial_url("/", &origin_mode) else {
@@ -370,7 +353,6 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
             content_controller: content_controller.clone(),
             _delegate: delegate,
             scheme_handler,
-            store_uuid,
         });
     }
 
@@ -405,9 +387,6 @@ fn schedule_build_shared(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cel
     {
         let mut st = state.borrow_mut();
         if !st.demanded || st.live.is_some() || st.build_scheduled || st.destroyed {
-            return;
-        }
-        if st.props.origin_mode().is_none() {
             return;
         }
         st.build_scheduled = true;
@@ -450,26 +429,11 @@ impl SigoWebViewComponent {
                 false
             }
         };
-        let env_dev_origin = {
-            #[cfg(any(debug_assertions, feature = "automation"))]
-            {
-                std::env::var("SIGO_WEB_DEV_ORIGIN")
-                    .ok()
-                    .filter(|s| !s.trim().is_empty())
-            }
-            #[cfg(not(any(debug_assertions, feature = "automation")))]
-            {
-                None
-            }
-        };
         let env_service_origin = std::env::var("SIGO_SERVICE_ORIGIN")
             .ok()
             .filter(|s| !s.trim().is_empty());
-        let bundle_root = resolve_bundled_web_dist();
 
         let props = WebViewProps {
-            dev_origin: env_dev_origin,
-            bundle_root,
             service_origin: env_service_origin,
             account_id: None,
             visible: false,
@@ -554,40 +518,6 @@ impl NativeComponent for SigoWebViewComponent {
         {
             let mut st = self.state.borrow_mut();
             match name {
-                "devOrigin" => {
-                    #[cfg(any(debug_assertions, feature = "automation"))]
-                    {
-                        let next = value
-                            .and_then(JsonValue::as_str)
-                            .filter(|s| !s.trim().is_empty())
-                            .map(|s| s.trim().to_owned());
-                        if next.is_some() {
-                            st.props.dev_origin = next;
-                            if st.demanded {
-                                should_schedule = true;
-                            }
-                        }
-                    }
-                    #[cfg(not(any(debug_assertions, feature = "automation")))]
-                    let _ = value;
-                }
-                "bundleRoot" => {
-                    #[cfg(any(debug_assertions, feature = "automation"))]
-                    {
-                        let next = value
-                            .and_then(JsonValue::as_str)
-                            .filter(|s| !s.trim().is_empty())
-                            .map(PathBuf::from);
-                        if next.is_some() {
-                            st.props.bundle_root = next;
-                            if st.demanded {
-                                should_schedule = true;
-                            }
-                        }
-                    }
-                    #[cfg(not(any(debug_assertions, feature = "automation")))]
-                    let _ = value;
-                }
                 "serviceOrigin" => {
                     let next = value
                         .and_then(JsonValue::as_str)
@@ -960,42 +890,31 @@ pub(crate) fn recreate_for_account(
             Some((Rc::clone(state), Rc::clone(alive)))
         });
         let Some((state, alive)) = entry else {
-            if let Some(wipe_acct) = wipe_account_id.filter(|s| !s.is_empty() && s != "ephemeral") {
-                let uuid = account_store_uuid(&wipe_acct);
-                remove_data_store_with_retry(spawner, wipe_acct, uuid, 0, on_store_wiped);
+            if let Some(acct) = wipe_account_id
+                && let Some(uuid) = launch::current().web_data.store_uuid(&acct)
+            {
+                remove_data_store_with_retry(spawner, acct, uuid, 0, on_store_wiped);
             }
             return;
         };
 
         let wipe_target = {
             let mut st = state.borrow_mut();
-            let prev = st.live.take();
-            let prev_target = if let Some(live) = prev {
+            if let Some(live) = st.live.take() {
                 live.teardown();
-                let target = wipe_account_id.as_ref().map(|acct| {
-                    let uuid = if !acct.is_empty() && acct != "ephemeral" {
-                        Some(account_store_uuid(acct))
-                    } else {
-                        live.store_uuid.clone()
-                    };
-                    (acct.clone(), uuid)
-                });
-                drop(live);
-                target
-            } else {
-                wipe_account_id
-                    .as_ref()
-                    .filter(|s| !s.is_empty() && s.as_str() != "ephemeral")
-                    .map(|acct| (acct.clone(), Some(account_store_uuid(acct))))
-            };
+            }
+            let wipe_target = wipe_account_id.and_then(|acct| {
+                let uuid = launch::current().web_data.store_uuid(&acct)?;
+                Some((acct, uuid))
+            });
             st.props.account_id = (!next_account_id.trim().is_empty()).then_some(next_account_id);
             if !service_origin.trim().is_empty() {
                 st.props.service_origin = Some(service_origin);
             }
-            prev_target
+            wipe_target
         };
 
-        if let Some((acct, Some(uuid))) = wipe_target {
+        if let Some((acct, uuid)) = wipe_target {
             let on_done = Arc::new(
                 move |a: String, u: String, removed: bool, err: Option<String>| {
                     on_store_wiped(a, u, removed, err);

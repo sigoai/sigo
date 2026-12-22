@@ -1,0 +1,16 @@
+{
+  "valid": [
+    { "webOrigin": "http://127.0.0.1:5173", "webData": "instance" },
+    { "webOrigin": "http://127.0.0.1:5174", "webData": "ephemeral" }
+  ],
+  "invalid": [
+    { "webOrigin": "http://127.0.0.1:5173" },
+    { "webData": "instance" },
+    { "webDevOrigin": "http://127.0.0.1:5173", "webData": "instance" },
+    { "webOrigin": "http://127.0.0.1:5173", "webData": "instance", "userData": "/tmp/x" },
+    { "webOrigin": "127.0.0.1:5173", "webData": "instance" },
+    { "webOrigin": "file:///tmp/index.html", "webData": "instance" },
+    { "webOrigin": "http://127.0.0.1:5173/app", "webData": "instance" },
+    { "webOrigin": "http://127.0.0.1:5173", "webData": "shared" }
+  ]
+}
