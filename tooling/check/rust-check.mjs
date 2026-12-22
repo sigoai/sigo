@@ -215,65 +215,17 @@ export function formatGithubOutputs(plan) {
   ].join("\n");
 }
 
-export function buildRustCheckCommands(
-  plan,
-  { ci = false, hasNextest = false, hasDeny = false, warn = () => {} } = {},
-) {
-  if (plan.scope === "none") {
-    return [];
-  }
-
-  const isPartial = plan.scope === "partial";
-  const scopeArgs = isPartial ? plan.crates.flatMap((crate) => ["-p", crate]) : ["--workspace"];
-
-  const commands = [];
-
-  commands.push({
-    name: "fmt",
-    args: isPartial ? ["fmt", ...scopeArgs, "--check"] : ["fmt", "--all", "--check"],
-  });
-
-  commands.push({
-    name: "clippy",
-    args: ["clippy", "--locked", ...scopeArgs, "--all-targets", "--", "-D", "warnings"],
-  });
-
-  if (hasNextest) {
-    const nextestArgs = ["nextest", "run", "--locked", ...scopeArgs];
-    if (ci) nextestArgs.push("--profile", "ci");
-    commands.push({ name: "nextest", args: nextestArgs });
-    commands.push({ name: "doctest", args: ["test", "--doc", "--locked", ...scopeArgs] });
-  } else if (ci) {
-    throw new Error(
-      "CI requires cargo-nextest to run Rust workspace tests in parallel (install via taiki-e/install-action).",
-    );
-  } else {
-    warn(
-      "cargo-nextest not found (install with `cargo install cargo-nextest --locked`): falling back to cargo test.",
-    );
-    commands.push({ name: "test", args: ["test", "--locked", ...scopeArgs] });
-  }
-
-  if (hasDeny) {
-    commands.push({ name: "deny", args: ["deny", "check"] });
-  } else if (ci) {
-    throw new Error("CI requires cargo-deny to verify Rust advisories, licenses, and sources.");
-  } else {
-    warn(
-      "cargo-deny not found (install with `cargo install cargo-deny --locked`): skipping cargo deny check.",
-    );
-  }
-
-  return commands;
-}
-
 function buildChecks({ scoped, scope, packages, ci }) {
   return [
-    // Dependency graph, manifest, NSH version and lock rules in seconds, before the heavy checks
+    // Dependency graph, manifest, lock and source rules in seconds, before the heavy checks
     // (ADR-0096 section 4). It always checks the whole workspace.
     { tool: "cargo", args: ["xtask", "invariants"] },
-    // Source-text rules not yet in the xtask; reads files only (removed by SIGO-1182).
-    { tool: "cargo", command: process.execPath, args: ["tooling/check/rust-invariants.mjs"] },
+    // Rust and TypeScript domain codes match proto/sigo/rpc/v1/domain_codes.json; reads files only.
+    {
+      tool: "cargo",
+      command: process.execPath,
+      args: ["tooling/check/domain-codes.mjs", "--check"],
+    },
     { tool: "rustfmt", args: ["fmt", ...(scoped ? scope : ["--all"]), "--check"] },
     // Production code, including build scripts, must not panic.
     {

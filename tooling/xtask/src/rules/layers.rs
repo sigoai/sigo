@@ -218,7 +218,7 @@ fn edge_violation(from: &str, from_layer: u8, to: &str) -> Option<String> {
     })
 }
 
-fn layer(name: &str) -> Option<u8> {
+pub(crate) fn layer(name: &str) -> Option<u8> {
     CRATE_LAYERS
         .iter()
         .find(|(crate_name, _)| *crate_name == name)
