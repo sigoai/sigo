@@ -2,8 +2,16 @@
 // Resolves the `nsh` executable from NSH_BIN, the versioned per-user cache, or PATH, and supports
 // staging an automation-enabled test build without touching the release `apps/desktop/nsh.json`.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -134,6 +142,24 @@ function bundleWebDistIntoApp(appBundle, env = process.env) {
   }
 }
 
+/** Tests change settings and press shortcuts, so they never see this person's own Sigo state. */
+function runTests(args) {
+  const stateDir = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
+  try {
+    return runNsh(["test", ".", ...args], {
+      env: {
+        SIGO_STATE_DIR: stateDir,
+        SIGO_TEST_DATA_DIR: stateDir,
+        SIGO_MANAGE_HOST_DAEMON: "0",
+        SIGO_DEV_NO_LOGIN: "1",
+        ...process.env,
+      },
+    });
+  } finally {
+    rmSync(stateDir, { recursive: true, force: true });
+  }
+}
+
 function main(argv) {
   const [command, ...rest] = argv;
   if (!command) {
@@ -154,7 +180,7 @@ function main(argv) {
     case "build":
       return runNsh(["build", ".", ...rest]);
     case "test":
-      return runNsh(["test", ".", ...rest]);
+      return runTests(rest);
     case "package": {
       const outDir = resolve(APP_DIR, ".nsh/out/release");
       const status = runNsh([
