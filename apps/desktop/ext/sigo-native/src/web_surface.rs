@@ -9,7 +9,6 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Instant;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -30,9 +29,7 @@ use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
-use crate::web_host::{
-    SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure, WebHostPhase,
-};
+use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
 use crate::window::WindowWorkGate;
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
@@ -542,6 +539,7 @@ impl WebSurfaceController {
     }
 
     /// Tracks whether a `WKWebView` exists for the automation endpoint.
+    #[cfg(target_os = "macos")]
     pub(crate) fn set_native_mounted(&self, mounted: bool) {
         let _ = self.store.with_hooks_mut(|hooks| {
             hooks.web_surface_mounted = mounted;
@@ -559,17 +557,20 @@ impl WebSurfaceController {
     }
 
     /// Reports that the window's Web surface host view is gone.
+    #[cfg(target_os = "macos")]
     pub(crate) fn on_host_unmounted(&self) {
         self.set_native_mounted(false);
         self.apply_host_event(None, WebHostEvent::Unmounted);
     }
 
-    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
+    #[cfg(target_os = "macos")]
+    pub(crate) fn on_load_failed(&self, generation: u64, reason: crate::web_host::WebHostFailure) {
         self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
     }
 
+    #[cfg(target_os = "macos")]
     pub(crate) fn on_content_process_terminated(&self, generation: u64) {
-        let at = Instant::now();
+        let at = std::time::Instant::now();
         self.apply_host_event(Some(generation), WebHostEvent::ProcessCrashed { at });
     }
 

@@ -2136,11 +2136,10 @@ impl ScratchController {
 
     fn capture_focus_from_web(&self, generation: u64) {
         let snap = self.snapshot();
-        if snap.generation != generation || (!snap.open && snap.phase != "needs_space") {
-            return;
+        if snap.generation == generation && (snap.open || snap.phase == "needs_space") {
+            #[cfg(target_os = "macos")]
+            let _ = crate::appkit::pane::focus_scratch_capture_if_current(generation);
         }
-        #[cfg(target_os = "macos")]
-        let _ = crate::appkit::pane::focus_scratch_capture_if_current(generation);
     }
 
     fn restore_focus(&self, hide_generation: u64, restore: Option<FocusReturn>) {
@@ -3403,6 +3402,7 @@ impl ScratchController {
     }
 
     /// Triggers `Open as pane` from the native `Cmd+Enter` shortcut while Scratch owns focus.
+    #[cfg(target_os = "macos")]
     pub(crate) fn request_open_as_pane_from_shortcut(&self) {
         let snap = self.snapshot();
         if !snap.open
@@ -3418,6 +3418,7 @@ impl ScratchController {
         });
     }
 
+    #[cfg(target_os = "macos")]
     fn should_claim_native(&self, source_pane_id: Option<&str>) -> bool {
         let snap = self.snapshot();
         if !snap.open {
@@ -3434,6 +3435,7 @@ impl ScratchController {
         }
     }
 
+    #[cfg(target_os = "macos")]
     fn handle_native_text(&self, source_pane_id: Option<&str>, text: &str) -> bool {
         if !self.should_claim_native(source_pane_id) {
             return false;
@@ -3526,12 +3528,14 @@ pub(crate) fn install_global_capture(controller: ScratchController) {
     }
 }
 
+#[cfg(target_os = "macos")]
 fn global_capture() -> Option<ScratchController> {
     capture_cell().read().ok().and_then(|guard| guard.clone())
 }
 
 /// Returns whether keys/paste from `source_pane_id` (`None` for capture/web) are currently
 /// aimed at Scratch and must not reach the previously focused pane or editor.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_should_claim(source_pane_id: Option<&str>) -> bool {
     global_capture()
         .map(|c| c.should_claim_native(source_pane_id))
@@ -3540,6 +3544,7 @@ pub(crate) fn capture_should_claim(source_pane_id: Option<&str>) -> bool {
 
 /// Returns whether `generation` is still the active open Scratch or Space-chooser generation for
 /// capture handoff.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_generation_current(generation: u64) -> bool {
     global_capture().is_some_and(|controller| {
         let snap = controller.snapshot();
@@ -3548,6 +3553,7 @@ pub(crate) fn capture_generation_current(generation: u64) -> bool {
 }
 
 /// Routes typed text or a CJK IME commit into Scratch while gated/opening (`SIGO-1189`).
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_text(source_pane_id: Option<&str>, text: &str) -> bool {
     global_capture()
         .map(|c| c.handle_native_text(source_pane_id, text))
@@ -3555,6 +3561,7 @@ pub(crate) fn capture_text(source_pane_id: Option<&str>, text: &str) -> bool {
 }
 
 /// Routes paste into Scratch while `opening`/ready instead of pasting into the old pane.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_paste(source_pane_id: Option<&str>) -> bool {
     let Some(controller) = global_capture() else {
         return false;
@@ -3568,6 +3575,7 @@ pub(crate) fn capture_paste(source_pane_id: Option<&str>) -> bool {
 
 /// Returns whether a mounted Scratch overlay pane currently owns logical focus and should become
 /// the AppKit first responder even though the underlying layout pane stays selected.
+#[cfg(target_os = "macos")]
 pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
     if !is_scratch_pane_id(pane_id) {
         return false;
@@ -3581,6 +3589,7 @@ pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
 }
 
 /// Returns whether `Cmd+Enter` while Scratch owns focus should trigger `Open as pane`.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&str>) -> bool {
     if source_pane_id.is_some_and(|id| !is_scratch_pane_id(id)) {
         return false;
@@ -3597,6 +3606,7 @@ pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&str>) -> bool 
 }
 
 /// Starts `Open as pane` from the native shortcut path; errors remain on the sheet snapshot.
+#[cfg(target_os = "macos")]
 pub(crate) fn capture_open_as_pane() {
     if let Some(controller) = global_capture() {
         controller.request_open_as_pane_from_shortcut();

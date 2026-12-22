@@ -83,6 +83,13 @@ export interface SigoUpdaterModule {
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
 }
 
+export interface DegradedModuleSnapshot {
+  readonly module: string;
+  readonly code: string;
+  readonly message: string;
+  readonly recoveryAction: string;
+}
+
 export interface ComputerSnapshot {
   readonly servicePhase: string;
   readonly startupRecovery: boolean;
@@ -108,12 +115,7 @@ export interface ComputerSnapshot {
   readonly startupFailureAtMs: number;
   readonly degradedCount: number;
   readonly degradedSummary: string;
-  readonly degradedModules: readonly {
-    readonly module: string;
-    readonly code: string;
-    readonly message: string;
-    readonly recoveryAction: string;
-  }[];
+  readonly degradedModules: readonly DegradedModuleSnapshot[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
   readonly startedHidden: boolean;
