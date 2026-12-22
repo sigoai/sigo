@@ -3,7 +3,7 @@
 # Component · BotDecisionCard bot decision card (BotDecisionCard)
 
 - Source: [BotDecisionCard.dc.html](../BotDecisionCard.dc.html)
-- Source hash: `sha256:b80c39fd1647cbb0`
+- Source hash: `sha256:76d7023691577450`
 - Page title: Component · Bot decision card
 - Group: Shared components
 - Preview size: 640 × 1000
@@ -22,6 +22,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `preview` | enum | ready / unavailable / asleep | "ready" |
 | `viewer` | enum | owner / reviewer / teammate | "owner" |
 | `cause` | enum | task / model / interrupted | "task" |
+| `focused` | boolean | true / false | false |
 | `item` | data | — | — |
 | `taskId` | data | — | — |
 
@@ -29,6 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
+| platform=desk, kind=guardrail / delivery, state=open, focused=true / false | desktop | partial | 0 |
 | platform=desk, kind=question / guardrail / delivery / failed / setting, state=open, cause=task | desktop | partial | 0 |
 | platform=desk, kind=guardrail / delivery, state=resolved / resolvedElsewhere / stale, viewer=owner | desktop | partial | 0 |
 | platform=desk, kind=delivery, state=open, preview=ready / unavailable / asleep, viewer=owner | desktop | partial | 0 |
@@ -44,6 +46,14 @@ State screenshots (run `pnpm design:render BotDecisionCard` into `docs/design/ex
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desk, kind=guardrail, state=open, focused=true | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-true.dark.png` |
+| platform=desk, kind=guardrail, state=open, focused=true | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-true.light.png` |
+| platform=desk, kind=guardrail, state=open, focused=false | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-false.dark.png` |
+| platform=desk, kind=guardrail, state=open, focused=false | light | `BotDecisionCard/platform-desk__kind-guardrail__state-open__focused-false.light.png` |
+| platform=desk, kind=delivery, state=open, focused=true | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-true.dark.png` |
+| platform=desk, kind=delivery, state=open, focused=true | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-true.light.png` |
+| platform=desk, kind=delivery, state=open, focused=false | dark | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-false.dark.png` |
+| platform=desk, kind=delivery, state=open, focused=false | light | `BotDecisionCard/platform-desk__kind-delivery__state-open__focused-false.light.png` |
 | platform=desk, kind=question, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.dark.png` |
 | platform=desk, kind=question, state=open, cause=task | light | `BotDecisionCard/platform-desk__kind-question__state-open__cause-task.light.png` |
 | platform=desk, kind=guardrail, state=open, cause=task | dark | `BotDecisionCard/platform-desk__kind-guardrail__state-open__cause-task.dark.png` |
@@ -123,7 +133,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-terminal`
+`--accent`, `--accent-dim`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-faint`, `--fill-key`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-focus`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-attention-dim`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-card-dim`, `--surface-ground`, `--surface-terminal`
 
 ## Structure
 

@@ -3,7 +3,7 @@
 # iOS · Jump search (IOSSearch)
 
 - Source: [IOSSearch.dc.html](../IOSSearch.dc.html)
-- Source hash: `sha256:3fcd6f425c6b583c`
+- Source hash: `sha256:fb92918697958c0e`
 - Page title: Sigo iOS Jump search
 - Group: iOS
 - Preview size: 390 × 844
@@ -39,7 +39,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-2`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-2`
 
 ## Structure
 
@@ -90,3 +90,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “opens in sigo-13 worktree by default”
 - “Next needs you”
 - “computer slowdown check · 12 min”
+- “t-light si-light”
+- “t-dark si-dark”

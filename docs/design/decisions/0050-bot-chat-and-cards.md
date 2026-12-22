@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0050 Bot chat: body text plus one kind of decision card
 
+> Amended by [0173](./0173-answers-that-cannot-go-wrong.md) (2026-12-23): `⌘⏎` answers only the card that has the keyboard focus, and only that card shows it.
+
 ## Background
 
 The Bot's reports, questions, guardrail approvals, and delivery acceptance all happen inside the Bot session ([0049](./0049-bot-model.md)). The PRD's original plan added a "Decisions / Evidence" segment to the card header of a Run. To keep the interface simple, this decision moves that content into cards within the session.

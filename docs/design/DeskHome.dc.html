@@ -28,15 +28,21 @@ body{margin:0}
     <sc-if value="{{card}}" hint-placeholder-val="{{ true }}">
     <div style="position: relative; width: 100%; max-width: 680px; flex: none; padding-bottom: 14px">
       <sc-for list="{{under}}" as="u" hint-placeholder-count="2"><span aria-hidden="true" style="{{u}}"></span></sc-for>
-      <article aria-label="{{card.name}}" style="position: relative; box-sizing: border-box; min-height: 196px; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
+      <article aria-label="{{card.name}}" tabindex="0" style="{{cardStyle}}">
         <header style="display: flex; align-items: center; gap: 9px; color: var(--fg-subtle)">
           <sc-if value="{{card.dots}}" hint-placeholder-val="{{ false }}"><svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" style="flex: none; margin: -1px"><path d="{{card.dots}}" style="{{card.fill}}"></path></svg></sc-if><sc-if value="{{card.img}}" hint-placeholder-val="{{ true }}"><img src="{{card.img}}" alt="" width="18" height="18" style="width: 18px; height: 18px; display: block; flex: none"></sc-if><sc-if value="{{card.icon}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{card.icon}}"></path></svg></sc-if><sc-if value="{{card.letter}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 18px; height: 18px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted); font-size: 10px; line-height: 1; font-weight: 600">{{card.letter}}</span></sc-if>
           <span style="min-width: 0; font-weight: 500; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{card.name}}</span>
+          <sc-if value="{{card.guardrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; display: flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; color: var(--status-attention)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6zM12 8v4M12 15.500h.01"></path></svg>Guardrail</span></sc-if>
           <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{card.place}}</span>
           <time style="flex: none; font-size: 12px; font-variant-numeric: tabular-nums">{{card.time}}</time>
         </header>
         <h2 style="margin: 14px 0 4px; font-size: 18px; line-height: 26px; font-weight: 600">{{card.ask}}</h2>
         <p style="margin: 0; max-width: 62ch; font-size: 14px; line-height: 21px; color: var(--fg-muted)">{{card.about}}</p>
+        <!-- Decision 0173: a guardrail shows the same facts as in the Bot chat: the rule, the action word for word, and what is known about it -->
+        <sc-if value="{{card.command}}" hint-placeholder-val="{{ false }}">
+          <pre aria-label="Will run" style="margin: 12px 0 0; padding: 9px 12px; border-radius: var(--radius-row); background: var(--surface-terminal); box-shadow: 0 0 0 .5px var(--line-hair); color: var(--fg-terminal); font-family: var(--font-mono); font-size: 12px; line-height: 18px; white-space: pre-wrap; overflow-wrap: anywhere">{{card.command}}</pre>
+          <p style="margin: 8px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{card.facts}}</p>
+        </sc-if>
         <sc-if value="{{card.rows}}" hint-placeholder-val="{{ false }}">
           <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 2px; margin: 12px -10px 0">
             <sc-for list="{{card.rows}}" as="o" hint-placeholder-count="0"><button type="button" style="{{o.style}}"><span aria-hidden="true" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-faint); font-size: 12px; color: var(--fg-subtle)">{{o.key}}</span>{{o.text}}</button></sc-for>
@@ -106,14 +112,24 @@ body{margin:0}
         </section>
       </sc-for>
     </section>
+    <!-- Decision 0173: an answer from Home leaves five seconds later, so a wrong one can be taken back. The notice has the look of the shell's -->
+    <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
+      <div role="status" aria-live="polite" style="position: absolute; z-index: 4; bottom: 14px; left: 50%; transform: translateX(-50%); max-width: calc(100% - 32px); box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
+        <span style="min-width: 0; display: flex; flex-direction: column; gap: 1px">
+          <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Answered “Mark as unverified”</span>
+          <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">SIGO-13 wrap-up</span>
+        </span>
+        <button type="button" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button>
+      </div>
+    </sc-if>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","terminalOnly","notSent","invitation","overQuota","accessRequest","transfer","explainerRequest","result","update","calm","agents","target","offline","firstUse"],"default":"needsYou"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","answered","terminalOnly","notSent","invitation","overQuota","accessRequest","transfer","explainerRequest","result","update","calm","agents","target","offline","firstUse"],"default":"needsYou"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // One card in front per state. needsYou, longOptions, terminalOnly and notSent are agents and Bots; invitation, overQuota, accessRequest and transfer are Workspace items;
+    // One card in front per state. needsYou, longOptions, guardrail, terminalOnly and notSent are agents and Bots; answered = the first card was just answered and can be taken back; invitation, overQuota, accessRequest and transfer are Workspace items;
     // explainerRequest asks to see an Explainer; result is a finished agent with changes; update is news that needs no answer; calm has nothing that waits.
     // agents = three agents chosen; target = the menu of where it runs; offline = a computer that cannot be reached; firstUse = signed out, one computer, no terminals yet
     const state = this.props.state ?? 'needsYou';
@@ -146,13 +162,16 @@ class Component extends DCLogic {
     // The card in front
     const answers = (...a) => ({ answers: a });
     const sigo = { ...agent('claude'), name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', ask: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.' };
+    const guardrail = { ...bot(1), name: 'Iris', guardrail: true, place: 'Cloud computer', time: '9m', ask: 'Add an index to the orders table?', about: 'Production writes need your approval.', command: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', facts: 'On cloud-1 · lock under 2 s expected · passed on staging', answers: ['Approve', 'Decline with note…'], keys: ['⌘⏎', ''] };
     const cards = {
       needsYou: { ...sigo, ...answers('Mark as unverified', 'Wait for Android') },
       // An option that is long keeps its full words: rows, as in Chat
       longOptions: { ...sigo, rows: ['Mark as unverified, advance to done', 'Wait for me to finish testing on Android'], ...answers() },
       // Sigo cannot read the options: the answer is in the terminal
       terminalOnly: { ...agent('agy'), name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Waiting for an answer in the terminal', about: 'Reading powermetrics needs sudo.', answers: ['Open'], quiet: ['Later'] },
-      notSent: { ...bot(1), name: 'Iris', place: 'Mac mini', time: '9m', ask: 'Add an index on orders.created_at now?', about: 'It touches the production database. On staging it took about 2 seconds.', problem: 'Not sent. Mac mini did not reply.', ...answers('Add it now', 'Wait for tonight') },
+      // A guardrail has no number keys: Approve is a click, or Command-Return while the card has the keyboard focus (decisions 0050 and 0173)
+      guardrail, answered: guardrail,
+      notSent: { ...bot(1), name: 'Iris', place: 'Cloud computer', time: '9m', ask: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', problem: 'Not sent. The cloud computer did not reply.', ...answers('Only Safari', 'Both') },
       invitation: { ...person('Leen'), name: 'Leen', place: 'Workspace', time: '2m', ask: 'Join Payments?', about: 'Leen invited you as a Member. You will see its Tasks, Projects and Documents.', ...answers('Join', 'Decline') },
       // Mei is on Free and already a Member of another Workspace (ADR-0052)
       overQuota: { ...person('Leen'), name: 'Leen', place: 'Workspace', time: '2m', ask: 'Join Payments?', about: 'Free includes one shared Workspace, and you are already in Design Crit.', ...answers('Upgrade to join', 'Decline') },
@@ -165,10 +184,13 @@ class Component extends DCLogic {
     const front = ['calm', 'firstUse'].includes(state) ? null : cards[state] ?? cards.needsYou;
     const btn = (first) => 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);');
     const card = front && {
-      dots: '', img: '', icon: '', letter: '', fill: '', problem: '', role: '', diff: null, quiet: ['Later', 'Open'], ...front,
-      rows: front.rows ? front.rows.map((text, i) => ({ text, key: i + 1, style: 'width: 100%; height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: ' + (i ? 'transparent' : 'var(--fill-hover)') + '; color: var(--fg); font: inherit; font-size: 14px; text-align: left;' })) : null,
-      buttons: front.answers.map((text, i) => ({ text, key: front.answers.length > 1 ? String(i + 1) : '', style: btn(!i) }))
+      dots: '', img: '', icon: '', letter: '', fill: '', problem: '', role: '', guardrail: false, command: '', facts: '', diff: null, quiet: ['Later', 'Open'], ...front,
+      rows: front.rows ? front.rows.map((text, i) => ({ text, key: i + 1, style: 'width: 100%; min-height: 34px; display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--radius-row); background: ' + (i ? 'transparent' : 'var(--fill-hover)') + '; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;' })) : null,
+      buttons: front.answers.map((text, i) => ({ text, key: front.keys ? front.keys[i] : front.answers.length > 1 ? String(i + 1) : '', style: btn(!i) }))
     };
+    // The card with the keyboard focus shows it, and only then the guardrail's keys
+    const cardStyle = 'position: relative; box-sizing: border-box; min-height: 196px; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: var(--radius-panel); outline: none; background: var(--surface-float); box-shadow: ' + (front && front.guardrail ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-composer);';
+    const answered = state === 'answered';
     const alone = state === 'result' || state === 'update';
     const layer = (inset, bottom, tone) => 'position: absolute; left: ' + inset + 'px; right: ' + inset + 'px; bottom: ' + bottom + 'px; height: 40px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest); opacity: ' + tone + ';';
 
@@ -199,11 +221,11 @@ class Component extends DCLogic {
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       bots: first ? 'signedOut' : 'populated', offlineMachine: offline, workEmpty: first ? { title: '', spaces: ['sigo'] } : null, toast: null,
-      inbox: { calm: !front || alone, waiting: ['invitation', 'overQuota', 'accessRequest', 'transfer', 'explainerRequest'].includes(state) ? 1 : 0 },
+      inbox: { calm: !front || alone, answered: answered ? ['SIGO-13 wrap-up'] : [], waiting: ['invitation', 'overQuota', 'accessRequest', 'transfer', 'explainerRequest'].includes(state) ? 1 : 0 },
       // The title says how things are
-      title: !front ? 'What should we work on?' : state === 'result' ? '1 result to look at' : state === 'update' ? '1 update' : (['invitation', 'overQuota', 'accessRequest', 'transfer', 'explainerRequest'].includes(state) ? count + 1 : count) + ' things need you',
+      title: !front ? 'What should we work on?' : state === 'result' ? '1 result to look at' : state === 'update' ? '1 update' : (['invitation', 'overQuota', 'accessRequest', 'transfer', 'explainerRequest'].includes(state) ? count + 1 : answered ? count - 1 : count) + ' things need you',
       titleStyle: 'flex: none; margin: 0 0 ' + (front ? '22px' : '16px') + '; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em;',
-      card, under: alone ? [] : [layer(28, 0, .6), layer(14, 7, 1)],
+      card, cardStyle, answered, under: alone ? [] : answered ? [layer(14, 7, 1)] : [layer(28, 0, .6), layer(14, 7, 1)],
       quiet: 'height: 30px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit; white-space: nowrap;',
       text, target, targetOn: 'MacBook Pro', targetIcon: icons.laptop, targetMenu, targetOpen: String(!!targetMenu),
       agents: [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']].map(([id, name], i) => ({ name, img: agentIcons[id].img, on: String(several || !i), style: 'width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: ' + (several || !i ? 'var(--fill-selected)' : 'transparent') + ';' + (several || !i ? '' : ' filter: grayscale(1); opacity: .5;') })),

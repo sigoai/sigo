@@ -3,7 +3,7 @@
 # iOS · Pane map (IOSPaneMap)
 
 - Source: [IOSPaneMap.dc.html](../IOSPaneMap.dc.html)
-- Source hash: `sha256:10a9581429a93c1c`
+- Source hash: `sha256:e57b278232cefda7`
 - Page title: Sigo iOS pane map
 - Group: iOS
 - Preview size: 390 × 844
@@ -41,7 +41,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-grabber`, `--fill-key`, `--fill-scrim`, `--line-focus`, `--line-hair`, `--status-active`, `--status-attention`, `--surface-card`, `--surface-modal`, `--surface-terminal`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-grabber`, `--fill-key`, `--fill-scrim`, `--line-focus`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-modal`, `--surface-terminal`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-grabber`, `--fill-key`, `--fill-scrim`, `--line-focus`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-modal`, `--surface-terminal`
 
 ## Structure
 
@@ -103,3 +103,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Release checklist”
 - “Web preview for design review”
 - “dev:web”
+- “t-light si-light”
+- “t-dark si-dark”

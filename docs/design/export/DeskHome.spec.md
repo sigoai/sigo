@@ -3,7 +3,7 @@
 # Desktop · Home (DeskHome)
 
 - Source: [DeskHome.dc.html](../DeskHome.dc.html)
-- Source hash: `sha256:4ff0d33dc66b272b`
+- Source hash: `sha256:8779afc5dd473cbb`
 - Page title: Desktop · Home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / longOptions / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
+| state=needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
 | state=result / update / calm / agents / target / offline / firstUse | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/DeskHome/`, 2×, not committed):
@@ -33,6 +33,10 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=needsYou | light | `DeskHome/state-needsYou.light.png` |
 | state=longOptions | dark | `DeskHome/state-longOptions.dark.png` |
 | state=longOptions | light | `DeskHome/state-longOptions.light.png` |
+| state=guardrail | dark | `DeskHome/state-guardrail.dark.png` |
+| state=guardrail | light | `DeskHome/state-guardrail.light.png` |
+| state=answered | dark | `DeskHome/state-answered.dark.png` |
+| state=answered | light | `DeskHome/state-answered.light.png` |
 | state=terminalOnly | dark | `DeskHome/state-terminalOnly.dark.png` |
 | state=terminalOnly | light | `DeskHome/state-terminalOnly.light.png` |
 | state=notSent | dark | `DeskHome/state-notSent.dark.png` |
@@ -68,7 +72,7 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
+`--danger`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -89,10 +93,16 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
         - if `{{card.letter}}` “{{card.letter}}”
         - “{{card.name}}”
+        - if `{{card.guardrail}}`
+          - svg
+          - “Guardrail”
         - “{{card.place}}”
         - “{{card.time}}”
       - h2 “{{card.ask}}”
       - p “{{card.about}}”
+      - if `{{card.command}}`
+        - pre aria-label=“Will run” “{{card.command}}”
+        - p “{{card.facts}}”
       - if `{{card.rows}}`
         - div role=“group” aria-label=“Options”
           - each `{{card.rows}}` as `o`
@@ -171,12 +181,21 @@ Only semantic elements, control flow (if / each) and component references are ke
           - p “{{c.empty}}”
         - each `{{c.spaces}}` as `p`
           - button aria-pressed=“{{p.on}}” type=“button” “{{p.name}}”
+  - if `{{answered}}`
+    - div role=“status”
+      - “Answered “Mark as unverified””
+      - “SIGO-13 wrap-up”
+      - button type=“button”
+        - “Undo”
+        - kbd “⌘Z”
 
 ## Copy
 
 ### Template
 
 - “Home”
+- “Guardrail”
+- “Will run”
 - “Options”
 - “Role: {{card.role}}”
 - “View changes”
@@ -192,6 +211,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your computers”
 - “In progress”
 - “⠹”
+- “Answered “Mark as unverified””
+- “SIGO-13 wrap-up”
+- “Undo”
+- “⌘Z”
 
 ### Script (default data and state-switched copy)
 
@@ -210,6 +233,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “sigo · MacBook Pro”
 - “Mark the Android items as unverified and move on to done?”
 - “All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.”
+- “Iris”
+- “Cloud computer”
+- “Add an index to the orders table?”
+- “Production writes need your approval.”
+- “psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql”
+- “On cloud-1 · lock under 2 s expected · passed on staging”
+- “Approve”
+- “Decline with note…”
 - “Mark as unverified”
 - “Wait for Android”
 - “Mark as unverified, advance to done”
@@ -219,13 +250,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Reading powermetrics needs sudo.”
 - “Open”
 - “Later”
-- “Iris”
-- “Mac mini”
-- “Add an index on orders.created_at now?”
-- “It touches the production database. On staging it took about 2 seconds.”
-- “Not sent. Mac mini did not reply.”
-- “Add it now”
-- “Wait for tonight”
+- “Fix only Safari this time, or both?”
+- “Chrome fails now and then on the same page.”
+- “Not sent. The cloud computer did not reply.”
+- “Only Safari”
+- “Both”
 - “Leen”
 - “Workspace”
 - “Join Payments?”
@@ -239,7 +268,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Let Ken into Design Crit?”
 - “Ken opened a link to a Task and asked to join.”
 - “Member”
-- “Approve”
 - “Ana”
 - “Take over Design Crit?”
 - “Ana wants you to be its Owner.”
@@ -259,6 +287,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro”
 - “Review MR 769”
 - “Reading src/routes/orders.ts”
+- “Mac mini”
 - “Sentry on-call”
 - “Tracing checkout error 8F21”
 - “Metrics API”
