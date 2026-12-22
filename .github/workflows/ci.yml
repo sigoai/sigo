@@ -146,10 +146,11 @@ jobs:
     # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0097 section 7).
     # A PR checks the affected macOS-specific crates and ends after the plan step when there are none; main pushes,
     # nightly runs, and forced runs check all of them. The `rust` job keeps fmt, docs, invariants, and audits.
+    # Required tier, so it uses the Intel runner to avoid the constrained arm64 hosted pool, like `cli-binary`.
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-macos')
-    runs-on: macos-15
-    timeout-minutes: 45
+    runs-on: macos-15-intel
+    timeout-minutes: 60
     env:
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
     steps:
