@@ -3,6 +3,9 @@
  *
  * Ownership: `SIGO-1109` (12-view Command palette and Actions overlay).
  */
+
+import type { InboxTarget } from "./sidebar-inbox.d.ts";
+
 export interface PaletteComputerItemVm {
   readonly environmentId: string;
   readonly name: string;
@@ -42,11 +45,9 @@ export interface PaletteTerminalItemVm {
 }
 
 export interface PaletteInboxItemVm {
-  readonly environmentId: string;
+  readonly target: InboxTarget;
   readonly computerName: string;
   readonly computerOffline: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
   readonly group: string;
   readonly state: string;
   readonly title: string;

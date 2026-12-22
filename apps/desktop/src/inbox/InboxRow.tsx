@@ -1,37 +1,25 @@
 import { type Accessor, computed, signal, Text, View } from "nsh";
+import type {
+  InboxBotTaskTarget,
+  InboxEntrySliceVm,
+  InboxTarget,
+  InboxTerminalTarget,
+} from "sigo-native";
 
-import { AgentMark, Icon, IconButton, popupMenu, StatusIndicator } from "../ui/index.ts";
-import {
-  type AnyInboxEntry,
-  buildInboxRowMenuItems,
-  formatRelativeTime,
-  resolveInboxEntrySpaceName,
-} from "./inbox-model.ts";
+import { AgentMark, BotAvatar, Icon, IconButton, popupMenu, StatusIndicator } from "../ui/index.ts";
+import { buildInboxRowMenuItems, formatRelativeTime, type TerminalMark } from "./inbox-model.ts";
+import { inboxTargetId } from "./inbox-target.ts";
 
 export interface InboxRowProps {
-  readonly entry: Accessor<AnyInboxEntry>;
+  readonly entry: Accessor<InboxEntrySliceVm>;
   readonly hasNextSibling: Accessor<boolean>;
   readonly hasRootGuide: Accessor<boolean>;
   readonly nowMs?: number;
   readonly reducedMotionOverride?: boolean;
   readonly skipNativePopup?: boolean;
-  readonly onOpen: (coreId: string, terminalId: string) => void;
-  readonly onMark: (
-    coreId: string,
-    terminalId: string,
-    action: "pin" | "unpin" | "read" | "unread" | "snooze" | "mute" | "unmute",
-  ) => void;
-}
-
-function renderLeadingIcon(kind: string, agent: string, size: "sm" | "md") {
-  const normalizedKind = kind.trim().toLowerCase();
-  if (normalizedKind === "bot") {
-    return <Icon name="bot" size={size === "sm" ? "xs" : "sm"} tone="muted" />;
-  }
-  if (normalizedKind === "task") {
-    return <Icon name="check-circle-2" size={size === "sm" ? "xs" : "sm"} tone="muted" />;
-  }
-  return <AgentMark agent={agent} size={size} fallback="shell" />;
+  readonly onOpen: (target: InboxTarget) => void;
+  readonly onMarkTerminal: (target: InboxTerminalTarget, action: TerminalMark) => void;
+  readonly onMarkBotTaskRead: (target: InboxBotTaskTarget) => void;
 }
 
 /**
@@ -43,32 +31,41 @@ function renderLeadingIcon(kind: string, agent: string, size: "sm" | "md") {
 export function InboxRow(props: InboxRowProps) {
   const hovered = signal(false);
 
-  const terminalId = computed(() => props.entry().terminalId);
-  const coreId = computed(() => props.entry().coreId);
+  const rowId = computed(() => inboxTargetId(props.entry().target));
+  const botTone = computed(() => props.entry().botAvatar?.tone);
+  const entryAgent = computed(() => props.entry().agent);
   const isHelper = computed(() => props.entry().depth >= 1);
   const depth = computed(() => props.entry().depth);
   const entryState = computed(() => props.entry().state);
   const entryUnread = computed(() => props.entry().unread);
   const entryPinned = computed(() => props.entry().pinned);
   const entryMuted = computed(() => props.entry().muted);
-  const entryKind = computed(() => props.entry().kind);
-  const entryAgent = computed(() => props.entry().agent);
 
   const titleText = computed(() => {
     const entry = props.entry();
-    return entry.title.length > 0 ? entry.title : entry.terminalId;
+    return entry.title.length > 0 ? entry.title : rowId();
   });
 
-  const spaceName = computed(() => resolveInboxEntrySpaceName(props.entry()));
+  const spaceName = computed(() => props.entry().spaceName);
   const relativeTime = computed(() => formatRelativeTime(props.entry().since, props.nowMs));
 
+  const leadingIcon = (size: "sm" | "md") => {
+    const tone = botTone();
+    return tone === undefined ? (
+      <AgentMark agent={entryAgent()} size={size} fallback="shell" />
+    ) : (
+      <BotAvatar testID={`inbox-bot-avatar-${rowId()}`} tone={tone} size="sm" />
+    );
+  };
+
   const openRowMenu = (at?: { readonly x: number; readonly y: number }) => {
-    const entry = props.entry();
-    const items = buildInboxRowMenuItems(entry, (action) => {
-      props.onMark(entry.coreId, entry.terminalId, action);
+    const items = buildInboxRowMenuItems(props.entry(), {
+      onOpen: props.onOpen,
+      onMarkTerminal: props.onMarkTerminal,
+      onMarkBotTaskRead: props.onMarkBotTaskRead,
     });
     void popupMenu(items, {
-      menuId: `inbox-row-${entry.terminalId}`,
+      menuId: `inbox-row-${rowId()}`,
       ...(at ? { at } : {}),
       ...(props.skipNativePopup ? { skipNativePopup: true } : {}),
     });
@@ -79,17 +76,17 @@ export function InboxRow(props: InboxRowProps) {
       {() =>
         isHelper() ? (
           <View
-            testID={`inbox-entry-${terminalId()}`}
+            testID={`inbox-entry-${rowId()}`}
             role="button"
             accessible={true}
             focusable={true}
             accessibilityLabel={`Helper ${titleText()}, ${entryState()}`}
             class="relative h-[26px] pr-2 flex-row items-center gap-2 hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
             style={{ paddingLeft: 34 + 14 * (depth() - 1) }}
-            onPress={() => props.onOpen(coreId(), terminalId())}
+            onPress={() => props.onOpen(props.entry().target)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
-                props.onOpen(coreId(), terminalId());
+                props.onOpen(props.entry().target);
               }
             }}
             onContextMenu={(e) => openRowMenu(e.pagePosition)}
@@ -97,7 +94,7 @@ export function InboxRow(props: InboxRowProps) {
             {() =>
               props.hasRootGuide() ? (
                 <View
-                  testID={`inbox-helper-root-guide-${terminalId()}`}
+                  testID={`inbox-helper-root-guide-${rowId()}`}
                   class="absolute left-[17px] top-[-1px] bottom-[-1px] w-[1px] bg-line"
                   style={{ pointerEvents: "none" }}
                 />
@@ -106,7 +103,7 @@ export function InboxRow(props: InboxRowProps) {
             {() =>
               props.hasNextSibling() ? (
                 <View
-                  testID={`inbox-helper-guide-${terminalId()}`}
+                  testID={`inbox-helper-guide-${rowId()}`}
                   class="absolute top-[-1px] bottom-[-1px] w-[1px] bg-line"
                   style={{
                     left: depth() === 1 ? 17 : 41 + 14 * (depth() - 2),
@@ -116,16 +113,16 @@ export function InboxRow(props: InboxRowProps) {
               ) : null
             }
             <View
-              testID={`inbox-helper-elbow-${terminalId()}`}
+              testID={`inbox-helper-elbow-${rowId()}`}
               class="absolute top-[-1px] w-[12px] h-[15px] border-l border-b border-line rounded-bl-(--radius-inner)"
               style={{
                 left: depth() === 1 ? 17 : 41 + 14 * (depth() - 2),
                 pointerEvents: "none",
               }}
             />
-            {() => renderLeadingIcon(entryKind(), entryAgent(), "sm")}
+            {() => leadingIcon("sm")}
             <Text
-              testID={`inbox-title-${terminalId()}`}
+              testID={`inbox-title-${rowId()}`}
               class={
                 entryUnread()
                   ? "flex-1 text-(--text-body) font-semibold text-fg select-none truncate"
@@ -137,7 +134,7 @@ export function InboxRow(props: InboxRowProps) {
             {() =>
               relativeTime().length > 0 ? (
                 <Text
-                  testID={`inbox-time-${terminalId()}`}
+                  testID={`inbox-time-${rowId()}`}
                   class="shrink-0 text-(--text-caption) text-fg-subtle select-none"
                 >
                   {() => relativeTime()}
@@ -146,7 +143,7 @@ export function InboxRow(props: InboxRowProps) {
             }
             <View class="w-[16px] h-[18px] shrink-0 items-center justify-center">
               <StatusIndicator
-                testID={`inbox-state-${terminalId()}`}
+                testID={`inbox-state-${rowId()}`}
                 state={entryState()}
                 {...(props.reducedMotionOverride !== undefined && {
                   reducedMotionOverride: props.reducedMotionOverride,
@@ -156,7 +153,7 @@ export function InboxRow(props: InboxRowProps) {
           </View>
         ) : (
           <View
-            testID={`inbox-entry-${terminalId()}`}
+            testID={`inbox-entry-${rowId()}`}
             role="button"
             accessible={true}
             focusable={true}
@@ -168,23 +165,23 @@ export function InboxRow(props: InboxRowProps) {
             class="h-[30px] px-2 flex-row items-center gap-2 hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
             onMouseEnter={() => hovered.set(true)}
             onMouseLeave={() => hovered.set(false)}
-            onPress={() => props.onOpen(coreId(), terminalId())}
+            onPress={() => props.onOpen(props.entry().target)}
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
-                props.onOpen(coreId(), terminalId());
+                props.onOpen(props.entry().target);
               }
             }}
             onContextMenu={(e) => openRowMenu(e.pagePosition)}
           >
             <View class="w-[18px] h-[18px] shrink-0 items-center justify-center">
-              {() => renderLeadingIcon(entryKind(), entryAgent(), "md")}
+              {() => leadingIcon("md")}
             </View>
 
             <View class="flex-1 flex-row items-baseline gap-1.5 overflow-hidden">
               {() =>
                 spaceName().length > 0 ? (
                   <Text
-                    testID={`inbox-space-${terminalId()}`}
+                    testID={`inbox-space-${rowId()}`}
                     class="shrink-0 text-(--text-caption) text-fg-subtle select-none truncate"
                     style={{ maxWidth: 80 }}
                   >
@@ -193,7 +190,7 @@ export function InboxRow(props: InboxRowProps) {
                 ) : null
               }
               <Text
-                testID={`inbox-title-${terminalId()}`}
+                testID={`inbox-title-${rowId()}`}
                 class={
                   entryUnread()
                     ? "flex-1 text-(--text-body) font-semibold text-fg select-none truncate"
@@ -208,7 +205,7 @@ export function InboxRow(props: InboxRowProps) {
               {() =>
                 entryPinned() ? (
                   <Icon
-                    testID={`inbox-pinned-${terminalId()}`}
+                    testID={`inbox-pinned-${rowId()}`}
                     name="pin"
                     size="xs"
                     tone="subtle"
@@ -219,7 +216,7 @@ export function InboxRow(props: InboxRowProps) {
               {() =>
                 entryMuted() ? (
                   <Icon
-                    testID={`inbox-muted-${terminalId()}`}
+                    testID={`inbox-muted-${rowId()}`}
                     name="bell-off"
                     size="xs"
                     tone="subtle"
@@ -230,7 +227,7 @@ export function InboxRow(props: InboxRowProps) {
               {() =>
                 hovered() ? (
                   <IconButton
-                    testID={`inbox-row-menu-${terminalId()}`}
+                    testID={`inbox-row-menu-${rowId()}`}
                     icon="more-horizontal"
                     size="sm"
                     variant="ghost"
@@ -239,7 +236,7 @@ export function InboxRow(props: InboxRowProps) {
                   />
                 ) : relativeTime().length > 0 ? (
                   <Text
-                    testID={`inbox-time-${terminalId()}`}
+                    testID={`inbox-time-${rowId()}`}
                     class="text-(--text-caption) text-fg-subtle select-none"
                   >
                     {() => relativeTime()}
@@ -248,7 +245,7 @@ export function InboxRow(props: InboxRowProps) {
               }
               <View class="w-[16px] h-[18px] shrink-0 items-center justify-center">
                 <StatusIndicator
-                  testID={`inbox-state-${terminalId()}`}
+                  testID={`inbox-state-${rowId()}`}
                   state={entryState()}
                   {...(props.reducedMotionOverride !== undefined && {
                     reducedMotionOverride: props.reducedMotionOverride,

@@ -240,7 +240,6 @@ export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 0,
-    hasFallback: false,
     fallback: [],
     groups: [],
     entries: [],

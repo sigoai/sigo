@@ -320,21 +320,76 @@ pub struct InboxGroupSlice {
     pub collapsed: bool,
 }
 
+/// Terminal an Inbox item belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalTarget {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+}
+
+/// Bot task an Inbox item belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotTaskTarget {
+    pub environment_id: String,
+    pub bot_id: String,
+    pub task_id: String,
+}
+
+/// What an Inbox item opens. Terminal marks take a [`TerminalTarget`], so they cannot reach a Bot
+/// task.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum InboxTarget {
+    Terminal(TerminalTarget),
+    BotTask(BotTaskTarget),
+}
+
+impl InboxTarget {
+    #[must_use]
+    pub fn environment_id(&self) -> &str {
+        match self {
+            Self::Terminal(target) => &target.environment_id,
+            Self::BotTask(target) => &target.environment_id,
+        }
+    }
+
+    #[must_use]
+    pub const fn as_terminal(&self) -> Option<&TerminalTarget> {
+        match self {
+            Self::Terminal(target) => Some(target),
+            Self::BotTask(_) => None,
+        }
+    }
+}
+
+/// Avatar of the Bot that owns a Bot task row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAvatarSlice {
+    pub seed: u32,
+    /// Accent tone, `1..=5`.
+    pub tone: u32,
+}
+
 /// One projected row in the unified cross-Computer Inbox.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
 )]
 pub struct InboxEntrySlice {
-    pub environment_id: String,
+    pub target: InboxTarget,
+    /// Set on Bot task rows only.
+    pub bot_avatar: Option<BotAvatarSlice>,
     pub computer_name: String,
     /// `true` when this entry comes from a preserved snapshot of an offline Computer.
     pub computer_offline: bool,
+    /// Space name of a terminal row, or Bot name of a Bot task row.
     pub space_name: String,
-    pub core_id: String,
-    pub terminal_id: String,
     /// Canonical group label: `"Pinned"`, `"Needs you"`, `"Done"`, `"In progress"`, `"Idle"`,
     /// or `"Snoozed"`.
     pub group: String,
@@ -361,16 +416,22 @@ pub struct InboxEntrySlice {
     pub permission: Option<InboxPermissionPromptSlice>,
 }
 
-/// Fallback terminal listed when no terminal on a Computer has reported agent status yet.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Terminal listed for a Computer where no terminal has reported agent status yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InboxFallbackTerminalSlice {
+    pub target: InboxTarget,
+    pub title: String,
+}
+
+/// One Computer where no terminal has reported agent status yet, with its live terminals.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InboxFallbackSlice {
     pub environment_id: String,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
-    pub title: String,
+    pub terminals: Vec<InboxFallbackTerminalSlice>,
 }
 
 /// Active Desktop handoff item preserved in the Inbox slice.
@@ -393,7 +454,7 @@ pub struct SidebarInboxSlice {
     pub inbox_collapsed: bool,
     /// Non-muted, non-snoozed count of `Needs you` (including `Error`) entries.
     pub needs_you_count: u32,
-    pub has_fallback: bool,
+    /// Computers without agent status. Rows of other sources stay in `entries`.
     pub fallback: Vec<InboxFallbackSlice>,
     pub groups: Vec<InboxGroupSlice>,
     pub entries: Vec<InboxEntrySlice>,
@@ -528,14 +589,12 @@ pub struct PaletteTerminalItem {
 }
 
 /// Inbox item indexed for the Command palette.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteInboxItem {
-    pub environment_id: String,
+    pub target: InboxTarget,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
     pub group: String,
     pub state: String,
     pub title: String,

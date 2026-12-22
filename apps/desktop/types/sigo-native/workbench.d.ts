@@ -1,4 +1,5 @@
 import type { Accessor } from "../nsh/index.d.ts";
+import type { InboxBotTaskTarget, InboxTarget, InboxTerminalTarget } from "./sidebar-inbox.d.ts";
 import type { AgentAvailabilityVm } from "./tab-bar.d.ts";
 
 export interface PaneSummarySnapshot {
@@ -284,9 +285,8 @@ export interface InboxFallbackVm {
 }
 
 export interface InboxJumpResultVm {
-  readonly jumped: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
+  /** What opened, or `null` when nothing was waiting. */
+  readonly target: InboxTarget | null;
   readonly paneId: string;
   readonly isPeek: boolean;
 }
@@ -409,8 +409,9 @@ export interface SigoInboxModule {
   ): Promise<boolean>;
   refresh(): Promise<InboxSnapshotVm>;
   nextNeedsYou(): Promise<InboxJumpResultVm>;
-  openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
-  markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
+  openEntry(target: InboxTarget): Promise<InboxJumpResultVm>;
+  markTerminal(target: InboxTerminalTarget, action: string): Promise<InboxSnapshotVm>;
+  markBotTaskRead(target: InboxBotTaskTarget): Promise<void>;
   toggleCollapsed(): Promise<InboxSnapshotVm>;
   toggleGroup(group: string): Promise<InboxSnapshotVm>;
   handoffState(): Promise<HandoffStateVm>;

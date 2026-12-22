@@ -1,4 +1,5 @@
 import { expect, open, test } from "nsh/test";
+import type { InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
 
 import {
   buildCreateTerminalIntent,
@@ -196,11 +197,10 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
   expect(resolveOutsideClickOutcome(true)).toEqual({ closePeek: true, restoreFocus: false });
 
   // Inbox up/down wrap-around browsing.
-  const inbox = {
+  const inbox: SidebarInboxSliceVm = {
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 1,
-    hasFallback: false,
     fallback: [],
     groups: [
       {
@@ -211,12 +211,16 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     ],
     entries: [
       {
-        environmentId: "local",
+        target: {
+          kind: "terminal",
+          environmentId: "local",
+          coreId: "c1",
+          terminalId: "t2k",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "c1",
-        terminalId: "t2k",
         group: "in-progress",
         state: "In progress",
         title: "Run e2e regression",
@@ -238,12 +242,16 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
         permission: null,
       },
       {
-        environmentId: "local",
+        target: {
+          kind: "terminal",
+          environmentId: "local",
+          coreId: "c1",
+          terminalId: "t3m",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "c1",
-        terminalId: "t3m",
         group: "done",
         state: "Done",
         title: "Compare API docs",
@@ -268,6 +276,15 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     approvals: [],
     handoff: null,
   };
+  // A Bot task between two terminals is skipped, and alone it leaves nothing to browse.
+  const [first, second] = inbox.entries;
+  const botRow: InboxEntrySliceVm = {
+    ...first!,
+    target: { kind: "botTask", environmentId: "local", botId: "iris", taskId: "task" },
+  };
+  const withBot = { ...inbox, entries: [first!, botRow, second!] };
+  expect(resolveAdjacentInboxTarget(withBot, "t2k", 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget({ ...inbox, entries: [botRow] }, "t2k", 1)).toBe(null);
   expect(resolveAdjacentInboxTarget(inbox, "t2k", 1)?.terminalId).toBe("t3m");
   expect(resolveAdjacentInboxTarget(inbox, "t2k", -1)?.terminalId).toBe("t3m");
 

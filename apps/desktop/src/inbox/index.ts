@@ -4,15 +4,10 @@ export {
   findNextNeedsYouTarget,
   formatRelativeTime,
   INBOX_GROUP_ORDER,
-  resolveInboxEntrySpaceName,
   sortInboxGroups,
 } from "./inbox-model.ts";
-export type {
-  AnyInboxEntry,
-  AnyInboxGroup,
-  AnyInboxSnapshot,
-  InboxEntryRenderMeta,
-} from "./inbox-model.ts";
+export type { InboxEntryRenderMeta, TerminalMark } from "./inbox-model.ts";
+export { inboxTargetId, inboxTargetKey, inboxTargetSchema } from "./inbox-target.ts";
 export { InboxPanel } from "./InboxPanel.tsx";
 export type { InboxPanelProps } from "./InboxPanel.tsx";
 export { InboxRow } from "./InboxRow.tsx";

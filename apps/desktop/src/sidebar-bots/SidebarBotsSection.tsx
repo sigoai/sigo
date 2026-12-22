@@ -1,7 +1,7 @@
 import { type Accessor, computed, signal, Text, View } from "nsh";
 import type { SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
 
-import { Icon, IconButton, popupMenu } from "../ui/index.ts";
+import { BotAvatar, Icon, IconButton, popupMenu } from "../ui/index.ts";
 
 export interface SidebarBotsSectionProps {
   readonly slice: Accessor<SidebarBotsSliceVm>;
@@ -11,15 +11,6 @@ export interface SidebarBotsSectionProps {
   readonly onHideBot: (botId: string) => void;
   readonly onSignIn: () => void;
   readonly skipNativePopup?: boolean;
-}
-
-function botToneClass(tone: number, dimmed: boolean): string {
-  if (dimmed) return "bg-fg-subtle";
-  if (tone === 1) return "bg-fg-bot-1";
-  if (tone === 2) return "bg-fg-bot-2";
-  if (tone === 3) return "bg-fg-bot-3";
-  if (tone === 4) return "bg-fg-bot-4";
-  return "bg-fg-bot-5";
 }
 
 function formatBotStatusCopy(bot: SidebarBotItemSliceVm): string {
@@ -128,12 +119,11 @@ export function SidebarBotsSection(props: SidebarBotsSectionProps) {
         }}
       >
         <View class="flex-row items-center gap-2">
-          <View
+          <BotAvatar
             testID={`sidebar-bot-avatar-${botAccessor().botId}`}
-            class={`w-[18px] h-[18px] shrink-0 rounded-(--radius-capsule) items-center justify-center ${botToneClass(botAccessor().avatarTone, isDimmed())}`}
-          >
-            <Icon name="bot" size="xs" tone="on-accent" />
-          </View>
+            tone={botAccessor().avatarTone}
+            muted={isDimmed()}
+          />
           <Text
             class={
               isDimmed()

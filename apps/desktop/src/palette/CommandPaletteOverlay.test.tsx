@@ -126,3 +126,32 @@ test("moves the selected Space in both directions from the search input", async 
   expect(app.accessibility(first)?.selected).toBe(true);
   expect(app.accessibility(second)?.selected).toBe(false);
 });
+
+test("choosing a Bot task opens its Bot and offers no terminal actions", async () => {
+  const opened: unknown[] = [];
+  const app = await open("./PaletteBotTask.fixture.tsx", {
+    platform: "macos",
+    width: 1000,
+    height: 700,
+    modules: {
+      "sigo-native": {
+        "SigoInbox.openEntry": (target: unknown) => {
+          opened.push(target);
+        },
+      },
+    },
+  });
+  await app.waitFor("Guardrail approval");
+
+  await app.keyboard.press("Meta+k");
+  await app.waitFor("Open");
+  expect(app.shows("Open in right pane")).toBe(false);
+  expect(app.shows("Copy terminal ID")).toBe(false);
+  await app.keyboard.press("Escape");
+
+  await app.press("id:palette-row-inbox:bot:iris:task-ask");
+  await app.waitUntil(() => opened.length === 1);
+  expect(opened).toEqual([
+    { kind: "botTask", environmentId: "env-local", botId: "iris", taskId: "task-ask" },
+  ]);
+});

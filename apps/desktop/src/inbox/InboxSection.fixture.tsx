@@ -8,6 +8,7 @@ import {
   selectLastPopupMenuItem,
   stepBrailleClockForTest,
 } from "../ui/index.ts";
+import { inboxTargetId } from "./inbox-target.ts";
 import { InboxPanel } from "./InboxPanel.tsx";
 
 const NOW_MS = 1_750_000_000_000;
@@ -17,7 +18,6 @@ function makeInitialSlice(): SidebarInboxSliceVm {
     connected: true,
     inboxCollapsed: false,
     needsYouCount: 2,
-    hasFallback: false,
     fallback: [],
     // Intentionally supply out-of-order groups to prove InboxPanel enforces canonical order.
     groups: [
@@ -30,12 +30,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
     ],
     entries: [
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-pin",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-pin",
         group: "Pinned",
         state: "Done",
         title: "Pinned release checklist",
@@ -57,12 +61,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-needs",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-needs",
         group: "Needs you",
         state: "Needs you",
         title: "Approve migration plan",
@@ -84,12 +92,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-tokyo",
+        target: {
+          kind: "terminal",
+          environmentId: "env-tokyo",
+          coreId: "core-2",
+          terminalId: "t-err",
+        },
+        botAvatar: null,
         computerName: "vps-tokyo",
         computerOffline: false,
         spaceName: "service-api",
-        coreId: "core-2",
-        terminalId: "t-err",
         group: "Needs you",
         state: "Error",
         title: "Build failed on CI",
@@ -111,12 +123,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-done",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-done",
         group: "Done",
         state: "Done",
         title: "Audit terminal shortcuts",
@@ -138,12 +154,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-work",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "edgex-web",
-        coreId: "core-1",
-        terminalId: "t-work",
         group: "In progress",
         state: "In progress",
         title: "Review MR 769",
@@ -165,12 +185,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-helper",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "edgex-web",
-        coreId: "core-1",
-        terminalId: "t-helper",
         group: "In progress",
         state: "In progress",
         title: "Run e2e regression",
@@ -192,12 +216,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-idle",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "acme",
-        coreId: "core-1",
-        terminalId: "t-idle",
         group: "Idle",
         state: "Idle",
         title: "Check GitHub Runner",
@@ -219,12 +247,16 @@ function makeInitialSlice(): SidebarInboxSliceVm {
         permission: null,
       },
       {
-        environmentId: "env-local",
+        target: {
+          kind: "terminal",
+          environmentId: "env-local",
+          coreId: "core-1",
+          terminalId: "t-snoozed",
+        },
+        botAvatar: null,
         computerName: "MacBook Pro",
         computerOffline: false,
         spaceName: "sigo",
-        coreId: "core-1",
-        terminalId: "t-snoozed",
         group: "Snoozed",
         state: "Needs you",
         title: "Later reminder",
@@ -312,7 +344,9 @@ mount(() => (
               const cur = slice();
               const nextEntries = [];
               for (const e of cur.entries) {
-                nextEntries.push(e.terminalId === "t-work" ? { ...e, state: "Done" } : e);
+                nextEntries.push(
+                  inboxTargetId(e.target) === "t-work" ? { ...e, state: "Done" } : e,
+                );
               }
               slice.set({
                 ...cur,
@@ -328,8 +362,8 @@ mount(() => (
             reducedMotionOverride={reducedMotionMode()}
             skipNativePopup={true}
             onNextNeedsYou={() => lastAction.set("next:t-needs")}
-            onOpenEntry={(_coreId, terminalId) => lastAction.set(`open:${terminalId}`)}
-            onMarkEntry={(_coreId, terminalId, action) => {
+            onOpenEntry={(target) => lastAction.set(`open:${inboxTargetId(target)}`)}
+            onMarkTerminal={({ terminalId }, action) => {
               lastAction.set(`mark:${terminalId}:${action}`);
             }}
             onToggleCollapsed={() => {

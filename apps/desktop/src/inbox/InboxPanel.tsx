@@ -1,55 +1,72 @@
 import { type Accessor, computed, Text, View } from "nsh";
-import { SigoInbox } from "sigo-native";
+import {
+  type InboxBotTaskTarget,
+  type InboxFallbackSliceVm,
+  type InboxGroupSliceVm,
+  type InboxTarget,
+  type InboxTerminalTarget,
+  type SidebarInboxSliceVm,
+  SigoInbox,
+} from "sigo-native";
 
 import { Icon, Scroll, toast } from "../ui/index.ts";
 import {
-  type AnyInboxGroup,
-  type AnyInboxSnapshot,
   computeInboxTreeMeta,
   findNextNeedsYouTarget,
   sortInboxGroups,
+  type TerminalMark,
 } from "./inbox-model.ts";
+import { inboxTargetId, inboxTargetKey } from "./inbox-target.ts";
 import { InboxDeviceApprovals } from "./InboxDeviceApprovals.tsx";
 import { InboxRow } from "./InboxRow.tsx";
 
 export interface InboxPanelProps {
-  readonly inbox: Accessor<AnyInboxSnapshot>;
+  readonly inbox: Accessor<SidebarInboxSliceVm>;
   readonly theme?: string;
   readonly nowMs?: number;
   readonly reducedMotionOverride?: boolean;
   readonly localDeviceApprovals?: boolean;
   readonly skipNativePopup?: boolean;
   readonly onNextNeedsYou?: () => void;
-  readonly onOpenEntry?: (coreId: string, terminalId: string) => void;
-  readonly onMarkEntry?: (
-    coreId: string,
-    terminalId: string,
-    action: "pin" | "unpin" | "read" | "unread" | "snooze" | "mute" | "unmute",
-  ) => void;
+  readonly onOpenEntry?: (target: InboxTarget) => void;
+  readonly onMarkTerminal?: (target: InboxTerminalTarget, action: TerminalMark) => void;
+  readonly onMarkBotTaskRead?: (target: InboxBotTaskTarget) => void;
   readonly onToggleCollapsed?: () => void;
   readonly onToggleGroup?: (group: string) => void;
+}
+
+const OPEN_FAILED: Readonly<Record<InboxTarget["kind"], string>> = {
+  terminal: "Could not open the terminal. Check its Computer and try again.",
+  botTask: "Could not open the Bot. Check its Computer and try again.",
+};
+
+function reportMarkFailure() {
+  toast({
+    title: "Could not save this change. Check the Computer and try again.",
+    tone: "danger",
+  });
 }
 
 /**
  * Unified cross-computer sidebar Inbox section (`DeskShell.dc.html`, `MainInboxPins`, `DU-004`,
  * SIGO-1105).
  *
- * - Consumes `SigoProjection.sidebarInbox()` (or `InboxSnapshotVm`) with zero inline hex colors.
+ * - Consumes `SigoProjection.sidebarInbox()` with zero inline hex colors.
  * - Renders groups in strict canonical order: `Pinned` -> `Needs you` (incl. `Error`) -> `Done`
  *   -> `In progress` -> `Idle` -> `Snoozed` (default collapsed).
  * - Uses `<Each>` for groups and entries so group toggles and single-entry updates never rebuild
  *   unrelated subtrees.
+ * - A Computer without agent status lists its terminals below the groups and hides nothing else.
  * - `Next` pill automatically expands a collapsed Inbox or target group before jumping.
  */
 export function InboxPanel(props: InboxPanelProps) {
   const approvals = () => (props.localDeviceApprovals ? <InboxDeviceApprovals /> : null);
   const orderedGroups = computed(() => sortInboxGroups(props.inbox().groups));
-  const bodyMode = computed<"collapsed" | "fallback" | "empty" | "groups">(() => {
+  const bodyMode = computed<"collapsed" | "empty" | "content">(() => {
     const snap = props.inbox();
     if (snap.inboxCollapsed) return "collapsed";
-    if (snap.hasFallback) return "fallback";
-    if (snap.groups.length === 0) return "empty";
-    return "groups";
+    if (snap.groups.length === 0 && snap.fallback.length === 0) return "empty";
+    return "content";
   });
   const showCollapsedBadge = computed(
     () => props.inbox().inboxCollapsed && props.inbox().needsYouCount > 0,
@@ -89,39 +106,73 @@ export function InboxPanel(props: InboxPanelProps) {
     } else {
       void SigoInbox.nextNeedsYou().catch(() => {
         toast({
-          title: "Could not open the terminal. Check its Computer and try again.",
+          title: "Could not open what needs you. Check its Computer and try again.",
           tone: "danger",
         });
       });
     }
   };
 
-  const handleOpenEntry = (coreId: string, terminalId: string) => {
+  const handleOpenEntry = (target: InboxTarget) => {
     if (props.onOpenEntry) {
-      props.onOpenEntry(coreId, terminalId);
+      props.onOpenEntry(target);
     } else {
-      void SigoInbox.openEntry(coreId, terminalId).catch(() => {
-        toast({
-          title: "Could not open the terminal. Check its Computer and try again.",
-          tone: "danger",
-        });
+      void SigoInbox.openEntry(target).catch(() => {
+        toast({ title: OPEN_FAILED[target.kind], tone: "danger" });
       });
     }
   };
 
-  const handleMarkEntry = (
-    coreId: string,
-    terminalId: string,
-    action: "pin" | "unpin" | "read" | "unread" | "snooze" | "mute" | "unmute",
-  ) => {
-    if (props.onMarkEntry) {
-      props.onMarkEntry(coreId, terminalId, action);
+  const handleMarkTerminal = (target: InboxTerminalTarget, action: TerminalMark) => {
+    if (props.onMarkTerminal) {
+      props.onMarkTerminal(target, action);
     } else {
-      void SigoInbox.markEntry(coreId, terminalId, action);
+      void SigoInbox.markTerminal(target, action).catch(reportMarkFailure);
     }
   };
 
-  const renderGroup = (group: Accessor<AnyInboxGroup>) => {
+  const handleMarkBotTaskRead = (target: InboxBotTaskTarget) => {
+    if (props.onMarkBotTaskRead) {
+      props.onMarkBotTaskRead(target);
+    } else {
+      void SigoInbox.markBotTaskRead(target).catch(reportMarkFailure);
+    }
+  };
+
+  const renderFallback = (computer: Accessor<InboxFallbackSliceVm>) => (
+    <View testID={`inbox-fallback-${computer().environmentId}`} class="flex-col gap-1 px-2">
+      <Text class="text-(--text-caption) text-fg-muted select-none">
+        {() =>
+          `No terminals on ${computer().computerName || "this computer"} have reported agent status yet.`
+        }
+      </Text>
+      <Each of={computer().terminals} key={(item) => inboxTargetKey(item.target)}>
+        {(item) => {
+          const label = () => item().title || inboxTargetId(item().target);
+          return (
+            <View
+              testID={`inbox-fallback-terminal-${inboxTargetId(item().target)}`}
+              role="button"
+              accessible={true}
+              focusable={true}
+              accessibilityLabel={label()}
+              class="h-[28px] px-2 flex-row items-center rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
+              onPress={() => handleOpenEntry(item().target)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  handleOpenEntry(item().target);
+                }
+              }}
+            >
+              <Text class="text-(--text-body) text-fg select-none truncate">{() => label()}</Text>
+            </View>
+          );
+        }}
+      </Each>
+    </View>
+  );
+
+  const renderGroup = (group: Accessor<InboxGroupSliceVm>) => {
     const groupLabel = computed(() => group().label);
     const groupCount = computed(() => group().count);
     const groupCollapsed = computed(() => group().collapsed);
@@ -178,7 +229,8 @@ export function InboxPanel(props: InboxPanelProps) {
                     })}
                     {...(props.skipNativePopup ? { skipNativePopup: true } : {})}
                     onOpen={handleOpenEntry}
-                    onMark={handleMarkEntry}
+                    onMarkTerminal={handleMarkTerminal}
+                    onMarkBotTaskRead={handleMarkBotTaskRead}
                   />
                 )}
               </Each>
@@ -255,41 +307,6 @@ export function InboxPanel(props: InboxPanelProps) {
         const mode = bodyMode();
         if (mode === "collapsed") return null;
 
-        if (mode === "fallback") {
-          return (
-            <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
-              {approvals()}
-              <View testID="inbox-fallback" class="flex-col gap-1 px-2 pb-2">
-                <Text class="text-(--text-caption) text-fg-muted select-none">
-                  No terminals on this computer have reported agent status yet.
-                </Text>
-                <Each
-                  of={props.inbox().fallback}
-                  key={(item) => `${item.environmentId}:${item.coreId}:${item.terminalId}`}
-                >
-                  {(item) => (
-                    <View
-                      testID={`inbox-fallback-${item().terminalId}`}
-                      role="button"
-                      accessible={true}
-                      focusable={true}
-                      accessibilityLabel={
-                        item().title.length > 0 ? item().title : item().terminalId
-                      }
-                      class="h-[28px] px-2 flex-row items-center rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
-                      onPress={() => handleOpenEntry(item().coreId, item().terminalId)}
-                    >
-                      <Text class="text-(--text-body) text-fg select-none truncate">
-                        {() => (item().title.length > 0 ? item().title : item().terminalId)}
-                      </Text>
-                    </View>
-                  )}
-                </Each>
-              </View>
-            </Scroll>
-          );
-        }
-
         if (mode === "empty") {
           return (
             <Scroll testID="inbox-scroll" class="flex-1 min-h-0">
@@ -310,6 +327,9 @@ export function InboxPanel(props: InboxPanelProps) {
             <View testID="inbox-groups" class="flex-col gap-2 pb-2">
               <Each of={orderedGroups()} key={(group) => group.label}>
                 {(group) => renderGroup(group)}
+              </Each>
+              <Each of={props.inbox().fallback} key={(computer) => computer.environmentId}>
+                {(computer) => renderFallback(computer)}
               </Each>
             </View>
           </Scroll>

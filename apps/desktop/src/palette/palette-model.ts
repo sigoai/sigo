@@ -280,6 +280,7 @@ export function itemRefForPaletteRow(
       };
     case "terminal":
     case "inbox":
+      if (row.inboxTarget?.kind === "botTask") return null;
       return {
         kind: "terminal",
         environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
@@ -318,7 +319,10 @@ export function actionsForPaletteRow(
       { id: "space.close", title: "Close Space", destructive: true },
     ];
   }
-  if (row.itemKind === "terminal" || row.itemKind === "inbox") {
+  if (
+    row.itemKind === "terminal" ||
+    (row.itemKind === "inbox" && row.inboxTarget?.kind !== "botTask")
+  ) {
     return [
       { id: "terminal.open", title: "Open", kbd: "↵" },
       { id: "terminal.open-right", title: "Open in right pane", kbd: "⌘↵" },

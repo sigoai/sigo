@@ -27,12 +27,12 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, Density, InboxEntrySlice, InboxGroupSlice, PaletteBotItem,
-    PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
-    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
-    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
-    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarWorkspaceItemSlice,
-    TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
+    ComputerGroupSlice, Density, PaletteBotItem, PaletteComputerItem, PaletteInboxItem,
+    PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
+    PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
+    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
+    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, ThemePreference,
+    WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -362,6 +362,9 @@ impl ComputerRecord {
                 let detail = *entry;
                 let key = (detail.core_id.clone(), detail.terminal_id.clone());
                 self.inbox_entries.insert(key, detail);
+                // A terminal reported agent status, so the fallback list no longer applies.
+                self.inbox.has_fallback = false;
+                self.inbox.fallback.clear();
                 self.inbox.entries = self.inbox_entries.values().cloned().collect();
             }
             InboxStreamEvent::Removed {
@@ -560,6 +563,18 @@ impl WorkbenchProjection {
             record.bot_inbox = entries;
         }
         self.recompute_all();
+    }
+
+    /// Display name of a Bot, or `None` when its Computer has not listed it.
+    #[must_use]
+    pub fn bot_name(&self, environment_id: &str, bot_id: &str) -> Option<String> {
+        self.lock_state()
+            .computers
+            .get(environment_id)?
+            .bots
+            .iter()
+            .find(|bot| bot.id == bot_id)
+            .map(|bot| bot.name.clone())
     }
 
     /// Hides a Bot from the sidebar list (local UI preference; never mutates daemon state).
@@ -1200,6 +1215,11 @@ impl WorkbenchProjection {
                     computer_name: record.meta.name.as_str(),
                     offline: !record.meta.online,
                     snapshot: &record.inbox,
+                    bot_tasks: if state.signed_in {
+                        &record.bot_inbox
+                    } else {
+                        &[]
+                    },
                     space_names_by_terminal: space_names,
                 })
             })
@@ -1207,7 +1227,7 @@ impl WorkbenchProjection {
 
         let any_connected =
             inbox_sources.iter().any(|s| !s.offline) || state.connection_state == "connected";
-        let mut inbox_slice = project_unified_inbox(
+        let inbox_slice = project_unified_inbox(
             &inbox_sources,
             &InboxProjectionOptions {
                 connected: any_connected,
@@ -1215,11 +1235,6 @@ impl WorkbenchProjection {
                 group_collapsed_overrides: state.group_collapsed_overrides.clone(),
             },
         );
-
-        // Merge read-only Bot Inbox entries into the unified Inbox slice when signed in.
-        if state.signed_in {
-            merge_bot_inbox_entries(&state, &in_scope_ids, &mut inbox_slice);
-        }
 
         // Build SidebarBotsSlice and palette Bots/Workspaces entries (independent of sigo.webview).
         let (sidebar_bots_slice, palette_bots, palette_workspaces) =
@@ -1229,11 +1244,9 @@ impl WorkbenchProjection {
             .entries
             .iter()
             .map(|e| PaletteInboxItem {
-                environment_id: e.environment_id.clone(),
+                target: e.target.clone(),
                 computer_name: e.computer_name.clone(),
                 computer_offline: e.computer_offline,
-                core_id: e.core_id.clone(),
-                terminal_id: e.terminal_id.clone(),
                 group: e.group.clone(),
                 state: e.state.clone(),
                 title: e.title.clone(),
@@ -2062,123 +2075,10 @@ fn project_sidebar_bots(
     (slice, palette_bots, palette_workspaces)
 }
 
-fn map_bot_inbox_group(raw: &str) -> &'static str {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "pinned" => "Pinned",
-        "needs_you" | "needs you" | "attention" | "error" => "Needs you",
-        "done" | "completed" => "Done",
-        "in_progress" | "in progress" | "running" | "active" => "In progress",
-        "snoozed" => "Snoozed",
-        _ => "Idle",
-    }
-}
-
-fn map_bot_inbox_state(status: &str, group: &str) -> &'static str {
-    match status.trim().to_ascii_lowercase().as_str() {
-        "error" | "failed" => "Error",
-        "waiting_for_you" | "needs_you" | "attention" => "Needs you",
-        "running" | "in_progress" | "active" => "In progress",
-        "done" | "completed" => "Done",
-        _ => match group {
-            "Needs you" => "Needs you",
-            "In progress" => "In progress",
-            "Done" => "Done",
-            _ => "Idle",
-        },
-    }
-}
-
-fn merge_bot_inbox_entries(
-    state: &ProjectionState,
-    in_scope_ids: &[String],
-    inbox_slice: &mut SidebarInboxSlice,
-) {
-    let mut added_any = false;
-    for env_id in in_scope_ids {
-        let Some(record) = state.computers.get(env_id) else {
-            continue;
-        };
-        let computer_offline = !record.meta.online;
-        for entry in &record.bot_inbox {
-            let group = map_bot_inbox_group(&entry.inbox_group);
-            let canonical_state = map_bot_inbox_state(&entry.status, group);
-            if group == "Needs you" {
-                inbox_slice.needs_you_count = inbox_slice.needs_you_count.saturating_add(1);
-            }
-            inbox_slice.entries.push(InboxEntrySlice {
-                environment_id: env_id.clone(),
-                computer_name: record.meta.name.clone(),
-                computer_offline,
-                space_name: entry.bot_name.clone(),
-                core_id: format!("bot:{}", entry.bot_id),
-                terminal_id: format!("bot:{}:{}", entry.bot_id, entry.task_id),
-                group: group.to_owned(),
-                state: canonical_state.to_owned(),
-                title: entry.title.clone(),
-                agent: String::from("bot"),
-                kind: if entry.kind.is_empty() {
-                    String::from("bot_task")
-                } else {
-                    entry.kind.clone()
-                },
-                message: entry.waiting_reason.clone(),
-                progress: None,
-                cwd: String::new(),
-                parent_core_id: None,
-                parent_terminal_id: None,
-                depth: 0,
-                unread: entry.unread,
-                muted: false,
-                snoozed: group == "Snoozed",
-                pinned: group == "Pinned",
-                since: u64::try_from(entry.since.max(0)).unwrap_or(0),
-                turn: u64::from(entry.task_number),
-                request: None,
-                permission: None,
-            });
-            added_any = true;
-        }
-    }
-
-    if !added_any {
-        return;
-    }
-
-    // Recompute group counts preserving canonical group order.
-    let mut counts: BTreeMap<&str, u32> = BTreeMap::new();
-    for entry in &inbox_slice.entries {
-        if entry.depth == 0 {
-            *counts.entry(entry.group.as_str()).or_insert(0) += 1;
-        }
-    }
-    let existing_collapsed: BTreeMap<String, bool> = inbox_slice
-        .groups
-        .iter()
-        .map(|g| (g.label.clone(), g.collapsed))
-        .collect();
-    inbox_slice.groups = crate::inbox::INBOX_GROUP_ORDER
-        .iter()
-        .filter_map(|&label| {
-            let count = counts.get(label).copied().unwrap_or(0);
-            if count == 0 {
-                return None;
-            }
-            let collapsed = existing_collapsed
-                .get(label)
-                .copied()
-                .unwrap_or(label == "Snoozed");
-            Some(InboxGroupSlice {
-                label: label.to_owned(),
-                count,
-                collapsed,
-            })
-        })
-        .collect();
-}
-
 #[cfg(test)]
 mod bots_projection_tests {
     use super::*;
+    use crate::slices::{BotTaskTarget, InboxEntrySlice, InboxTarget};
     use sigo_environment_client::BotAvatarInfo;
 
     fn sample_bot(id: &str, name: &str, status: &str, runtime: &str) -> BotSummaryInfo {
@@ -2286,7 +2186,14 @@ mod bots_projection_tests {
         let inbox = proj.sidebar_inbox();
         assert_eq!(inbox.needs_you_count, 1);
         assert_eq!(inbox.entries.len(), 1);
-        assert_eq!(inbox.entries[0].kind, "bot_task");
+        assert_eq!(
+            inbox.entries[0].target,
+            InboxTarget::BotTask(BotTaskTarget {
+                environment_id: "env-local".into(),
+                bot_id: "bot-1".into(),
+                task_id: "task-43".into(),
+            })
+        );
         assert_eq!(inbox.entries[0].space_name, "Iris");
 
         let palette = proj.palette_index();

@@ -50,6 +50,28 @@ export interface OperationApprovalSliceVm {
   readonly explainer: ExplainerOperationApprovalSliceVm | null;
 }
 
+export interface InboxTerminalTarget {
+  readonly kind: "terminal";
+  readonly environmentId: string;
+  readonly coreId: string;
+  readonly terminalId: string;
+}
+
+export interface InboxBotTaskTarget {
+  readonly kind: "botTask";
+  readonly environmentId: string;
+  readonly botId: string;
+  readonly taskId: string;
+}
+
+/** What an Inbox item opens. Terminal marks accept only `InboxTerminalTarget`. */
+export type InboxTarget = InboxTerminalTarget | InboxBotTaskTarget;
+
+export interface BotAvatarSliceVm {
+  readonly seed: number;
+  readonly tone: number;
+}
+
 export interface InboxGroupSliceVm {
   readonly label: string;
   readonly count: number;
@@ -57,12 +79,13 @@ export interface InboxGroupSliceVm {
 }
 
 export interface InboxEntrySliceVm {
-  readonly environmentId: string;
+  readonly target: InboxTarget;
+  /** Set on Bot task rows only. */
+  readonly botAvatar: BotAvatarSliceVm | null;
   readonly computerName: string;
   readonly computerOffline: boolean;
+  /** Space name of a terminal row, or Bot name of a Bot task row. */
   readonly spaceName: string;
-  readonly coreId: string;
-  readonly terminalId: string;
   readonly group: string;
   readonly state: string;
   readonly title: string;
@@ -84,13 +107,17 @@ export interface InboxEntrySliceVm {
   readonly permission: InboxPermissionPromptSliceVm | null;
 }
 
+export interface InboxFallbackTerminalSliceVm {
+  readonly target: InboxTarget;
+  readonly title: string;
+}
+
+/** One Computer where no terminal has reported agent status yet. */
 export interface InboxFallbackSliceVm {
   readonly environmentId: string;
   readonly computerName: string;
   readonly computerOffline: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly title: string;
+  readonly terminals: readonly InboxFallbackTerminalSliceVm[];
 }
 
 export interface InboxHandoffSliceVm {
@@ -106,7 +133,6 @@ export interface SidebarInboxSliceVm {
   readonly connected: boolean;
   readonly inboxCollapsed: boolean;
   readonly needsYouCount: number;
-  readonly hasFallback: boolean;
   readonly fallback: readonly InboxFallbackSliceVm[];
   readonly groups: readonly InboxGroupSliceVm[];
   readonly entries: readonly InboxEntrySliceVm[];

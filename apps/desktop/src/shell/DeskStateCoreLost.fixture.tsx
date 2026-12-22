@@ -177,7 +177,6 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
   connected: phase === "connected",
   inboxCollapsed: false,
   needsYouCount: 0,
-  hasFallback: false,
   fallback: [],
   groups: [],
   entries: [],

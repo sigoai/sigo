@@ -101,14 +101,16 @@ pub use crate::owner_devices::{
 };
 pub use crate::power::PowerMonitor;
 pub use crate::projection::{
-    ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
-    InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
-    InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, OperationApprovalSliceVm,
-    PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm, PaletteIndexSliceVm,
-    PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm, PaletteWorkspaceItemVm,
-    PaneChromeSliceVm, RemoteMachineGroupSliceVm, ShellProjectionController, SidebarBotItemSliceVm,
-    SidebarBotsSliceVm, SidebarInboxSliceVm, SidebarSpaceSliceVm, SidebarSpacesSliceVm,
-    SidebarWorkspaceItemSliceVm, TabBarSliceVm, TabItemSliceVm, WindowChromeSliceVm,
+    BotAvatarSliceVm, BotTaskTargetVm, ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm,
+    InboxAgentRequestSliceVm, InboxEntrySliceVm, InboxFallbackSliceVm,
+    InboxFallbackTerminalSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
+    InboxPermissionOptionSliceVm, InboxPermissionPromptSliceVm, InboxTargetVm,
+    OperationApprovalSliceVm, PaletteBotItemVm, PaletteComputerItemVm, PaletteInboxItemVm,
+    PaletteIndexSliceVm, PaletteSpaceItemVm, PaletteTerminalItemVm, PaletteWebResultItemVm,
+    PaletteWorkspaceItemVm, PaneChromeSliceVm, RemoteMachineGroupSliceVm,
+    ShellProjectionController, SidebarBotItemSliceVm, SidebarBotsSliceVm, SidebarInboxSliceVm,
+    SidebarSpaceSliceVm, SidebarSpacesSliceVm, SidebarWorkspaceItemSliceVm, TabBarSliceVm,
+    TabItemSliceVm, TerminalTargetVm, WindowChromeSliceVm,
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
@@ -239,8 +241,6 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
         computer.start(&runtime, layout.clone(), scratch.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
-        inbox.start_auto_attach(&runtime);
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         handoff.start_auto_watch(&runtime);
         let projection = ShellProjectionController::new(
@@ -252,6 +252,14 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
+        let inbox = InboxController::new(
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+            web_surface.clone(),
+            projection.clone(),
+        );
+        inbox.start_auto_attach(&runtime);
         let mut files = FilesController::new(
             runtime.spawner(),
             runtime.handle(),
@@ -2255,60 +2263,48 @@ impl SigoInbox {
         Ok(active.inbox.snapshot())
     }
 
-    /// One-click `Next` jump to the next `Needs you` agent pane or Peek (`DP-058`).
+    /// Opens the next waiting agent or Bot (`DP-058`).
     pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
-        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move {
-                let epoch = web.begin_workbench_navigation();
-                let result = inbox.next_needs_you_async().await?;
-                if result.jumped {
-                    web.complete_workbench_navigation(epoch);
-                }
-                Ok(result)
-            })
+            .run_tracked(async move { inbox.next_needs_you_async().await })
             .await?
     }
 
-    /// Jumps to and focuses an Inbox entry's pane (or opens Terminal Peek if unplaced) and marks read.
-    pub async fn open_entry(
-        core_id: String,
-        terminal_id: String,
-    ) -> Result<InboxJumpResultVm, ShellError> {
+    /// Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), or a Bot's page.
+    pub async fn open_entry(target: InboxTargetVm) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
-        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move {
-                let epoch = web.begin_workbench_navigation();
-                let result = inbox.open_entry_async(&core_id, &terminal_id).await?;
-                if result.jumped {
-                    web.complete_workbench_navigation(epoch);
-                }
-                Ok(result)
-            })
+            .run_tracked(async move { inbox.open_target_async(&target.into()).await })
             .await?
     }
 
-    /// Applies an Environment-side Inbox mark (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
-    pub fn mark_entry(
-        core_id: String,
-        terminal_id: String,
+    /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `mute`,
+    /// `unmute`, `pin`, `unpin`).
+    pub async fn mark_terminal(
+        target: TerminalTargetVm,
         action: String,
-        _cx: &mut ModuleCx,
     ) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = inbox
-                .mark_entry_async(&core_id, &terminal_id, &action)
-                .await;
-        });
-        Ok(active.inbox.snapshot())
+        active
+            .runtime
+            .run_tracked(async move { inbox.mark_terminal_async(&target.into(), &action).await })
+            .await?
+    }
+
+    /// Marks a Bot task read, the only Bot write the native shell makes.
+    pub async fn mark_bot_task_read(target: BotTaskTargetVm) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        active
+            .runtime
+            .run_tracked(async move { inbox.mark_bot_task_read_async(&target.into()).await })
+            .await?
     }
 
     /// Toggles the top-level Inbox section collapse state (revealing the `Needs you` badge).

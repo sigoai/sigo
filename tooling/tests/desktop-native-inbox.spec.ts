@@ -109,9 +109,7 @@ const inboxSnapshotSchema = z.object({
 
 const inboxJumpResponseSchema = z.object({
   result: z.object({
-    jumped: z.boolean(),
-    coreId: z.string(),
-    terminalId: z.string(),
+    target: z.object({ kind: z.literal("terminal"), terminalId: z.string() }).nullable(),
     paneId: z.string(),
     isPeek: z.boolean(),
   }),
@@ -279,11 +277,15 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     // Open unplaced helper `desk-busy` -> opens in Terminal Peek without leaking PTY bytes.
     const openedBusy = inboxJumpResponseSchema.parse(
       await desktop.client.call("inbox.openEntry", {
-        coreId: busyEntry!.coreId,
-        terminalId: busy,
+        target: {
+          kind: "terminal",
+          environmentId: busyEntry!.environmentId,
+          coreId: busyEntry!.coreId,
+          terminalId: busy,
+        },
       }),
     );
-    expect(openedBusy.result.jumped).toBe(true);
+    expect(openedBusy.result.target?.terminalId).toBe(busy);
     expect(openedBusy.result.isPeek).toBe(true);
     expect(openedBusy.layout.peek.open).toBe(true);
     expect(openedBusy.layout.peek.terminalId).toBe(busy);
@@ -292,9 +294,8 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     const jumpedToAsk = inboxJumpResponseSchema.parse(
       await desktop.client.call("inbox.nextNeedsYou"),
     );
-    expect(jumpedToAsk.result.jumped).toBe(true);
     expect(jumpedToAsk.result.isPeek).toBe(false);
-    expect(jumpedToAsk.result.terminalId).toBe(ask);
+    expect(jumpedToAsk.result.target?.terminalId).toBe(ask);
     expect(jumpedToAsk.layout.peek.open).toBe(false);
     const focusedAskPane = jumpedToAsk.layout.panes.find((p) => p.terminalId === ask && p.focused);
     expect(focusedAskPane).toBeDefined();
@@ -313,14 +314,14 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     const cycleToBusy = inboxJumpResponseSchema.parse(
       await desktop.client.call("inbox.nextNeedsYou"),
     );
-    expect(cycleToBusy.result.terminalId).toBe(busy);
+    expect(cycleToBusy.result.target?.terminalId).toBe(busy);
     expect(cycleToBusy.result.isPeek).toBe(true);
     expect(cycleToBusy.layout.peek.open).toBe(true);
 
     const cycleBackToAsk = inboxJumpResponseSchema.parse(
       await desktop.client.call("inbox.nextNeedsYou"),
     );
-    expect(cycleBackToAsk.result.terminalId).toBe(ask);
+    expect(cycleBackToAsk.result.target?.terminalId).toBe(ask);
     expect(cycleBackToAsk.result.isPeek).toBe(false);
     expect(cycleBackToAsk.layout.peek.open).toBe(false);
     expect(readInputLogs()).toEqual(beforeCycle);

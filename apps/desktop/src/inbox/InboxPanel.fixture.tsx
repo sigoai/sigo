@@ -1,160 +1,168 @@
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { InboxSnapshotVm } from "sigo-native";
+import type { InboxEntrySliceVm, InboxTarget, SidebarInboxSliceVm } from "sigo-native";
 
+import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../ui/index.ts";
+import { inboxTargetKey } from "./inbox-target.ts";
 import { InboxPanel } from "./InboxPanel.tsx";
 
-function initialInbox(): InboxSnapshotVm {
+function row(
+  over: Partial<InboxEntrySliceVm> & Pick<InboxEntrySliceVm, "target" | "title" | "state">,
+): InboxEntrySliceVm {
   return {
-    connected: true,
-    inboxCollapsed: false,
-    needsYouCount: 2,
-    hasFallback: false,
-    fallback: [],
-    groups: [
-      { label: "Needs you", count: 2, collapsed: false },
-      { label: "In progress", count: 1, collapsed: false },
-      { label: "Done", count: 1, collapsed: false },
-    ],
-    entries: [
-      {
-        environmentId: "env-local",
-        coreId: "core-1",
-        terminalId: "t1",
-        group: "Needs you",
-        state: "Needs you",
-        title: "desk-ask",
-        agent: "claude",
-        kind: "question",
-        cwd: "/repo",
-        parentTerminalId: "",
-        depth: 0,
-        unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
-        since: 2000,
-        turn: 2,
-      },
-      {
-        environmentId: "env-local",
-        coreId: "core-1",
-        terminalId: "t2",
-        group: "Needs you",
-        state: "Needs you",
-        title: "desk-review",
-        agent: "codex",
-        kind: "question",
-        cwd: "/repo",
-        parentTerminalId: "",
-        depth: 0,
-        unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
-        since: 1000,
-        turn: 1,
-      },
-      {
-        environmentId: "env-local",
-        coreId: "core-1",
-        terminalId: "t3",
-        group: "In progress",
-        state: "In progress",
-        title: "build",
-        agent: "claude",
-        kind: "",
-        cwd: "/repo",
-        parentTerminalId: "",
-        depth: 0,
-        unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
-        since: 1500,
-        turn: 1,
-      },
-      {
-        environmentId: "env-local",
-        coreId: "core-1",
-        terminalId: "t4",
-        group: "In progress",
-        state: "In progress",
-        title: "helper-subagent",
-        agent: "claude",
-        kind: "",
-        cwd: "/repo",
-        parentTerminalId: "t3",
-        depth: 1,
-        unread: true,
-        muted: false,
-        snoozed: false,
-        pinned: false,
-        since: 1600,
-        turn: 1,
-      },
-      {
-        environmentId: "env-local",
-        coreId: "core-1",
-        terminalId: "t5",
-        group: "Done",
-        state: "Done",
-        title: "shipped",
-        agent: "claude",
-        kind: "",
-        cwd: "/repo",
-        parentTerminalId: "",
-        depth: 0,
-        unread: false,
-        muted: false,
-        snoozed: false,
-        pinned: false,
-        since: 900,
-        turn: 1,
-      },
-    ],
-    handoffActive: false,
-    handoffTerminalId: "",
-    handoffTitle: "",
-    handoffLeftAt: 0,
-    handoffExpiresAt: 0,
-    revision: 1,
+    botAvatar: null,
+    computerName: "MacBook Pro",
+    computerOffline: false,
+    spaceName: "",
+    group: over.state,
+    agent: "",
+    kind: "",
+    message: null,
+    progress: null,
+    cwd: "/repo",
+    parentCoreId: null,
+    parentTerminalId: null,
+    depth: 0,
+    unread: true,
+    muted: false,
+    snoozed: false,
+    pinned: false,
+    since: 1000,
+    turn: 1,
+    request: null,
+    permission: null,
+    ...over,
   };
 }
 
-const inboxState = signal<InboxSnapshotVm>(initialInbox());
+function terminal(terminalId: string): InboxTarget {
+  return { kind: "terminal", environmentId: "env-local", coreId: "core-1", terminalId };
+}
+
+function botTask(taskId: string): InboxTarget {
+  return { kind: "botTask", environmentId: "env-local", botId: "iris", taskId };
+}
+
+function initialInbox(): SidebarInboxSliceVm {
+  return {
+    connected: true,
+    inboxCollapsed: false,
+    needsYouCount: 3,
+    fallback: [
+      {
+        environmentId: "env-remote",
+        computerName: "vps-tokyo",
+        computerOffline: false,
+        terminals: [
+          {
+            target: {
+              kind: "terminal",
+              environmentId: "env-remote",
+              coreId: "core-2",
+              terminalId: "t-shell",
+            },
+            title: "deploy-shell",
+          },
+        ],
+      },
+    ],
+    groups: [
+      { label: "Needs you", count: 3, collapsed: false },
+      { label: "In progress", count: 1, collapsed: false },
+      { label: "Done", count: 2, collapsed: false },
+    ],
+    entries: [
+      row({ target: terminal("t1"), title: "desk-ask", state: "Needs you", agent: "claude" }),
+      row({
+        target: botTask("task-ask"),
+        botAvatar: { seed: 1, tone: 2 },
+        spaceName: "Iris",
+        title: "Guardrail approval",
+        state: "Needs you",
+      }),
+      row({ target: terminal("t2"), title: "desk-review", state: "Needs you", agent: "codex" }),
+      row({ target: terminal("t3"), title: "build", state: "In progress", agent: "claude" }),
+      row({
+        target: terminal("t4"),
+        title: "helper-subagent",
+        state: "In progress",
+        agent: "claude",
+        parentCoreId: "core-1",
+        parentTerminalId: "t3",
+        depth: 1,
+      }),
+      row({
+        target: terminal("t5"),
+        title: "shipped",
+        state: "Done",
+        agent: "claude",
+        unread: false,
+      }),
+      row({
+        target: botTask("task-done"),
+        botAvatar: { seed: 1, tone: 2 },
+        spaceName: "Iris",
+        title: "Weekly report",
+        state: "Done",
+      }),
+    ],
+    approvals: [],
+    handoff: null,
+  };
+}
+
+const inboxState = signal<SidebarInboxSliceVm>(initialInbox());
 const lastAction = signal<string>("none");
+const menu = signal("");
 
 mount(() => (
   <Window id="inbox-fixture" title="Inbox Panel Fixture">
     {() => (
       <View class="flex-1 gap-2 p-4">
         <Text testID="fixture-last-action">{() => `Action: ${lastAction()}`}</Text>
+        <Text testID="fixture-menu">{() => `Menu: ${menu()}`}</Text>
+        <Button
+          testID="fixture-read-menu"
+          label="Read menu"
+          onPress={() => {
+            menu.set(
+              getLastPopupMenuSnapshot()
+                .items.map((item) => item.id ?? "")
+                .join(","),
+            );
+          }}
+        />
+        <Button
+          testID="fixture-pick-read"
+          label="Pick read"
+          onPress={() => selectLastPopupMenuItem("inbox-read")}
+        />
         <InboxPanel
           inbox={inboxState}
           onNextNeedsYou={() => {
             lastAction.set("next:t1");
           }}
-          onOpenEntry={(_coreId, terminalId) => {
-            lastAction.set(`open:${terminalId}`);
+          skipNativePopup={true}
+          onOpenEntry={(target) => {
+            lastAction.set(`open:${inboxTargetKey(target)}`);
+          }}
+          onMarkBotTaskRead={(target) => {
+            lastAction.set(`read:${inboxTargetKey(target)}`);
           }}
           onToggleCollapsed={() => {
             const current = inboxState();
             inboxState.set({
               ...current,
               inboxCollapsed: !current.inboxCollapsed,
-              revision: current.revision + 1,
             });
           }}
           onToggleGroup={(group) => {
             const current = inboxState();
-            inboxState.set({
-              ...current,
-              groups: current.groups.map((g) =>
-                g.label === group ? { ...g, collapsed: !g.collapsed } : g,
-              ),
-              revision: current.revision + 1,
-            });
+            const groups = [];
+            for (const item of current.groups) {
+              groups.push(item.label === group ? { ...item, collapsed: !item.collapsed } : item);
+            }
+            inboxState.set({ ...current, groups });
           }}
         />
       </View>

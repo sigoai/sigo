@@ -42,6 +42,7 @@ function row(
     enterable: opts?.enterable ?? itemKind === "space",
     targetId: opts?.targetId ?? id,
     targetRoute: opts?.targetRoute ?? "",
+    inboxTarget: opts?.inboxTarget ?? null,
     environmentId: opts?.environmentId ?? "local",
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,

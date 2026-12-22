@@ -1,5 +1,6 @@
-import type { InboxEntrySliceVm } from "sigo-native";
+import type { InboxEntrySliceVm, InboxTarget } from "sigo-native";
 
+import { inboxTargetSchema } from "../inbox/index.ts";
 import type { NotificationSettings } from "./notification-settings.ts";
 
 /** Older news belongs in Inbox: it changed while Sigo was closed, asleep, or disconnected. */
@@ -7,8 +8,7 @@ const FRESH_MS = 60_000;
 
 export interface AgentNotice {
   readonly id: string;
-  readonly coreId: string;
-  readonly terminalId: string;
+  readonly target: InboxTarget;
   readonly title: string;
   readonly body: string;
 }
@@ -25,6 +25,11 @@ function noticeOf(entry: InboxEntrySliceVm) {
   return BODIES[entry.state];
 }
 
+/** A notice id is its target as JSON, so a press names what to open after a restart too. */
+function noticeId(target: InboxTarget): string {
+  return JSON.stringify(inboxTargetSchema.parse(target));
+}
+
 /**
  * Compares Inbox entries with what was announced before. `announced` maps a notice id to the turn
  * and request it was about, and is updated in place.
@@ -37,8 +42,10 @@ export function collectAgentNotices(
 ): { readonly show: readonly AgentNotice[]; readonly withdraw: readonly string[] } {
   const show: AgentNotice[] = [];
   const withdraw: string[] = [];
+  const listed = new Set<string>();
   for (const entry of entries) {
-    const id = JSON.stringify([entry.coreId, entry.terminalId]);
+    const id = noticeId(entry.target);
+    listed.add(id);
     const notice = noticeOf(entry);
     if (!notice) {
       if (announced.delete(id)) withdraw.push(id);
@@ -50,24 +57,24 @@ export function collectAgentNotices(
     if (!settings[notice.kind] || nowMs - entry.since > FRESH_MS) continue;
     show.push({
       id,
-      coreId: entry.coreId,
-      terminalId: entry.terminalId,
-      title: entry.title || entry.agent,
+      target: entry.target,
+      title: entry.title || entry.agent || entry.spaceName,
       body: notice.body,
     });
+  }
+  // A finished Bot task leaves Inbox once read, so its row cannot withdraw the notice itself.
+  for (const id of announced.keys()) {
+    if (listed.has(id) || noticeTarget(id)?.kind !== "botTask") continue;
+    announced.delete(id);
+    withdraw.push(id);
   }
   return { show, withdraw };
 }
 
-/** Terminal named by a notice id. A press can also carry an id from an older version. */
-export function noticeTarget(id: string): readonly [coreId: string, terminalId: string] | null {
+/** What a notice id names. A press can also carry an id from an older version, which names nothing. */
+export function noticeTarget(id: string): InboxTarget | null {
   try {
-    const value: unknown = JSON.parse(id);
-    if (!Array.isArray(value)) return null;
-    const [coreId, terminalId]: readonly unknown[] = value;
-    return typeof coreId === "string" && typeof terminalId === "string"
-      ? [coreId, terminalId]
-      : null;
+    return inboxTargetSchema.safeParse(JSON.parse(id)).data ?? null;
   } catch {
     return null;
   }

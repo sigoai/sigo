@@ -1,5 +1,7 @@
 export { AgentMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
 export type { AgentMarkProps, AgentMarkSize, BrandMarkId } from "./AgentMark.tsx";
+export { BotAvatar } from "./BotAvatar.tsx";
+export type { BotAvatarProps } from "./BotAvatar.tsx";
 export { Button, ExternalLink, IconButton } from "./Button.tsx";
 export type {
   ButtonProps,

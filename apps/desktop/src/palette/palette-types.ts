@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { inboxTargetSchema } from "../inbox/index.ts";
+
 export const DESK_PALETTE_VIEWS = [
   "empty",
   "results",
@@ -50,6 +52,7 @@ export const paletteResultRowSchema = z.object({
   enterable: z.boolean(),
   targetId: z.string(),
   targetRoute: z.string(),
+  inboxTarget: inboxTargetSchema.nullable(),
   environmentId: z.string(),
   spaceId: z.string().nullable(),
   spaceName: z.string().nullable(),

@@ -11,6 +11,7 @@ import {
   View,
 } from "nsh";
 import {
+  type InboxTerminalTarget,
   type LayoutShellSnapshot,
   type SidebarInboxSliceVm,
   SigoInbox,
@@ -31,7 +32,7 @@ export interface TerminalPeekOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed?: Accessor<boolean>;
-  readonly onBrowseInbox?: (coreId: string, terminalId: string) => void;
+  readonly onBrowseInbox?: (target: InboxTerminalTarget) => void;
   readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
 }
 
@@ -89,10 +90,10 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
     );
     if (!target) return;
     if (props.onBrowseInbox) {
-      props.onBrowseInbox(target.coreId, target.terminalId);
+      props.onBrowseInbox(target);
       return;
     }
-    void SigoInbox.openEntry(target.coreId, target.terminalId).catch(() => {
+    void SigoInbox.openEntry(target).catch(() => {
       // Non-fatal when Inbox service is unavailable.
     });
   };

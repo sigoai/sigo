@@ -8,8 +8,8 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use crate::slices::{
-    PaletteBotItem, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
-    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem,
+    InboxTarget, PaletteBotItem, PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice,
+    PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem,
 };
 
 /// One scope frame on the palette scope stack.
@@ -154,6 +154,8 @@ pub struct PaletteResultRow {
     pub enterable: bool,
     pub target_id: String,
     pub target_route: String,
+    /// What an `"inbox"` row opens. `None` on every other kind.
+    pub inbox_target: Option<InboxTarget>,
     pub environment_id: String,
     pub space_id: Option<String>,
     pub space_name: Option<String>,
@@ -390,6 +392,7 @@ fn space_candidate(
             enterable: true,
             target_id: space.space_id.clone(),
             target_route: String::new(),
+            inbox_target: None,
             environment_id: space.environment_id.clone(),
             space_id: Some(space.space_id.clone()),
             space_name: Some(display_name),
@@ -483,6 +486,7 @@ fn terminal_candidate(terminal: &PaletteTerminalItem) -> Candidate {
             enterable: false,
             target_id: terminal.terminal_id.clone(),
             target_route: String::new(),
+            inbox_target: None,
             environment_id: terminal.environment_id.clone(),
             space_id: terminal.space_id.clone(),
             space_name: terminal.space_name.clone(),
@@ -543,6 +547,7 @@ fn computer_candidate(computer: &PaletteComputerItem) -> Candidate {
             enterable: false,
             target_id: computer.environment_id.clone(),
             target_route: String::new(),
+            inbox_target: None,
             environment_id: computer.environment_id.clone(),
             space_id: None,
             space_name: None,
@@ -561,8 +566,10 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
         entry.title.clone()
     } else if !entry.agent.trim().is_empty() {
         entry.agent.clone()
-    } else {
+    } else if entry.target.as_terminal().is_some() {
         String::from("Terminal")
+    } else {
+        String::from("Bot task")
     };
     let state_label = match entry.state.as_str() {
         "Needs you" => "Waiting for reply",
@@ -583,16 +590,32 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
     } else {
         &entry.space_name
     };
-    let id = format!("inbox:{}:{}", entry.core_id, entry.terminal_id);
+    let (id, target_id, kind_label, tone_key, disabled) = match &entry.target {
+        InboxTarget::Terminal(target) => (
+            format!("inbox:{}:{}", target.core_id, target.terminal_id),
+            target.terminal_id.clone(),
+            "Terminal",
+            &entry.space_name,
+            entry.computer_offline,
+        ),
+        // The Bot page explains an offline Computer itself, so the row stays usable.
+        InboxTarget::BotTask(target) => (
+            format!("inbox:bot:{}:{}", target.bot_id, target.task_id),
+            target.task_id.clone(),
+            "Bot",
+            &target.bot_id,
+            false,
+        ),
+    };
     Candidate {
         row: PaletteResultRow {
             id,
             item_kind: String::from("inbox"),
-            kind_label: String::from("Terminal"),
+            kind_label: String::from(kind_label),
             lead: PaletteRowLead {
                 kind: String::from("tile"),
                 value: tile_initial(tile_source),
-                tone: tile_tone_for_key(&entry.space_name),
+                tone: tile_tone_for_key(tone_key),
             },
             title: plain_span(&title),
             full_title: title,
@@ -601,12 +624,13 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
             open_count_label: None,
             status_dot: status_dot_for_agent_state(Some(&entry.state)),
             kbd: None,
-            disabled: entry.computer_offline,
+            disabled,
             current: false,
             enterable: false,
-            target_id: entry.terminal_id.clone(),
+            target_id,
             target_route: String::new(),
-            environment_id: entry.environment_id.clone(),
+            inbox_target: Some(entry.target.clone()),
+            environment_id: entry.target.environment_id().to_owned(),
             space_id: None,
             space_name: if entry.space_name.is_empty() {
                 None
@@ -667,6 +691,7 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
             enterable: false,
             target_id: bot.bot_id.clone(),
             target_route: bot.route.clone(),
+            inbox_target: None,
             environment_id: bot.environment_id.clone(),
             space_id: None,
             space_name: None,
@@ -714,6 +739,7 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
             enterable: false,
             target_id: ws.workspace_id.clone(),
             target_route: ws.route.clone(),
+            inbox_target: None,
             environment_id: String::new(),
             space_id: None,
             space_name: None,
@@ -799,6 +825,7 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
             enterable: false,
             target_id: item.id.clone(),
             target_route: item.route.clone(),
+            inbox_target: None,
             environment_id: String::new(),
             space_id: None,
             space_name: None,
@@ -850,6 +877,7 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             enterable: false,
             target_id: cmd.target_id.clone(),
             target_route: String::new(),
+            inbox_target: None,
             environment_id: String::new(),
             space_id: None,
             space_name: None,
@@ -976,7 +1004,8 @@ fn compute_hints(
                     }
                     "terminal" | "inbox" => {
                         left.push(String::from("↵ Open"));
-                        if !trimmed.is_empty() {
+                        let is_bot_task = matches!(row.inbox_target, Some(InboxTarget::BotTask(_)));
+                        if !trimmed.is_empty() && !is_bot_task {
                             left.push(String::from("⌘↵ Open in right pane"));
                         }
                         left.push(String::from("⌘K Actions"));
@@ -1316,6 +1345,7 @@ fn project_inside_space(
                         enterable: false,
                         target_id: tab.tab_id.clone(),
                         target_route: String::new(),
+                        inbox_target: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
@@ -1358,6 +1388,7 @@ fn project_inside_space(
                         enterable: false,
                         target_id: pane.terminal_id.clone(),
                         target_route: String::new(),
+                        inbox_target: None,
                         environment_id: request.active_environment_id.clone().unwrap_or_default(),
                         space_id: Some(space_id.to_owned()),
                         space_name: Some(space_name.to_owned()),
@@ -1434,7 +1465,11 @@ fn project_root_scope(
         all_candidates.push(terminal_candidate(term));
     }
     for entry in &index.inbox {
-        if !seen_terminal_ids.contains(entry.terminal_id.as_str()) {
+        let listed = entry
+            .target
+            .as_terminal()
+            .is_some_and(|target| seen_terminal_ids.contains(target.terminal_id.as_str()));
+        if !listed {
             all_candidates.push(inbox_candidate(entry));
         }
     }

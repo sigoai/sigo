@@ -94,6 +94,6 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 
 ## Do not
 
-- Do not call any Bot write RPC from native Rust; all Bot creation, edits, and conversations stay in the Web surface.
+- Do not call a Bot write RPC from native Rust, except `UpdateBotTask` with `mark_read` for Inbox rows (SIGO-1203); all Bot creation, edits, and conversations stay in the Web surface.
 - Do not hide or unmount the 44px TitleBar or 264px Sidebar when clicking a Bot to open the Web surface.
 - Do not block local terminal usage when signed out.
