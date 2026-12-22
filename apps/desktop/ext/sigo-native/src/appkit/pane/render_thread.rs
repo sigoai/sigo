@@ -549,6 +549,7 @@ fn render_loop(
     let mut kitty_frame = 0_u32;
     let mut configured = (0_u32, 0_u32);
     let mut last_grid_sent = (0_u16, 0_u16, 0_u16, 0_u16);
+    let mut last_grid_measured = (0_u16, 0_u16, 0_u16, 0_u16);
     let mut last_metrics: Option<Metrics> = None;
     let mut last_present: Option<Instant> = None;
     let mut last_rendered_gen = 0_u64;
@@ -694,13 +695,22 @@ fn render_loop(
         let inset = (padding_pt * dpr).round() as u32;
         let target_cols = fitting_cells(width, inset, cell_width, 2);
         let target_rows = fitting_cells(height, inset, cell_height, 1);
-        let fit_locked = crate::workbench_handles()
+        let divider_locked = crate::workbench_handles()
             .map(|(_, wb)| wb.is_viewer_fit_locked())
-            .unwrap_or(false)
-            || pane.view_model().control_state == "Observing";
-        if !fit_locked && (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
+            .unwrap_or(false);
+        let observing = pane.view_model().control_state == "Observing";
+        let target = (target_cols, target_rows, cell_w_px, cell_h_px);
+        if divider_locked {
+            // A divider preview owns the viewport until it commits.
+        } else if observing {
+            // The local VT keeps the holder's size; the measured grid only presizes a take.
+            if target != last_grid_measured {
+                pane.measure_viewport(target_cols, target_rows, cell_w_px, cell_h_px);
+                last_grid_measured = target;
+            }
+        } else if target != last_grid_sent {
             pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
-            last_grid_sent = (target_cols, target_rows, cell_w_px, cell_h_px);
+            last_grid_sent = target;
         }
 
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.

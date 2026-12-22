@@ -28,8 +28,8 @@ use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments}
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress, TerminalImageType,
-    TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TerminalAddress,
+    TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
@@ -1429,8 +1429,9 @@ impl ComputersManager {
                         core_id: core_id.clone(),
                         terminal_id: resolved_terminal_id.clone(),
                     },
-                    req.cols.unwrap_or(80),
-                    req.rows.unwrap_or(24),
+                    req.cols
+                        .zip(req.rows)
+                        .map(|(cols, rows)| GridSize::new(cols, rows)),
                 );
                 cfg.visible = false;
                 cfg.focused = false;

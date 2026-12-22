@@ -739,8 +739,7 @@ mod tests {
                         core_id: "core-1".to_owned(),
                         terminal_id: "t7".to_owned(),
                     },
-                    90,
-                    28,
+                    sigo_terminal_machine::GridSize::new(90, 28),
                 ),
                 TerminalStreamPriority::Interactive,
             )
@@ -813,8 +812,7 @@ mod tests {
                 core_id: String::from("core-1"),
                 terminal_id: String::from("t7"),
             },
-            90,
-            28,
+            sigo_terminal_machine::GridSize::new(90, 28),
         );
         let pane = session
             .mount_pane(config, TerminalStreamPriority::Interactive)

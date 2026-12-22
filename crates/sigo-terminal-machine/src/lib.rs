@@ -1,7 +1,10 @@
 //! Sans-IO terminal control lease, attention, presize, and Observing state machine (ADR-0016, ADR-0087).
 //!
 //! Enforces protocol invariants without performing I/O:
-//! - Opening or typing into an Observing pane requests `Take` with the pane's current grid size (presize).
+//! - Opening or typing into an Observing pane requests `Take` with the pane's measured grid
+//!   (presize); without a measured grid the take waits for one.
+//! - A replaced records stream remounts passively: prior visibility and grid, and a guarded
+//!   `Take { resume: true }` only when this pane held control (ADR-0095).
 //! - Input and resize bytes are never sent with `epoch == 0`.
 //! - While `Take` is in flight, input/reply/resize are queued (bounded) and flushed in strict
 //!   `Resize -> Cell -> Reply -> Input` order once `Control::Taken` grants a non-zero epoch.
@@ -102,8 +105,13 @@ pub enum ControlState {
     Mounting,
     /// Mounted and viewing output without holding write control (`Observing`).
     Observing { other_holder: Option<String> },
-    /// `Take` control request is in flight with presize grid dimensions.
-    Taking { take_id: u32, grid: GridSize },
+    /// `Take` control request is in flight with presize grid dimensions. A `resume` take is a
+    /// returning holder's guarded reconnect take; it never preempts or resizes (ADR-0095).
+    Taking {
+        take_id: u32,
+        grid: GridSize,
+        resume: bool,
+    },
     /// This pane holds write control at `epoch` (always non-zero).
     Controlled { epoch: u32 },
 }
@@ -134,13 +142,19 @@ impl ControlState {
 /// Events fed into [`TerminalMachine::transition`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalEvent {
-    /// Mount this pane on a terminal records stream.
+    /// The user opened this pane: mount it on a terminal records stream.
     MountRequested {
-        grid: GridSize,
+        /// Grid measured from the pane's viewport, or `None` until the layout measures it. Control
+        /// is never taken before a measured grid exists (ADR-0095).
+        grid: Option<GridSize>,
         cell: Option<CellSize>,
         visible: bool,
+        /// Opening the pane is user attention: take control once mounted and measured.
         auto_take: bool,
     },
+    /// The records stream was replaced (a new connection generation). Mounts again with the
+    /// pane's own visibility and grid; resumes control only if this pane held it (ADR-0095).
+    Remount,
     /// Host daemon confirmed the mount (`DownstreamRecord::Mounted`).
     MountedAck,
     /// Pane visibility changed (tab switch, window occlusion/minimize).
@@ -159,7 +173,8 @@ pub enum TerminalEvent {
     PointerInput { data: Vec<u8> },
     /// Local VT parser produced a reply sequence (e.g., DA/DSR/Kitty response).
     VtReply { data: Vec<u8> },
-    /// Pane surface geometry changed to new grid and optional device-pixel cell size.
+    /// The pane's viewport was measured at a new grid and optional device-pixel cell size.
+    /// Resizes the PTY only while this pane holds control.
     GridResized {
         grid: GridSize,
         cell: Option<CellSize>,
@@ -189,13 +204,11 @@ pub enum TerminalEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TerminalAction {
     /// Send `UpstreamRecord::Mount`.
-    SendMount {
-        visible: bool,
-        initial_grid: GridSize,
-    },
+    SendMount { visible: bool },
     /// Send `UpstreamRecord::Visibility`.
     SendVisibility { visible: bool },
-    /// Send `UpstreamRecord::Take` with presize grid dimensions.
+    /// Send `UpstreamRecord::Take`. A resume take carries the grid the PTY already has and never
+    /// preempts or resizes (ADR-0095).
     SendTake {
         take_id: u32,
         grid: GridSize,
@@ -215,20 +228,37 @@ pub enum TerminalAction {
     SendUnmount,
 }
 
+/// What the pane does about control once mounted. Survives a replaced records stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TakeIntent {
+    /// Observe until the user gives the pane attention.
+    Observe,
+    /// User attention (opening the pane, typing, Take control) waits for the mount or a measured
+    /// grid.
+    Attention,
+    /// This pane held control when its records stream ended; the PTY was at `grid` and `cell`.
+    Resume {
+        grid: GridSize,
+        cell: Option<CellSize>,
+    },
+}
+
 /// Pure sans-IO state machine for one mounted terminal pane.
+///
+/// Owns the mount state that must survive a replaced records stream (protocol visibility, the
+/// measured grid, and the take intent), so reconnecting is one passive [`TerminalEvent::Remount`].
 #[derive(Debug, Clone)]
 pub struct TerminalMachine {
     state: ControlState,
     visible: bool,
     focused: bool,
     attention_active: bool,
-    auto_take: bool,
-    grid: GridSize,
+    intent: TakeIntent,
+    grid: Option<GridSize>,
     cell: Option<CellSize>,
     default_colors: Option<DefaultColors>,
     viewers: Vec<ViewerPresence>,
     last_take_outcome: TakeOutcome,
-    pending_resize: Option<GridSize>,
     pending_cell: Option<CellSize>,
     pending_inputs: VecDeque<Vec<u8>>,
     pending_replies: VecDeque<Vec<u8>>,
@@ -243,7 +273,7 @@ impl Default for TerminalMachine {
 }
 
 impl TerminalMachine {
-    /// Creates an unmounted terminal machine with default 80x24 grid dimensions.
+    /// Creates an unmounted terminal machine with no measured grid.
     #[must_use]
     pub fn new() -> Self {
         Self {
@@ -251,13 +281,12 @@ impl TerminalMachine {
             visible: true,
             focused: false,
             attention_active: true,
-            auto_take: true,
-            grid: GridSize::new(80, 24),
+            intent: TakeIntent::Observe,
+            grid: None,
             cell: None,
             default_colors: None,
             viewers: Vec::new(),
             last_take_outcome: TakeOutcome::None,
-            pending_resize: None,
             pending_cell: None,
             pending_inputs: VecDeque::new(),
             pending_replies: VecDeque::new(),
@@ -338,7 +367,7 @@ impl TerminalMachine {
         self.attention_active
     }
 
-    /// Whether the pane is currently visible.
+    /// Whether the pane is visible to the Host daemon (`UpstreamRecord::Visibility`).
     #[must_use]
     pub const fn is_visible(&self) -> bool {
         self.visible
@@ -350,9 +379,9 @@ impl TerminalMachine {
         self.focused
     }
 
-    /// Current target grid dimensions.
+    /// Grid measured from the pane's viewport, or `None` until measured.
     #[must_use]
-    pub const fn grid(&self) -> GridSize {
+    pub const fn grid(&self) -> Option<GridSize> {
         self.grid
     }
 
@@ -366,22 +395,23 @@ impl TerminalMachine {
                 visible,
                 auto_take,
             } => {
-                let normalized = GridSize::new(grid.cols, grid.rows);
-                self.grid = normalized;
-                self.cell = cell.filter(|c| c.width > 0 && c.height > 0);
+                if let Some(grid) = grid {
+                    self.grid = Some(GridSize::new(grid.cols, grid.rows));
+                }
+                if let Some(cell) = cell.filter(|c| c.width > 0 && c.height > 0) {
+                    self.cell = Some(cell);
+                }
                 self.visible = visible;
-                self.auto_take = auto_take;
-                self.pending_resize = None;
-                self.pending_cell = self.cell;
-                self.pending_inputs.clear();
-                self.pending_replies.clear();
-                self.viewers.clear();
-                self.last_take_outcome = TakeOutcome::None;
-                self.state = ControlState::Mounting;
-                actions.push(TerminalAction::SendMount {
-                    visible,
-                    initial_grid: normalized,
-                });
+                self.intent = if auto_take {
+                    TakeIntent::Attention
+                } else {
+                    TakeIntent::Observe
+                };
+                self.mount(&mut actions);
+            }
+            TerminalEvent::Remount => {
+                self.end_stream();
+                self.mount(&mut actions);
             }
             TerminalEvent::MountedAck => {
                 if matches!(self.state, ControlState::Mounting) {
@@ -390,9 +420,7 @@ impl TerminalMachine {
                     if let Some(colors) = self.default_colors {
                         actions.push(TerminalAction::SendColors { colors });
                     }
-                    if self.auto_take || !self.pending_inputs.is_empty() {
-                        self.emit_take(&mut actions);
-                    }
+                    self.claim(&mut actions);
                 }
             }
             TerminalEvent::VisibilityChanged { visible } => {
@@ -411,7 +439,8 @@ impl TerminalMachine {
             }
             TerminalEvent::TakeRequested => {
                 if matches!(self.state, ControlState::Observing { .. }) {
-                    self.emit_take(&mut actions);
+                    self.intent = TakeIntent::Attention;
+                    self.claim(&mut actions);
                 }
             }
             TerminalEvent::UserInput { data } => {
@@ -422,13 +451,12 @@ impl TerminalMachine {
                     ControlState::Controlled { epoch } => {
                         self.push_input_chunks(epoch, &data, &mut actions);
                     }
-                    ControlState::Observing { .. } => {
+                    ControlState::Mounting | ControlState::Observing { .. } => {
                         self.enqueue_pending_input(data);
-                        self.emit_take(&mut actions);
+                        self.intent = TakeIntent::Attention;
+                        self.claim(&mut actions);
                     }
-                    ControlState::Mounting | ControlState::Taking { .. } => {
-                        self.enqueue_pending_input(data);
-                    }
+                    ControlState::Taking { .. } => self.enqueue_pending_input(data),
                     ControlState::Unmounted => {}
                 }
             }
@@ -467,9 +495,9 @@ impl TerminalMachine {
             TerminalEvent::GridResized { grid, cell } => {
                 let normalized = GridSize::new(grid.cols, grid.rows);
                 let valid_cell = cell.filter(|c| c.width > 0 && c.height > 0);
-                let grid_changed = self.grid != normalized;
+                let grid_changed = self.grid != Some(normalized);
                 let cell_changed = valid_cell.is_some() && self.cell != valid_cell;
-                self.grid = normalized;
+                self.grid = Some(normalized);
                 if valid_cell.is_some() {
                     self.cell = valid_cell;
                 }
@@ -488,10 +516,11 @@ impl TerminalMachine {
                     ControlState::Mounting
                     | ControlState::Observing { .. }
                     | ControlState::Taking { .. } => {
-                        self.pending_resize = Some(normalized);
                         if let Some(cell_size) = valid_cell {
                             self.pending_cell = Some(cell_size);
                         }
+                        // Attention that waited for a measured grid takes control now.
+                        self.claim(&mut actions);
                     }
                     ControlState::Unmounted => {}
                 }
@@ -526,17 +555,16 @@ impl TerminalMachine {
                 self.last_take_outcome = take;
                 match owner {
                     LeaseOwner::SelfOwned if epoch > 0 && take != TakeOutcome::Conflict => {
-                        let requested_grid = match self.state {
+                        let took_at = match self.state {
                             ControlState::Taking { grid, .. } => Some(grid),
                             _ => None,
                         };
                         self.state = ControlState::Controlled { epoch };
-                        let resize_target = self.pending_resize.take().or_else(|| {
-                            requested_grid
-                                .filter(|g| *g != self.grid)
-                                .map(|_| self.grid)
-                        });
-                        if let Some(grid) = resize_target {
+                        // The take left the PTY at `took_at`; follow the viewport only if it
+                        // moved meanwhile, so a resume sends no resize at all.
+                        if let (Some(took_at), Some(grid)) = (took_at, self.grid)
+                            && grid != took_at
+                        {
                             actions.push(TerminalAction::SendResize { epoch, grid });
                         }
                         if let Some(cell) = self.pending_cell.take() {
@@ -577,21 +605,17 @@ impl TerminalMachine {
                     self.viewers = deduped;
                 }
             }
-            TerminalEvent::Unmounted | TerminalEvent::StreamReset => {
-                self.pending_inputs.clear();
-                self.pending_replies.clear();
-                self.pending_resize = None;
-                self.viewers.clear();
-                self.state = ControlState::Unmounted;
+            TerminalEvent::Unmounted => {
+                // The Host daemon ended this mount on purpose; its control did not wait for us.
+                self.intent = TakeIntent::Observe;
+                self.clear_mount();
             }
+            TerminalEvent::StreamReset => self.end_stream(),
             TerminalEvent::UnmountRequested | TerminalEvent::LeaveView => {
                 if !matches!(self.state, ControlState::Unmounted) {
-                    self.pending_inputs.clear();
-                    self.pending_replies.clear();
-                    self.pending_resize = None;
-                    self.viewers.clear();
+                    self.intent = TakeIntent::Observe;
+                    self.clear_mount();
                     self.visible = false;
-                    self.state = ControlState::Unmounted;
                     actions.push(TerminalAction::SendUnmount);
                 }
             }
@@ -599,15 +623,91 @@ impl TerminalMachine {
         actions
     }
 
-    fn emit_take(&mut self, actions: &mut Vec<TerminalAction>) {
+    /// Sends `Mount` with this pane's own visibility; control waits for `MountedAck`.
+    fn mount(&mut self, actions: &mut Vec<TerminalAction>) {
+        self.clear_mount();
+        self.pending_cell = match self.intent {
+            // The PTY kept the cell metrics it had; report only a change.
+            TakeIntent::Resume { cell, .. } => self.cell.filter(|c| Some(*c) != cell),
+            TakeIntent::Observe | TakeIntent::Attention => self.cell,
+        };
+        self.last_take_outcome = TakeOutcome::None;
+        self.state = ControlState::Mounting;
+        actions.push(TerminalAction::SendMount {
+            visible: self.visible,
+        });
+    }
+
+    /// The records stream ended without an unmount: a holder's lease waits for it in the Host
+    /// daemon's Control grace, so remember to resume it.
+    fn end_stream(&mut self) {
+        match self.state {
+            ControlState::Controlled { .. } => {
+                if let Some(grid) = self.grid {
+                    self.intent = TakeIntent::Resume {
+                        grid,
+                        cell: self.cell,
+                    };
+                }
+            }
+            ControlState::Taking { grid, resume, .. } => {
+                self.intent = if resume {
+                    TakeIntent::Resume {
+                        grid,
+                        cell: self.cell,
+                    }
+                } else {
+                    // The attention take was never confirmed; its input is dropped below.
+                    TakeIntent::Observe
+                };
+            }
+            ControlState::Unmounted | ControlState::Mounting | ControlState::Observing { .. } => {}
+        }
+        self.clear_mount();
+    }
+
+    fn clear_mount(&mut self) {
+        self.pending_inputs.clear();
+        self.pending_replies.clear();
+        self.pending_cell = None;
+        self.viewers.clear();
+        self.state = ControlState::Unmounted;
+    }
+
+    /// Acts on the take intent while Observing. Attention needs a measured grid; a resume needs the
+    /// pane visible, because a hidden mount never resumes (ADR-0095).
+    fn claim(&mut self, actions: &mut Vec<TerminalAction>) {
+        if !matches!(self.state, ControlState::Observing { .. }) {
+            return;
+        }
+        match self.intent {
+            TakeIntent::Observe => {}
+            TakeIntent::Resume { grid, .. } => {
+                self.intent = TakeIntent::Observe;
+                if self.visible {
+                    self.emit_take(grid, true, actions);
+                }
+            }
+            TakeIntent::Attention => {
+                if let Some(grid) = self.grid {
+                    self.intent = TakeIntent::Observe;
+                    self.emit_take(grid, false, actions);
+                }
+            }
+        }
+    }
+
+    fn emit_take(&mut self, grid: GridSize, resume: bool, actions: &mut Vec<TerminalAction>) {
         let take_id = self.alloc_take_id();
-        let grid = self.grid;
-        self.pending_resize = None;
-        self.state = ControlState::Taking { take_id, grid };
+        self.state = ControlState::Taking {
+            take_id,
+            grid,
+            resume,
+        };
         actions.push(TerminalAction::SendTake {
             take_id,
             grid,
-            resume: false,
+            resume,
         });
     }
 
@@ -663,7 +763,7 @@ mod tests {
     fn observing_input_triggers_presize_take_and_flushes_in_order() {
         let mut machine = TerminalMachine::new();
         let a1 = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(100, 32),
+            grid: Some(GridSize::new(100, 32)),
             cell: Some(CellSize {
                 width: 16,
                 height: 34,
@@ -671,13 +771,7 @@ mod tests {
             visible: true,
             auto_take: false,
         });
-        assert_eq!(
-            a1,
-            vec![TerminalAction::SendMount {
-                visible: true,
-                initial_grid: GridSize::new(100, 32),
-            }]
-        );
+        assert_eq!(a1, vec![TerminalAction::SendMount { visible: true }]);
 
         let a2 = machine.transition(TerminalEvent::MountedAck);
         assert!(a2.is_empty());
@@ -753,7 +847,7 @@ mod tests {
         let grid = GridSize::new(80, 24);
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid,
+            grid: Some(grid),
             cell: None,
             visible: true,
             auto_take: false,
@@ -840,7 +934,7 @@ mod tests {
             cursor: 0x00d4_d4d9,
         };
         let mount = || TerminalEvent::MountRequested {
-            grid: GridSize::new(80, 24),
+            grid: Some(GridSize::new(80, 24)),
             cell: None,
             visible: true,
             auto_take: true,
@@ -879,7 +973,7 @@ mod tests {
         let mut machine = TerminalMachine::new();
         let grid = GridSize::new(80, 24);
         machine.transition(TerminalEvent::MountRequested {
-            grid,
+            grid: Some(grid),
             cell: None,
             visible: true,
             auto_take: true,
@@ -905,7 +999,14 @@ mod tests {
                 })
                 .is_empty()
         );
-        assert_eq!(machine.state(), &ControlState::Taking { take_id: 1, grid });
+        assert_eq!(
+            machine.state(),
+            &ControlState::Taking {
+                take_id: 1,
+                grid,
+                resume: false
+            }
+        );
         assert_eq!(
             machine.transition(TerminalEvent::ControlUpdate {
                 epoch: 1,
@@ -925,7 +1026,7 @@ mod tests {
     fn control_loss_drops_unconfirmed_queue_instead_of_replaying() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(80, 24),
+            grid: Some(GridSize::new(80, 24)),
             cell: None,
             visible: true,
             auto_take: false,
@@ -969,7 +1070,7 @@ mod tests {
     fn large_input_splits_into_protocol_bounded_chunks() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(80, 24),
+            grid: Some(GridSize::new(80, 24)),
             cell: None,
             visible: true,
             auto_take: true,
@@ -994,11 +1095,201 @@ mod tests {
         ));
     }
 
+    /// A pane that holds control at 100x30 with 16x32 cells, mounted visible.
+    fn controlling_machine() -> TerminalMachine {
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::MountRequested {
+            grid: Some(GridSize::new(100, 30)),
+            cell: Some(CellSize {
+                width: 16,
+                height: 32,
+            }),
+            visible: true,
+            auto_take: true,
+        });
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let _ = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 2,
+            take_id: 1,
+            take: TakeOutcome::Taken,
+            owner: LeaseOwner::SelfOwned,
+        });
+        assert!(machine.is_controlled());
+        machine
+    }
+
+    #[test]
+    fn reconnect_resumes_a_holder_with_a_guarded_take_and_no_resize_or_input() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        assert_eq!(
+            machine.transition(TerminalEvent::Remount),
+            vec![TerminalAction::SendMount { visible: true }]
+        );
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendTake {
+                take_id: 2,
+                grid: GridSize::new(100, 30),
+                resume: true,
+            }]
+        );
+        // The Host daemon's own snapshot of the graced lease is vacant from our point of view.
+        assert!(
+            machine
+                .transition(TerminalEvent::ControlUpdate {
+                    epoch: 2,
+                    take_id: 0,
+                    take: TakeOutcome::None,
+                    owner: LeaseOwner::None,
+                })
+                .is_empty()
+        );
+        assert!(
+            machine
+                .transition(TerminalEvent::ControlUpdate {
+                    epoch: 3,
+                    take_id: 2,
+                    take: TakeOutcome::Taken,
+                    owner: LeaseOwner::SelfOwned,
+                })
+                .is_empty(),
+            "resuming sends zero resize, cell and input records"
+        );
+        assert_eq!(machine.state(), &ControlState::Controlled { epoch: 3 });
+    }
+
+    #[test]
+    fn resumed_holder_follows_a_viewport_that_moved_while_disconnected() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        let _ = machine.transition(TerminalEvent::GridResized {
+            grid: GridSize::new(120, 40),
+            cell: None,
+        });
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendTake {
+                take_id: 2,
+                grid: GridSize::new(100, 30),
+                resume: true,
+            }]
+        );
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 3,
+                take_id: 2,
+                take: TakeOutcome::Taken,
+                owner: LeaseOwner::SelfOwned,
+            }),
+            vec![TerminalAction::SendResize {
+                epoch: 3,
+                grid: GridSize::new(120, 40),
+            }]
+        );
+    }
+
+    #[test]
+    fn reconnect_keeps_an_observer_observing_with_its_visibility() {
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::MountRequested {
+            grid: Some(GridSize::new(100, 30)),
+            cell: None,
+            visible: true,
+            auto_take: false,
+        });
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        assert_eq!(
+            machine.transition(TerminalEvent::Remount),
+            vec![TerminalAction::SendMount { visible: false }]
+        );
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert!(machine.is_observing());
+    }
+
+    #[test]
+    fn hidden_holder_remounts_hidden_and_never_resumes() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::VisibilityChanged { visible: false });
+        assert_eq!(
+            machine.transition(TerminalEvent::Remount),
+            vec![TerminalAction::SendMount { visible: false }]
+        );
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        // Becoming visible later is passive: it does not take control either.
+        assert_eq!(
+            machine.transition(TerminalEvent::VisibilityChanged { visible: true }),
+            vec![TerminalAction::SendVisibility { visible: true }]
+        );
+        assert!(machine.is_observing());
+    }
+
+    #[test]
+    fn another_device_that_took_control_keeps_it_after_a_resume_conflict() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::Remount);
+        let _ = machine.transition(TerminalEvent::MountedAck);
+        assert!(
+            machine
+                .transition(TerminalEvent::ControlUpdate {
+                    epoch: 4,
+                    take_id: 2,
+                    take: TakeOutcome::Conflict,
+                    owner: LeaseOwner::Other {
+                        holder: Some(String::from("iPhone")),
+                    },
+                })
+                .is_empty()
+        );
+        assert_eq!(machine.other_holder(), Some("iPhone"));
+        // A second reconnect does not try again: this pane no longer held control.
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+    }
+
+    #[test]
+    fn opening_without_a_measured_grid_takes_control_only_once_measured() {
+        let mut machine = TerminalMachine::new();
+        assert_eq!(
+            machine.transition(TerminalEvent::MountRequested {
+                grid: None,
+                cell: None,
+                visible: true,
+                auto_take: true,
+            }),
+            vec![TerminalAction::SendMount { visible: true }]
+        );
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert!(machine.is_observing());
+        assert_eq!(
+            machine.transition(TerminalEvent::GridResized {
+                grid: GridSize::new(132, 41),
+                cell: None,
+            }),
+            vec![TerminalAction::SendTake {
+                take_id: 1,
+                grid: GridSize::new(132, 41),
+                resume: false,
+            }]
+        );
+    }
+
+    #[test]
+    fn daemon_unmount_forgets_held_control() {
+        let mut machine = controlling_machine();
+        let _ = machine.transition(TerminalEvent::Unmounted);
+        let _ = machine.transition(TerminalEvent::Remount);
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+    }
+
     fn arb_terminal_event() -> impl Strategy<Value = TerminalEvent> {
         prop_oneof![
             (0_u16..300, 0_u16..100, any::<bool>(), any::<bool>()).prop_map(
                 |(cols, rows, visible, auto_take)| TerminalEvent::MountRequested {
-                    grid: GridSize { cols, rows },
+                    grid: Some(GridSize { cols, rows }),
                     cell: Some(CellSize {
                         width: 16,
                         height: 32,
@@ -1007,6 +1298,7 @@ mod tests {
                     auto_take,
                 }
             ),
+            Just(TerminalEvent::Remount),
             Just(TerminalEvent::MountedAck),
             any::<bool>().prop_map(|visible| TerminalEvent::VisibilityChanged { visible }),
             any::<bool>().prop_map(|focused| TerminalEvent::FocusChanged { focused }),
@@ -1082,7 +1374,30 @@ mod tests {
                 let is_leave = matches!(event, TerminalEvent::LeaveView | TerminalEvent::UnmountRequested);
                 let is_pointer = matches!(event, TerminalEvent::PointerInput { .. });
                 let state_before = machine.state().clone();
+                let intent_before = machine.intent;
+                let is_remount = matches!(event, TerminalEvent::Remount);
+                let is_mounted_ack = matches!(event, TerminalEvent::MountedAck);
                 let actions = machine.transition(event);
+                if is_remount {
+                    // A replaced stream only mounts; it never takes control by itself (ADR-0095).
+                    let only_mount = actions
+                        .iter()
+                        .all(|a| matches!(a, TerminalAction::SendMount { .. }));
+                    prop_assert!(only_mount);
+                }
+                if is_mounted_ack {
+                    for action in &actions {
+                        if let TerminalAction::SendTake { resume, .. } = action {
+                            // Mount takes only for pending attention, or resumes a holder.
+                            if *resume {
+                                let resumed = matches!(intent_before, TakeIntent::Resume { .. });
+                                prop_assert!(resumed);
+                            } else {
+                                prop_assert_eq!(intent_before, TakeIntent::Attention);
+                            }
+                        }
+                    }
+                }
                 if is_pointer {
                     // Pointer input never changes ownership and never requests control.
                     prop_assert_eq!(machine.state(), &state_before);
@@ -1099,7 +1414,7 @@ mod tests {
                         prop_assert!(!machine.is_observing());
                         prop_assert!(machine.observing_banner().is_none());
                     }
-                    ControlState::Taking { take_id, grid } => {
+                    ControlState::Taking { take_id, grid, .. } => {
                         prop_assert!(*take_id >= 1);
                         prop_assert!(grid.cols >= 1 && grid.rows >= 1);
                     }
@@ -1127,9 +1442,6 @@ mod tests {
                 }
                 for action in actions {
                     match action {
-                        TerminalAction::SendMount { initial_grid, .. } => {
-                            prop_assert!(initial_grid.cols >= 1 && initial_grid.rows >= 1);
-                        }
                         TerminalAction::SendTake { take_id, grid, .. } => {
                             prop_assert!(take_id >= 1);
                             prop_assert!(grid.cols >= 1 && grid.rows >= 1);
@@ -1148,7 +1460,8 @@ mod tests {
                             prop_assert!(!data.is_empty());
                             prop_assert!(data.len() <= MAX_INPUT_CHUNK_BYTES);
                         }
-                        TerminalAction::SendVisibility { .. }
+                        TerminalAction::SendMount { .. }
+                        | TerminalAction::SendVisibility { .. }
                         | TerminalAction::SendColors { .. }
                         | TerminalAction::SendUnmount => {}
                     }
@@ -1167,7 +1480,7 @@ mod tests {
 
             for m in [&mut client_a, &mut client_b] {
                 let _ = m.transition(TerminalEvent::MountRequested {
-                    grid: GridSize::new(80, 24),
+                    grid: Some(GridSize::new(80, 24)),
                     cell: None,
                     visible: true,
                     auto_take: false,
@@ -1248,7 +1561,7 @@ mod tests {
                         }
                         // Remount B for subsequent steps.
                         let _ = client_b.transition(TerminalEvent::MountRequested {
-                            grid: GridSize::new(80, 24),
+                            grid: Some(GridSize::new(80, 24)),
                             cell: None,
                             visible: true,
                             auto_take: false,
