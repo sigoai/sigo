@@ -383,7 +383,7 @@ impl ModelAccessServiceState {
         if tokio::runtime::Handle::try_current().is_err() {
             return;
         }
-        let delay_ms = target_ms.saturating_sub(self.clock.now().0).max(0) as u64;
+        let delay_ms = u64::try_from(target_ms.saturating_sub(self.clock.now().0)).unwrap_or(0);
         let state = self.clone();
         guard.handle = Some(self.tasks.spawn(async move {
             tokio::time::sleep(Duration::from_millis(delay_ms)).await;

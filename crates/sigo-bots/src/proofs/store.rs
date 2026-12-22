@@ -172,7 +172,9 @@ impl ProofStore {
                 let computed_del: u32 = input.files.iter().map(|f| f.del).sum();
                 let additions = input.additions.unwrap_or(computed_add);
                 let deletions = input.deletions.unwrap_or(computed_del);
-                let total_files = input.total_files.unwrap_or(input.files.len() as u32);
+                let total_files = input
+        .total_files
+        .unwrap_or_else(|| u32::try_from(input.files.len()).unwrap_or(u32::MAX));
                 let criteria = input
                     .criteria
                     .unwrap_or_else(|| task.acceptance_criteria.clone());
@@ -693,7 +695,7 @@ fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> {
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
-        .map(|n| n as u32);
+        .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
         id: row.get(0)?,
         bot_id: row.get(1)?,

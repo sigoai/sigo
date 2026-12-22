@@ -66,7 +66,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
                 adapter: "claude-agent-sdk".to_owned(),
                 compaction_epoch: 0,
                 cli_session_id: "sess_alpha".to_owned(),
-                synced_message_count: messages_turn1.len() as u32,
+                synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
                 prefix_hash,
                 updated_at: 2_000,
             })
@@ -132,7 +132,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             adapter: "claude-agent-sdk".to_owned(),
             compaction_epoch: 0,
             cli_session_id: "sess_beta".to_owned(),
-            synced_message_count: messages_turn1.len() as u32,
+            synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 3_000,
         })
@@ -160,7 +160,7 @@ fn cli_cursor_persists_across_reopen_and_invalidates_on_tuple_change() {
             adapter: "codex-app-server".to_owned(),
             compaction_epoch: 0,
             cli_session_id: "thread_1".to_owned(),
-            synced_message_count: messages_turn1.len() as u32,
+            synced_message_count: u32::try_from(messages_turn1.len()).unwrap(),
             prefix_hash,
             updated_at: 4_000,
         })

@@ -1001,7 +1001,7 @@ impl WorkspaceSyncStream {
                                     return Err(ServiceError::NotFound);
                                 }
                                 return Err(ServiceError::Status {
-                                    status: status as u16,
+                                    status: u16::try_from(status).unwrap_or(0),
                                     code: err_code,
                                     message: Some("workspace sync stream rejected".to_owned()),
                                 });

@@ -674,7 +674,7 @@ impl EnvironmentProjectionHub {
                 .ok()
                 .and_then(|v| v.trim().parse::<u64>().ok())
                 .filter(|&v| v > 0)
-                .unwrap_or(RETRY_DELAY.as_millis() as u64);
+                .unwrap_or(u64::try_from(RETRY_DELAY.as_millis()).unwrap_or(u64::MAX));
             let wait = if active_watchers.is_empty() {
                 Duration::from_millis(reconnect_base_ms)
             } else {

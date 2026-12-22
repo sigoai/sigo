@@ -28,6 +28,7 @@ use sigo_terminal_client::{
     TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
+use crate::numeric::saturating_u16;
 use crate::runtime::ShellRuntime;
 use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, ShellError, ShellIntent,
@@ -228,7 +229,8 @@ impl WorkbenchManager {
         let settings = wb.inner.interactions.settings();
         let _ = wb.inner.store.seed_initial_workbench(|snap| {
             snap.terminal_font_family = settings.font_family;
-            snap.terminal_font_size_px = settings.font_size_px.round().clamp(10.0, 20.0) as u16;
+            snap.terminal_font_size_px =
+                saturating_u16(settings.font_size_px.round().clamp(10.0, 20.0));
             snap.terminal_option_as_alt = settings.option_as_alt;
         });
         wb
@@ -2115,7 +2117,7 @@ impl WorkbenchManager {
                 snap.daemon_pid = env_snap.daemon_pid;
             }
             snap.terminal_font_family = settings.font_family;
-            snap.terminal_font_size_px = settings.font_size_px.round() as u16;
+            snap.terminal_font_size_px = saturating_u16(settings.font_size_px.round());
             snap.terminal_option_as_alt = settings.option_as_alt;
             snap.secure_keyboard_entry = secure.os_active;
             snap.file_peek_open = file_peek.open;

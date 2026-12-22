@@ -534,7 +534,8 @@ impl WebSurfaceController {
             guard.snapshot.active_tab_id.clone_from(&tid);
             guard.snapshot.active_route.clone_from(&normalized_route);
             guard.snapshot.active_title = tab_title;
-            guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
+            guard.snapshot.mounted_tabs =
+                u32::try_from(guard.snapshot.open_tabs.len()).unwrap_or(u32::MAX);
             let snap = self.publish_locked(&mut guard);
             (tid, snap)
         };
@@ -623,7 +624,8 @@ impl WebSurfaceController {
                 guard.snapshot.active_title.clear();
                 guard.snapshot.visible = false;
             }
-            guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
+            guard.snapshot.mounted_tabs =
+                u32::try_from(guard.snapshot.open_tabs.len()).unwrap_or(u32::MAX);
             let snap = self.publish_locked(&mut guard);
             (next_active, snap)
         };

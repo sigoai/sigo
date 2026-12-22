@@ -33,6 +33,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod models;
+mod numeric;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -930,11 +931,7 @@ impl SigoAccount {
     ) -> Result<String, ShellError> {
         let active = root()?;
         let account = active.account.clone();
-        let days = if expires_in_days > 0 {
-            Some(expires_in_days as u32)
-        } else {
-            None
-        };
+        let days = u32::try_from(expires_in_days).ok().filter(|days| *days > 0);
         let value = active
             .runtime
             .run_tracked(async move {

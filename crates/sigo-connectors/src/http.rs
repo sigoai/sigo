@@ -221,7 +221,7 @@ impl ConnectorHttpClient {
         });
         let expires_at = parsed
             .expires_in
-            .map(|secs| now_ms.saturating_add((secs * 1000.0).round() as i64));
+            .map(|secs| now_ms.saturating_add(seconds_to_ms(secs)));
 
         Ok((
             StoredConnectionSecret {
@@ -976,6 +976,15 @@ fn read_optional_string_arg(args: &Value, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
+/// An OAuth `expires_in` (seconds) as whole milliseconds, rounded to nearest.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "float-to-int `as` saturates and maps NaN to 0, so a hostile `expires_in` cannot wrap"
+)]
+fn seconds_to_ms(seconds: f64) -> i64 {
+    (seconds * 1000.0).round() as i64
+}
+
 fn read_number_arg(args: &Value, key: &str) -> Result<i64, ConnectorHttpError> {
     let val = args.get(key).ok_or_else(|| {
         ConnectorHttpError::InvalidArgument(format!("Missing required numeric argument \"{key}\"."))
@@ -984,7 +993,12 @@ fn read_number_arg(args: &Value, key: &str) -> Result<i64, ConnectorHttpError> {
         return Ok(i);
     }
     if let Some(f) = val.as_f64().filter(|f| f.is_finite()) {
-        return Ok(f as i64);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "float-to-int `as` truncates toward zero and saturates, the documented coercion for numeric arguments"
+        )]
+        let whole = f as i64;
+        return Ok(whole);
     }
     Err(ConnectorHttpError::InvalidArgument(format!(
         "Missing required numeric argument \"{key}\"."

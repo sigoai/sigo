@@ -406,7 +406,12 @@ fn write_catalog_completion_cache(
             local: entry.computer.local,
         })
         .collect();
-    save_completion_computers(state_dir, scope, &cached, SystemClock.now().0.max(0) as u64);
+    save_completion_computers(
+        state_dir,
+        scope,
+        &cached,
+        u64::try_from(SystemClock.now().0).unwrap_or(0),
+    );
 }
 
 pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCatalog, CliError> {
@@ -1043,7 +1048,8 @@ enum DeviceSessionOutcome<T> {
 }
 
 fn show_device_code(output: &mut OutputWriter<'_>, code: &DeviceCode, action: &str) {
-    let mins = ((code.expires_in as f64) / 60.0).round().max(1.0) as u64;
+    // Whole minutes, rounding half up.
+    let mins = (code.expires_in.saturating_add(30) / 60).max(1);
     output.progress(&format!(
         "Open the URL below on your phone or browser and confirm Device code {}{action}:\n{}\nWaiting for confirmation... (expires in {mins} min)",
         format_user_code(&code.user_code),

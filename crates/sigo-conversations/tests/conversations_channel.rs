@@ -722,7 +722,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         payload: Some(channel_request::Payload::Image(ImageSlice {
             seq: 5,
             media_type: "image/png".to_owned(),
-            total: png.len() as u32,
+            total: u32::try_from(png.len()).unwrap(),
             offset: 0,
             data: png[..16].to_vec(),
             last: false,
@@ -743,7 +743,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         payload: Some(channel_request::Payload::Image(ImageSlice {
             seq: 6,
             media_type: "image/png".to_owned(),
-            total: png.len() as u32,
+            total: u32::try_from(png.len()).unwrap(),
             offset: 0,
             data: png.clone(),
             last: true,

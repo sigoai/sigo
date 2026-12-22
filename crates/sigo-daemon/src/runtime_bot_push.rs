@@ -59,7 +59,7 @@ fn map_alert(alert: &RuntimeBotPushAlert, now_ms: u64) -> Option<BotPushAlert> {
                 label: option.label.clone(),
             })
             .collect(),
-        created_at: UnixMs(alert.created_at as i64),
+        created_at: UnixMs(i64::try_from(alert.created_at).unwrap_or(i64::MAX)),
         resolved: alert.resolved,
     })
 }
@@ -115,7 +115,9 @@ impl BotPushSnapshotPort for RuntimeStateBotPushSource {
                 waiting: activity.waiting,
                 front_title: activity.front_title,
                 front_message: activity.front_message,
-                front_since: activity.front_since.map(|at| UnixMs(at as i64)),
+                front_since: activity
+                    .front_since
+                    .map(|at| UnixMs(i64::try_from(at).unwrap_or(i64::MAX))),
             },
             None => BotLiveActivitySummary::default(),
         }
@@ -229,7 +231,7 @@ mod tests {
         assert_eq!(live.waiting, 2);
         assert_eq!(live.front_title.as_deref(), Some("Iris"));
         assert_eq!(live.front_message.as_deref(), Some("#2 Approve deploy"));
-        assert_eq!(live.front_since, Some(UnixMs(now as i64)));
+        assert_eq!(live.front_since, Some(UnixMs(i64::try_from(now).unwrap())));
         let _ = fs::remove_dir_all(&dir);
     }
 }

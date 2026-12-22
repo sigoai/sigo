@@ -935,7 +935,7 @@ impl<'a> Lexer<'a> {
             {
                 return None;
             }
-            let shift = 4 * wildcard_count as u32;
+            let shift = 4 * u32::try_from(wildcard_count).ok()?;
             let range_start = start << shift;
             let range_end = ((start + 1) << shift) - 1;
             (range_start, range_end)

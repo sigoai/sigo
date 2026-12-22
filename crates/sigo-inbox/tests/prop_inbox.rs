@@ -222,7 +222,7 @@ fn probe_entry() -> InboxEntry {
 #[tokio::test(start_paused = true)]
 async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     let t0 = 1_700_000_000_000u64;
-    let clock = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
     let config = Config::new("env-1", "/tmp", TaskTracker::new())
         .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
@@ -236,26 +236,29 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
         address: "t1".to_owned(),
     };
 
-    tracker.presence(false, UnixMs(t0 as i64));
+    tracker.presence(false, UnixMs(i64::try_from(t0).unwrap()));
     assert!(!tracker.is_away());
-    tracker.focus(Some(target.clone()), UnixMs(t0 as i64));
+    tracker.focus(Some(target.clone()), UnixMs(i64::try_from(t0).unwrap()));
 
     // Less than 30s dwell never creates a handoff entry.
-    clock.set(UnixMs((t0 + HANDOFF_DWELL_MS - 1) as i64));
-    tracker.presence(true, UnixMs((t0 + HANDOFF_DWELL_MS - 1) as i64));
+    clock.set(UnixMs(i64::try_from(t0 + HANDOFF_DWELL_MS - 1).unwrap()));
+    tracker.presence(
+        true,
+        UnixMs(i64::try_from(t0 + HANDOFF_DWELL_MS - 1).unwrap()),
+    );
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     assert!(tracker.current().is_none());
 
     // Return clears away and pending work.
-    tracker.presence(false, UnixMs((t0 + HANDOFF_DWELL_MS) as i64));
+    tracker.presence(false, UnixMs(i64::try_from(t0 + HANDOFF_DWELL_MS).unwrap()));
     assert!(!tracker.is_away());
     assert!(tracker.current().is_none());
 
     // Exactly 30s dwell creates a handoff entry with 2h TTL.
     let away_at = t0 + 60_000;
-    clock.set(UnixMs(away_at as i64));
-    tracker.presence(true, UnixMs(away_at as i64));
+    clock.set(UnixMs(i64::try_from(away_at).unwrap()));
+    tracker.presence(true, UnixMs(i64::try_from(away_at).unwrap()));
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     let handoff = tracker.current().expect("handoff after 30s dwell");
@@ -264,13 +267,13 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     assert_eq!(handoff.expires_at, away_at + HANDOFF_TTL_MS);
 
     // Return clears the active handoff entry.
-    tracker.presence(false, UnixMs((away_at + 1_000) as i64));
+    tracker.presence(false, UnixMs(i64::try_from(away_at + 1_000).unwrap()));
     assert!(tracker.current().is_none());
 
     // Opening the handed-off terminal from a trusted device clears it too.
     let away_second = away_at + 5_000;
-    clock.set(UnixMs(away_second as i64));
-    tracker.presence(true, UnixMs(away_second as i64));
+    clock.set(UnixMs(i64::try_from(away_second).unwrap()));
+    tracker.presence(true, UnixMs(i64::try_from(away_second).unwrap()));
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     assert!(tracker.current().is_some());
@@ -278,15 +281,15 @@ async fn prop_handoff_fake_clock_verifies_dwell_ttl_return_and_open_clearing() {
     assert!(tracker.current().is_none());
 
     // Two-hour TTL expiry clears the entry at the exact deadline.
-    tracker.presence(false, UnixMs((away_second + 1_000) as i64));
+    tracker.presence(false, UnixMs(i64::try_from(away_second + 1_000).unwrap()));
     let away_third = away_second + 10_000;
-    clock.set(UnixMs(away_third as i64));
-    tracker.presence(true, UnixMs(away_third as i64));
+    clock.set(UnixMs(i64::try_from(away_third).unwrap()));
+    tracker.presence(true, UnixMs(i64::try_from(away_third).unwrap()));
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     assert!(tracker.current().is_some());
     let expires = away_third + HANDOFF_TTL_MS;
-    clock.set(UnixMs(expires as i64));
+    clock.set(UnixMs(i64::try_from(expires).unwrap()));
     tokio::time::advance(Duration::from_millis(HANDOFF_TTL_MS)).await;
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;

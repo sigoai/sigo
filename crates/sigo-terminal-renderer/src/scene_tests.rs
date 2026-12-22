@@ -76,7 +76,7 @@ fn grid() -> Grid {
 /// Single-line text grid (default colors).
 fn text_grid(text: &[(u8, &str)]) -> Grid {
     let mut grid = Grid::new(1, 1);
-    let screen = Screen::new(text.len() as u16, 1)
+    let screen = Screen::new(u16::try_from(text.len()).unwrap(), 1)
         .cursor((0, 0, 0), 0)
         .line(0, &[(0, DEFAULT, DEFAULT, text)]);
     screen.apply(&mut grid);
@@ -424,7 +424,12 @@ fn full_atlas_is_recycled_and_the_screen_rebuilt() {
 #[ignore]
 fn bench_full_rebuild_240x70() {
     let line: Vec<(u8, String)> = (0..240)
-        .map(|index| (1, ((b'!' + (index % 90) as u8) as char).to_string()))
+        .map(|index| {
+            (
+                1,
+                ((b'!' + u8::try_from(index % 90).unwrap()) as char).to_string(),
+            )
+        })
         .collect();
     let cells: Vec<(u8, &str)> = line.iter().map(|(w, t)| (*w, t.as_str())).collect();
     let mut screen = Screen::new(240, 70).cursor((0, 0, 0), 0);

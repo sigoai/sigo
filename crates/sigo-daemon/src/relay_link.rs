@@ -125,14 +125,14 @@ impl RelayState {
 
     pub fn set_latency_ms(&self, latency_ms: u64) {
         self.last_latency_ms.store(
-            latency_ms.min(MAX_RELAY_LATENCY_MS) as i64,
+            i64::try_from(latency_ms.min(MAX_RELAY_LATENCY_MS)).unwrap_or(i64::MAX),
             Ordering::SeqCst,
         );
     }
 
     pub fn last_latency_ms(&self) -> Option<u64> {
         let v = self.last_latency_ms.load(Ordering::SeqCst);
-        (v >= 0).then_some(v as u64)
+        u64::try_from(v).ok()
     }
 
     pub fn reconnect_count(&self) -> u64 {
@@ -724,7 +724,7 @@ async fn connect_and_hold(
                 match event {
                     Ok(RelayControlEvent::Pong) => {
                         if let Some((sent_at, _)) = pending_ping.take() {
-                            let rtt = sent_at.elapsed().as_millis() as u64;
+                            let rtt = u64::try_from(sent_at.elapsed().as_millis()).unwrap_or(u64::MAX);
                             let clamped = rtt.min(MAX_RELAY_LATENCY_MS);
                             rpc_state.relay_state.set_latency_ms(clamped);
                             if conn.send_latency(clamped).await.is_err() {

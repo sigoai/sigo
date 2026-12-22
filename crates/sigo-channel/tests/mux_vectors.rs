@@ -95,7 +95,9 @@ impl MessageSpec {
             Self::Hex { hex: h } => hex::decode(h).expect("decode message hex"),
             Self::Pattern { length, pattern } => {
                 assert_eq!(pattern, "index-mod-251");
-                (0..*length).map(|i| (i % 251) as u8).collect()
+                (0..*length)
+                    .map(|i| u8::try_from(i % 251).unwrap())
+                    .collect()
             }
         }
     }

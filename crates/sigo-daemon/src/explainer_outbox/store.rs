@@ -142,7 +142,9 @@ impl Outbox {
                 [],
                 |row| row.get(0),
             )?;
-            if used.saturating_add(payload.len() as i64) > MAX_OUTBOX_BYTES {
+            if used.saturating_add(i64::try_from(payload.len()).unwrap_or(i64::MAX))
+                > MAX_OUTBOX_BYTES
+            {
                 return Ok(SubmitOutcome::Full);
             }
             tx.execute(

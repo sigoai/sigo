@@ -19,7 +19,7 @@ fn build_png(width: u32, height: u32, idat: &[u8]) -> Vec<u8> {
         !crc
     }
     fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(u32::try_from(data.len()).unwrap()).to_be_bytes());
         let crc_start = out.len();
         out.extend_from_slice(kind);
         out.extend_from_slice(data);

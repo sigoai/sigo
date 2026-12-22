@@ -470,7 +470,7 @@ impl OperationApprovals {
                 let id = Uuid::new_v4().to_string();
                 let created_at = UnixMs(self.config.clock.now().0);
                 let lifetime_ms =
-                    self.request_lifetime.as_millis().min(u128::from(u64::MAX)) as u64;
+                    u64::try_from(self.request_lifetime.as_millis()).unwrap_or(u64::MAX);
                 let view = OperationApproval {
                     id: id.clone(),
                     origin: sanitize_display(&self.origin.origin(), "This computer"),

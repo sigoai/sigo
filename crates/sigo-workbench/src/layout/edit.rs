@@ -501,7 +501,7 @@ impl LayoutManager {
                         pane_id: place.pane_id,
                         moved: false,
                         already_open: true,
-                        exited: exited as u32,
+                        exited: u32::try_from(exited).unwrap_or(u32::MAX),
                     }),
                 );
             }
@@ -551,7 +551,7 @@ impl LayoutManager {
                 pane_id: place.pane_id,
                 moved,
                 already_open: false,
-                exited: exited as u32,
+                exited: u32::try_from(exited).unwrap_or(u32::MAX),
             }),
         )
     }

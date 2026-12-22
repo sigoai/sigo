@@ -363,7 +363,8 @@ pub(crate) async fn capture_worktree_diff(
         .map(ToOwned::to_owned)
         .collect();
 
-    let total_files = (tracked_entries.len() + untracked_paths.len()) as u32;
+    let total_files =
+        u32::try_from(tracked_entries.len() + untracked_paths.len()).unwrap_or(u32::MAX);
     let mut additions = 0u32;
     let mut deletions = 0u32;
     let mut files = Vec::new();

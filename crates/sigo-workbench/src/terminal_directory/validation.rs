@@ -34,7 +34,7 @@ pub(super) fn validate_preview_request(
     }
     let max_lines = match lines {
         None => DEFAULT_PREVIEW_LINES,
-        Some(n) if (1..=MAX_PREVIEW_LINES as u32).contains(&n) => n as usize,
+        Some(n) if (1..=MAX_PREVIEW_LINES).contains(&(n as usize)) => n as usize,
         Some(_) => {
             return Err(invalid_request_trailer(
                 "Preview lines must be between 1 and 40.",
@@ -95,8 +95,8 @@ pub(super) fn crc32_ieee(bytes: &[u8]) -> u32 {
     static TABLE: OnceLock<[u32; 256]> = OnceLock::new();
     let table = TABLE.get_or_init(|| {
         let mut t = [0u32; 256];
-        for (i, slot) in t.iter_mut().enumerate() {
-            let mut c = i as u32;
+        for (slot, i) in t.iter_mut().zip(0u32..) {
+            let mut c = i;
             for _ in 0..8 {
                 c = if c & 1 != 0 {
                     0xedb8_8320 ^ (c >> 1)

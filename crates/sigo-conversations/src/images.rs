@@ -575,7 +575,7 @@ mod tests {
             ImageSlice {
                 seq: 1,
                 media_type: "image/png".to_owned(),
-                total: png.len() as u32,
+                total: u32::try_from(png.len()).unwrap(),
                 offset: 0,
                 data: png[..20].to_vec(),
                 last: false,
@@ -592,7 +592,7 @@ mod tests {
             ImageSlice {
                 seq: 1,
                 media_type: "image/png".to_owned(),
-                total: png.len() as u32,
+                total: u32::try_from(png.len()).unwrap(),
                 offset: 20,
                 data: png[20..].to_vec(),
                 last: true,
@@ -608,7 +608,7 @@ mod tests {
             ImageSlice {
                 seq: 2,
                 media_type: "image/png".to_owned(),
-                total: png.len() as u32,
+                total: u32::try_from(png.len()).unwrap(),
                 offset: 0,
                 data: png.clone(),
                 last: true,

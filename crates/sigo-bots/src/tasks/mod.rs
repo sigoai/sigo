@@ -406,7 +406,9 @@ impl TaskCoordinator {
             .task_store
             .list_tasks(Some(bot_id))
             .map_err(internal_err)?;
-        let pending_acceptance = tasks.iter().filter(|t| t.status == "needs_you").count() as u32;
+        let pending_acceptance =
+            u32::try_from(tasks.iter().filter(|t| t.status == "needs_you").count())
+                .unwrap_or(u32::MAX);
         let active_ids: Vec<String> = tasks
             .iter()
             .filter(|t| t.status == "in_progress" || t.status == "waiting")

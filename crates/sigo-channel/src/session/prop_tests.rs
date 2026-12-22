@@ -261,7 +261,7 @@ struct Message {
 impl Message {
     fn bytes(&self) -> Vec<u8> {
         (0..self.len)
-            .map(|index| (index % 251) as u8 ^ self.seed)
+            .map(|index| u8::try_from(index % 251).unwrap() ^ self.seed)
             .collect()
     }
 }
@@ -599,7 +599,11 @@ fn peer_step() -> impl Strategy<Value = PeerStep> {
         2 => select(vec![0_u8, 2, 4]).prop_map(|priority| vec![priority, 1]),
         1 => vec(any::<u8>(), 0..6),
     ];
-    let amount = prop_oneof![1_u32..3_000, Just(WINDOW as u32), any::<u32>()];
+    let amount = prop_oneof![
+        1_u32..3_000,
+        Just(u32::try_from(WINDOW).unwrap()),
+        any::<u32>()
+    ];
     prop_oneof![
         6 => open.prop_map(PeerStep::Open),
         6 => (any::<Index>(), 0_usize..3_000).prop_map(|(at, len)| PeerStep::Message(at, len)),
@@ -632,8 +636,8 @@ fn hostile_frame(step: PeerStep, opened: &mut u32) -> Vec<u8> {
         encode_mux_frame(FRAME_DATA, id, &header)
     };
     // Includes 0 and the next unopened stream, and local even IDs.
-    let pick = |at: &Index| at.index(*opened as usize * 2 + 2) as u32;
-    let odd = |at: &Index| at.index((*opened).max(1) as usize) as u32 * 2 + 1;
+    let pick = |at: &Index| u32::try_from(at.index(*opened as usize * 2 + 2)).unwrap();
+    let odd = |at: &Index| u32::try_from(at.index((*opened).max(1) as usize)).unwrap() * 2 + 1;
     match step {
         PeerStep::Open(payload) => {
             *opened += 1;
@@ -642,8 +646,8 @@ fn hostile_frame(step: PeerStep, opened: &mut u32) -> Vec<u8> {
         PeerStep::Message(at, len) => data(
             odd(&at),
             DATA_START | DATA_END,
-            len as u32,
-            len as u32,
+            u32::try_from(len).unwrap(),
+            u32::try_from(len).unwrap(),
             &vec![7; len],
         ),
         PeerStep::Announce {
@@ -863,7 +867,7 @@ proptest! {
             let ([_peer, carrier], _, _) = gated_pair(0, 64 * 1024);
             let session =
                 MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
-            let message = [&[DATA_START | DATA_END][..], &(len as u32).to_be_bytes(), &(len as u32).to_be_bytes(), &vec![7; len]].concat();
+            let message = [&[DATA_START | DATA_END][..], &u32::try_from(len).unwrap().to_be_bytes(), &u32::try_from(len).unwrap().to_be_bytes(), &vec![7; len]].concat();
             receive(&session, encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
             receive(&session, encode_mux_frame(FRAME_DATA, 1, &message)).unwrap();
             let stream = session.accept_stream().await.unwrap();

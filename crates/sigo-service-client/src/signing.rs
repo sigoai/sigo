@@ -33,17 +33,12 @@ const P256_HALF_ORDER: [u8; 32] = [
 pub fn normalize_p256_low_s(sig: &mut [u8; 64]) {
     let s = &mut sig[32..64];
     if &*s > P256_HALF_ORDER.as_slice() {
-        let mut borrow = 0u16;
+        let mut borrow = 0u8;
         for idx in (0..32).rev() {
-            let lhs = u16::from(P256_ORDER[idx]);
-            let rhs = u16::from(s[idx]) + borrow;
-            if lhs >= rhs {
-                s[idx] = (lhs - rhs) as u8;
-                borrow = 0;
-            } else {
-                s[idx] = (lhs + 256 - rhs) as u8;
-                borrow = 1;
-            }
+            let (diff, under_rhs) = P256_ORDER[idx].overflowing_sub(s[idx]);
+            let (diff, under_borrow) = diff.overflowing_sub(borrow);
+            s[idx] = diff;
+            borrow = u8::from(under_rhs || under_borrow);
         }
     }
 }

@@ -22,7 +22,7 @@ pub(crate) fn short_hex_12() -> String {
 }
 
 pub(crate) fn format_worked_duration(duration_ms: i64) -> String {
-    let total_secs = (duration_ms.max(0) / 1000) as u64;
+    let total_secs = u64::try_from(duration_ms / 1000).unwrap_or(0);
     if total_secs < 60 {
         format!("Worked for {}s", total_secs.max(1))
     } else {
@@ -571,7 +571,7 @@ pub(crate) fn map_card_row(row: &Row<'_>) -> rusqlite::Result<DecisionCardView> 
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
-        .map(|n| n as u32);
+        .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
         id: row.get(0)?,
         bot_id: row.get(1)?,

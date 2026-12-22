@@ -394,7 +394,10 @@ impl NativeComponent for DividerComponent {
                     st.vertical_split = value.and_then(JsonValue::as_str) == Some("column");
                 }
                 "dividerIndex" => {
-                    st.divider_index = value.and_then(JsonValue::as_u64).unwrap_or(0) as usize;
+                    st.divider_index = value
+                        .and_then(JsonValue::as_u64)
+                        .and_then(|index| usize::try_from(index).ok())
+                        .unwrap_or(0);
                 }
                 _ => {}
             }

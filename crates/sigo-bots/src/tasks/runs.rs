@@ -131,7 +131,7 @@ impl TaskCoordinator {
                         core_id,
                         &terminal.address,
                         msg_opt.map(str::trim).filter(|s| !s.is_empty()),
-                        (status_ms > 0).then_some(status_ms as i64),
+                        i64::try_from(status_ms).ok().filter(|ms| *ms > 0),
                     )
                     .await;
                 let (full_prompt, run_asked) = match asked {

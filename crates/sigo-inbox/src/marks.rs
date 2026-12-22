@@ -158,7 +158,12 @@ fn str_to_state(raw: &str) -> Option<AgentState> {
 }
 
 fn to_sql_opt_u64(val: Option<u64>) -> Option<i64> {
-    val.map(|v| v.min(i64::MAX as u64) as i64)
+    val.map(to_sql_u64)
+}
+
+/// SQLite stores integers as `i64`; timestamps beyond `i64::MAX` saturate.
+fn to_sql_u64(val: u64) -> i64 {
+    i64::try_from(val).unwrap_or(i64::MAX)
 }
 
 fn from_sql_opt_u64(val: Option<i64>) -> Option<u64> {
@@ -398,7 +403,7 @@ impl InboxMarksStore {
                         "INSERT OR REPLACE INTO inbox_marks
                            (core_id, address, kind, created_at, turn, state, since, until, fired, marked_at)
                          VALUES (?1, ?2, 'mute', ?3, NULL, NULL, NULL, NULL, 0, ?4)",
-                        params![core_id, address, created_at, now.min(i64::MAX as u64) as i64],
+                        params![core_id, address, created_at, to_sql_u64(now)],
                     )?;
                 }
                 PersistedMarkAction::Read => {
@@ -413,12 +418,12 @@ impl InboxMarksStore {
                             turn,
                             state,
                             since,
-                            now.min(i64::MAX as u64) as i64
+                            to_sql_u64(now)
                         ],
                     )?;
                 }
                 PersistedMarkAction::Snooze => {
-                    let until = now.saturating_add(snooze_ms).min(i64::MAX as u64) as i64;
+                    let until = to_sql_u64(now.saturating_add(snooze_ms));
                     conn.execute(
                         "INSERT OR REPLACE INTO inbox_marks
                            (core_id, address, kind, created_at, turn, state, since, until, fired, marked_at)
@@ -431,7 +436,7 @@ impl InboxMarksStore {
                             state,
                             since,
                             until,
-                            now.min(i64::MAX as u64) as i64
+                            to_sql_u64(now)
                         ],
                     )?;
                 }

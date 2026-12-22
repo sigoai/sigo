@@ -15,7 +15,7 @@ fn decode_hex(hex: &str) -> Vec<u8> {
     for pair in bytes.as_chunks::<2>().0 {
         let hi = (pair[0] as char).to_digit(16).expect("valid hex digit");
         let lo = (pair[1] as char).to_digit(16).expect("valid hex digit");
-        out.push(((hi << 4) | lo) as u8);
+        out.push(u8::try_from((hi << 4) | lo).unwrap());
     }
     out
 }
@@ -87,13 +87,14 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
-            "sensitiveAccountAction" => match &decoded.payload {
-                Some(web_to_native::Payload::SensitiveAccountAction(req)) => {
-                    assert_eq!(
-                        req.service_origin,
-                        expected["serviceOrigin"].as_str().unwrap()
-                    );
-                    match expected["actionCase"].as_str().unwrap() {
+            "sensitiveAccountAction" => {
+                match &decoded.payload {
+                    Some(web_to_native::Payload::SensitiveAccountAction(req)) => {
+                        assert_eq!(
+                            req.service_origin,
+                            expected["serviceOrigin"].as_str().unwrap()
+                        );
+                        match expected["actionCase"].as_str().unwrap() {
                         "createPersonalAccessToken" => match &req.action {
                             Some(
                                 sensitive_account_action_request::Action::CreatePersonalAccessToken(
@@ -101,7 +102,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                                 ),
                             ) => {
                                 assert_eq!(pat.name, expected["name"].as_str().unwrap());
-                                let exp_days = expected["expiresInDays"].as_u64().map(|v| v as u32);
+                                let exp_days = expected["expiresInDays"].as_u64().map(|v| u32::try_from(v).unwrap());
                                 assert_eq!(pat.expires_in_days, exp_days);
                             }
                             other => panic!("unexpected action for {name}: {other:?}"),
@@ -121,9 +122,10 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                         },
                         other => panic!("unhandled actionCase {other}"),
                     }
+                    }
+                    other => panic!("unexpected payload for {name}: {other:?}"),
                 }
-                other => panic!("unexpected payload for {name}: {other:?}"),
-            },
+            }
             "openExternalUrl" => match &decoded.payload {
                 Some(web_to_native::Payload::OpenExternalUrl(req)) => {
                     assert_eq!(req.url, expected["url"].as_str().unwrap());
@@ -153,8 +155,14 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
             },
             "updatePreferences" => match &decoded.payload {
                 Some(web_to_native::Payload::UpdatePreferences(req)) => {
-                    assert_eq!(req.theme, expected["theme"].as_i64().unwrap() as i32);
-                    assert_eq!(req.density, expected["density"].as_i64().unwrap() as i32);
+                    assert_eq!(
+                        req.theme,
+                        i32::try_from(expected["theme"].as_i64().unwrap()).unwrap()
+                    );
+                    assert_eq!(
+                        req.density,
+                        i32::try_from(expected["density"].as_i64().unwrap()).unwrap()
+                    );
                     assert_eq!(req.reduced_motion, expected["reducedMotion"].as_bool());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
@@ -173,19 +181,25 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     assert_eq!(req.route, expected["route"].as_str().unwrap());
                     assert_eq!(
                         req.mounted_tabs,
-                        expected["mountedTabs"].as_u64().unwrap() as u32
+                        u32::try_from(expected["mountedTabs"].as_u64().unwrap()).unwrap()
                     );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
             "carrierOpenStream" => match &decoded.payload {
                 Some(web_to_native::Payload::CarrierOpenStream(req)) => {
-                    assert_eq!(req.stream_id, expected["streamId"].as_u64().unwrap() as u32);
+                    assert_eq!(
+                        req.stream_id,
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
+                    );
                     assert_eq!(
                         req.environment_id,
                         expected["environmentId"].as_str().unwrap()
                     );
-                    assert_eq!(req.priority, expected["priority"].as_u64().unwrap() as u32);
+                    assert_eq!(
+                        req.priority,
+                        u32::try_from(expected["priority"].as_u64().unwrap()).unwrap()
+                    );
                     assert_eq!(
                         req.compressible,
                         expected["compressible"].as_bool().unwrap()
@@ -199,7 +213,10 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
             },
             "carrierStreamFrame" => match &decoded.payload {
                 Some(web_to_native::Payload::CarrierStreamFrame(req)) => {
-                    assert_eq!(req.stream_id, expected["streamId"].as_u64().unwrap() as u32);
+                    assert_eq!(
+                        req.stream_id,
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
+                    );
                     assert_eq!(req.data, decode_hex(expected["dataHex"].as_str().unwrap()));
                     assert_eq!(req.end_stream, expected["endStream"].as_bool().unwrap());
                 }
@@ -207,13 +224,19 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
             },
             "carrierCloseStream" => match &decoded.payload {
                 Some(web_to_native::Payload::CarrierCloseStream(req)) => {
-                    assert_eq!(req.stream_id, expected["streamId"].as_u64().unwrap() as u32);
+                    assert_eq!(
+                        req.stream_id,
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
+                    );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },
             "carrierResetStream" => match &decoded.payload {
                 Some(web_to_native::Payload::CarrierResetStream(req)) => {
-                    assert_eq!(req.stream_id, expected["streamId"].as_u64().unwrap() as u32);
+                    assert_eq!(
+                        req.stream_id,
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
+                    );
                     assert_eq!(req.reason, expected["reason"].as_str().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
@@ -293,7 +316,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
         match expected["payloadCase"].as_str().expect("payloadCase") {
             "accountToken" => match &decoded.payload {
                 Some(native_to_web::Payload::AccountToken(tok)) => {
-                    assert_eq!(tok.status, expected["status"].as_i64().unwrap() as i32);
+                    assert_eq!(tok.status, i32::try_from(expected["status"].as_i64().unwrap()).unwrap());
                     if tok.status == AccountTokenStatus::Authenticated as i32 {
                         assert_eq!(tok.token, expected["token"].as_str().unwrap());
                         assert_eq!(tok.expires_at_ms, expected["expiresAtMs"].as_i64().unwrap());
@@ -349,7 +372,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                                 assert_eq!(err.message, expected["message"].as_str().unwrap());
                                 assert_eq!(
                                     err.http_status,
-                                    expected["httpStatus"].as_u64().unwrap() as u32
+                                    u32::try_from(expected["httpStatus"].as_u64().unwrap()).unwrap()
                                 );
                             }
                             other => panic!("unexpected outcome for {name}: {other:?}"),
@@ -383,8 +406,8 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
             },
             "syncPreferences" => match &decoded.payload {
                 Some(native_to_web::Payload::SyncPreferences(sync)) => {
-                    assert_eq!(sync.theme, expected["theme"].as_i64().unwrap() as i32);
-                    assert_eq!(sync.density, expected["density"].as_i64().unwrap() as i32);
+                    assert_eq!(sync.theme, i32::try_from(expected["theme"].as_i64().unwrap()).unwrap());
+                    assert_eq!(sync.density, i32::try_from(expected["density"].as_i64().unwrap()).unwrap());
                     assert_eq!(
                         sync.reduced_motion,
                         expected["reducedMotion"].as_bool().unwrap()
@@ -422,7 +445,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 Some(native_to_web::Payload::CarrierStreamOpened(opened)) => {
                     assert_eq!(
                         opened.stream_id,
-                        expected["streamId"].as_u64().unwrap() as u32
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
                     );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
@@ -431,7 +454,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 Some(native_to_web::Payload::CarrierStreamData(frame)) => {
                     assert_eq!(
                         frame.stream_id,
-                        expected["streamId"].as_u64().unwrap() as u32
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
                     );
                     assert_eq!(frame.data, decode_hex(expected["dataHex"].as_str().unwrap()));
                 }
@@ -441,7 +464,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 Some(native_to_web::Payload::CarrierStreamClosed(closed)) => {
                     assert_eq!(
                         closed.stream_id,
-                        expected["streamId"].as_u64().unwrap() as u32
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
                     );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
@@ -450,11 +473,11 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                 Some(native_to_web::Payload::CarrierStreamReset(reset)) => {
                     assert_eq!(
                         reset.stream_id,
-                        expected["streamId"].as_u64().unwrap() as u32
+                        u32::try_from(expected["streamId"].as_u64().unwrap()).unwrap()
                     );
                     assert_eq!(
                         reset.status_code,
-                        expected["statusCode"].as_i64().unwrap() as i32
+                        i32::try_from(expected["statusCode"].as_i64().unwrap()).unwrap()
                     );
                     assert_eq!(
                         reset.domain_code,
@@ -480,12 +503,12 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                             Some(owner_access_action_response::Outcome::Error(err)) => {
                                 assert_eq!(
                                     err.code,
-                                    expected["code"].as_i64().unwrap() as i32
+                                    i32::try_from(expected["code"].as_i64().unwrap()).unwrap()
                                 );
                                 assert_eq!(err.message, expected["message"].as_str().unwrap());
                                 assert_eq!(
                                     err.http_status,
-                                    expected["httpStatus"].as_u64().unwrap() as u32
+                                    u32::try_from(expected["httpStatus"].as_u64().unwrap()).unwrap()
                                 );
                             }
                             other => panic!("unexpected outcome for {name}: {other:?}"),

@@ -768,10 +768,10 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
         let lhs = u16::from(ORDER[i]);
         let rhs = u16::from(low_s[32 + i]) + borrow;
         if lhs >= rhs {
-            high_s[32 + i] = (lhs - rhs) as u8;
+            high_s[32 + i] = u8::try_from(lhs - rhs).unwrap();
             borrow = 0;
         } else {
-            high_s[32 + i] = (lhs + 256 - rhs) as u8;
+            high_s[32 + i] = u8::try_from(lhs + 256 - rhs).unwrap();
             borrow = 1;
         }
     }

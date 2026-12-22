@@ -749,7 +749,7 @@ impl TurnEngine {
             compaction_epoch: mirror.compaction_epoch,
             compacted_through_seq: mirror.compacted_through_seq,
             tainted: mirror.tainted,
-            constraint_count: mirror.constraints.len() as u32,
+            constraint_count: u32::try_from(mirror.constraints.len()).unwrap_or(u32::MAX),
             summary: mirror.summary,
         })
     }

@@ -122,6 +122,11 @@ pub(crate) fn parse_search_query(query: &str) -> Option<ParsedSearchQuery> {
     })
 }
 
+/// UTF-16 length of `text`, saturating at `u32::MAX` (match offsets are reported as `u32`).
+fn utf16_len(text: &str) -> u32 {
+    u32::try_from(text.encode_utf16().count()).unwrap_or(u32::MAX)
+}
+
 fn byte_span_to_utf16(
     lower_path: &str,
     path_utf16_len: u32,
@@ -130,12 +135,12 @@ fn byte_span_to_utf16(
     end_byte: usize,
 ) -> Option<(u32, u32)> {
     if is_ascii {
-        let s = start_byte as u32;
-        let e = (end_byte as u32).min(path_utf16_len);
+        let s = u32::try_from(start_byte).ok()?;
+        let e = u32::try_from(end_byte).map_or(path_utf16_len, |e| e.min(path_utf16_len));
         return (s < e).then_some((s, e));
     }
-    let s = (lower_path[..start_byte].encode_utf16().count() as u32).min(path_utf16_len);
-    let e = (lower_path[..end_byte].encode_utf16().count() as u32).min(path_utf16_len);
+    let s = utf16_len(&lower_path[..start_byte]).min(path_utf16_len);
+    let e = utf16_len(&lower_path[..end_byte]).min(path_utf16_len);
     (s < e).then_some((s, e))
 }
 
@@ -207,9 +212,9 @@ pub(crate) fn match_indexed_path(
     let base_start = entry.base_start;
     let both_ascii = entry.is_ascii && query.is_ascii;
     let path_utf16_len = if entry.is_ascii {
-        entry.path.len() as u32
+        u32::try_from(entry.path.len()).unwrap_or(u32::MAX)
     } else {
-        entry.path.encode_utf16().count() as u32
+        utf16_len(&entry.path)
     };
 
     if lower.contains(&query.raw_lower) {
@@ -792,8 +797,10 @@ impl FilesPathIndex {
                 }
             }
 
-            let mut selected: Vec<FilesSearchEntry> =
-                Vec::with_capacity(effective_limit.min(total_matches as usize));
+            let mut selected: Vec<FilesSearchEntry> = Vec::with_capacity(
+                usize::try_from(total_matches)
+                    .map_or(effective_limit, |total| effective_limit.min(total)),
+            );
             for bucket in [tier0, tier1, tier2] {
                 for item in bucket {
                     if selected.len() >= effective_limit {

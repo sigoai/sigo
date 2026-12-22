@@ -366,14 +366,17 @@ pub fn project_unified_inbox(
     }
 
     // Count non-muted, non-snoozed entries needing attention (`Needs you` or `Error`).
-    let needs_you_count = all_prepared
-        .iter()
-        .filter(|entry| {
-            !entry.slice.muted
-                && !entry.slice.snoozed
-                && (entry.state == "Needs you" || entry.state == "Error")
-        })
-        .count() as u32;
+    let needs_you_count = u32::try_from(
+        all_prepared
+            .iter()
+            .filter(|entry| {
+                !entry.slice.muted
+                    && !entry.slice.snoozed
+                    && (entry.state == "Needs you" || entry.state == "Error")
+            })
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
 
     // Build parent-child nesting lookup across known keys.
     let known_keys: BTreeSet<(String, String, String)> =
@@ -423,7 +426,7 @@ pub fn project_unified_inbox(
 
         groups.push(InboxGroupSlice {
             label: group_label.to_owned(),
-            count: top_level.len() as u32,
+            count: u32::try_from(top_level.len()).unwrap_or(u32::MAX),
             collapsed,
         });
 

@@ -28,7 +28,7 @@ impl NotificationsManager {
             .collect();
         let cutoff = self.now_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let rows = self.inner.store.list_withdrawable_bots(cutoff);
-        let badge = active_keys.len() as u32;
+        let badge = u32::try_from(active_keys.len()).unwrap_or(u32::MAX);
         for row in rows {
             if active_keys.contains(&row.request_key) {
                 continue;
@@ -94,7 +94,7 @@ impl NotificationsManager {
         if active_alerts.is_empty() {
             return false;
         }
-        let badge = active_alerts.len() as u32;
+        let badge = u32::try_from(active_alerts.len()).unwrap_or(u32::MAX);
         let mut sent_count = 0usize;
         for alert in active_alerts {
             let options =

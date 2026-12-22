@@ -316,6 +316,11 @@ impl MouseEncoder {
     }
 }
 
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "size is finite and at least 1, and float-to-int `as` saturates before the clamp"
+)]
 fn round_cell(size: f32) -> u32 {
     if size.is_finite() && size >= 1.0 {
         (size.round() as u32).clamp(1, u32::from(u16::MAX))
@@ -328,5 +333,10 @@ fn scale_coord(position: f32, cell: f32, rounded: u32) -> f32 {
     if !position.is_finite() || !cell.is_finite() || cell <= 0.0 {
         return 0.0;
     }
-    (position / cell) * (rounded as f32)
+    #[expect(
+        clippy::cast_precision_loss,
+        reason = "rounded comes from round_cell, which caps it at u16::MAX, where f32 is exact"
+    )]
+    let rounded = rounded as f32;
+    (position / cell) * rounded
 }

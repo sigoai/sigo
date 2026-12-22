@@ -153,7 +153,7 @@ fn query_daemon_status(state_dir: &std::path::Path) -> Result<DaemonCachedStatus
             } else {
                 daemon.host
             },
-            pid: daemon.pid as u32,
+            pid: u32::try_from(daemon.pid).unwrap_or(0),
             started_at: daemon.started_at_ms,
         };
         let service_origin = (!status.service_origin.is_empty()).then_some(status.service_origin);

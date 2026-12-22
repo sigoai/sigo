@@ -38,7 +38,7 @@ pub(crate) use records::{
 };
 
 fn to_sql_u64(value: u64) -> i64 {
-    value.min(i64::MAX as u64) as i64
+    i64::try_from(value).unwrap_or(i64::MAX)
 }
 
 fn from_sql_opt_ms(value: Option<i64>) -> Option<UnixMs> {

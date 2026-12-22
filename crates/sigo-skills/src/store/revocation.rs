@@ -271,7 +271,7 @@ fn compute_revocation_plan(
     }
 
     affected_skills.sort_by(|a, b| a.depth.cmp(&b.depth).then_with(|| a.slug.cmp(&b.slug)));
-    let total_affected = affected_skills.len() as u32;
+    let total_affected = u32::try_from(affected_skills.len()).unwrap_or(u32::MAX);
 
     Ok(Some(RevocationPlan {
         preview: CascadeRevocationPreview {

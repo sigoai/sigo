@@ -170,6 +170,13 @@ print_stderr = "warn"
 exit = "warn"
 # Several bools encoding one state become an enum so illegal combinations are unrepresentable (ADR-0096).
 struct_excessive_bools = "warn"
+# Casts that can truncate, change sign or lose precision use `try_from` with typed errors or a named
+# conversion with a local `expect` (ADR-0096 section 5).
+cast_possible_truncation = "warn"
+cast_sign_loss = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_lossless = "warn"
 
 # Doc links must resolve (ADR-0096 section 5). `pnpm rust:check` runs `cargo doc` with
 # RUSTDOCFLAGS="-D warnings", so every other rustdoc warning fails the gate too.
