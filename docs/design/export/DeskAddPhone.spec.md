@@ -3,7 +3,7 @@
 # Desktop · Add phone (DeskAddPhone)
 
 - Source: [DeskAddPhone.dc.html](../DeskAddPhone.dc.html)
-- Source hash: `sha256:bcdbabc30789e9a6`
+- Source hash: `sha256:f7c2836ea6c15470`
 - Page title: Desktop · Add phone
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,24 +16,28 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | waiting / approval / connected | "waiting" |
+| `state` | enum | ready / waiting / approval / connected / problem | "waiting" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=waiting / approval / connected | desktop | partial | 5 |
+| state=ready / waiting / approval / connected / problem | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/export/DeskAddPhone/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| state=ready | dark | `DeskAddPhone/state-ready.dark.png` |
+| state=ready | light | `DeskAddPhone/state-ready.light.png` |
 | state=waiting | dark | `DeskAddPhone/state-waiting.dark.png` |
 | state=waiting | light | `DeskAddPhone/state-waiting.light.png` |
 | state=approval | dark | `DeskAddPhone/state-approval.dark.png` |
 | state=approval | light | `DeskAddPhone/state-approval.light.png` |
 | state=connected | dark | `DeskAddPhone/state-connected.dark.png` |
 | state=connected | light | `DeskAddPhone/state-connected.light.png` |
+| state=problem | dark | `DeskAddPhone/state-problem.dark.png` |
+| state=problem | light | `DeskAddPhone/state-problem.light.png` |
 
 ## Shared components
 
@@ -61,11 +65,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - h1 “Add phone”
   - main
+    - if `{{isReady}}`
+      - h2 “Add a phone to MacBook Pro”
+      - p “It signs in as zio-314 on api.sigo.sh”
+      - button type=“button” “Create QR code”
     - if `{{isWaiting}}`
       - div role=“img” aria-label=“QR code for adding a phone”
         - each `{{cells}}` as `c`
       - h2 “Scan this with Sigo on your phone”
-      - p “New code in 4:52”
+      - p “Expires in 4:52”
+      - p “No Sigo on it yet? Get it from the App Store or Google Play first”
     - if `{{isApproval}}`
       - “ABCD-EFGH”
       - h2 “iPhone 17 Pro wants to connect”
@@ -77,6 +86,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - h2 “iPhone 17 Pro is connected”
       - button type=“button” “Add another”
       - button type=“button” “Done”
+    - if `{{isProblem}}`
+      - h2 “This code expired”
+      - button type=“button” “Get a new code”
 
 ## Copy
 
@@ -89,9 +101,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Zoom”
 - “Back to Devices”
 - “Add phone”
+- “Add a phone to MacBook Pro”
+- “It signs in as zio-314 on api.sigo.sh”
+- “Create QR code”
 - “QR code for adding a phone”
 - “Scan this with Sigo on your phone”
-- “New code in 4:52”
+- “Expires in 4:52”
+- “No Sigo on it yet? Get it from the App Store or Google Play first”
 - “ABCD-EFGH”
 - “iPhone 17 Pro wants to connect”
 - “Its screen should show the same code”
@@ -100,6 +116,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “iPhone 17 Pro is connected”
 - “Add another”
 - “Done”
+- “This code expired”
+- “Get a new code”
 
 ### Script (default data and state-switched copy)
 

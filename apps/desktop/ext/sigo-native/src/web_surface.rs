@@ -1805,10 +1805,9 @@ fn settings_section_for_route(route: &str) -> Option<String> {
     let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
     match section.as_ref() {
         // Settings knows which page holds an old section now, so those names pass through.
-        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "tokens"
-        | "shortcuts" | "terminal" | "computer" | "updates" | "notifications" => {
-            Some(section.into_owned())
-        }
+        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "devices"
+        | "add-phone" | "tokens" | "shortcuts" | "terminal" | "computer" | "updates"
+        | "notifications" => Some(section.into_owned()),
         _ => None,
     }
 }
@@ -1879,6 +1878,8 @@ mod tests {
             "keyboard",
             "account",
             "plan",
+            "devices",
+            "add-phone",
             "models",
             "tokens",
             "notifications",

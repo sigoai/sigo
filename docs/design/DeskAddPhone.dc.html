@@ -105,10 +105,17 @@ body{margin:0}
       </header>
       <main class="set-page">
         <div class="stage">
+          <sc-if value="{{isReady}}" hint-placeholder-val="{{ true }}">
+            <!-- Names the computer and the account before there is a code (decision 0161) -->
+            <h2>Add a phone to MacBook Pro</h2>
+            <p>It signs in as zio-314 on api.sigo.sh</p>
+            <div class="set-actions"><button type="button" class="set-btn main">Create QR code</button></div>
+          </sc-if>
           <sc-if value="{{isWaiting}}" hint-placeholder-val="{{ true }}">
             <div role="img" aria-label="QR code for adding a phone" style="{{qrStyle}}"><sc-for list="{{cells}}" as="c" hint-placeholder-count="3">  <span style="{{c}}"></span></sc-for></div>
             <h2>Scan this with Sigo on your phone</h2>
-            <p>New code in 4:52</p>
+            <p>Expires in 4:52</p>
+            <p class="set-help" style="margin-top: 14px">No Sigo on it yet? Get it from the App Store or Google Play first</p>
           </sc-if>
           <sc-if value="{{isApproval}}" hint-placeholder-val="{{ true }}">
             <span class="code">ABCD-EFGH</span>
@@ -121,13 +128,18 @@ body{margin:0}
             <h2>iPhone 17 Pro is connected</h2>
             <div class="set-actions"><button type="button" class="set-btn">Add another</button><button type="button" class="set-btn main">Done</button></div>
           </sc-if>
+          <sc-if value="{{isProblem}}" hint-placeholder-val="{{ true }}">
+            <!-- Every problem looks like this: what happened, at most one sentence, one way on -->
+            <h2>This code expired</h2>
+            <div class="set-actions"><button type="button" class="set-btn main">Get a new code</button></div>
+          </sc-if>
         </div>
       </main>
     </div>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["waiting","approval","connected"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","waiting","approval","connected","problem"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -148,8 +160,8 @@ class Component extends DCLogic {
     }
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', sceneKind: '',
-      isWaiting: state === 'waiting', isApproval: state === 'approval', isDone: state === 'connected', cells,
-      qrStyle: 'width: 196px; height: 196px; margin-bottom: 8px; padding: 14px; border-radius: var(--radius-card); background: #FFFFFF; box-shadow: 0 0 0 .5px var(--line-hair); display: grid; grid-template-columns: repeat(21, 1fr); grid-auto-rows: 1fr; gap: 0;'
+      isReady: state === 'ready', isProblem: state === 'problem', isWaiting: state === 'waiting', isApproval: state === 'approval', isDone: state === 'connected', cells,
+      qrStyle: 'width: 212px; height: 212px; margin-bottom: 8px; padding: 16px; border-radius: var(--radius-card); background: #FFFFFF; box-shadow: 0 0 0 .5px var(--line-hair); display: grid; grid-template-columns: repeat(21, 1fr); grid-auto-rows: 1fr; gap: 0;'
     };
   }
 }

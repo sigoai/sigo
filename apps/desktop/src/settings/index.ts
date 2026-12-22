@@ -5,16 +5,19 @@ export type {
   CreatedPersonalAccessTokenData,
   PersonalAccessTokenSummaryData,
 } from "./AccessTokensSettingsPage.tsx";
-export { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
-export type { AccountDevicesSettingsPageProps } from "./AccountSettingsPage.tsx";
-export { AddPhoneContent, AddPhoneDialog } from "./AddPhoneDialog.tsx";
-export type { AddPhoneContentProps, AddPhoneDialogProps } from "./AddPhoneDialog.tsx";
+export { AccountSettingsPage } from "./AccountSettingsPage.tsx";
+export type { AccountSettingsPageProps } from "./AccountSettingsPage.tsx";
+export { AddPhonePage } from "./AddPhonePage.tsx";
+export type { AddPhonePageProps } from "./AddPhonePage.tsx";
 export { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
 export type { AddProviderInlinePanelProps } from "./AddProviderInlinePanel.tsx";
+export { BehindSettings } from "./BehindSettings.tsx";
 export { DeskSettingsNav } from "./DeskSettingsNav.tsx";
 export type { DeskSettingsNavProps } from "./DeskSettingsNav.tsx";
 export { AppearanceSettingsPage } from "./AppearanceSettingsPage.tsx";
 export type { ThemeChoice } from "./AppearanceSettingsPage.tsx";
+export { DevicesSettingsPage } from "./DevicesSettingsPage.tsx";
+export type { DevicesSettingsPageProps } from "./DevicesSettingsPage.tsx";
 export { GeneralSettingsPage } from "./GeneralSettingsPage.tsx";
 export { ModelsSettingsPage } from "./ModelsSettingsPage.tsx";
 export type { ModelsSettingsPageProps } from "./ModelsSettingsPage.tsx";
@@ -46,6 +49,6 @@ export {
   DESKTOP_SETTINGS_SECTIONS,
   normalizeDesktopSettingsSection,
   OPEN_SETTINGS_PAGE_COMMAND,
-  parentSettingsSection,
+  topSettingsSection,
 } from "./settings-sections.ts";
 export type { DesktopSettingsSection, SettingsNavItemDescriptor } from "./settings-sections.ts";

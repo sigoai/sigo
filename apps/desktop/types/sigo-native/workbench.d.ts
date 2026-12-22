@@ -61,6 +61,7 @@ export interface SigoShellModule {
   increment(): Promise<ShellSnapshot>;
   runtimeReady(): boolean;
   automationEnabled(): boolean;
+  reduceTransparency(): boolean;
 }
 
 export interface SpaceSummaryVm {

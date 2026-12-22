@@ -568,6 +568,18 @@ impl SigoShell {
         root().is_ok()
     }
 
+    /// Whether macOS is asked to Reduce transparency. Windows then dim, never blur (Decision 0167).
+    pub fn reduce_transparency() -> bool {
+        #[cfg(target_os = "macos")]
+        {
+            appkit::reduce_transparency()
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            false
+        }
+    }
+
     /// Reports whether the test-only automation seam feature is compiled into this binary.
     pub fn automation_enabled() -> bool {
         cfg!(feature = "automation")

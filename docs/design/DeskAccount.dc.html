@@ -102,6 +102,12 @@ body{margin:0}
     <div class="set-main">
       <header class="set-head">
         <h1>Account</h1>
+        <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
+          <!-- Rare, so out of sight (decision 0167). macOS confirms it -->
+          <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{menu}}" hint-placeholder-val="{{ true }}">
+            <div class="set-menu" role="menu" aria-label="More" style="right: -9px; top: 30px"><button type="button" role="menuitem">Delete account…</button></div>
+          </sc-if></span>
+        </sc-if>
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
       <main class="set-page">
@@ -123,17 +129,17 @@ body{margin:0}
         <sc-if value="{{signedOut}}" hint-placeholder-val="{{ true }}">
           <!-- Signed out (decision 0080): the only place to sign in. GitHub or Google is chosen in the browser -->
           <div class="who"><span aria-hidden="true" class="face"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0"></path></svg></span><span class="set-text"><b>{{stateTitle}}</b><span class="set-value {{stateTone}}">{{stateBody}}</span></span></div>
-          <div class="set-actions start"><sc-if value="{{canSignIn}}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{chooseWay}}" hint-placeholder-val="{{ true }}"><div class="set-actions start"><sc-if value="{{canSignIn}}" hint-placeholder-val="{{ true }}">
             <button type="button" class="set-btn main">{{signInLabel}}</button>
           </sc-if><sc-if value="{{signingIn}}" hint-placeholder-val="{{ true }}">
             <button type="button" class="set-btn lead">Open the browser again</button>
             <button type="button" class="set-btn">Cancel</button>
           </sc-if><sc-if value="{{offerServer}}" hint-placeholder-val="{{ true }}">
             <button type="button" class="set-btn">Use your own server</button>
-          </sc-if></div>
+          </sc-if></div></sc-if>
           <sc-if value="{{ownServer}}" hint-placeholder-val="{{ true }}">
             <!-- Opens on this page, never as a second window (decision 0039) -->
-            <div class="set-field"><label class="set-label" for="server">Server address</label><div class="set-input focus"><input id="server" type="url" aria-describedby="server-help" value="https://sigo.example.com"></div><p id="server-help" class="set-help">Starts with https:// and has no path</p></div>
+            <div class="set-field"><label class="set-label" style="margin: 0" for="server">Server address</label><div class="set-input focus"><input id="server" type="url" aria-describedby="server-help" value="https://sigo.example.com"></div><p id="server-help" class="set-help">Starts with https:// and has no path</p></div>
             <div class="set-actions start flush"><button type="button" class="set-btn main">Continue</button><button type="button" class="set-btn">Use the official server</button></div>
           </sc-if>
         </sc-if>
@@ -142,7 +148,7 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"notice":{"editor":"enum","options":["none","newDevice","environmentTaken","keyChanged"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"menu":{"editor":"boolean","default":false},"notice":{"editor":"enum","options":["none","newDevice","environmentTaken","keyChanged"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -165,11 +171,11 @@ class Component extends DCLogic {
     }[notice] ?? ['', ''];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
-      signedIn, signedOut: !signedIn, provider: ownServer ? 'GitHub · sigo.example.com' : 'GitHub', shellBots: signedIn ? 'populated' : 'signedOut',
+      signedIn, signedOut: !signedIn, menu: this.props.menu === true || this.props.menu === 'true', provider: ownServer ? 'GitHub · sigo.example.com' : 'GitHub', shellBots: signedIn ? 'populated' : 'signedOut',
       newDevice: notice === 'newDevice', linkProblem, linkFix,
       stateTitle, stateBody, stateTone: account === 'failed' ? 'bad' : '', signingIn: account === 'signingIn',
       canSignIn: account !== 'signingIn' && !ownServer, signInLabel: account === 'failed' ? 'Try again' : 'Sign in',
-      offerServer: account !== 'signingIn' && !ownServer, ownServer: ownServer && account !== 'signingIn'
+      chooseWay: account === 'signingIn' || !ownServer, offerServer: account !== 'signingIn' && !ownServer, ownServer: ownServer && account !== 'signingIn'
     };
   }
 }

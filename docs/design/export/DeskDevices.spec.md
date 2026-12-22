@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:ca710fdf0bceee37`
+- Source hash: `sha256:eef69a6ea05f1b00`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,6 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
+| `view` | enum | devices / menu / linkComputer / revoked | "devices" |
 | `requireApproval` | boolean | true / false | false |
 | `removal` | enum | none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
 
@@ -24,11 +25,14 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true / false | desktop | partial | 0 |
-| platform=web, requireApproval=true / false | web | partial | 0 |
+| platform=desktop, requireApproval=true / false | desktop | partial | 1 |
+| platform=desktop, view=devices / revoked / linkComputer | desktop | partial | 0 |
+| platform=desktop, view=menu | desktop | partial | 0 |
 | platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
-| platform=desktop, removal=revokeDevice | desktop | partial | 0 |
-| platform=desktop, removal=menu | desktop | not-started | 0 |
+| platform=desktop, removal=menu | desktop | partial | 0 |
+| platform=desktop, removal=revokeDevice | desktop | partial | 1 |
+| platform=web, requireApproval=true / false | web | partial | 0 |
+| platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -38,10 +42,14 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, requireApproval=true | light | `DeskDevices/platform-desktop__requireApproval-true.light.png` |
 | platform=desktop, requireApproval=false | dark | `DeskDevices/platform-desktop__requireApproval-false.dark.png` |
 | platform=desktop, requireApproval=false | light | `DeskDevices/platform-desktop__requireApproval-false.light.png` |
-| platform=web, requireApproval=true | dark | `DeskDevices/platform-web__requireApproval-true.dark.png` |
-| platform=web, requireApproval=true | light | `DeskDevices/platform-web__requireApproval-true.light.png` |
-| platform=web, requireApproval=false | dark | `DeskDevices/platform-web__requireApproval-false.dark.png` |
-| platform=web, requireApproval=false | light | `DeskDevices/platform-web__requireApproval-false.light.png` |
+| platform=desktop, view=devices | dark | `DeskDevices/platform-desktop__view-devices.dark.png` |
+| platform=desktop, view=devices | light | `DeskDevices/platform-desktop__view-devices.light.png` |
+| platform=desktop, view=revoked | dark | `DeskDevices/platform-desktop__view-revoked.dark.png` |
+| platform=desktop, view=revoked | light | `DeskDevices/platform-desktop__view-revoked.light.png` |
+| platform=desktop, view=linkComputer | dark | `DeskDevices/platform-desktop__view-linkComputer.dark.png` |
+| platform=desktop, view=linkComputer | light | `DeskDevices/platform-desktop__view-linkComputer.light.png` |
+| platform=desktop, view=menu | dark | `DeskDevices/platform-desktop__view-menu.dark.png` |
+| platform=desktop, view=menu | light | `DeskDevices/platform-desktop__view-menu.light.png` |
 | platform=desktop, removal=none | dark | `DeskDevices/platform-desktop__removal-none.dark.png` |
 | platform=desktop, removal=none | light | `DeskDevices/platform-desktop__removal-none.light.png` |
 | platform=desktop, removal=confirm | dark | `DeskDevices/platform-desktop__removal-confirm.dark.png` |
@@ -54,10 +62,20 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, removal=linkChanged | light | `DeskDevices/platform-desktop__removal-linkChanged.light.png` |
 | platform=desktop, removal=pending | dark | `DeskDevices/platform-desktop__removal-pending.dark.png` |
 | platform=desktop, removal=pending | light | `DeskDevices/platform-desktop__removal-pending.light.png` |
-| platform=desktop, removal=revokeDevice | dark | `DeskDevices/platform-desktop__removal-revokeDevice.dark.png` |
-| platform=desktop, removal=revokeDevice | light | `DeskDevices/platform-desktop__removal-revokeDevice.light.png` |
 | platform=desktop, removal=menu | dark | `DeskDevices/platform-desktop__removal-menu.dark.png` |
 | platform=desktop, removal=menu | light | `DeskDevices/platform-desktop__removal-menu.light.png` |
+| platform=desktop, removal=revokeDevice | dark | `DeskDevices/platform-desktop__removal-revokeDevice.dark.png` |
+| platform=desktop, removal=revokeDevice | light | `DeskDevices/platform-desktop__removal-revokeDevice.light.png` |
+| platform=web, requireApproval=true | dark | `DeskDevices/platform-web__requireApproval-true.dark.png` |
+| platform=web, requireApproval=true | light | `DeskDevices/platform-web__requireApproval-true.light.png` |
+| platform=web, requireApproval=false | dark | `DeskDevices/platform-web__requireApproval-false.dark.png` |
+| platform=web, requireApproval=false | light | `DeskDevices/platform-web__requireApproval-false.light.png` |
+| platform=web, view=menu | dark | `DeskDevices/platform-web__view-menu.dark.png` |
+| platform=web, view=menu | light | `DeskDevices/platform-web__view-menu.light.png` |
+| platform=web, view=linkComputer | dark | `DeskDevices/platform-web__view-linkComputer.dark.png` |
+| platform=web, view=linkComputer | light | `DeskDevices/platform-web__view-linkComputer.light.png` |
+| platform=web, view=revoked | dark | `DeskDevices/platform-web__view-revoked.dark.png` |
+| platform=web, view=revoked | light | `DeskDevices/platform-web__view-revoked.light.png` |
 
 ## Shared components
 
@@ -83,60 +101,81 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{isWeb}}` “Settings”
     - component **DeskSettingsNav**
   - header
-    - button aria-label=“Back to Account” type=“button”
+    - button aria-label=“Back to {{backTo}}” type=“button”
       - svg
-    - h1 “Devices”
-    - a → DeskAddPhone
-      - svg
-      - “Add phone”
+    - h1 “{{title}}”
+    - if `{{onDevices}}`
+      - a → DeskAddPhone
+        - svg
+        - “Add phone”
+      - button aria-label=“More” type=“button”
+        - svg
+      - if `{{pageMenu}}`
+        - div role=“menu” aria-label=“More”
+          - button role=“menuitem” type=“button” “Link a computer with a code…”
     - if `{{isWeb}}`
       - button aria-label=“Close Settings” type=“button”
         - svg
   - main
-    - if `{{request}}`
-      - div role=“status”
-        - “Pixel 8 wants to connect”
-        - “Its screen should show”
-        - “K7QM-2XFD”
-        - button type=“button” “Deny”
-        - button type=“button” “Approve”
-    - section
-      - h2
-        - “Computers”
-        - “3 of 3”
-      - each `{{computers}}` as `d`
-        - svg
-        - “{{d.name}}”
-        - “{{d.state}}”
-        - if `{{d.more}}`
+    - if `{{onRevoked}}`
+      - section aria-label=“Revoked”
+        - “old-phone-01”
+        - “Oct 14”
+        - button type=“button” “Restore”
+    - if `{{onDevices}}`
+      - if `{{request}}`
+        - div role=“status”
+          - “Pixel 8 wants to connect”
+          - “Its screen should show”
+          - “K7QM-2XFD”
+          - button type=“button” “Deny”
+          - button type=“button” “Approve”
+      - section
+        - h2
+          - “Computers”
+          - “3 of 3”
+        - each `{{computers}}` as `d`
+          - svg
+          - “{{d.name}}”
+          - “{{d.state}}”
+          - if `{{d.more}}`
+            - button aria-label=“More for {{d.name}}” type=“button”
+              - svg
+      - section
+        - h2 “Phones and browsers”
+        - each `{{devices}}` as `d`
+          - svg
+          - “{{d.name}}”
+          - “{{d.state}}”
           - button aria-label=“More for {{d.name}}” type=“button”
             - svg
-    - section
-      - h2 “Phones and browsers”
-      - each `{{devices}}` as `d`
-        - svg
-        - “{{d.name}}”
-        - “{{d.state}}”
-        - button aria-label=“More for {{d.name}}” type=“button”
-          - svg
-        - if `{{d.menu}}`
-          - div role=“menu” aria-label=“{{d.name}}”
-            - p “Added with a QR code, Nov 2”
-            - button role=“menuitem” type=“button” “Revoke…”
-      - if `{{hasRevoked}}`
-        - a
-          - “Revoked”
-          - “1”
-          - svg
-    - section
-      - label “Ask before a new device connects”
-      - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
+          - if `{{d.menu}}`
+            - div role=“menu” aria-label=“{{d.name}}”
+              - p “Added with a QR code, Nov 2”
+              - button role=“menuitem” type=“button” “Revoke…”
+        - if `{{hasRevoked}}`
+          - a
+            - “Revoked”
+            - “1”
+            - svg
+      - section
+        - label “Ask before a new device connects”
+        - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
   - if `{{revoking}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Revoke iPhone 17 Pro?”
       - p “It disconnects now and can't open this computer until you restore it from Revoked.”
       - button type=“button” “Cancel”
       - button type=“button” “Revoke”
+  - if `{{linking}}`
+    - div role=“dialog” aria-modal=“true”
+      - h2 “Link a computer with a code”
+      - p “For one without a browser. Run sigo computer link --device-code there.”
+      - label “Code”
+      - input placeholder=“ABCD-2345”
+      - button type=“button” “Cancel”
+      - button type=“button” “Deny”
+      - button type=“button” “Approve”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Remove home-mini?”
@@ -155,9 +194,14 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close Settings”
 - “Minimize”
 - “Zoom”
-- “Back to Account”
-- “Devices”
+- “Back to {{backTo}}”
 - “Add phone”
+- “More”
+- “Link a computer with a code…”
+- “Revoked”
+- “old-phone-01”
+- “Oct 14”
+- “Restore”
 - “Pixel 8 wants to connect”
 - “Its screen should show”
 - “K7QM-2XFD”
@@ -169,13 +213,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Phones and browsers”
 - “Added with a QR code, Nov 2”
 - “Revoke…”
-- “Revoked”
 - “1”
 - “Ask before a new device connects”
 - “Revoke iPhone 17 Pro?”
 - “It disconnects now and can't open this computer until you restore it from Revoked.”
 - “Cancel”
 - “Revoke”
+- “Link a computer with a code”
+- “For one without a browser. Run sigo computer link --device-code there.”
+- “Code”
+- “ABCD-2345”
 - “Remove home-mini?”
 - “To add it back, sign in on that computer again.”
 
@@ -194,5 +241,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Couldn't remove it. Check your network, then try again”
 - “home-mini signed in again just now. Close this and check the list”
 - “Sigo is still disconnecting home-mini. Try again in a moment”
+- “Revoked”
+- “Devices”
+- “Account”
 - “Removing…”
 - “Remove”

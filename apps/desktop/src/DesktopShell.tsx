@@ -67,7 +67,6 @@ export interface DesktopShellProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
-  readonly windowOpen?: Accessor<boolean>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
 }
@@ -103,10 +102,6 @@ export function DesktopShell(props: DesktopShellProps) {
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
-  const addPhoneOpen = signal(false);
-  effect(() => {
-    if (props.windowOpen?.() === false) addPhoneOpen.set(false);
-  });
   const newTerminalOpen = signal(false);
   const shellSize = signal({ width: 0, height: 0 });
 
@@ -262,10 +257,6 @@ export function DesktopShell(props: DesktopShellProps) {
   cleanup(registerComponentCommand("toggle-files", toggleRightRailCommand));
   cleanup(registerComponentCommand("toggle-right-panel", toggleRightRailCommand));
 
-  const handleOpenAddPhone = () => {
-    addPhoneOpen.set(true);
-  };
-
   const handleOpenSearch = () => {
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
       // Non-fatal when shortcuts service is unavailable in standalone fixtures.
@@ -340,7 +331,7 @@ export function DesktopShell(props: DesktopShellProps) {
     webSurface: props.webSurface,
     resolvedTheme,
     onOpenSettings: openSettings,
-    onOpenAddPhone: handleOpenAddPhone,
+    onOpenAddPhone: () => openSettings("add-phone"),
     onOpenAccountAndDevices: () => openSettings("account"),
     onOpenComputer: () => openSettings("general"),
     computerNotice: () => hasComputerNotice(props.computerSnapshot?.()),
@@ -433,8 +424,6 @@ export function DesktopShell(props: DesktopShellProps) {
           coreLost={dimWorkbench}
           newTerminalOpen={newTerminalOpen}
           onNewTerminalOpenChange={handleNewTerminalOpenChange}
-          addPhoneOpen={addPhoneOpen}
-          onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
           resolvedTheme={resolvedTheme}
           windowWidth={windowWidth}
           stageBounds={stageBounds}

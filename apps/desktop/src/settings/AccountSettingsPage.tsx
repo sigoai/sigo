@@ -1,199 +1,191 @@
-import { type Accessor, effect, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { type Accessor, cleanup, computed, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputersSnapshot,
   SigoAccount,
+  SigoDevices,
   type SigoDevicesModule,
 } from "sigo-native";
 
 import { AccountPanel } from "../account/index.ts";
-import { ComputersPanel } from "../computers/index.ts";
-import { Button } from "../ui/index.ts";
-import { AddPhoneContent } from "./AddPhoneDialog.tsx";
-import { OwnerDevicesSection } from "./OwnerDevicesSection.tsx";
+import { parseJsonRecord } from "../platform/json-record.ts";
+import {
+  SettingsButton,
+  SettingsMenuButton,
+  SettingsNotice,
+  SettingsRow,
+  SettingsSection,
+  showAlertDialog,
+} from "../ui/index.ts";
+import { parseTokenListJson } from "./access-tokens-helpers.ts";
+import { deviceName } from "./owner-devices-format.ts";
+import { createOwnerDevicesModel } from "./owner-devices-model.ts";
+import { OwnerDecisionFailed } from "./OwnerDecisionFailed.tsx";
+import { formatPlanName, parseCloudUsageJson } from "./plan-usage-helpers.ts";
+import type { DesktopSettingsSection } from "./settings-sections.ts";
+import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
-export interface AccountDevicesSettingsPageProps {
+export interface AccountSettingsPageProps {
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
+  /** False while the Settings window is closed, which pauses refreshing. */
   readonly windowOpen?: Accessor<boolean>;
-  readonly theme: Accessor<"dark" | "light">;
-  /** Replaced by fixtures. */
+  readonly onNavigateSection?: (section: DesktopSettingsSection) => void;
+  /** Replaced by fixtures; the Host daemon on this computer otherwise. */
   readonly devices?: SigoDevicesModule;
+  /** Replaced by fixtures; your account otherwise. */
+  readonly summary?: () => Promise<AccountSummary>;
 }
 
-/**
- * Native Account and devices settings page (`DeskDevices.dc.html`, Decision 0158).
- *
- * Composes `AccountPanel`, `OwnerDevicesSection`, `ComputersPanel`, device-code approval, inline `AddPhoneContent`
- * expansion (no stacked modal over Settings), and native-confirmed account deletion.
- */
-export function AccountDevicesSettingsPage(props: AccountDevicesSettingsPageProps) {
-  const addingPhone = signal(false);
-  effect(() => {
-    if (props.windowOpen?.() === false) addingPhone.set(false);
-  });
-  const deviceCode = signal("");
-  const actionStatus = signal("");
-  const signedIn = () => props.account?.().phase === "signedIn";
-  effect(() => {
-    if (signedIn()) return;
-    deviceCode.set("");
-    actionStatus.set("");
-  });
+/** What the rows say before you open them. A part that couldn't be read stays blank. */
+export interface AccountSummary {
+  readonly plan?: string;
+  readonly tokens?: number;
+}
 
-  async function decideDeviceCode(approve: boolean) {
-    const code = deviceCode().trim();
-    if (!code) return;
-    actionStatus.set("");
-    try {
-      await SigoAccount.approveDeviceCode(code, approve);
-      deviceCode.set("");
-      actionStatus.set(approve ? "Device code approved." : "Device code declined.");
-    } catch (err) {
-      actionStatus.set(err instanceof Error ? err.message : "Could not update device approval.");
-    }
-  }
+async function readSummary(canListTokens: boolean): Promise<AccountSummary> {
+  const [plan, tokens] = await Promise.allSettled([
+    SigoAccount.fetchCloudUsage().then((raw) => formatPlanName(parseCloudUsageJson(raw).plan)),
+    canListTokens
+      ? SigoAccount.listPersonalAccessTokens().then((raw) => parseTokenListJson(raw).length)
+      : Promise.reject(new Error("A token can't list tokens")),
+  ]);
+  return {
+    ...(plan.status === "fulfilled" && { plan: plan.value }),
+    ...(tokens.status === "fulfilled" && { tokens: tokens.value }),
+  };
+}
 
-  async function handleDeleteAccount() {
-    actionStatus.set("");
-    try {
-      await SigoAccount.deleteAccount();
-    } catch (err) {
-      actionStatus.set(err instanceof Error ? err.message : "Account deletion cancelled.");
-    }
+const DELETION_PROBLEMS: Readonly<Record<string, string>> = {
+  // oxlint-disable-next-line sigo/terminology -- an outcome the account service returns
+  owned_workspaces_require_action:
+    "You own Workspaces with other people in them. Transfer or delete those first.",
+  stale_session: "To confirm it's you, sign out and in again, then delete your account.",
+  apple_revoke_failed: "Apple didn't answer, so your account is still here. Try again later.",
+};
+
+async function deleteAccount() {
+  let problem: string | undefined;
+  try {
+    const { outcome } = parseJsonRecord(await SigoAccount.deleteAccount());
+    problem = typeof outcome === "string" ? DELETION_PROBLEMS[outcome] : undefined;
+  } catch (error) {
+    if (error instanceof Error && error.message.toLowerCase().includes("cancel")) return;
+    problem = "Check your network, then try again.";
   }
+  if (problem === undefined) return;
+  await showAlertDialog({
+    title: "Your account wasn't deleted",
+    description: problem,
+    actions: [{ id: "ok", label: "OK", role: "cancel" }],
+  });
+}
+
+/** Who you are, and the three things that belong to you (`DeskAccount.dc.html`, Decision 0167). */
+export function AccountSettingsPage(props: AccountSettingsPageProps) {
+  const signedIn = computed(() => props.account?.().phase === "signedIn");
+  return (
+    <SettingsPageFrame
+      title="Account"
+      action={() =>
+        signedIn() ? (
+          <SettingsMenuButton
+            testID="desk-settings-account-more"
+            menuId="desk-settings-account-more"
+            accessibilityLabel="More"
+            items={() => [
+              {
+                id: "delete-account",
+                label: "Delete account…",
+                onSelect: () => void deleteAccount(),
+              },
+            ]}
+          />
+        ) : null
+      }
+    >
+      <View testID="desk-settings-page-account" class="flex-col gap-[26px]">
+        {props.account ? <AccountPanel account={props.account} /> : null}
+        {() => (signedIn() ? <YourThings {...props} /> : null)}
+      </View>
+    </SettingsPageFrame>
+  );
+}
+
+function YourThings(props: AccountSettingsPageProps) {
+  const source = props.devices ?? SigoDevices;
+  const { data, actionFailed, busy, decide } = createOwnerDevicesModel(
+    source,
+    () => props.windowOpen?.() ?? true,
+  );
+  const unconfirmed = computed(() => (data()?.devices ?? []).filter((d) => !d.confirmed));
+  const deviceCount = computed(() => {
+    const devices = data()?.devices.length;
+    const computers = props.computers?.().computers.length ?? 0;
+    return devices === undefined ? undefined : String(devices + computers);
+  });
+  const summary = signal<AccountSummary>({});
+  let disposed = false;
+  cleanup(() => {
+    disposed = true;
+  });
+  const read =
+    props.summary ?? (() => readSummary(props.account?.().canManagePersonalAccessTokens ?? false));
+  void read().then((next) => {
+    if (!disposed) summary.set(next);
+  });
+  const open = (section: DesktopSettingsSection) => () => props.onNavigateSection?.(section);
 
   return (
-    <View testID="desk-settings-page-account" class="flex-col gap-5">
-      {() => {
-        if (addingPhone()) {
-          return (
-            <View class="rounded-(--radius-card) border border-line-hair overflow-hidden">
-              <AddPhoneContent
-                inline
-                {...(props.account ? { account: props.account } : {})}
-                onClose={() => addingPhone.set(false)}
-              />
-            </View>
-          );
-        }
-
-        return (
-          <View class="flex-col gap-5">
-            {props.account ? <AccountPanel account={props.account} theme={props.theme} /> : null}
-
-            {signedIn() ? (
-              <>
-                <OwnerDevicesSection
-                  visible={() => props.windowOpen?.() ?? true}
-                  onAddPhone={() => addingPhone.set(true)}
-                  {...(props.devices ? { source: props.devices } : {})}
-                />
-                <View class="rounded-(--radius-card) bg-surface-card border border-line-hair p-3">
-                  <View class="flex-col gap-2">
-                    <Text class="text-(--text-label) text-fg-muted select-none">
-                      Approve a pending device code
-                    </Text>
-                    <View class="flex-row items-center gap-2">
-                      <View class="flex-1 px-2.5 py-1.5 rounded-(--radius-row) bg-fill-regular border border-line-hair">
-                        <Input
-                          testID="desk-settings-device-code-input"
-                          value={deviceCode()}
-                          placeholder="Enter verification code"
-                          accessibilityLabel="Device verification code"
-                          onChange={(event) => deviceCode.set(event.value)}
-                        />
-                      </View>
-                      <Button
-                        testID="desk-settings-device-code-approve"
-                        variant="primary"
-                        size="sm"
-                        label="Approve"
-                        accessibilityLabel="Approve device code"
-                        onPress={() => void decideDeviceCode(true)}
-                      />
-                      <Button
-                        testID="desk-settings-device-code-decline"
-                        variant="ghost"
-                        size="sm"
-                        label="Decline"
-                        accessibilityLabel="Decline device code"
-                        onPress={() => void decideDeviceCode(false)}
-                      />
-                    </View>
-                  </View>
-                </View>
-              </>
-            ) : (
-              <View class="flex-col gap-2">
-                <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">
-                  Devices
-                </Text>
-                <View class="rounded-(--radius-card) bg-surface-card border border-line-hair p-3">
-                  <View class="flex-row items-center justify-between gap-3">
-                    <View class="flex-1 flex-col gap-0.5">
-                      <Text class="text-(--text-body) text-fg select-none">Add a phone</Text>
-                      <Text class="text-(--text-label) text-fg-muted select-none">
-                        Scan a single-use QR code to connect your phone to this account
-                      </Text>
-                    </View>
-                    <Button
-                      testID="desk-settings-account-add-phone"
-                      variant="secondary"
-                      size="sm"
-                      icon="smartphone"
-                      label="Add phone"
-                      accessibilityLabel="Add phone inline"
-                      onPress={() => addingPhone.set(true)}
-                    />
-                  </View>
-                </View>
-              </View>
-            )}
-
-            {props.computers ? (
-              <ComputersPanel computers={props.computers} theme={props.theme} />
-            ) : null}
-
-            {signedIn() ? (
-              <View class="flex-col gap-2">
-                <Text class="px-3 text-(--text-body) font-semibold text-fg select-none">
-                  Danger zone
-                </Text>
-                <View class="rounded-(--radius-card) bg-surface-card border border-line-hair px-3 py-2.5 flex-row items-center justify-between gap-3">
-                  <View class="flex-1 flex-col gap-0.5">
-                    <Text class="text-(--text-body) text-fg select-none">Delete account</Text>
-                    <Text class="text-(--text-label) text-fg-muted select-none">
-                      Permanently deletes your Sigo account after native confirmation
-                    </Text>
-                  </View>
-                  <Button
-                    testID="desk-settings-account-delete"
-                    variant="danger"
-                    size="sm"
-                    label="Delete account"
-                    accessibilityLabel="Delete Sigo account"
-                    onPress={() => void handleDeleteAccount()}
-                  />
-                </View>
-              </View>
-            ) : null}
-
-            {() =>
-              actionStatus() ? (
-                <Text
-                  testID="desk-settings-account-status"
-                  role="status"
-                  class="px-3 text-(--text-label) text-fg-muted select-none"
-                >
-                  {actionStatus()}
-                </Text>
-              ) : null
-            }
-          </View>
-        );
-      }}
-    </View>
+    <>
+      <OwnerDecisionFailed failed={actionFailed} />
+      <Each of={unconfirmed()} key={(device) => device.id}>
+        {(device) => (
+          <SettingsNotice
+            testID={`new-device-${device().id}`}
+            title={`${deviceName(device())} just connected. Was that you?`}
+          >
+            <SettingsButton
+              inset
+              label="Yes"
+              accessibilityLabel={`Yes, ${deviceName(device())} is mine`}
+              disabled={busy()}
+              onPress={() => void decide(() => source.confirm(device().id))}
+            />
+            {/* Acts at once. Devices keeps the way back (owner, 2026-12-15). */}
+            <SettingsButton
+              variant="primary"
+              label="No, revoke"
+              accessibilityLabel={`No, revoke ${deviceName(device())}`}
+              disabled={busy()}
+              onPress={() => void decide(() => source.revokeNow(device().id))}
+            />
+          </SettingsNotice>
+        )}
+      </Each>
+      <SettingsSection>
+        <SettingsRow
+          testID="desk-settings-account-plan"
+          title="Plan"
+          value={summary().plan}
+          chevron="page"
+          onPress={open("plan")}
+        />
+        <SettingsRow
+          testID="desk-settings-account-devices"
+          title="Devices"
+          value={deviceCount()}
+          chevron="page"
+          onPress={open("devices")}
+        />
+        <SettingsRow
+          testID="desk-settings-account-tokens"
+          title="Personal access tokens"
+          value={summary().tokens?.toString()}
+          chevron="page"
+          onPress={open("tokens")}
+        />
+      </SettingsSection>
+    </>
   );
 }

@@ -4,7 +4,7 @@ import { type JSX, Text, View } from "nsh";
 
 export interface SettingsNoticeProps {
   title: string;
-  description?: string | undefined;
+  description?: JSX.Element;
   role?: "status" | "alert";
   testID?: string;
   children?: JSX.Element;

@@ -340,7 +340,7 @@ impl CarrierBridge {
                     return owner_error(
                         request_id,
                         BridgeSensitiveErrorCode::ServiceError,
-                        "Pending approval request was not found. Refresh Account and devices.",
+                        "Pending approval request was not found. Refresh Devices.",
                         404,
                     );
                 };

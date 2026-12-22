@@ -1,4 +1,4 @@
-import type { OwnerDevice } from "sigo-native";
+import type { ComputerEntrySnapshot, OwnerDevice } from "sigo-native";
 
 import type { IconName } from "../ui/index.ts";
 
@@ -12,40 +12,48 @@ export function deviceIcon(kind: string | null | undefined): IconName {
   return "smartphone";
 }
 
-/** How a sentence refers to the device: "the phone", "the browser". */
-export function deviceNoun(kind: string | null | undefined): string {
-  return kind === "phone" || kind === "tablet" || kind === "computer" || kind === "browser"
-    ? kind
-    : "device";
-}
-
 export function shortDay(atMs: number): string {
   return new Date(atMs).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 }
 
-function ago(atMs: number, nowMs: number): string {
+/** "3 days", or nothing while it is too short to mention. */
+function elapsed(atMs: number, nowMs: number): string {
   const minutes = Math.floor((nowMs - atMs) / 60_000);
-  if (minutes < 2) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 2) return "";
+  if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
   const days = Math.floor(hours / 24);
-  return `${days} ${days === 1 ? "day" : "days"} ago`;
+  return `${days} ${days === 1 ? "day" : "days"}`;
 }
 
-/** A device's second line: its state first, then how it was added (decision 0165). */
-export function deviceLine(device: OwnerDevice, nowMs: number): string {
-  const state = device.online
-    ? "Online"
-    : device.lastActiveAtMs == null
-      ? "Never active"
-      : `Last seen ${ago(device.lastActiveAtMs, nowMs)}`;
-  const added = device.addedWithTicket ? "added with a QR code" : "signed in";
-  if (device.addedAtMs == null) return `${state} · ${added}`;
-  const recent = nowMs - device.addedAtMs < 120_000;
-  return `${state} · ${added} ${recent ? "just now" : shortDay(device.addedAtMs)}`;
+/** When a device was last here. One that is online has no word (Decision 0167). */
+export function deviceState(device: OwnerDevice, nowMs: number): string {
+  if (device.online) return "";
+  if (device.lastActiveAtMs == null) return "Never used";
+  const since = elapsed(device.lastActiveAtMs, nowMs);
+  return since ? `${since} ago` : "Just now";
 }
 
-export function minutesLeft(expiresAtMs: number, nowMs: number): number {
-  return Math.max(1, Math.ceil((expiresAtMs - nowMs) / 60_000));
+/** How a device got in, for its menu. */
+export function deviceOrigin(device: OwnerDevice): string {
+  const how = device.addedWithTicket ? "Added with a QR code" : "Signed in";
+  return device.addedAtMs == null ? how : `${how}, ${shortDay(device.addedAtMs)}`;
+}
+
+/** One word or two about a computer. One that is online has none (Decision 0167). */
+export function computerState(computer: ComputerEntrySnapshot, nowMs: number): string {
+  if (computer.isSelf) return "This computer";
+  switch (computer.status) {
+    case "online":
+    case "pending_approval":
+    case "refused":
+      return "";
+    case "connecting":
+      return "Connecting…";
+    default: {
+      const since = computer.lastSeenAtMs ? elapsed(computer.lastSeenAtMs, nowMs) : "";
+      return since ? `Offline for ${since}` : "Offline";
+    }
+  }
 }

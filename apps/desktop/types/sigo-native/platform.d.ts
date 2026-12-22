@@ -189,6 +189,8 @@ export interface ComputerEntrySnapshot {
   readonly isSelf: boolean;
   readonly status: string;
   readonly serviceOnline: boolean;
+  readonly lastSeenAtMs?: number | null;
+  readonly latencyMs?: number | null;
   readonly generation: string;
   readonly verificationCode: string;
   readonly pendingExpiresAtMs: number;

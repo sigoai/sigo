@@ -12,7 +12,7 @@ Sidebar of the native Settings window (Decision 0167).
 
 - A `tablist` of four 30-point rows, `General`, `Appearance`, `Keyboard` and `Models`, on the window's own surface with no line beside it.
 - The account sits at the bottom: an initial and the account name, or a person icon and `Sign in`.
-- `Plan`, `Personal access tokens` and devices are pages inside Account, so they keep the account row selected.
+- `Plan`, `Devices`, `Add phone` and `Personal access tokens` are pages inside Account, so they keep the account row selected.
 
 ## Variants
 
@@ -29,7 +29,7 @@ Sidebar of the native Settings window (Decision 0167).
 
 | Board prop       | Component prop   | Notes                                                |
 | ---------------- | ---------------- | ---------------------------------------------------- |
-| `page`           | `activeSection`  | A page inside another selects its parent             |
+| `page`           | `activeSection`  | A page inside another selects the row that holds it  |
 | `signedIn`       | `signedIn`       | Changes the account row                              |
 | `platform`       | native desktop   | Always the native list                               |
 | `computerNotice` | `computerNotice` | Shows an 8-point `status-attention` dot on `General` |

@@ -10,6 +10,8 @@ export const DESKTOP_SETTINGS_SECTIONS = [
   "models",
   "account",
   "plan",
+  "devices",
+  "add-phone",
   "tokens",
 ] as const;
 
@@ -45,6 +47,8 @@ export const DESKTOP_SETTINGS_SECTION_TITLES: Readonly<Record<DesktopSettingsSec
   models: "Models",
   account: "Account",
   plan: "Plan",
+  devices: "Devices",
+  "add-phone": "Add phone",
   tokens: "Personal access tokens",
 };
 
@@ -53,17 +57,29 @@ const SECTION_SEARCH_TERMS: Partial<Record<DesktopSettingsSection, readonly stri
   general: ["This computer", "Updates", "Notifications"],
   appearance: ["Theme", "Terminal", "Font"],
   keyboard: ["Shortcuts", "Terminal"],
-  account: ["Devices", "Sign in"],
+  account: ["Sign in"],
+  devices: ["Computers", "Phones"],
 };
 
 /** Primary Command ID for Command palette Settings page entries (`SIGO-739`, `SIGO-1119`). */
 export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
 
-/** The page a page opened from: the header shows a back button to it. */
-export function parentSettingsSection(
-  section: DesktopSettingsSection,
-): DesktopSettingsSection | undefined {
-  return section === "plan" || section === "tokens" ? "account" : undefined;
+const PARENT_SECTIONS: Partial<Record<DesktopSettingsSection, DesktopSettingsSection>> = {
+  plan: "account",
+  devices: "account",
+  tokens: "account",
+  "add-phone": "devices",
+};
+
+/** The sidebar item that holds a page, however deep it is. */
+export function topSettingsSection(section: DesktopSettingsSection): DesktopSettingsSection {
+  const parent = PARENT_SECTIONS[section];
+  return parent ? topSettingsSection(parent) : section;
+}
+
+/** Add phone signs you in on its own page, so it is not one of these. */
+function needsSignIn(section: string): boolean {
+  return section === "devices" || section === "tokens";
 }
 
 /** Resolves a requested section id or alias. Unknown or unavailable ids open General. */
@@ -74,7 +90,7 @@ export function normalizeDesktopSettingsSection(
   const trimmed = (raw ?? "").trim().toLowerCase();
   const alias = SECTION_ALIASES[trimmed];
   if (alias) return alias;
-  if (trimmed === "tokens" && !signedIn) return "account";
+  if (needsSignIn(trimmed) && !signedIn) return "account";
   for (const section of DESKTOP_SETTINGS_SECTIONS) {
     if (section === trimmed) return section;
   }
@@ -83,7 +99,7 @@ export function normalizeDesktopSettingsSection(
 
 /** Command palette entries (`open-settings-page`), one per available page. */
 export function buildDesktopSettingsPaletteItems(signedIn: boolean): readonly PaletteItem[] {
-  return DESKTOP_SETTINGS_SECTIONS.filter((section) => signedIn || section !== "tokens").map(
+  return DESKTOP_SETTINGS_SECTIONS.filter((section) => signedIn || !needsSignIn(section)).map(
     (section) => ({
       ref: { kind: "settings-page", pageId: section },
       title: DESKTOP_SETTINGS_SECTION_TITLES[section],

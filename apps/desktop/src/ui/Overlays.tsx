@@ -79,7 +79,7 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette" | "add-phone";
+export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette";
 
 export interface DialogProps {
   open?: boolean;
@@ -107,7 +107,6 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   wide: "w-[460px] max-w-[92%] p-5 rounded-(--radius-panel)",
   md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
   palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
-  "add-phone": "w-[640px] max-w-[92%] max-h-[90%] rounded-(--radius-panel) overflow-hidden",
 };
 
 /**

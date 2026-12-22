@@ -4,7 +4,7 @@ import { Icon } from "../ui/index.ts";
 import {
   DESKTOP_SETTINGS_NAV_ITEMS,
   type DesktopSettingsSection,
-  parentSettingsSection,
+  topSettingsSection,
 } from "./settings-sections.ts";
 
 export interface DeskSettingsNavProps {
@@ -25,7 +25,7 @@ const ORDER: readonly DesktopSettingsSection[] = [
  * the bottom. Up/Down, Home/End and Enter/Space move through it.
  */
 export function DeskSettingsNav(props: DeskSettingsNavProps) {
-  const selected = () => parentSettingsSection(props.activeSection()) ?? props.activeSection();
+  const selected = () => topSettingsSection(props.activeSection());
   const accountLabel = () => (props.signedIn() ? props.accountName() || "Account" : "Sign in");
 
   function handleKeyDown(event: { key: string }) {

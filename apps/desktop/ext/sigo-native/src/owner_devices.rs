@@ -191,9 +191,11 @@ fn revoke_prompt(name: &str) -> ConfirmationPrompt {
     ConfirmationPrompt {
         action_kind: "owner_revoke_device".to_owned(),
         title: format!("Revoke {name}?"),
-        message: "It disconnects now and can't open this computer again unless you restore it under Revoked.".to_owned(),
+        message:
+            "It disconnects now and can't open this computer until you restore it from Revoked."
+                .to_owned(),
         target: name.to_owned(),
-        confirm_label: "Revoke device".to_owned(),
+        confirm_label: "Revoke".to_owned(),
         cancel_label: "Cancel".to_owned(),
         destructive: true,
     }

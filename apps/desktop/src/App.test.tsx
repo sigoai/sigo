@@ -32,8 +32,7 @@ test("renders persistent DeskShell with 44px fused titlebar, 264px drawer sideba
   await app.press("id:desk-sidebar-settings-button");
   await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-account");
-  await app.waitFor("Not Signed In");
-  expect(app.shows("Get started")).toBe(true);
+  await app.waitFor("Not signed in");
   expect(app.shows("Sign in")).toBe(true);
 });
 

@@ -12,7 +12,7 @@ import {
   DESKTOP_SETTINGS_NAV_ITEMS,
   normalizeDesktopSettingsSection,
   OPEN_SETTINGS_PAGE_COMMAND,
-  parentSettingsSection,
+  topSettingsSection,
 } from "./settings-sections.ts";
 
 test("Settings has four pages and Account, and old section names still open the right one", () => {
@@ -34,11 +34,15 @@ test("Settings has four pages and Account, and old section names still open the 
     expect(normalizeDesktopSettingsSection(section, true)).toBe(page);
   }
   expect(normalizeDesktopSettingsSection("tokens", false)).toBe("account");
-  expect(parentSettingsSection("plan")).toBe("account");
-  expect(parentSettingsSection("models")).toBe(undefined);
+  expect(normalizeDesktopSettingsSection("devices", false)).toBe("account");
+  // Add phone has its own way to sign in.
+  expect(normalizeDesktopSettingsSection("add-phone", false)).toBe("add-phone");
+  expect(topSettingsSection("add-phone")).toBe("account");
+  expect(topSettingsSection("models")).toBe("models");
 
   const pages = buildDesktopSettingsPaletteItems(true);
-  expect(pages.length).toBe(7);
+  expect(pages.length).toBe(9);
+  expect(buildDesktopSettingsPaletteItems(false).length).toBe(7);
   expect(pages.every((item) => item.primaryCommand === OPEN_SETTINGS_PAGE_COMMAND)).toBe(true);
 });
 
@@ -185,10 +189,15 @@ test("Settings opens every page, goes back from one inside another, and never cr
 
   await app.press("id:desk-settings-nav-account");
   await app.waitFor("id:desk-settings-page-account");
-  await app.press("id:desk-settings-account-add-phone");
-  await app.waitFor("id:desk-add-phone-inline");
-  await app.press("id:desk-add-phone-back");
-  await app.waitFor("id:desk-settings-account-add-phone");
+  await app.press("id:desk-settings-account-devices");
+  await app.waitFor("id:desk-settings-page-devices");
+  await app.press("id:desk-settings-devices-add-phone");
+  await app.waitFor("id:desk-settings-page-add-phone");
+  expect(app.accessibility("id:desk-settings-nav-account")?.selected).toBe(true);
+  await app.press("id:desk-settings-back");
+  await app.waitFor("id:desk-settings-page-devices");
+  await app.press("id:desk-settings-back");
+  await app.waitFor("id:desk-settings-page-account");
 
   await app.press("id:desk-settings-account-plan");
   await app.waitFor("id:desk-settings-page-plan");
@@ -196,25 +205,15 @@ test("Settings opens every page, goes back from one inside another, and never cr
   await app.waitFor("id:desk-settings-page-account");
   expect(app.shows("id:desk-settings-account-tokens")).toBe(true);
 
-  // Signed out, Plan asks for a sign-in and tokens are not offered.
+  // Signed out, Account only offers a way in.
   await app.window("fixture").pressClose();
   await app.press("id:fixture-toggle-signed-in");
   await app.press("id:fixture-open-settings");
   await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-account");
-  await app.waitFor("id:desk-settings-account-plan");
-  expect(app.shows("id:desk-settings-account-tokens")).toBe(false);
-  await app.press("id:desk-settings-account-plan");
-  await app.waitFor("id:desk-settings-signed-out-plan");
+  await app.waitFor("id:desktop-account-sign-in");
+  expect(app.shows("id:desk-settings-account-plan")).toBe(false);
 
   expect(app.shows("text:webviews:1")).toBe(true);
   await app.window("fixture").pressClose();
-});
-
-test("AddPhoneDialog renders standalone waiting state cleanly", async () => {
-  const app = await open("./AddPhoneDialog.fixture.tsx");
-  await app.waitFor("id:desk-add-phone-dialog");
-  await app.waitFor("id:desk-add-phone-qr");
-  await app.waitFor("id:desk-add-phone-waiting");
-  expect(app.shows("Add phone")).toBe(true);
 });

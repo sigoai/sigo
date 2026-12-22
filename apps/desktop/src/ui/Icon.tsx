@@ -4,7 +4,7 @@ import { getIconAsset, type IconName } from "./icon-catalog.ts";
 
 export type { IconName } from "./icon-catalog.ts";
 
-export type IconSize = "xs" | "sm" | "md" | "lg";
+export type IconSize = "xs" | "sm" | "md" | "lg" | "xl";
 
 export type IconTone =
   | "default"
@@ -31,6 +31,7 @@ const SIZE_CLASSES: Readonly<Record<IconSize, string>> = {
   sm: "w-3.5 h-3.5",
   md: "w-4 h-4",
   lg: "w-5 h-5",
+  xl: "w-7 h-7",
 };
 
 const TONE_CLASSES: Readonly<Record<IconTone, string>> = {

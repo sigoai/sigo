@@ -23,6 +23,11 @@ export interface CloudUsageSummaryData {
 }
 
 export const NEAR_LIMIT = 0.8;
+
+export function formatPlanName(plan: string): string {
+  return plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
+}
+
 export function createLoadCounter() {
   let current = 0;
   return {

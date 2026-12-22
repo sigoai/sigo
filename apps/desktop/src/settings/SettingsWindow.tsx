@@ -45,6 +45,8 @@ type SettingsWindowProps = Omit<
 > & {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly confirmationActive?: Accessor<boolean>;
+  /** The window came to the front. */
+  readonly onFront?: () => void;
 };
 
 function settingsWindowPlacement() {
@@ -93,11 +95,9 @@ export function SettingsWindow(props: SettingsWindowProps) {
   });
 
   effect(() => {
-    if (
-      props.shortcuts().settingsOpen &&
-      props.shortcuts().settingsSection === "tokens" &&
-      !signedIn()
-    ) {
+    const { settingsOpen, settingsSection } = props.shortcuts();
+    // Signing out leaves a page that only an account has.
+    if (settingsOpen && settingsSection !== "account" && activeSection() === "account") {
       openSettings("account");
     }
   });
@@ -120,6 +120,9 @@ export function SettingsWindow(props: SettingsWindowProps) {
       minSize={placement().minSize}
       maxSize={placement().maxSize}
       onBoundsChange={({ bounds }) => keepHeight(bounds.size.height)}
+      onFocusChange={({ focused }) => {
+        if (focused) props.onFront?.();
+      }}
       minimizable={false}
       maximizable={false}
       movable

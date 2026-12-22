@@ -15,11 +15,12 @@ import {
 import { hasComputerNotice } from "../computer/computer-format.ts";
 import { KeyboardPageMenu, KeyboardSettingsView } from "../shortcuts/index.ts";
 import { TerminalKeySettings } from "../terminal/index.ts";
-import { SettingsRow, SettingsSection } from "../ui/index.ts";
 import { AccessTokensSettingsPage } from "./AccessTokensSettingsPage.tsx";
-import { AccountDevicesSettingsPage } from "./AccountSettingsPage.tsx";
+import { AccountSettingsPage } from "./AccountSettingsPage.tsx";
+import { AddPhonePage } from "./AddPhonePage.tsx";
 import { AppearanceSettingsPage, type ThemeChoice } from "./AppearanceSettingsPage.tsx";
 import { DeskSettingsNav } from "./DeskSettingsNav.tsx";
+import { DevicesSettingsPage } from "./DevicesSettingsPage.tsx";
 import { GeneralSettingsPage } from "./GeneralSettingsPage.tsx";
 import { ModelsSettingsPage } from "./ModelsSettingsPage.tsx";
 import { PlanAndUsageSettingsPage } from "./PlanAndUsageSettingsPage.tsx";
@@ -57,6 +58,7 @@ export function SettingsContent(props: SettingsContentProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   const computerNotice = computed(() => hasComputerNotice(props.computerSnapshot?.()));
   const accountName = computed(() => props.account?.().accountName ?? "");
+  const windowOpen = () => props.shortcuts?.().settingsOpen ?? true;
 
   return (
     <View testID="desk-settings-content" class="flex-1 flex-row bg-surface-pane overflow-hidden">
@@ -85,7 +87,7 @@ export function SettingsContent(props: SettingsContentProps) {
   function page(section: DesktopSettingsSection) {
     const title = DESKTOP_SETTINGS_SECTION_TITLES[section];
     switch (section) {
-      // These three have a page inside, or belong to one, so they draw their own header.
+      // These have a page inside, or belong to one, so they draw their own header.
       case "models":
         return (
           <ModelsSettingsPage
@@ -147,34 +149,28 @@ export function SettingsContent(props: SettingsContentProps) {
         );
       case "account":
         return (
-          <SettingsPageFrame title={title}>
-            <View class="flex-col gap-[26px]">
-              <AccountDevicesSettingsPage
-                theme={props.theme}
-                windowOpen={() => props.shortcuts?.().settingsOpen ?? true}
-                {...(props.account ? { account: props.account } : {})}
-                {...(props.computers ? { computers: props.computers } : {})}
-              />
-              <SettingsSection>
-                <SettingsRow
-                  testID="desk-settings-account-plan"
-                  title="Plan"
-                  chevron="page"
-                  onPress={() => selectSection("plan")}
-                />
-                {() =>
-                  signedIn() ? (
-                    <SettingsRow
-                      testID="desk-settings-account-tokens"
-                      title="Personal access tokens"
-                      chevron="page"
-                      onPress={() => selectSection("tokens")}
-                    />
-                  ) : null
-                }
-              </SettingsSection>
-            </View>
-          </SettingsPageFrame>
+          <AccountSettingsPage
+            windowOpen={windowOpen}
+            {...(props.account ? { account: props.account } : {})}
+            {...(props.computers ? { computers: props.computers } : {})}
+            onNavigateSection={(target) => selectSection(target)}
+          />
+        );
+      case "devices":
+        return (
+          <DevicesSettingsPage
+            windowOpen={windowOpen}
+            {...(props.computers ? { computers: props.computers } : {})}
+            onNavigateSection={(target) => selectSection(target)}
+          />
+        );
+      case "add-phone":
+        return (
+          <AddPhonePage
+            windowOpen={windowOpen}
+            {...(props.account ? { account: props.account } : {})}
+            onNavigateSection={(target) => selectSection(target)}
+          />
         );
     }
   }

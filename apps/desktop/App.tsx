@@ -18,7 +18,7 @@ import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/i
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { AgentNotifications } from "./src/notifications/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
-import { openSettings, SettingsWindow } from "./src/settings/index.ts";
+import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 
 const snapshot = await SigoShell.snapshot();
@@ -46,6 +46,9 @@ const windowWidth = signal(1280);
 const isFullScreen = signal(false);
 const theme = computed(() => (windowChrome().theme === "light" ? "light" : "dark"));
 const confirmationWindow = signal("main");
+// The Settings request after which the main window came forward. A new request, or using Settings
+// again, puts the main window behind it. Going to another app changes nothing.
+const mainInFrontSince = signal(-1);
 
 Application.setQuitMode("platform");
 function reportWindowDemand(open: boolean) {
@@ -106,6 +109,9 @@ mount(() => (
       onBoundsChange={(event) => {
         windowWidth.set(event.bounds.size.width);
       }}
+      onFocusChange={({ focused }) => {
+        if (focused) mainInFrontSince.set(shortcuts().settingsRequest);
+      }}
       onModeChange={(event) => {
         // Never mutate `closable` during full-screen transitions (workaround for longbridge/nsh#6743).
         const nextFullScreen = event.mode === "fullScreen";
@@ -117,28 +123,33 @@ mount(() => (
     >
       {() => (
         <>
-          <DesktopShell
-            snapshot={snapshot}
-            windowChrome={windowChrome}
-            sidebarSpaces={sidebarSpaces}
-            sidebarBots={sidebarBots}
-            sidebarInbox={sidebarInbox}
-            tabBar={tabBar}
-            paletteIndex={paletteIndex}
-            filesRail={filesRail}
-            filePeek={filePeek}
-            layout={layout}
-            account={account}
-            computers={computers}
-            updaterSnapshot={updaterSnapshot}
-            computerSnapshot={computerSnapshot}
-            shortcuts={shortcuts}
-            scratch={scratch}
-            webSurface={webSurface}
-            windowOpen={mainWindowOpen}
-            windowWidth={windowWidth}
-            fullScreen={isFullScreen}
-          />
+          <BehindSettings
+            active={() =>
+              shortcuts().settingsOpen && shortcuts().settingsRequest !== mainInFrontSince()
+            }
+          >
+            <DesktopShell
+              snapshot={snapshot}
+              windowChrome={windowChrome}
+              sidebarSpaces={sidebarSpaces}
+              sidebarBots={sidebarBots}
+              sidebarInbox={sidebarInbox}
+              tabBar={tabBar}
+              paletteIndex={paletteIndex}
+              filesRail={filesRail}
+              filePeek={filePeek}
+              layout={layout}
+              account={account}
+              computers={computers}
+              updaterSnapshot={updaterSnapshot}
+              computerSnapshot={computerSnapshot}
+              shortcuts={shortcuts}
+              scratch={scratch}
+              webSurface={webSurface}
+              windowWidth={windowWidth}
+              fullScreen={isFullScreen}
+            />
+          </BehindSettings>
           <SensitiveActionDialog
             account={account}
             active={() => confirmationWindow() === "main" || !shortcuts().settingsOpen}
@@ -159,6 +170,7 @@ mount(() => (
       webSurface={webSurface}
       windowChrome={windowChrome}
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
+      onFront={() => mainInFrontSince.set(-1)}
     />
   </>
 ));

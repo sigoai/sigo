@@ -15,6 +15,7 @@ import {
   type CloudUsageSummaryData,
   createLoadCounter,
   formatCloudHours,
+  formatPlanName,
   formatResetTime,
   NEAR_LIMIT,
   parseCloudUsageJson,
@@ -174,7 +175,7 @@ function planRows(data: CloudUsageSummaryData) {
       <View class="flex-col">
         <SettingsRow
           testID="desk-settings-plan-name"
-          title={free ? "Free" : max ? "Max" : "Pro"}
+          title={formatPlanName(data.plan)}
           description={
             free
               ? "For one person getting started"

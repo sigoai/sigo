@@ -23,7 +23,6 @@ import {
 import { FilePeekOverlay, FilesRail } from "./files/index.ts";
 import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
-import { AddPhoneDialog } from "./settings/index.ts";
 import {
   type CoreLostPhase,
   type DeskShellMainStageSlots,
@@ -262,8 +261,6 @@ export interface DeskOverlayRootProps {
   readonly coreLost: Accessor<boolean>;
   readonly newTerminalOpen: Accessor<boolean>;
   readonly onNewTerminalOpenChange: (open: boolean) => void;
-  readonly addPhoneOpen: Accessor<boolean>;
-  readonly onAddPhoneOpenChange: (open: boolean) => void;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly windowWidth: Accessor<number>;
   readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
@@ -310,12 +307,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
         />
       ) : null}
-
-      <AddPhoneDialog
-        open={props.addPhoneOpen}
-        onOpenChange={props.onAddPhoneOpenChange}
-        {...(props.account ? { account: props.account } : {})}
-      />
 
       {props.updaterSnapshot ? (
         <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />

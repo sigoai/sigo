@@ -3,7 +3,7 @@
 # Desktop · Account (DeskAccount)
 
 - Source: [DeskAccount.dc.html](../DeskAccount.dc.html)
-- Source hash: `sha256:63520b50a2b95bac`
+- Source hash: `sha256:c2ea0c0a11f191fa`
 - Page title: Desktop · Account
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -19,18 +19,21 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `platform` | enum | desktop / web | "desktop" |
 | `account` | enum | signedIn / signedOut / signingIn / failed / cliLinked | "signedIn" |
 | `selfHost` | boolean | true / false | false |
+| `menu` | boolean | true / false | false |
 | `notice` | enum | none / newDevice / environmentTaken / keyChanged | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, account=signedIn / signedOut / signingIn / failed / cliLinked, selfHost=false | desktop | partial | 2 |
+| platform=desktop, account=signedIn / signedOut / signingIn / failed / cliLinked, selfHost=false | desktop | partial | 1 |
 | platform=desktop, account=signedOut / signedIn, selfHost=true | desktop | partial | 0 |
-| platform=desktop, notice=none / environmentTaken / keyChanged | desktop | partial | 0 |
-| platform=desktop, notice=newDevice | desktop | partial | 1 |
+| platform=desktop, notice=none / newDevice | desktop | partial | 0 |
+| platform=desktop, notice=environmentTaken / keyChanged | desktop | not-started | 0 |
+| platform=desktop, menu=true / false | desktop | partial | 1 |
 | platform=web, account=signedIn, notice=none | web | partial | 0 |
 | platform=web, notice=newDevice | web | partial | 1 |
+| platform=web, menu=true | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export/DeskAccount/`, 2×, not committed):
 
@@ -52,16 +55,22 @@ State screenshots (run `pnpm design:render DeskAccount` into `docs/design/export
 | platform=desktop, account=signedIn, selfHost=true | light | `DeskAccount/platform-desktop__account-signedIn__selfHost-true.light.png` |
 | platform=desktop, notice=none | dark | `DeskAccount/platform-desktop__notice-none.dark.png` |
 | platform=desktop, notice=none | light | `DeskAccount/platform-desktop__notice-none.light.png` |
+| platform=desktop, notice=newDevice | dark | `DeskAccount/platform-desktop__notice-newDevice.dark.png` |
+| platform=desktop, notice=newDevice | light | `DeskAccount/platform-desktop__notice-newDevice.light.png` |
 | platform=desktop, notice=environmentTaken | dark | `DeskAccount/platform-desktop__notice-environmentTaken.dark.png` |
 | platform=desktop, notice=environmentTaken | light | `DeskAccount/platform-desktop__notice-environmentTaken.light.png` |
 | platform=desktop, notice=keyChanged | dark | `DeskAccount/platform-desktop__notice-keyChanged.dark.png` |
 | platform=desktop, notice=keyChanged | light | `DeskAccount/platform-desktop__notice-keyChanged.light.png` |
-| platform=desktop, notice=newDevice | dark | `DeskAccount/platform-desktop__notice-newDevice.dark.png` |
-| platform=desktop, notice=newDevice | light | `DeskAccount/platform-desktop__notice-newDevice.light.png` |
+| platform=desktop, menu=true | dark | `DeskAccount/platform-desktop__menu-true.dark.png` |
+| platform=desktop, menu=true | light | `DeskAccount/platform-desktop__menu-true.light.png` |
+| platform=desktop, menu=false | dark | `DeskAccount/platform-desktop__menu-false.dark.png` |
+| platform=desktop, menu=false | light | `DeskAccount/platform-desktop__menu-false.light.png` |
 | platform=web, account=signedIn, notice=none | dark | `DeskAccount/platform-web__account-signedIn__notice-none.dark.png` |
 | platform=web, account=signedIn, notice=none | light | `DeskAccount/platform-web__account-signedIn__notice-none.light.png` |
 | platform=web, notice=newDevice | dark | `DeskAccount/platform-web__notice-newDevice.dark.png` |
 | platform=web, notice=newDevice | light | `DeskAccount/platform-web__notice-newDevice.light.png` |
+| platform=web, menu=true | dark | `DeskAccount/platform-web__menu-true.dark.png` |
+| platform=web, menu=true | light | `DeskAccount/platform-web__menu-true.light.png` |
 
 ## Shared components
 
@@ -88,6 +97,12 @@ Only semantic elements, control flow (if / each) and component references are ke
     - component **DeskSettingsNav**
   - header
     - h1 “Account”
+    - if `{{signedIn}}`
+      - button aria-label=“More” type=“button”
+        - svg
+      - if `{{menu}}`
+        - div role=“menu” aria-label=“More”
+          - button role=“menuitem” type=“button” “Delete account…”
     - if `{{isWeb}}`
       - button aria-label=“Close Settings” type=“button”
         - svg
@@ -122,13 +137,14 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
       - “{{stateTitle}}”
       - “{{stateBody}}”
-      - if `{{canSignIn}}`
-        - button type=“button” “{{signInLabel}}”
-      - if `{{signingIn}}`
-        - button type=“button” “Open the browser again”
-        - button type=“button” “Cancel”
-      - if `{{offerServer}}`
-        - button type=“button” “Use your own server”
+      - if `{{chooseWay}}`
+        - if `{{canSignIn}}`
+          - button type=“button” “{{signInLabel}}”
+        - if `{{signingIn}}`
+          - button type=“button” “Open the browser again”
+          - button type=“button” “Cancel”
+        - if `{{offerServer}}`
+          - button type=“button” “Use your own server”
       - if `{{ownServer}}`
         - label “Server address”
         - input type=“url”
@@ -146,6 +162,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Minimize”
 - “Zoom”
 - “Account”
+- “More”
+- “Delete account…”
 - “Z”
 - “zio-314”
 - “Sign out”

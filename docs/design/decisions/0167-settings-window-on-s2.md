@@ -38,7 +38,7 @@ Settings had grown to nine sections, and every row carried a line, a border or a
 - A row is at least 38px: 13/18 text, no line above it and no box around it. Groups are 26px apart; a group has a 12/16 `fg-subtle` label only when the rows need one.
 - **The value is at the right, in `fg-subtle`.** A chevron means a page, up-and-down arrows mean a menu, a switch means on or off. Buttons are plain words (26px, a hover fill). `accent` marks the one step that fixes something. A filled button appears only when a page asks for one thing.
 - **A second line only says what the first cannot.** Normal is not said: a device that is online has no word.
-- **Rare things are out of sight**: behind Advanced, or behind the dots of the row they belong to. The start of a token, its dates and Revoke are there.
+- **Rare things are out of sight**: behind Advanced, or behind the dots of the row they belong to. The start of a token, its dates and Revoke are there. So are Delete account (the dots of Account) and linking a computer without a browser by its code (the dots of Devices).
 - **When something is wrong, the page says so first**: one tinted block, one sentence, one button. Nothing is tinted while all is well. A provider that stops working says why and who it stops, on its own row.
 
 ### Changing a shortcut
@@ -51,7 +51,7 @@ Two switches: Needs you (which includes an error) and Finishes. Never for the te
 
 ### Startup recovery
 
-It keeps 0160's place in the main window: the ground and raised card of 0168, one sentence, one button. Add phone is a page under Devices, one picture and one sentence at a time.
+It keeps 0160's place in the main window: the ground and raised card of 0168, one sentence, one button. Add phone is a page under Devices, one picture and one sentence at a time. The sidebar's Add phone opens the same page.
 
 ## Rationale
 
@@ -68,6 +68,7 @@ A sound choice, the Dock count, volume, quiet hours, per-computer notification r
 - [0143](./0143-settings-forms-clarity.md): the section and group pattern. Changes still apply at once, and destructive actions still confirm.
 - [0158](./0158-desktop-native-settings-sections.md): the section list, order, and where the notice dot sits (General).
 - [0069](./0069-workspaces-entry-in-sidebar-footer.md) and [0080](./0080-no-welcome-sign-in-in-settings.md): the account card at the top of Settings with a plan tag. Account is at the bottom, and it is still the only place to sign in.
+- [0161](./0161-add-phone.md): the Add phone dialog over the workbench, and its second column of steps. The rest stays.
 - [0100](./0100-personal-access-tokens-settings-section.md): tokens as a section of their own. The dialogs and their rules stay.
 
 ## Corresponding check rules
