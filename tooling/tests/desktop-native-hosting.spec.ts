@@ -614,7 +614,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const moveResult = z
       .object({
         operationId: z.string(),
-        tasks: z.array(z.object({ id: z.string(), sortKey: z.string().nullable() })),
+        tasks: z.array(z.object({ id: z.string(), subTaskOrderKey: z.string().nullable() })),
       })
       .parse(
         await serviceMutate(service, jwt.token, workspace.id, MOVE_TASK_MUTATION, {
@@ -832,8 +832,8 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const subTasks = tasksCollection
       .filter((t) => t["parentTaskId"] === moveParentId && t["deletedAt"] === null)
       .sort((a, b) => {
-        const ka = String(a["sortKey"] ?? "");
-        const kb = String(b["sortKey"] ?? "");
+        const ka = String(a["subTaskOrderKey"] ?? "");
+        const kb = String(b["subTaskOrderKey"] ?? "");
         return ka < kb ? -1 : ka > kb ? 1 : 0;
       })
       .map((t) => String(t["title"] ?? ""));
