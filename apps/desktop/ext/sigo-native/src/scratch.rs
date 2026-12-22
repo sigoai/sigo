@@ -841,7 +841,7 @@ impl ScratchCore {
                 .is_none_or(|active| active.target_key != target.target_key())
         {
             self.active = Some(ActiveInfo::from_target(&target));
-            self.active_target = Some(target.clone());
+            self.active_target = Some(target);
         }
         self.phase = Phase::Opening { generation };
         generation
