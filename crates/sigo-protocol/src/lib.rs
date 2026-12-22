@@ -142,7 +142,7 @@ pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
 pub const METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.PeerEnvironmentTargetService/TerminalRecords";
 
-/// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
+/// Dedicated raw mux stream path for revision 8 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Records";
 
 /// Supported Environment protocol versions for this build.

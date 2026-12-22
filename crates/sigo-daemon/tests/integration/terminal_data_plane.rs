@@ -12,8 +12,8 @@ use sigo_host_core::LocalDaemonClient;
 use sigo_protocol::METHOD_TERMINAL_RECORDS;
 use sigo_records::records::{
     ControlHolder, ControlOwner, DownstreamRecord, FileUploadStatus, InputReceiptResult,
-    InputRejection, MountMode, PasteResult, RecordDecoder, TakeResult, TerminalImageType,
-    TerminalReference, UpstreamRecord, encode_upstream,
+    InputRejection, MountMode, PasteResult, RecordDecoder, TERMINAL_RECORDS_VERSION, TakeResult,
+    TerminalImageType, TerminalReference, UpstreamRecord, encode_upstream,
 };
 use sigo_rpc::{OpenHeader, encode_open_header};
 use tokio::net::UnixStream;
@@ -303,7 +303,7 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
         for rec in decoder.push(&raw).expect("decode downstream") {
             match rec {
                 DownstreamRecord::Hello { version, .. } => {
-                    assert_eq!(version, 7);
+                    assert_eq!(version, TERMINAL_RECORDS_VERSION);
                     stream
                         .send(
                             encode_upstream(&UpstreamRecord::Mount {
@@ -503,7 +503,13 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
 
     // 1. Viewer 1 mounts HIDDEN, pre-caches Cell + Colors, and presizes (suspended lease).
     recv_until(&s1, &mut d1, Duration::from_secs(2), |r| {
-        matches!(r, DownstreamRecord::Hello { version: 7, .. })
+        matches!(
+            r,
+            DownstreamRecord::Hello {
+                version: TERMINAL_RECORDS_VERSION,
+                ..
+            }
+        )
     })
     .await;
     s1.send(
@@ -794,7 +800,13 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
 
     // 7. Multi-viewer presence & takeover displacement (Viewer 2 displaces Viewer 1).
     recv_until(&s2, &mut d2, Duration::from_secs(2), |r| {
-        matches!(r, DownstreamRecord::Hello { version: 7, .. })
+        matches!(
+            r,
+            DownstreamRecord::Hello {
+                version: TERMINAL_RECORDS_VERSION,
+                ..
+            }
+        )
     })
     .await;
     s2.send(

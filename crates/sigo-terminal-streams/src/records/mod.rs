@@ -1,4 +1,4 @@
-//! Revision 7 binary terminal records channel over raw mux streams.
+//! Revision 8 binary terminal records channel over raw mux streams.
 
 mod forwarder;
 mod handlers;
@@ -227,7 +227,7 @@ impl TerminalStreams {
             interactive_yield_until_ms: Arc::new(AtomicU64::new(0)),
         };
 
-        // Send initial `0x41 hello` (revision 7, maxRecordBytes = 65600).
+        // Send initial `0x41 hello` (revision 8, maxRecordBytes = 65600).
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
