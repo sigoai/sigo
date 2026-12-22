@@ -578,6 +578,7 @@ impl EnvironmentProjectionHub {
         mut shutdown: watch::Receiver<bool>,
     ) {
         let mut selection_rx = self.inner.core_state.subscribe_selection_changes();
+        let mut core_events = streams.subscribe_events();
         let mut active_watchers: HashMap<String, tokio::task::JoinHandle<()>> = HashMap::new();
 
         loop {
@@ -685,16 +686,31 @@ impl EnvironmentProjectionHub {
                 .and_then(|v| v.trim().parse::<u64>().ok())
                 .filter(|&v| v > 0)
                 .unwrap_or(u64::try_from(RETRY_DELAY.as_millis()).unwrap_or(u64::MAX));
-            let wait = if active_watchers.is_empty() {
-                Duration::from_millis(reconnect_base_ms)
-            } else {
-                Duration::from_secs(2)
-            };
 
+            // With active watchers, every wakeup is event-driven: watcher exit, core lifecycle
+            // events, or explicit selection change. No periodic rescans while a healthy core is
+            // watched. When no core is watched, OS filesystem events on the candidate socket
+            // roots wake discovery; only when no watcher can be installed do we fall back to the
+            // bounded reconnect retry (preserving older-core reconnect behavior).
+            let has_active_watchers = !active_watchers.is_empty();
+            let mut source_watch = (!has_active_watchers)
+                .then(|| start_source_watch(self.inner.core_state.source_roots()))
+                .flatten();
+            let retry_allowed = !has_active_watchers && source_watch.is_none();
+            let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
                 _ = shutdown.wait_for(|&v| v) => break,
-                () = self.inner.watcher_exited.notified() => {}
-                () = tokio::time::sleep(wait) => {}
+                _ = self.inner.watcher_exited.notified() => {}
+                _ = core_events.recv() => {}
+                _ = async {
+                    match source_watch.as_mut() {
+                        Some(watch) => {
+                            let _ = watch.rx.recv().await;
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => {}
+                _ = retry, if retry_allowed => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         let old_ids: Vec<String> = {
@@ -721,4 +737,66 @@ impl EnvironmentProjectionHub {
             h.abort();
         }
     }
+}
+
+struct SourceWatch {
+    #[cfg(unix)]
+    _handles: Vec<sigo_platform::fs_watch::FsWatch>,
+    rx: mpsc::UnboundedReceiver<()>,
+}
+
+/// Watches candidate core socket directories for filesystem changes that can add or remove a
+/// local core socket. Returns `None` when no roots exist or the platform watcher is unavailable.
+#[cfg(unix)]
+fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
+    use sigo_platform::fs_watch::{
+        FsEvent, FsEventSink, FsWatcherBackend, SystemFsWatcher, WatchScope,
+    };
+
+    if roots.is_empty() {
+        return None;
+    }
+    let (tx, rx) = mpsc::unbounded_channel();
+    let sink: FsEventSink = std::sync::Arc::new(move |event| {
+        let relevant = match &event {
+            FsEvent::Overflow => true,
+            FsEvent::Changed { path, .. } => {
+                let name_match = path
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.ends_with(".sock") || name.contains("herdr-core"));
+                name_match
+                    || path
+                        .components()
+                        .any(|part| part.as_os_str() == "herdr-core")
+            }
+        };
+        if relevant {
+            let _ = tx.send(());
+        }
+    });
+    let mut handles = Vec::new();
+    for root in roots {
+        let scope = WatchScope {
+            root,
+            excluded: Vec::new(),
+        };
+        match SystemFsWatcher.watch(&scope, std::sync::Arc::clone(&sink)) {
+            Ok(handle) => handles.push(handle),
+            Err(_) => continue,
+        }
+    }
+    if handles.is_empty() {
+        None
+    } else {
+        Some(SourceWatch {
+            _handles: handles,
+            rx,
+        })
+    }
+}
+
+#[cfg(not(unix))]
+fn start_source_watch(_roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
+    None
 }

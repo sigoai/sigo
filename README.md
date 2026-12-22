@@ -299,18 +299,18 @@ pnpm dev
 
 `pnpm dev` connects by default to your daily core (`herdr-core`'s `default` session with real terminals; it fails rather than starting it if not running), starts Host daemon and the Vite dev server for the Web surfaces in this worktree, prints the instance name, URL, and connected core, and opens the page in your browser. It runs workspace source directly without needing `pnpm build`: edits in `apps/web` hot-reload, while edits under `crates/` or `proto/` automatically restart Host daemon. The page title and status bar show the instance name (the worktree directory name). Because layout and space edits write into the connected core, pass `--dev-core` when experimenting or running agent dev instances so your daily core stays untouched.
 
-| Command                    | Purpose                                                                                                     |
-| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `pnpm dev`                 | Connect to your daily core (real data); never starts or stops it                                            |
-| `pnpm dev --dev-core`      | Connect to the shared dev core (`~/.sigo-dev`, starting it if needed); leaves it running on exit            |
-| `pnpm dev --isolated`      | Start a throwaway isolated core for this instance (same isolation as acceptance tests); stops and cleans up |
-| `pnpm dev --core <socket>` | Connect to a specific core (e.g., another session or core version); leaves it running on exit               |
-| `pnpm dev --no-open`       | Do not open a browser automatically                                                                         |
-| `pnpm dev:desktop`         | Same as above plus the NSH Desktop app connected to the same Host daemon (does not open browser)            |
-| `pnpm dev:core status`     | Check whether the shared dev core is running and list active dev instances                                  |
-| `pnpm dev:core stop`       | Stop the shared dev core                                                                                    |
+| Command                    | Purpose                                                                                                   |
+| -------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `pnpm dev`                 | Connect to your daily core (real data); never starts or stops it                                          |
+| `pnpm dev --dev-core`      | Connect to the shared dev core (`~/.sigo-dev`, starting it if needed); leaves it running on exit          |
+| `pnpm dev --isolated`      | Start a throwaway isolated core and per-instance Host daemon state for this instance; stops and cleans up |
+| `pnpm dev --core <socket>` | Connect to a specific core (e.g., another session or core version); leaves it running on exit             |
+| `pnpm dev --no-open`       | Do not open a browser automatically                                                                       |
+| `pnpm dev:desktop`         | Same as above plus the NSH Desktop app connected to the same Host daemon (does not open browser)          |
+| `pnpm dev:core status`     | Check the shared dev core, list dev instances, and report owner/state/daemon PIDs and versions            |
+| `pnpm dev:core stop`       | Stop the shared dev core                                                                                  |
 
-Multiple worktrees can run `pnpm dev` in parallel: Vite picks the next free port starting at 5173, and each worktree keeps its own state directory under `.scratch/dev/state` so Access, Inbox marks, and local credentials never collide, while instances sharing a core see the same terminals and Spaces. `Ctrl+C` cleans up only the current instance. Test newer core versions with `--isolated` or `--core`. Use `pnpm dev:desktop` on Apple Silicon macOS when editing `apps/desktop` (title bar, menus, shortcuts, menu bar) or previewing Web surfaces inside Desktop: the app loads Web surfaces from this instance's Vite and connects to this instance's Host daemon over `daemon.sock` (restart after `sigo-native` edits; see the `verify-desktop` skill). When instance A types and takes control, instance B sees only the resize and cannot identify the other instance—matching the product boundary for direct `hc` CLI input.
+Multiple worktrees can run `pnpm dev` in parallel: Vite picks the next free port starting at 5173, and each worktree's default profile keeps its own state directory under `.scratch/dev/state` so Access, Inbox marks, and local credentials never collide, while instances sharing a core see the same terminals and Spaces. `--isolated` instances get unique state directories and sockets, so several can run side by side in the same worktree; `pnpm dev:core status` identifies each owner, state directory, core PID/version, and Host daemon PID/version. `Ctrl+C` cleans up only the current instance's processes and temporary state. Test newer core versions with `--isolated` or `--core`. Use `pnpm dev:desktop` on Apple Silicon macOS when editing `apps/desktop` (title bar, menus, shortcuts, menu bar) or previewing Web surfaces inside Desktop: the app loads Web surfaces from this instance's Vite and connects to this instance's Host daemon over `daemon.sock` (restart after `sigo-native` edits; see the `verify-desktop` skill). When instance A types and takes control, instance B sees only the resize and cannot identify the other instance—matching the product boundary for direct `hc` CLI input.
 
 ### Desktop sign-in during development
 
@@ -326,6 +326,8 @@ For `--login`, set the token and its Service in the worktree's gitignored `.env.
 SIGO_SERVICE_ORIGIN=https://api.sigo.sh
 SIGO_TOKEN=<your production personal access token>
 ```
+
+Development builds keep credentials in memory unless `pnpm dev:desktop` opts in to the macOS Keychain, where they use their own service (`sh.sigo.desktop.dev`) and never touch the installed app's session. The dev app is signed with an Apple Development certificate when one is installed, so macOS remembers "Always Allow" across rebuilds; set `SIGO_DEV_SIGN_IDENTITY` to choose a specific certificate.
 
 PAT sign-in defaults to staging when `SIGO_SERVICE_ORIGIN` is unset. Shell values override `.env.local`. Use the regular Desktop command to test signing in manually. Existing automation can keep using `--agent` with its original worktree profile.
 

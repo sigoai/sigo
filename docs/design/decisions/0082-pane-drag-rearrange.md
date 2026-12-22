@@ -7,6 +7,8 @@ date: 2026-12-07
 
 # 0082 Pane drag-to-rearrange: drag the title bar, drop on five zones per pane or on the layout edge
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): a pane is dragged by its icon and name; there is no grip in the middle. The drop zones stay.
+
 ## Background
 
 Users keep several agents and shells in one tab. Moving a pane today means closing it and splitting again, which interrupts the agent and loses the split ratios. herdr-app and tern both let the user drag a pane title bar to rearrange; both show a drag grip in the middle of the title bar on hover, a convention that comes from the three dots at the top of an iPadOS multitasking window. Sigo follows that convention. The pane card shell ([0021](./0021-pane-card-shell.md)) and its header ([0025](./0025-pane-card-header.md)) stay as they are; this decision only adds the drag interaction on top of them. Parent spec: SIGO-433. Board states: `PaneCard` `drag` axis.

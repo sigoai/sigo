@@ -3,7 +3,7 @@
 # Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
 - Source: [DeskExplainerWorkspace.dc.html](../DeskExplainerWorkspace.dc.html)
-- Source hash: `sha256:7c44a613b495ceb6`
+- Source hash: `sha256:1a15a41aab615482`
 - Page title: Desktop / Web - Explainers in Documents and Workspaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -59,7 +59,7 @@ State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/de
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-1`
 
 ## Structure
 

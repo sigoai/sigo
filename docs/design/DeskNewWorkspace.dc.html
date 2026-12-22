@@ -126,7 +126,7 @@ class Component extends DCLogic {
       ghostBtn: capsule + ' background: var(--fill-strong); font-weight: 500; color: ' + (submitting ? 'var(--fg-subtle);' : 'var(--fg);'),
       createDisabled: String(createDisabled),
       createLabel: submitting ? 'Creating…' : 'Create Workspace',
-      createBtn: capsule + ' font-weight: 600; ' + (createDisabled && !submitting ? 'background: var(--fill-regular); color: var(--fg-subtle); cursor: not-allowed;' : 'background: var(--accent); color: var(--fg-on-accent);' + (submitting ? ' cursor: progress;' : ''))
+      createBtn: capsule + ' font-weight: 600; ' + (createDisabled && !submitting ? 'background: var(--fill-regular); color: var(--fg-subtle); cursor: not-allowed;' : 'background: var(--fill-primary); color: var(--fg-on-primary);' + (submitting ? ' cursor: progress;' : ''))
     };
   }
 }

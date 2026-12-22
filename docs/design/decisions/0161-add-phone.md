@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0161 Add phone confirms the Computer and follows its approval policy
 
+> 2026-12-22: [0167](./0167-settings-window-on-s2.md) changes where this lives. Add phone is one page of the Settings window, inside Devices, and the workbench's Add phone opens that page. There is no dialog over the workbench. The checks, the expiry, and the approval below stay.
+
 ## Background
 
 Add phone is a shortcut from the local Computer to a specific Account and Computer on Mobile. The user needs to know which device was added, how to recover if setup fails, and what changing Accounts on the phone will do.

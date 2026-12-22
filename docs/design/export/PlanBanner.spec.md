@@ -3,7 +3,7 @@
 # Component · PlanBanner plan status banner (PlanBanner)
 
 - Source: [PlanBanner.dc.html](../PlanBanner.dc.html)
-- Source hash: `sha256:97fb7113c0ad1b97`
+- Source hash: `sha256:359cf3a8330a20e2`
 - Page title: Component · PlanBanner
 - Group: Shared components
 - Preview size: 960 × 560
@@ -50,7 +50,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`
 
 ## Structure
 

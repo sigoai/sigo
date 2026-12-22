@@ -8,7 +8,7 @@ import {
   SigoShell,
 } from "sigo-native";
 
-import { Icon, IconButton, popupMenu, Scroll } from "../ui/index.ts";
+import { Icon, IconButton, popupMenu, Scroll, toast } from "../ui/index.ts";
 import { RemoteMachineRow } from "./RemoteMachineRow.tsx";
 import { SpaceRow } from "./SpaceRow.tsx";
 import {
@@ -32,6 +32,10 @@ export interface SpacesSectionProps {
   readonly onSetFilter?: (filter: string) => void;
   readonly onRetryComputer?: (environmentId: string) => void;
   readonly onOpenInFinder?: (path: string) => void;
+}
+
+function showSpaceUnavailable() {
+  toast({ title: "Could not open this Space. Check its Computer and try again.", tone: "danger" });
 }
 
 function statusTextClass(tone: "subtle" | "attention" | "danger" | "done"): string {
@@ -77,9 +81,9 @@ export function SpacesSection(props: SpacesSectionProps) {
       props.onSelectSpace(spaceId);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId })).catch(() => {
-      // Non-fatal when local core is disconnected.
-    });
+    void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId })).then((snapshot) => {
+      if (!snapshot.connected || snapshot.activeSpaceId !== spaceId) showSpaceUnavailable();
+    }, showSpaceUnavailable);
   };
 
   const handleRenameSpace = (spaceId: string, name: string) => {

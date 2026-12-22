@@ -194,7 +194,7 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
   const { status, output, commands } = rustCheck({ args: ["-p", "sigo", "-p", "sigo-daemon"] });
   assert.equal(status, 0, output);
   assert.deepEqual(commands, [
-    // Workspace invariants always run first, whatever the scope (ADR-0096 section 4).
+    // Workspace invariants always run first, whatever the scope (ADR-0097 section 4).
     "cargo xtask invariants",
     "cargo fmt -p sigo -p sigo-daemon --check",
     "cargo clippy --locked -p sigo -p sigo-daemon --lib --bins -- -D warnings",

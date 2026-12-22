@@ -4,7 +4,6 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
@@ -12,9 +11,11 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 function resolveSigoBin(): string | undefined {
@@ -72,22 +73,6 @@ async function seedWorkspaceWithTask(
   return workspace;
 }
 
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.accountSignIn();
-  const authUrl = (await session.client.externalUrls()).at(-1);
-  expect(authUrl).toBeDefined();
-  const { deepLink } = await followDesktopSignIn(site.service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
-  return session.client.accountSnapshot();
-}
-
 test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
@@ -126,17 +111,19 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
 
-    // Wait for pre-warmed long-lived WKWebView to mount and emit WebSurfaceReady.
+    // WKWebView starts when the first Web surface is requested.
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
+    await session.client.webviewOpenTab({ tabId: "appearance-tab", route: "/" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -157,7 +144,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     expect(bridgeInfo.tokenAudit).toEqual([]);
 
     // Sign in natively via PKCE; bridged Account JWT loads real Web surface with zero localStorage tokens.
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
 
     // Open a Web tab (Settings are native under host: desktop) and verify default Comfortable + Dark.
@@ -245,15 +232,19 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    const reopenedBeforeDemand = await session.client.webviewState();
+    expect(reopenedBeforeDemand.host.kind).toBe("dormant");
+    expect((await session.client.layoutSnapshot()).theme).toBe("light");
+    await session.client.webviewOpenTab({ tabId: "reopen", route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -304,7 +295,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === "";
+          return st.host.kind === "ready" && st.accountId === "";
         },
         { timeout: 20_000 },
       )
@@ -320,13 +311,13 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       name: "Grace Hopper",
       email: "grace@example.test",
     });
-    const signedInB = await signInNativeDesktop(session, site, github);
+    const signedInB = await signInNativeDesktop(session, site.service, github);
     expect(signedInB.accountId).not.toBe(signedIn.accountId);
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedInB.accountId;
+          return st.host.kind === "ready" && st.accountId === signedInB.accountId;
         },
         { timeout: 20_000 },
       )
@@ -386,39 +377,21 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin!,
         SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
 
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
+    // Terminal-only launch leaves WebKit unallocated; demand arrives with Explainer Peek below.
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
 
     // Wait for native terminal pane to connect against real isolated herdr-core.
     await expect
       .poll(async () => (await session!.client.layoutSnapshot()).panes.length, { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1);
 
-    const signedIn = await signInNativeDesktop(session, site, github);
+    const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.phase).toBe("signedIn");
-
-    // Wait for per-account recreated WKWebView to finish booting and emit WebSurfaceReady.
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
-        },
-        { timeout: 20_000 },
-      )
-      .toBe(true);
 
     // Create a real Workspace + Task via the authenticated Service session.
     const accountJwt = await session.client.accountMintJwt(false);
@@ -434,14 +407,21 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       route: "/?explainers=list",
       title: "Architecture Explainer",
     });
-    expect(peekSnap.peekOpen).toBe(true);
-    expect(peekSnap.visible).toBe(false);
+    expect(peekSnap.presentation.kind).toBe("peek");
     expect((await session.client.layoutSnapshot()).panes.length).toBeGreaterThanOrEqual(1);
+    await expect
+      .poll(
+        async () => {
+          const st = await session!.client.webviewState();
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
 
     // Pin Explainer Peek into a full Web tab.
     const pinnedSnap = await session.client.webviewPinExplainerPeek();
-    expect(pinnedSnap.peekOpen).toBe(false);
-    expect(pinnedSnap.visible).toBe(true);
+    expect(pinnedSnap.presentation.kind).toBe("page");
 
     // DP-131 / DP-133 / DP-134: Sandboxed Explainer iframe attempting direct WebKit bridge call is rejected in Rust.
     const blockedBefore = (await session.client.webviewState()).blockedBridgeCount;
@@ -503,6 +483,25 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         { timeout: 20_000 },
       )
       .toBe(true);
+
+    expect(
+      await session.client.webviewEval(
+        `document.querySelector('[data-slot="workspace-top-bar"]')?.getBoundingClientRect().top`,
+      ),
+    ).toBe(0);
+    for (const label of ["Documents", "Tasks"]) {
+      const tab = `[data-slot="desktop-web-tab"][data-active="true"] [role="tab"]`;
+      await session.client.webviewEval(
+        `Array.from(document.querySelectorAll(${JSON.stringify(tab)})).find((tab) => tab.textContent.trim() === ${JSON.stringify(label)})?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, button: 0 }))`,
+      );
+      await expect
+        .poll(async () =>
+          session!.client.webviewEval(
+            `Array.from(document.querySelectorAll(${JSON.stringify(tab)})).find((tab) => tab.getAttribute("aria-selected") === "true")?.textContent.trim()`,
+          ),
+        )
+        .toBe(label);
+    }
 
     // Seed an editable TipTap-like contenteditable draft + caret + scroll position in Tab A.
     await session.client.webviewEval(
@@ -633,21 +632,24 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return { visible: st.visible, lastFocusTarget: st.lastFocusTarget };
+          return { presentation: st.presentation.kind, lastFocusTarget: st.lastFocusTarget };
         },
         { timeout: 10_000 },
       )
-      .toEqual({ visible: false, lastFocusTarget: "pane" });
+      .toEqual({ presentation: "workbench", lastFocusTarget: "pane" });
 
     // Switch back to Tab A and focus WKWebView with caret restoration; measure flip latency (< 300 ms).
     const t0 = performance.now();
     await session.client.webviewSelectTab("tab-ws-projects");
-    const focusedWeb = await session.client.webviewFocus({
-      target: "webview",
-      restoreCaret: true,
-    });
+    // The view accepts focus once the shell has made it visible, a moment after the selection.
+    await expect
+      .poll(
+        async () =>
+          (await session!.client.webviewFocus({ target: "webview", restoreCaret: true })).focused,
+        { intervals: [10], timeout: 5_000 },
+      )
+      .toBe(true);
     const switchMs = performance.now() - t0;
-    expect(focusedWeb.snapshot.lastFocusTarget).toBe("webview");
     expect(switchMs).toBeLessThan(300);
 
     // Verify Tab A was never unmounted, scroll position + unsaved CJK draft + caret offset restored.
@@ -708,7 +710,41 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       )
       .toEqual({ value: "Unsaved Task B", scrollTop: tabBScrollBefore });
 
-    // Verify native shortcuts Cmd+K / Cmd+W / Cmd+1 stay intercepted natively while TipTap Cmd+B / Cmd+Z pass through.
+    // The front tab can veto close for an unsaved draft before AppKit evicts it.
+    await session.client.webviewFocus({ target: "webview", restoreCaret: true });
+    const focusedPane = (await session.client.layoutSnapshot()).focusedPaneId;
+    const pressClose = () =>
+      session!.client.call("test.window.keyDown", {
+        windowPaneId: focusedPane,
+        expectedPaneId: "webview",
+        text: "w",
+        keyCode: 13,
+        command: true,
+      });
+    await session.client.webviewEval(`(() => {
+      const confirm = window.confirm;
+      window.addEventListener("sigo:before-close-web-surface", (event) => {
+        if (event.detail === "tab-label-tasks") event.preventDefault();
+      }, { once: true });
+      window.confirm = () => {
+        window.confirm = confirm;
+        document.body.dataset.closeCancelled = "true";
+        return false;
+      };
+    })()`);
+    expect(await pressClose()).toEqual({ firstResponderPaneId: "webview" });
+    await expect
+      .poll(() => session!.client.webviewEval("document.body.dataset.closeCancelled"))
+      .toBe("true");
+    expect((await session.client.webviewState()).activeTabId).toBe("tab-label-tasks");
+
+    expect(await pressClose()).toEqual({ firstResponderPaneId: "webview" });
+    await expect
+      .poll(async () => (await session!.client.webviewState()).activeTabId)
+      .toBe("tab-ws-projects");
+    expect((await session.client.layoutSnapshot()).focusedPaneId).toBe(focusedPane);
+
+    // Verify Command-K stays intercepted natively while TipTap Command-B and Command-Z pass through.
     const shortcutOutcomeSchema = z.object({
       handledBy: z.string(),
       consumed: z.boolean(),

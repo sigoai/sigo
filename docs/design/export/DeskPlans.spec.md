@@ -3,7 +3,7 @@
 # Desktop · Compare plans (DeskPlans)
 
 - Source: [DeskPlans.dc.html](../DeskPlans.dc.html)
-- Source hash: `sha256:3798b87ab202227b`
+- Source hash: `sha256:c5fe36cdbed56793`
 - Page title: Desktop · Compare plans
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -87,7 +87,7 @@ State screenshots (run `pnpm design:render DeskPlans` into `docs/design/export/D
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-done`, `--surface-card`, `--surface-ground`
+`--accent`, `--accent-dim`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

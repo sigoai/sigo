@@ -3,6 +3,10 @@ import { useShallow, useStore } from "@sigo/state/react";
 import { createStreamingTextSmoother } from "@sigo/streaming-render";
 import { useEffect, useState } from "react";
 
+import {
+  DESKTOP_SURFACE_VISIBILITY_EVENT,
+  isDesktopSurfaceVisible,
+} from "../desktop-host/surface-visibility.ts";
 import { BotReplyMarkdown } from "./bot-reply-markdown.tsx";
 
 function subscribeToPacedText(
@@ -32,7 +36,7 @@ function subscribeToPacedText(
     const part = turn?.turnId === turnId && turn.parts.find(({ id }) => id === partId);
     if (!online || !part || part.kind !== "text") return;
     const nextBaseline = replyBaselines.get(partId);
-    const mode = document.hidden ? "hidden" : motion.matches ? "reduced-motion" : "live";
+    const mode = !isDesktopSurfaceVisible() ? "hidden" : motion.matches ? "reduced-motion" : "live";
     if (baseline === nextBaseline && part.text === source && mode === lastMode) return;
     lastMode = mode;
     const now = performance.now();
@@ -56,11 +60,13 @@ function subscribeToPacedText(
   const unsubscribe = conversation.store.subscribe(sync);
   motion.addEventListener("change", sync);
   document.addEventListener("visibilitychange", sync);
+  document.addEventListener(DESKTOP_SURFACE_VISIBILITY_EVENT, sync);
   sync();
   return () => {
     unsubscribe();
     motion.removeEventListener("change", sync);
     document.removeEventListener("visibilitychange", sync);
+    document.removeEventListener(DESKTOP_SURFACE_VISIBILITY_EVENT, sync);
     cancelAnimationFrame(frame);
   };
 }

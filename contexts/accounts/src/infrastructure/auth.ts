@@ -1,6 +1,3 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
-import { electron } from "@better-auth/electron";
 import { expo } from "@better-auth/expo";
 import { isAccountToken } from "@sigo/relay/contract";
 import { betterAuth } from "better-auth";
@@ -17,7 +14,6 @@ import { z } from "zod";
 import {
   ACCOUNT_AUTH_PATH,
   APPLE_REVOKE_FAILED_CODE,
-  DESKTOP_CLIENT_ID,
   DESKTOP_WEB_SURFACE_ORIGIN,
   DEVICE_CLIENT_ID,
   MOBILE_APP_ORIGIN,
@@ -28,10 +24,8 @@ import {
 import { isPersonalAccessTokenBearer } from "../personal-access-token.ts";
 import { accountJwt, verifyAccountJwt } from "./account-jwt.ts";
 import { addDeviceLogin } from "./add-device-login.ts";
-import { appHandOffSource, type AppHandOffSource } from "./app-session-provenance.ts";
 import { AppleRevokeFailed, revokeAppleTokens, type AppleConfig } from "./apple.ts";
 import type { AuthenticatedAccount } from "./credential.ts";
-import { desktopAuthorize } from "./desktop-authorize.ts";
 import { readBearer } from "./http.ts";
 import {
   personalAccessToken,
@@ -50,7 +44,7 @@ import {
 } from "./schema.ts";
 import { SIGNING_KEY_GRACE_SECONDS } from "./signing-keys.ts";
 
-// better-auth wiring: accounts, sessions, identities, plugins (personal access tokens, desktop, mobile, JWT, device code, one-time handoff), and signing settings for account JWTs and typed tokens.
+// better-auth wiring: accounts, sessions, identities, plugins (personal access tokens, mobile, JWT, device code, one-time handoff), and signing settings for account JWTs and typed tokens.
 
 export type AccountsDatabase = DrizzleD1Database<Record<string, unknown>>;
 
@@ -61,6 +55,8 @@ export function accountAcceptsRegistration(db: AccountsDatabase, accountId: stri
     .from(accounts)
     .where(and(eq(accounts.id, accountId), eq(accounts.deleting, false)))}`;
 }
+
+export const ACCOUNT_SESSION_LIFETIME_SECONDS: number = 7 * 24 * 60 * 60;
 
 export interface AccountServiceConfig {
   /** better-auth secret: signs session cookies and encrypts JWKS private keys and OAuth tokens. */
@@ -100,10 +96,6 @@ export interface AccountLifecycle {
    */
   beforeDeleteAccount?(accountId: string): Promise<void>;
 }
-
-/** The electron plugin writes the authorization code in a service-origin cookie `${prefix}.${client_id}`, which the handoff page reads and passes via deep link to desktop. */
-export const DESKTOP_COOKIE_PREFIX: string = "sigo";
-export const DESKTOP_CODE_COOKIE: string = `${DESKTOP_COOKIE_PREFIX}.${DESKTOP_CLIENT_ID}`;
 
 /** better-auth origin patterns: loopback hosts on any port (including default port). */
 const LOOPBACK_ORIGIN_PATTERNS = [
@@ -184,13 +176,13 @@ function createAuth(
   created: string[],
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime,
-  appHandOff: AsyncLocalStorage<AppHandOffSource>,
 ) {
   const apple = config.apple;
   return betterAuth({
     appName: "Sigo",
     baseURL: config.serviceOrigin,
     basePath: ACCOUNT_AUTH_PATH,
+    disabledPaths: ["/list-sessions"],
     secret: config.secret,
     // Mobile app scheme: the expo plugin treats expo-origin as the origin, and sign-in callbackURL must stay under it.
     // Apple Web callbacks arrive as cross-site form_post requests from appleid.apple.com.
@@ -257,6 +249,7 @@ function createAuth(
       },
     },
     session: {
+      expiresIn: ACCOUNT_SESSION_LIFETIME_SECONDS,
       modelName: "accountSessions",
       fields: { userId: "accountId" },
       additionalFields: {
@@ -275,11 +268,9 @@ function createAuth(
         create: {
           before: (session, ctx) => {
             const path = ctx?.path;
-            const source = appHandOff.getStore();
             const appSession =
               path?.startsWith("/callback/") === true ||
               path === "/sign-in/social" ||
-              (path === "/electron/token" && source?.accountId === session.userId) ||
               (path === "/add-device-login/redeem" && session.appSession === true);
             return Promise.resolve({ data: { ...session, appSession } });
           },
@@ -336,8 +327,6 @@ function createAuth(
       // Runs before bearer(): `Bearer <account-jwt>` is verified locally via JWKS and limited to a strict allowlist (ADR-0087 §5).
       accountJwt(db, jwtOptions(config)),
       bearer(),
-      // Desktop: after sign-in in the system browser, the plugin issues a one-time authorization code (5 min) on callback, which the desktop main process swaps for a session via PKCE verifier.
-      electron({ clientID: DESKTOP_CLIENT_ID, cookiePrefix: DESKTOP_COOKIE_PREFIX }),
       // Mobile: sign-in starts in the app; the system browser goes to the third party via expo-authorization-proxy, and the callback passes the session Set-Cookie
       // back to the app in a `sigo://` deep link; the app uses that session token as a Bearer token.
       expo(),
@@ -347,8 +336,6 @@ function createAuth(
       oneTimeToken({ storeToken: "hashed", disableClientRequest: true, expiresIn: 3 }),
       // Desktop "Add phone" QR code: the phone redeems a one-time token for a new session on the same account.
       addDeviceLogin(),
-      // Web "Continue as": mints a PKCE-bound Desktop authorization code from an active Web Bearer session (decision 0104).
-      desktopAuthorize(),
       // `sigo login`: terminal displays a short code and the user approves it on the independently hosted Web confirmation page (RFC 8628).
       ...(config.webOrigin
         ? [
@@ -391,8 +378,8 @@ export interface AuthRuntime {
   signTypedToken(input: TypedTokenInput): Promise<string>;
   /** Issues a one-time handoff token for the session in request headers. */
   oneTimeToken(headers: Headers): Promise<string>;
-  /** Service-origin cookies to clear on the handoff page: session, OAuth state, and desktop transfer token. */
-  cookies(): Promise<{ session: AuthCookie; state: AuthCookie; transferToken: AuthCookie }>;
+  /** Service-origin cookies to clear on the handoff page: session and OAuth state. */
+  cookies(): Promise<{ session: AuthCookie; state: AuthCookie }>;
 }
 
 /** Wires better-auth and wraps it as an AuthRuntime; parameters match `createAuth`. */
@@ -404,8 +391,7 @@ export function createAuthRuntime(
   appleSecret: string | undefined,
   runtime: AccountServiceRuntime = {},
 ): AuthRuntime {
-  const appHandOff = new AsyncLocalStorage<AppHandOffSource>();
-  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime, appHandOff);
+  const auth = createAuth(db, config, lifecycle, created, appleSecret, runtime);
   async function readSession(headers: Headers) {
     try {
       return await auth.api.getSession({ headers });
@@ -418,10 +404,7 @@ export function createAuthRuntime(
     }
   }
   return {
-    async handler(request) {
-      const source = await appHandOffSource(db, request);
-      return source ? appHandOff.run(source, () => auth.handler(request)) : auth.handler(request);
-    },
+    handler: (request) => auth.handler(request),
     async authenticate(headers) {
       const token = readBearer(headers);
       if (token !== undefined) {
@@ -464,7 +447,6 @@ export function createAuthRuntime(
       return {
         session: context.authCookies.sessionToken,
         state: context.createAuthCookie("state"),
-        transferToken: context.createAuthCookie("transfer_token"),
       };
     },
   };

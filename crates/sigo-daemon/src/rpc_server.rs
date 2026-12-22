@@ -1,5 +1,5 @@
 //! Local Unix domain socket listener running plaintext `sigo-channel` mux + Protobuf RPCs +
-//! dedicated raw revision 7 terminal records streams (ADR-0072).
+//! dedicated raw revision 8 terminal records streams (ADR-0072).
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -263,7 +263,7 @@ async fn handle_unix_connection(
 }
 
 /// Runs the shared `EnvironmentService`, `EnvironmentStreamService`, `TerminalService`, `InboxService`,
-/// and raw revision 7 terminal records dispatcher over an already-authenticated `MuxSession` (used by
+/// and raw revision 8 terminal records dispatcher over an already-authenticated `MuxSession` (used by
 /// both the local Unix socket listener and the loopback WebSocket mux gateway).
 #[cfg(test)]
 pub(crate) async fn serve_authenticated_mux_session(

@@ -7,7 +7,11 @@ date: 2026-12-14
 
 # 0138 Pane focus relies on background contrast alone: dedicated pane tokens, darker light ground, no border or shadow, and no content dimming
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): cards have a 0.5px `line` around them and are 8px apart. Focus by background alone stays.
+
 > 2026-12-14, decided by the owner after comparing six focus studies (`surface`, `bg`, `header`, `dim`, `ring`, `ringDim`) on [MainCards](../MainCards.dc.html), [DeskShell](../DeskShell.dc.html), and [PaneCard](../PaneCard.dc.html): widen the background step between focused and unfocused panes, drop every card border and `elevation-rest` ring, and keep unfocused titles and content at full contrast.
+
+> Updated 2026-12-22 by [Decision 0171](./0171-dark-raised-surfaces-and-brand-black.md): dark `surface-ground` is `#0B0B0E`.
 
 ## Background
 

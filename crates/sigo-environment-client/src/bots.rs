@@ -11,6 +11,7 @@ use sigo_protocol::bots::v1::{
     ListBotsResponse, StreamBotsRequest, StreamBotsResponse,
 };
 
+use crate::EnvironmentClient;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 use crate::types::EnvironmentClientError;
 
@@ -230,6 +231,32 @@ fn map_bot_summary(bot: ProtoBotSummary) -> BotSummaryInfo {
         needs_you_count: bot.needs_you_count,
         in_progress_count: bot.in_progress_count,
         paused_at: bot.has_paused_at.then_some(bot.paused_at),
+    }
+}
+
+impl EnvironmentClient {
+    /// Executes `BotsService/ListBots` (read-only; retries once after silent reconnect on drop).
+    pub async fn list_bots(&self) -> Result<BotsListInfo, EnvironmentClientError> {
+        let req = encode_list_bots_request();
+        let bytes = self.unary_rpc_bytes(BOTS_LIST_PATH, req, true).await?;
+        decode_list_bots_response(&bytes)
+    }
+
+    /// Opens a `BotsService/StreamBots` read-only server stream.
+    pub async fn stream_bots(
+        &self,
+        bot_id: Option<&str>,
+    ) -> Result<Box<dyn BotsStreamPort>, EnvironmentClientError> {
+        let req = encode_stream_bots_request(bot_id);
+        let stream = self.open_server_stream_bytes(BOTS_STREAM_PATH, req).await?;
+        Ok(Box::new(RpcBotsStream::new(stream)))
+    }
+
+    /// Executes `BotsService/GetBotInbox` (read-only; retries once after silent reconnect on drop).
+    pub async fn get_bot_inbox(&self) -> Result<BotInboxInfo, EnvironmentClientError> {
+        let req = encode_get_bot_inbox_request();
+        let bytes = self.unary_rpc_bytes(BOTS_GET_INBOX_PATH, req, true).await?;
+        decode_get_bot_inbox_response(&bytes)
     }
 }
 

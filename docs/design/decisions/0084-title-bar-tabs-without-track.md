@@ -7,6 +7,8 @@ date: 2026-12-08
 
 # 0084 Title bar: 44px, free-standing 32px tabs with agent marks, one 6px spacing unit
 
+> Superseded on the desktop by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22): there is no title bar and no tab strip. Each card has its own title row, and the menu of its name lists the agents of the Space.
+
 ## Background
 
 The tab bar was 52px tall with tabs in a `fill-regular` capsule track (segmented-control pattern, [0059](./0059-flat-selection-no-shadow.md)). Tabs were 28px inside a 34px track, so the tab read small while about 15px of empty ground sat between the tab and the pane card, more than the 6px pane gap. A segmented track also suggests "pick one of a few modes"; workbench tabs are open documents that close, reorder and overflow. Selected tabs were semibold, so switching changed text width and the strip jumped. Every tab started with the same 6px dot, so tabs were hard to tell apart at a glance.

@@ -4,6 +4,7 @@ export {
   accounts,
   accountSessions,
   authVerifications,
+  desktopSignInRequests,
   deviceAuthorizations,
   personalAccessTokens,
   rateLimits,

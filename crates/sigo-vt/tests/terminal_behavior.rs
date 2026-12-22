@@ -284,3 +284,31 @@ fn mouse_encoder_emits_sgr_x10_and_wheel_sequences() {
     );
     assert_eq!(disabled, Vec::<u8>::new());
 }
+
+#[test]
+fn tracks_dec_1007_alternate_scroll_which_defaults_on() {
+    let mut term = Terminal::new(20, 4, ScrollbackConfig::default()).expect("terminal init");
+    assert!(
+        term.capture(true)
+            .expect("capture")
+            .modes
+            .alternate_scroll()
+    );
+
+    term.feed(b"\x1b[?1007l");
+    assert!(
+        !term
+            .capture(false)
+            .expect("capture")
+            .modes
+            .alternate_scroll()
+    );
+
+    term.feed(b"\x1b[?1007h");
+    assert!(
+        term.capture(false)
+            .expect("capture")
+            .modes
+            .alternate_scroll()
+    );
+}

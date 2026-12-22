@@ -151,26 +151,6 @@ function DividerStageSlot(props: {
   );
 }
 
-function createStageSizeReporter(
-  onMeasured: (width: number, height: number) => void,
-): (event: {
-  readonly bounds: { readonly size: { readonly width: number; readonly height: number } };
-}) => void {
-  let lastWidth = 0;
-  let lastHeight = 0;
-  return (event) => {
-    const { width, height } = event.bounds.size;
-    if (width <= 0 || height <= 0) return;
-    if (Math.abs(width - lastWidth) < 0.5 && Math.abs(height - lastHeight) < 0.5) {
-      return;
-    }
-    lastWidth = width;
-    lastHeight = height;
-    onMeasured(width, height);
-    void SigoLayout.dispatch(JSON.stringify({ type: "setStageSize", width, height }));
-  };
-}
-
 function createStableKeySelector<T>(
   readItems: () => readonly T[],
   keyOf: (item: T) => string,
@@ -219,8 +199,20 @@ function handleStageDragLeave(): void {
  */
 export function SplitTree(props: SplitTreeProps) {
   const stageSize = signal({ width: 0, height: 0 });
-  const handleStageLayout = createStageSizeReporter((width, height) => {
-    stageSize.set({ width, height });
+  let reportedWidth = 0;
+  let reportedHeight = 0;
+  effect(() => {
+    if (props.stageHidden?.()) return;
+    const { width, height } = stageSize();
+    if (
+      width <= 0 ||
+      height <= 0 ||
+      (Math.abs(width - reportedWidth) < 0.5 && Math.abs(height - reportedHeight) < 0.5)
+    )
+      return;
+    reportedWidth = width;
+    reportedHeight = height;
+    void SigoLayout.dispatch(JSON.stringify({ type: "setStageSize", width, height }));
   });
   const paneIds = createStableKeySelector(
     () => {
@@ -342,7 +334,7 @@ export function SplitTree(props: SplitTreeProps) {
     <View
       testID="workbench-split-tree"
       class="relative flex-1 overflow-hidden"
-      onLayout={handleStageLayout}
+      onLayout={(event) => stageSize.set(event.bounds.size)}
       canDrop={isPaneDragPayload}
       onDragEnter={handleStageDragEnter}
       onDragOver={handleDragOver}

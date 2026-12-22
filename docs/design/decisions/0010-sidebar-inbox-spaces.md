@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0010 Sidebar: Spaces on top, Inbox below
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) and [0169](./0169-one-main-line-and-home.md) (2026-12-22, desktop): the sidebar is one tree of computers, their Spaces and agents, and what waits is the stack on Home. Mobile and iPad keep this decision.
+
 ## Context
 
 Desktop, iPad and phone have different screen space; the information structure should be consistent yet adapted to each.

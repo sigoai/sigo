@@ -52,6 +52,25 @@ export type {
 } from "./Overlays.tsx";
 export { List, Scroll } from "./Scroll.tsx";
 export type { ListProps, ScrollProps } from "./Scroll.tsx";
+export {
+  SettingsButton,
+  SettingsField,
+  SettingsInput,
+  SettingsMenuButton,
+  SettingsRow,
+  SettingsSection,
+  SettingsSlider,
+  SettingsSwitch,
+} from "./SettingsForm.tsx";
+export type { SettingsButtonVariant } from "./SettingsForm.tsx";
+export {
+  SettingsDialogBody,
+  SettingsEmpty,
+  SettingsLoading,
+  SettingsNotice,
+  SettingsPageTitle,
+} from "./SettingsBlocks.tsx";
+export { ProviderMark } from "./ProviderMark.tsx";
 export { StatusBadgeDot } from "./StatusBadge.tsx";
 export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
 export {
@@ -80,3 +99,4 @@ export type {
   ToastTone,
   ToastViewportProps,
 } from "./Toast.tsx";
+export { themeColor } from "./theme-color.ts";

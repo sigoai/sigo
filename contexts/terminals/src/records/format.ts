@@ -65,8 +65,12 @@ import type { TerminalReference } from "../reference.ts";
  * - 5: opt-in resumable mounts and guarded takes.
  * - 6: initial grid on a fresh resumable mount.
  * - 7: upstream `colors` (0x11).
+ * - 8: no new records; control survives a reconnect. The Host daemon keeps a holder's control through a Control grace
+ *   and a guarded `take { resume: true }` reclaims it without resizing (ADR-0095).
  */
-export const TERMINAL_RECORDS_VERSION = 7;
+export const TERMINAL_RECORDS_VERSION = 8;
+/** First revision whose Host daemon keeps control through a Control grace (ADR-0095). */
+export const TERMINAL_RECORDS_CONTROL_GRACE_VERSION = 8;
 export const TERMINAL_RECORDS_COLORS_VERSION = 7;
 export const TERMINAL_RECORDS_INITIAL_GRID_VERSION = 6;
 export const TERMINAL_RECORDS_RESUME_VERSION = 5;

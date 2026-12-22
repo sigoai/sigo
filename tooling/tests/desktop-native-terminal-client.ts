@@ -18,7 +18,7 @@ export class NativeTerminalInteractions {
         viewportOffset: z.number(),
         visibleRows: z.number(),
         rowsFromBottom: z.number(),
-        subRowPx: z.number(),
+        subRow: z.number(),
         atBottom: z.boolean(),
         followBottom: z.boolean(),
       })

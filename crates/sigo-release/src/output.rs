@@ -1,4 +1,4 @@
-//! The only place `sigo-release` writes to the process streams (ADR-0096 section 5).
+//! The only place `sigo-release` writes to the process streams (ADR-0097 section 5).
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,

@@ -7,6 +7,8 @@ date: 2026-12-10
 
 # 0115 A pane card keeps its title row in a single-pane tab; meta, view switch and Pane menu stay on the card
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): the title row is 44px and level with the window controls. The branch and the pane menu open from the name, and one button turns Terminal into Chat and back.
+
 > 2026-12-10, decided by the owner after trying 0085 in the app.
 
 ## Background

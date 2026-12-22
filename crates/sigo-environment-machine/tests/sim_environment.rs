@@ -36,7 +36,7 @@ fn arb_connection_event() -> impl Strategy<Value = ConnectionEvent> {
             protocol_version: ver,
         }),
         arb_disconnect_reason().prop_map(|reason| ConnectionEvent::ConnectFailed { reason }),
-        arb_disconnect_reason().prop_map(|reason| ConnectionEvent::TransportLost { reason }),
+        arb_disconnect_reason().prop_map(|reason| ConnectionEvent::ChannelClosed { reason }),
         Just(ConnectionEvent::RetryTimerElapsed),
         prop::option::of(1_u64..10_000)
             .prop_map(|target_pid| ConnectionEvent::PlannedRestartStarted { target_pid }),

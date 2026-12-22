@@ -12,7 +12,6 @@ import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
 import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/contract.ts";
@@ -35,6 +34,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 import {
   compiledSigo,
   runDevices,
@@ -73,24 +73,6 @@ function parseBracketedPastePath(beforeHex: string, afterHex: string): string {
     ["-c", "import shlex, sys; [path] = shlex.split(sys.argv[1]); print(path)", argument],
     { encoding: "utf8" },
   ).trimEnd();
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  site: AccountSite,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.clearExternalUrls();
-  const signingIn = await session.client.accountSignIn();
-  expect(signingIn.phase).toBe("signingIn");
-  const urls = await session.client.externalUrls();
-  const signInUrl = urls.at(-1);
-  if (!signInUrl) throw new Error("Desktop sign-in did not emit an external browser URL.");
-  const { deepLink } = await followDesktopSignIn(site.service, github, signInUrl);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 20_000 })
-    .toBe("signedIn");
 }
 
 function probeArgv(base: string, index: number): string[] {
@@ -301,7 +283,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     // Sign in: starts with "this" filter; "all" shows This computer first and vps-tokyo second,
     // with Spaces (alpha, beta) and aggregated Inbox (alpha-agent, beta-agent).
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
     await expect
       .poll(
         async () => {
@@ -406,7 +388,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     fixture = await setupTwoComputers({ probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
 
     await expect
       .poll(
@@ -470,7 +452,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     fixture = await setupTwoComputers({ probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
 
     await expect
       .poll(
@@ -518,7 +500,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     fixture = await setupTwoComputers({ approval: true, probes: false });
     const { desktop, computers } = await fixture.launchDesktop();
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
 
     // Waiting for approval with XXXX-XXXX verification code; creation is blocked.
     await expect
@@ -614,7 +596,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     fixture = await setupTwoComputers({ probes: false });
     const { desktop, computers } = await fixture.launchDesktop();
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
 
     await expect
       .poll(
@@ -679,7 +661,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
 
     fixture = await setupTwoComputers({ probes: true });
     const { desktop, computers } = await fixture.launchDesktop();
-    await signInNativeDesktop(desktop, fixture.site, fixture.github);
+    await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
 
     await expect
       .poll(

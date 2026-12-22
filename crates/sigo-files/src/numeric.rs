@@ -1,4 +1,4 @@
-//! Overflow-aware arithmetic helpers for the Files crate (ADR-0096 section 5).
+//! Overflow-aware arithmetic helpers for the Files crate (ADR-0097 section 5).
 
 use std::time::Duration;
 

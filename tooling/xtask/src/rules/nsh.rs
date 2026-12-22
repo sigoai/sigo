@@ -1,5 +1,5 @@
 //! `apps/desktop/nsh.json`, the workspace NSH pins and both locks name one NSH version
-//! (ADR-0096 section 2). The CLI cache and CI install derive their version from `nsh.json`.
+//! (ADR-0097 section 2). The CLI cache and CI install derive their version from `nsh.json`.
 
 use std::fs;
 use std::path::Path;
@@ -32,7 +32,7 @@ pub(crate) fn check(root: &Path) -> Vec<Violation> {
                 "Cargo.toml",
                 pin.line,
                 format!(
-                    "workspace dependency '{}' requires \"{}\" but {NSH_JSON} pins NSH \"{requirement}\": set it to \"{requirement}\" (ADR-0096 section 2)",
+                    "workspace dependency '{}' requires \"{}\" but {NSH_JSON} pins NSH \"{requirement}\": set it to \"{requirement}\" (ADR-0097 section 2)",
                     pin.name, pin.requirement
                 ),
             )
@@ -57,7 +57,7 @@ pub(crate) fn check(root: &Path) -> Vec<Violation> {
                             lock,
                             package.line,
                             format!(
-                                "locks '{}' {} but {NSH_JSON} pins NSH \"{requirement}\": run {fix} (ADR-0096 section 2)",
+                                "locks '{}' {} but {NSH_JSON} pins NSH \"{requirement}\": run {fix} (ADR-0097 section 2)",
                                 package.name, package.version
                             ),
                         )
@@ -113,7 +113,7 @@ fn pinned_version(root: &Path) -> Result<String, Violation> {
             NSH_JSON,
             1,
             format!(
-                "cannot read {NSH_JSON}, the single source of the NSH version, while Cargo.toml pins NSH crates: restore it with \"nsh\": \"=X.Y.Z\" (ADR-0096 section 2)"
+                "cannot read {NSH_JSON}, the single source of the NSH version, while Cargo.toml pins NSH crates: restore it with \"nsh\": \"=X.Y.Z\" (ADR-0097 section 2)"
             ),
         )
     })?;
@@ -139,7 +139,7 @@ fn pinned_version(root: &Path) -> Result<String, Violation> {
                 NSH_JSON,
                 line,
                 format!(
-                    "\"nsh\" must pin an exact version like \"=0.10.1\", got {got}: set the exact version CI installs (ADR-0096 section 2)"
+                    "\"nsh\" must pin an exact version like \"=0.10.1\", got {got}: set the exact version CI installs (ADR-0097 section 2)"
                 ),
             )
         })

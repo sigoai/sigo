@@ -7,6 +7,19 @@ import type { DesktopCommandId } from "@sigo/keymap";
  */
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
 
+/**
+ * Catalog Commands the NSH workbench does not implement yet. They get no key and a disabled menu
+ * and palette row, so a press never disappears silently.
+ */
+const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "move-tab", "resize-split"] as const;
+export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
+
+export function isUnsupportedDesktopCommand(
+  action: DesktopCommandId,
+): action is UnsupportedDesktopCommandId {
+  return UNSUPPORTED_DESKTOP_COMMANDS.some((id) => id === action);
+}
+
 /** How a terminal-creation Desktop Command is executed against native controllers. */
 export type TerminalCreationRoute =
   | { readonly kind: "open-dialog"; readonly targetSpaceId: string }

@@ -6,7 +6,7 @@ import { cwd } from "node:process";
 
 import { test } from "vitest";
 
-import { checkDocsReferences } from "../check/docs-references.mjs";
+import { VENDORED_DOC_DIRS, checkDocsReferences } from "../check/docs-references.mjs";
 
 const root = cwd();
 
@@ -27,7 +27,9 @@ const deletedFiles = new Set(
     .filter(Boolean),
 );
 const activeTrackedFiles = trackedFiles.filter((file) => !deletedFiles.has(file));
-const markdownFiles = activeTrackedFiles.filter((file) => file.endsWith(".md"));
+const markdownFiles = activeTrackedFiles.filter(
+  (file) => file.endsWith(".md") && !VENDORED_DOC_DIRS.some((dir) => file.startsWith(dir)),
+);
 
 const BINARY_EXTENSIONS = new Set([
   ".png",

@@ -1,12 +1,12 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Component · Sidebar context menus (DeskSidebarMenus)
+# Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:39530a92eab181a1`
+- Source hash: `sha256:db7339497ffa0404`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 1440 × 800
+- Preview size: 1904 × 900
 - Theme: dark / light
 
 ## State table
@@ -36,261 +36,139 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-attention`, `--surface-ground`, `--surface-popover`
+`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-hover`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - main
-  - section aria-label=“Computer row menu, this computer”
-    - h2 “Computer row”
-    - p “This computer · the menu opens where you click”
-    - div role=“button” aria-expanded=“true”
-      - svg
-      - “MacBook Pro”
-      - svg
-    - a
-      - svg
-      - “sigo”
-    - a
-      - svg
-      - “docs-site”
-    - a
-      - svg
-      - “infra”
-    - div role=“menu” aria-label=“MacBook Pro”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “New Space”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Show only this computer”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Collapse”
-      - div role=“separator”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Computer settings…”
-  - section aria-label=“Computer row menu, another computer offline”
-    - h2 “Computer row · offline”
-    - p “Another computer · what it can't do stays, with the reason”
-    - div role=“button” aria-expanded=“true”
-      - svg
-      - “vps-tokyo”
-      - “Offline 12 min”
-      - svg
-    - a
-      - svg
-      - “api”
-    - a
-      - svg
-      - “billing-worker”
-    - div role=“menu” aria-label=“vps-tokyo”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “New Space”
-        - “Offline”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Show only this computer”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Collapse”
-      - div role=“separator”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Show in My computers”
-  - section aria-label=“Space row menu”
-    - h2 “Space row”
-    - p “Folder actions, then worktrees, then what the row leaves out”
-    - div role=“button” aria-expanded=“true”
-      - svg
-      - “MacBook Pro”
-      - svg
-    - a title=“sigo · 3 commits behind remote”
-      - svg
-      - “sigo”
-    - a
-      - svg
-      - “design/calm-light”
-    - a
-      - svg
-      - “docs-site”
-    - div role=“menu” aria-label=“sigo”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Rename”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Open in Finder”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Copy path”
-      - div role=“separator”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “New worktree…”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Open worktree…”
-      - div role=“separator”
-      - p “main · 3 commits behind remote”
-  - section aria-label=“Worktree row menu”
-    - h2 “Worktree row”
-    - p “The same folder actions; the footer gives the full branch”
-    - a
-      - svg
-      - “sigo”
-    - a title=“design/calm-light-sidebar-settings”
-      - svg
-      - “design/calm-light-sidebar-settings”
-    - a
-      - svg
-      - “fix/login-redirect”
-    - a
-      - svg
-      - “docs-site”
-    - div role=“menu” aria-label=“design/calm-light-sidebar-settings”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Rename”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Open in Finder”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Copy path”
-      - div role=“separator”
-      - p “Worktree of sigo on design/calm-light-sidebar-settings”
-  - section aria-label=“Inbox row menu”
-    - h2 “Inbox row”
-    - p “Right-click and the ⋯ button open the same menu”
-    - “Needs you”
-    - a
-      - “C”
-      - “Fix the login redirect”
-      - “⋯”
-    - a
-      - “X”
-      - “Review the billing PR”
-      - “4m”
-    - “Working”
-    - a
-      - “C”
-      - “Migrate the docs site”
-      - “12m”
-    - div role=“menu” aria-label=“Fix the login redirect”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Pin”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Mark as read”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Remind in 1 hour”
-      - div role=“separator”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Mute”
-        - “Push only”
-  - section aria-label=“Bots header menu”
-    - h2 “Section header”
-    - p “Bots · the header menu holds the section's own actions”
-    - “Bots”
-    - a
-      - “I”
-      - “Iris”
-      - “2”
-    - a
-      - “S”
-      - “Sentry on-call”
-    - a
-      - “D”
-      - “Dependency check”
-    - div role=“menu” aria-label=“Bots”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “New Bot”
-      - button role=“menuitem” type=“button”
-        - svg
-        - “Hide from sidebar”
+  - each `{{cells}}` as `c`
+    - section aria-label=“{{c.title}} menu”
+      - h2 “{{c.title}}”
+      - p “{{c.sub}}”
+      - each `{{c.rows}}` as `r`
+        - a
+          - if `{{r.icon}}`
+            - svg
+          - if `{{r.img}}`
+            - img
+          - if `{{r.letter}}` “{{r.letter}}”
+          - “{{r.name}}”
+          - “{{r.extra}}”
+          - if `{{r.add}}`
+            - svg
+      - div role=“menu” aria-label=“{{c.menuLabel}}”
+        - each `{{c.items}}` as `m`
+          - if `{{m.sep}}`
+            - div role=“separator”
+          - if `{{m.label}}`
+            - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
+              - svg
+              - “{{m.label}}”
+              - “{{m.note}}”
+              - if `{{m.isChecked}}`
+                - svg
+        - if `{{c.foot}}`
+          - div role=“separator”
+          - p “{{c.foot}}”
 
 ## Copy
 
 ### Template
 
-- “Computer row menu, this computer”
-- “Computer row”
-- “This computer · the menu opens where you click”
-- “MacBook Pro”
-- “sigo”
-- “docs-site”
-- “infra”
-- “New Space”
-- “Show only this computer”
-- “Collapse”
-- “Computer settings…”
-- “Computer row menu, another computer offline”
-- “Computer row · offline”
-- “Another computer · what it can't do stays, with the reason”
-- “vps-tokyo”
-- “Offline 12 min”
-- “api”
-- “billing-worker”
+- “{{c.title}} menu”
+
+### Script (default data and state-switched copy)
+
+- “M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z”
+- “m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2”
+- “M5 12h14M12 5v14”
+- “M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z”
+- “M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2”
+- “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9”
+- “M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6”
+- “M5 4h14a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM2 20h20”
+- “M3 6h18M7 12h10M10 18h4”
+- “m17 11-5-5-5 5M17 18l-5-5-5 5”
+- “M12 17v5M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z”
+- “M20 6 9 17l-5-5”
+- “M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 6v6l4 2”
+- “M10.268 21a2 2 0 0 0 3.464 0M17 17H4a1 1 0 0 1-.74-1.673C4.59 13.956 6 12.499 6 8a6 6 0 0 1 .258-1.742M2 2l20 20M8.668 3.01A6 6 0 0 1 18 8c0 2.687.77 4.653 1.707 6.05”
+- “M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01”
+- “m4 17 6-6-6-6M12 19h8”
+- “M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 9h18”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16”
+- “M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18”
+- “M12 5v8M8 9h8M8 18h8”
+- “M3 3l18 18M10.6 10.6a2 2 0 0 0 2.8 2.8M6.700 6.700C4.300 8.200 2.700 10.600 2 12c1.500 3.200 5 7 10 7 1.900 0 3.600-.5 5-1.300M10 5.200C10.600 5.100 11.300 5 12 5c5 0 8.500 3.800 10 7-.5 1-1.200 2.200-2.200 3.300”
+- “M12 3v18M3 12h18M5.600 5.600l12.800 12.800M18.400 5.600 5.600 18.400”
+- “M21 11.500l-8.600 8.600a5.500 5.500 0 0 1-7.800-7.800l8.600-8.600a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900”
+- “M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.730l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6a3 3 0 1 0 0-6”
+- “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
+- “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
+- “M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9”
+- “data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==”
 - “Offline”
-- “Show in My computers”
-- “Space row menu”
-- “Space row”
-- “Folder actions, then worktrees, then what the row leaves out”
-- “sigo · 3 commits behind remote”
-- “design/calm-light”
+- “Computer”
+- “Its settings are on its page in Settings”
+- “MacBook Pro”
+- “New Space”
+- “⇧⌘N”
 - “Rename”
+- “Show in My computers”
+- “Computer settings…”
+- “Space”
+- “Folder actions, then worktrees; the menu opens where you click”
+- “SIGO-13 wrap-up”
 - “Open in Finder”
 - “Copy path”
 - “New worktree…”
 - “Open worktree…”
 - “main · 3 commits behind remote”
-- “Worktree row menu”
-- “Worktree row”
-- “The same folder actions; the footer gives the full branch”
-- “design/calm-light-sidebar-settings”
-- “fix/login-redirect”
-- “Worktree of sigo on design/calm-light-sidebar-settings”
-- “Inbox row menu”
-- “Inbox row”
-- “Right-click and the ⋯ button open the same menu”
-- “Needs you”
-- “C”
-- “Fix the login redirect”
-- “⋯”
-- “X”
-- “Review the billing PR”
-- “4m”
-- “Working”
-- “Migrate the docs site”
-- “12m”
+- “Space on another computer”
+- “Offline: what it can’t do stays, with the reason”
+- “Offline 12 min”
+- “+ of a Space”
+- “Click. The + of a computer makes a Space”
+- “New agent”
+- “⌘N”
+- “Terminal”
+- “⌘T”
+- “New terminal…”
+- “New Scratch Terminal”
+- “⌘J”
+- “New in sigo”
+- “Agent”
+- “The same under a Bot, a Space or Pinned”
+- “Check GitHub Runner”
 - “Pin”
-- “Mark as read”
+- “Mark as unread”
 - “Remind in 1 hour”
 - “Mute”
 - “Push only”
-- “Bots header menu”
-- “Section header”
-- “Bots · the header menu holds the section's own actions”
+- “Bots label”
+- “The Computers label has only its +, Add computer”
 - “Bots”
-- “I”
-- “Iris”
-- “2”
-- “S”
-- “Sentry on-call”
-- “D”
-- “Dependency check”
+- “Computers”
 - “New Bot”
 - “Hide from sidebar”
-
-### Script (default data and state-switched copy)
-
-The script has no copy.
+- “Name in a title row”
+- “Click: the agents of this Space first. PaneCard draws the rest”
+- “Computer slowdown check”
+- “pnpm dev:web”
+- “Split right”
+- “⌘D”
+- “Split down”
+- “⇧⌘D”
+- “Changes”
+- “Insert file…”
+- “⇧⌘O”
+- “Account”
+- “Click. Signed out, the row is Sign in with Settings beside it”
+- “Z”
+- “Settings”
+- “Add phone…”
+- “Explainers”
+- “Sign out”

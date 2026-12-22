@@ -1,4 +1,4 @@
-//! The macOS-specific crate set for the CI plan (ADR-0096 sections 4 and 7).
+//! The macOS-specific crate set for the CI plan (ADR-0097 sections 4 and 7).
 
 use crate::support::Fixture;
 

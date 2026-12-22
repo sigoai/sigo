@@ -19,6 +19,7 @@ import { BotChatComposer } from "./bot-chat-composer.tsx";
 import { BotChatGate } from "./bot-chat-gate.tsx";
 import { BotChatDialogs, BotChatHome } from "./bot-chat-overlays.tsx";
 import { BotChatTimeline } from "./bot-chat-timeline.tsx";
+import { useBotDraft } from "./bot-draft-storage.ts";
 import { BotHomeRightRailPortal, useBotHomeRightRailState } from "./bot-home-right-rail-portal.tsx";
 import { BotReplyAnnouncement } from "./bot-live-reply.tsx";
 import { BotReadinessStatus } from "./bot-model-fix-card.tsx";
@@ -29,10 +30,6 @@ import { useBotProofViewers } from "./use-bot-proof-viewers.ts";
 import { useDiscoveryRefreshOnFocus } from "./use-discovery-refresh.ts";
 
 export { BotOfflineStrip, BotQuotaLockCard } from "./bot-chat-cards.tsx";
-
-// Composer drafts of Bots whose view is off screen, by Bot.
-// shortcut: memory only, so a reload starts empty; move to sessionStorage if drafts must survive one.
-const keptDrafts = new Map<string, string>();
 
 /**
  * Single continuous Bot conversation view (DeskBotChat board, Decisions 0050, 0051, 0054, 0055, 0133).
@@ -67,13 +64,7 @@ export function BotChatView({
     null,
   );
   const [replyingToCard, setReplyingToCard] = useState<BotDecisionCardView | null>(null);
-  const draftKey = JSON.stringify([environmentId, botId]);
-  const [composerDraft, setComposerDraft] = useState(() => keptDrafts.get(draftKey) ?? "");
-  // Every change is kept at once, so leaving for a terminal tab and coming back finds the draft where it was.
-  useEffect(() => {
-    if (composerDraft) keptDrafts.set(draftKey, composerDraft);
-    else keptDrafts.delete(draftKey);
-  }, [draftKey, composerDraft]);
+  const [composerDraft, setComposerDraft] = useBotDraft(environmentId, botId);
   const [claimedWebhookUrl, setClaimedWebhookUrl] = useState<{
     readonly title: string;
     readonly url: string;

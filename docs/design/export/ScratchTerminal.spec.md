@@ -3,7 +3,7 @@
 # Desktop · Workbench · Scratch terminal (ScratchTerminal)
 
 - Source: [ScratchTerminal.dc.html](../ScratchTerminal.dc.html)
-- Source hash: `sha256:18a226c1f04247f9`
+- Source hash: `sha256:c05cca5a38c6f755`
 - Page title: Sigo Workbench · Scratch terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| scratch=hidden / open / running-dot / zoomed / with-peek / offline / core-lost | desktop | partial | 0 |
+| scratch=hidden / open / running-dot / zoomed / with-peek / offline / core-lost | desktop | partial | 2 |
 
 State screenshots (run `pnpm design:render ScratchTerminal` into `docs/design/export/ScratchTerminal/`, 2×, not committed):
 

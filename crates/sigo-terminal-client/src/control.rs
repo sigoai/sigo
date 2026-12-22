@@ -71,7 +71,7 @@ mod tests {
     fn observing_snapshot_projects_canonical_copy_and_take_control_cta() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(80, 24),
+            grid: Some(GridSize::new(80, 24)),
             cell: None,
             visible: true,
             take: TakePolicy::Observe,
@@ -102,7 +102,7 @@ mod tests {
     fn controlled_snapshot_clears_observing_banner_and_exposes_epoch() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(100, 30),
+            grid: Some(GridSize::new(100, 30)),
             cell: None,
             visible: true,
             take: TakePolicy::Auto,

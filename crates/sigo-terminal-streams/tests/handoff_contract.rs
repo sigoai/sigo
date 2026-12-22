@@ -5,8 +5,9 @@ use std::path::PathBuf;
 
 use sigo_records::records::TerminalGrid;
 use sigo_terminal_streams::{
-    HANDOFF_FORMAT_VERSION, HandoffCore, HandoffCredit, HandoffEnvelope, HandoffGridError,
-    HandoffSizeEvent, HandoffStream, SizeEvent, take_handoff_file, write_handoff_file,
+    HANDOFF_FORMAT_VERSION, HandoffControl, HandoffController, HandoffCore, HandoffCredit,
+    HandoffDevice, HandoffEnvelope, HandoffGridError, HandoffSizeEvent, HandoffStream, SizeEvent,
+    take_handoff_file, write_handoff_file,
 };
 
 fn temp_dir(prefix: &str) -> PathBuf {
@@ -76,7 +77,14 @@ fn handoff_file_roundtrip_is_owner_only_and_deleted_on_take() {
             has_last_evicted_grid: false,
             last_evicted_cols: 0,
             last_evicted_rows: 0,
-            had_control_holder: true,
+            control: Some(HandoffControl {
+                controller: Some(HandoffController::Device(HandoffDevice {
+                    device_id: "device-1".to_owned(),
+                    enrollment: 7,
+                })),
+                device_name: Some("Phone".to_owned()),
+                holder_is_device: true,
+            }),
         }],
     };
     let path = write_handoff_file(&dir, &envelope).unwrap();

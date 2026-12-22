@@ -9,6 +9,25 @@ import {
 } from "./desktop-web-tab-pool-state.ts";
 
 describe("desktop-web-tab-pool-state", () => {
+  test("keeps the current destination when an older native activation arrives late", () => {
+    const current = navigateWebTabPool(createInitialWebTabPool("/"), {
+      requestId: "12",
+      tabId: "workspace",
+      route: "/?workspaces=ws-1&tab=documents",
+      activate: true,
+      peek: false,
+    });
+    expect(
+      navigateWebTabPool(current, {
+        requestId: "11",
+        tabId: "workspace",
+        route: "/?workspaces=ws-1",
+        activate: true,
+        peek: false,
+      }),
+    ).toBe(current);
+  });
+
   test("preserves open tabs across switches and evicts LRU tab when exceeding bound", () => {
     let pool = createInitialWebTabPool("/");
     pool = navigateWebTabPool(

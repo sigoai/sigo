@@ -7,6 +7,8 @@ date: 2026-12-16
 
 # 0149 Workbench sidebar: two type sizes, one row rhythm, one left edge, and red only for what needs you
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): the section heads with counts and arrows, the filled search field and the Inbox status groups are gone. Two type sizes and red only for what needs you stay.
+
 > 2026-12-16. Revises the Space tile colors of [Decision 0055](./0055-desktop-macos-native-style.md), the sidebar spinner color of [Decision 0008](./0008-agent-status-colors.md) (reverted to `status-active` on 2026-12-17), and the helper row guide of [Decision 0083](./0083-terminal-peek.md) (Inbox tree). Keeps the sidebar structure of [Decision 0010](./0010-sidebar-inbox-spaces.md) (Bots, Spaces, Inbox grouped by status) and the trailing status dot of [Decision 0062](./0062-inbox-agent-icon-and-trailing-status.md). Web and Desktop.
 
 ## Background

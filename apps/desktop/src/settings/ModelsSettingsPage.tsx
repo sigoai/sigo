@@ -1,4 +1,4 @@
-import { type Accessor, computed, effect, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputersSnapshot,
@@ -7,10 +7,20 @@ import {
 } from "sigo-native";
 
 import { parseJsonRecord } from "../platform/json-record.ts";
-import { Button, Icon, toast } from "../ui/index.ts";
+import {
+  ProviderMark,
+  SettingsButton,
+  SettingsEmpty,
+  SettingsLoading,
+  SettingsNotice,
+  SettingsRow,
+  toast,
+} from "../ui/index.ts";
 import { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
+import { botsUsing } from "./model-usage.ts";
 import {
   type AddProviderStep,
+  getProviderMeta,
   type ModelAccessOverviewData,
   type ModelCredentialBalanceData,
   type ModelCredentialSummaryData,
@@ -19,7 +29,9 @@ import {
   parseOverviewJson,
 } from "./models-types.ts";
 import { ModelsComputerSection } from "./ModelsComputerSection.tsx";
+import { createLoadCounter } from "./plan-usage-helpers.ts";
 import type { DesktopSettingsSection } from "./settings-sections.ts";
+import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
 export interface ModelsSettingsPageProps {
   readonly account?: Accessor<AccountSnapshot>;
@@ -32,44 +44,31 @@ export interface ModelsSettingsPageProps {
   readonly onNavigateSection?: (section: DesktopSettingsSection) => void;
 }
 
-interface ActiveProviderFlow {
-  readonly environmentId: string;
-  readonly computerName: string;
+interface ProviderFlow {
+  readonly entry: ModelsComputerOverviewEntry;
   readonly step: AddProviderStep;
   readonly providerId?: string;
   readonly credential?: ModelCredentialSummaryData;
-  readonly usedByNames?: readonly string[];
-  readonly balanceFormatted?: string;
 }
 
-function createLoadCounter() {
-  let current = 0;
-  return {
-    next() {
-      current += 1;
-      return current;
-    },
-    isCurrent(id: number) {
-      return id === current;
-    },
-  };
-}
+/** Offered first when no model is connected. */
+const QUICK_START = [
+  { id: "claude-code", name: "Claude Code", what: "Your Claude plan", plan: true },
+  { id: "codex", name: "Codex", what: "Your ChatGPT plan", plan: true },
+  { id: "anthropic", name: getProviderMeta("anthropic").name, what: "API key", plan: false },
+  { id: "openrouter", name: getProviderMeta("openrouter").name, what: "API key", plan: false },
+] as const;
 
 /**
- * Native Settings -> `Models` page (`DeskModels.dc.html`, Decision 0132 & 0158, `DU-015`,
- * SIGO-1120).
- *
- * Groups connected coding plans, CLI agent detections, API key credentials (with on-demand
- * balances and quota windows) per Computer. All secondary flows (`Add provider`, `Replace key`,
- * `Custom endpoint`, `Manage`, `Disconnect`, and `Sign in`) expand inline in the right column
- * with zero stacked modals and zero `WKWebView` usage.
+ * What Bots think with, by the computer that holds the key (`DeskModels.dc.html`, ADR-0070,
+ * Decision 0167). A row opens its details; Add provider is a page of its own.
  */
 export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
   const signedIn = computed(() => props.account?.().phase === "signedIn");
   const entries = signal<readonly ModelsComputerOverviewEntry[]>(props.initialEntries?.() ?? []);
   const loading = signal<boolean>(props.initialLoading?.() ?? false);
   const errorMessage = signal<string>(props.initialError?.() ?? "");
-  const activeFlow = signal<ActiveProviderFlow | undefined>(undefined);
+  const activeFlow = signal<ProviderFlow | undefined>(undefined);
   const loadCounter = createLoadCounter();
 
   const botNameById = computed(() => {
@@ -136,13 +135,13 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
       }
       if (!loadCounter.isCurrent(gen)) return;
       if (!anySuccess && targets.some((t) => t.online)) {
-        errorMessage.set("Check that it is online, then try again.");
+        errorMessage.set("Check that this computer is online");
       } else {
         entries.set(loaded);
       }
     } catch (err) {
       if (!loadCounter.isCurrent(gen)) return;
-      errorMessage.set(err instanceof Error ? err.message : "Could not load models.");
+      errorMessage.set(err instanceof Error ? err.message : "Check your network");
     } finally {
       if (loadCounter.isCurrent(gen)) loading.set(false);
     }
@@ -176,237 +175,157 @@ export function ModelsSettingsPage(props: ModelsSettingsPageProps) {
       toast({
         title:
           typeof command === "string" && command.length > 0
-            ? `Opened sign-in terminal (${command}).`
-            : "Opened coding plan sign-in terminal.",
+            ? `Finish signing in in the terminal that runs ${command}`
+            : "Finish signing in in the new terminal",
       });
       activeFlow.set(undefined);
     } catch {
-      toast({ title: "Could not start coding plan sign-in.", tone: "danger" });
+      toast({ title: "Couldn't open the sign-in terminal", tone: "danger" });
     }
   }
 
   const hasAnyConnected = computed(() =>
-    entries().some((entry) => {
-      const ov = entry.overview;
-      if (!ov) return false;
-      const visiblePlans = ov.codingPlans.filter((cp) => cp.state !== "not_found");
-      return visiblePlans.length > 0 || ov.credentials.length > 0;
-    }),
+    entries().some(
+      ({ overview }) =>
+        overview &&
+        (overview.credentials.length > 0 ||
+          overview.codingPlans.some(({ state }) => state !== "not_found")),
+    ),
   );
+  /** New models go to this computer unless someone picks another. */
+  const target = () => entries().find(({ isLocal }) => isLocal) ?? entries()[0];
 
-  return (
-    <View testID="desk-settings-page-models" class="flex-col gap-5">
-      {() => {
-        if (!signedIn()) {
-          return (
-            <View
-              testID="desk-settings-signed-out-models"
-              class="rounded-(--radius-card) bg-surface-card border border-line-hair p-4 flex-col gap-3"
-            >
-              <View class="flex-col gap-1">
-                <Text class="text-(--text-body) font-semibold text-fg select-none">
-                  Sign in to configure Models
-                </Text>
-                <Text class="text-(--text-label) text-fg-muted select-none">
-                  Sign in under Account and devices to connect coding plans and API keys for your
-                  computers.
-                </Text>
-              </View>
-              <View class="flex-row">
-                <Button
-                  testID="desk-settings-models-go-account"
-                  variant="primary"
-                  size="sm"
-                  label="Sign in"
-                  accessibilityLabel="Go to Account and devices to sign in"
-                  onPress={() => props.onNavigateSection?.("account")}
-                />
-              </View>
-            </View>
-          );
-        }
+  function openFlow(step: AddProviderStep, providerId?: string) {
+    const entry = target();
+    if (entry) activeFlow.set({ entry, step, ...(providerId && { providerId }) });
+  }
 
-        const flow = activeFlow();
-        if (flow) {
-          return (
-            <AddProviderInlinePanel
-              environmentId={flow.environmentId}
-              computerName={flow.computerName}
-              initialStep={flow.step}
-              {...(flow.providerId ? { initialProviderId: flow.providerId } : {})}
-              {...(flow.credential ? { credential: flow.credential } : {})}
-              {...(flow.usedByNames ? { usedByNames: flow.usedByNames } : {})}
-              {...(flow.balanceFormatted ? { balanceFormatted: flow.balanceFormatted } : {})}
-              onClose={() => activeFlow.set(undefined)}
-              onChanged={() => void loadAllOverviews()}
-              onStartCodingPlanSignIn={(plan) =>
-                void handleStartCodingPlanSignIn(flow.environmentId, plan)
-              }
+  return <>{() => view()}</>;
+
+  function view() {
+    const flow = activeFlow();
+    if (flow && signedIn()) {
+      return (
+        <AddProviderInlinePanel
+          entry={flow.entry}
+          computers={entries().filter(({ online }) => online)}
+          initialStep={flow.step}
+          {...(flow.providerId ? { initialProviderId: flow.providerId } : {})}
+          {...(flow.credential ? { initialCredential: flow.credential } : {})}
+          usedBy={(credentialId) =>
+            botsUsing(
+              flow.entry.overview,
+              botNameById(),
+              (slot) => slot.credentialId === credentialId,
+            )
+          }
+          onSelectComputer={(entry) => activeFlow.set({ entry, step: "list" })}
+          onClose={() => activeFlow.set(undefined)}
+          onChanged={() => void loadAllOverviews()}
+          onStartCodingPlanSignIn={(plan) =>
+            void handleStartCodingPlanSignIn(flow.entry.environmentId, plan)
+          }
+        />
+      );
+    }
+    return (
+      <SettingsPageFrame
+        title="Models"
+        action={
+          signedIn() && hasAnyConnected() && !loading() && !errorMessage() ? (
+            <SettingsButton
+              testID="desk-settings-models-add"
+              icon="plus"
+              label="Add provider"
+              onPress={() => openFlow("list")}
             />
-          );
+          ) : null
         }
+      >
+        <View testID="desk-settings-page-models" class="flex-col gap-[26px]">
+          {() => content()}
+        </View>
+      </SettingsPageFrame>
+    );
+  }
 
-        return (
-          <View class="flex-col gap-5">
-            <Text class="px-1 text-(--text-label) text-fg-muted select-none">
-              Bots use a coding plan you pay for or your own API key. Keys stay encrypted on their
-              computer.
-            </Text>
+  function content() {
+    if (!signedIn()) {
+      return (
+        <SettingsEmpty
+          testID="desk-settings-signed-out-models"
+          text="Sign in to connect models for your Bots"
+        >
+          <SettingsButton
+            testID="desk-settings-models-go-account"
+            variant="primary"
+            label="Sign in"
+            onPress={() => props.onNavigateSection?.("account")}
+          />
+        </SettingsEmpty>
+      );
+    }
+    if (loading()) {
+      return <SettingsLoading testID="desk-settings-models-loading" label="Loading models" />;
+    }
+    if (errorMessage()) {
+      return (
+        <SettingsNotice
+          testID="desk-settings-models-error"
+          role="alert"
+          title="Couldn't load models"
+          description={errorMessage()}
+        >
+          <SettingsButton
+            testID="desk-settings-models-retry"
+            inset
+            variant="fix"
+            label="Try again"
+            onPress={() => void loadAllOverviews()}
+          />
+        </SettingsNotice>
+      );
+    }
+    if (!hasAnyConnected()) return quickStart();
+    return entries().map((entry) => (
+      <ModelsComputerSection
+        entry={entry}
+        botNameById={botNameById()}
+        onSignInCodingPlan={(plan) => void handleStartCodingPlanSignIn(entry.environmentId, plan)}
+        onOpenCredential={(credential, step) => activeFlow.set({ entry, step, credential })}
+      />
+    ));
+  }
 
-            {loading() ? (
-              <View
-                testID="desk-settings-models-loading"
-                role="status"
-                class="rounded-(--radius-card) bg-surface-card border border-line-hair px-3 py-3 flex-row items-center gap-2"
-              >
-                <Icon name="loader-2" size="sm" tone="muted" />
-                <Text class="text-(--text-body) text-fg-muted select-none">
-                  Checking connected models...
-                </Text>
-              </View>
-            ) : errorMessage() ? (
-              <View
-                testID="desk-settings-models-error"
-                role="alert"
-                class="rounded-(--radius-card) bg-surface-card border border-line-hair p-4 flex-col gap-3"
-              >
-                <View class="flex-col gap-1">
-                  <Text class="text-(--text-body) font-semibold text-fg select-none">
-                    Couldn&apos;t load models for this computer.
-                  </Text>
-                  <Text class="text-(--text-label) text-fg-muted select-none">
-                    {errorMessage()}
-                  </Text>
-                </View>
-                <View class="flex-row">
-                  <Button
-                    testID="desk-settings-models-retry"
-                    variant="secondary"
-                    size="sm"
-                    label="Try again"
-                    accessibilityLabel="Try again"
-                    onPress={() => void loadAllOverviews()}
-                  />
-                </View>
-              </View>
-            ) : (
-              <View class="flex-col gap-5">
-                {!hasAnyConnected() ? (
-                  <View
-                    testID="desk-settings-models-empty"
-                    class="rounded-(--radius-card) bg-surface-card border border-line-hair p-4 flex-col gap-3"
-                  >
-                    <View class="flex-col gap-1">
-                      <Text class="text-(--text-body) font-semibold text-fg select-none">
-                        Connect a model so your Bots can answer
-                      </Text>
-                      <Text class="text-(--text-label) text-fg-muted select-none">
-                        Sign in to Claude Code or Codex if you have a plan, or paste an API key. It
-                        takes under a minute.
-                      </Text>
-                    </View>
-                    <View class="flex-row flex-wrap items-center gap-2">
-                      <Button
-                        testID="desk-settings-models-quick-anthropic"
-                        variant="secondary"
-                        size="sm"
-                        label="Anthropic key"
-                        accessibilityLabel="Connect Anthropic key"
-                        onPress={() => {
-                          const target = entries()[0];
-                          activeFlow.set({
-                            environmentId: target?.environmentId ?? "local",
-                            computerName: target?.name ?? "This computer",
-                            step: "connect",
-                            providerId: "anthropic",
-                          });
-                        }}
-                      />
-                      <Button
-                        testID="desk-settings-models-quick-openrouter"
-                        variant="secondary"
-                        size="sm"
-                        label="OpenRouter key"
-                        accessibilityLabel="Connect OpenRouter key"
-                        onPress={() => {
-                          const target = entries()[0];
-                          activeFlow.set({
-                            environmentId: target?.environmentId ?? "local",
-                            computerName: target?.name ?? "This computer",
-                            step: "connect",
-                            providerId: "openrouter",
-                          });
-                        }}
-                      />
-                      <Button
-                        testID="desk-settings-models-empty-add"
-                        variant="primary"
-                        size="sm"
-                        label="Add provider"
-                        accessibilityLabel="Add provider"
-                        onPress={() => {
-                          const target = entries()[0];
-                          activeFlow.set({
-                            environmentId: target?.environmentId ?? "local",
-                            computerName: target?.name ?? "This computer",
-                            step: "list",
-                          });
-                        }}
-                      />
-                    </View>
-                  </View>
-                ) : null}
-
-                <Each of={entries()} key={(entry) => entry.environmentId}>
-                  {(entryAccessor) => (
-                    <ModelsComputerSection
-                      entry={entryAccessor()}
-                      botNameById={botNameById()}
-                      onAddProvider={(target) =>
-                        activeFlow.set({
-                          environmentId: target.environmentId,
-                          computerName: target.name,
-                          step: "list",
-                        })
-                      }
-                      onSignInCodingPlan={(envId, plan) =>
-                        void handleStartCodingPlanSignIn(envId, plan)
-                      }
-                      onManageCredential={(target, cred, usedByNames, balanceFormatted) =>
-                        activeFlow.set({
-                          environmentId: target.environmentId,
-                          computerName: target.name,
-                          step: "manage",
-                          providerId: cred.provider,
-                          credential: cred,
-                          usedByNames,
-                          ...(balanceFormatted ? { balanceFormatted } : {}),
-                        })
-                      }
-                      onReplaceCredential={(target, cred) =>
-                        activeFlow.set({
-                          environmentId: target.environmentId,
-                          computerName: target.name,
-                          step: "replace",
-                          providerId: cred.provider,
-                          credential: cred,
-                        })
-                      }
-                    />
-                  )}
-                </Each>
-
-                {entries().length > 0 ? (
-                  <Text class="px-1 text-(--text-label) text-fg-subtle select-none">
-                    Each Bot picks its model in its own settings. Routines use their Bot&apos;s
-                    model.
-                  </Text>
-                ) : null}
-              </View>
-            )}
-          </View>
-        );
-      }}
-    </View>
-  );
+  function quickStart() {
+    return (
+      <View testID="desk-settings-models-empty" class="flex-col gap-[26px]">
+        <SettingsEmpty text="Connect a model so your Bots can answer" />
+        <View class="flex-col">
+          {QUICK_START.map(({ id, name, what, plan }) => (
+            <SettingsRow
+              testID={`desk-settings-models-quick-${id}`}
+              mark={<ProviderMark provider={id} />}
+              title={name}
+              value={what}
+              chevron="page"
+              onPress={() => {
+                if (plan) {
+                  void handleStartCodingPlanSignIn(target()?.environmentId ?? "local", id);
+                } else {
+                  openFlow("connect", id);
+                }
+              }}
+            />
+          ))}
+          <SettingsRow
+            testID="desk-settings-models-empty-add"
+            title="More providers"
+            chevron="page"
+            onPress={() => openFlow("list")}
+          />
+        </View>
+      </View>
+    );
+  }
 }

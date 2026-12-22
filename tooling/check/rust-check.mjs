@@ -1,7 +1,7 @@
 // Root Rust quality gate (invoked by `pnpm rust:check`). Add a check by appending to CHECKS.
 // `-p <crate>` limits the run to those crates; `pnpm check:affected` passes the affected ones.
 // `--affected-base <ref>` prunes crates from git changes; `--plan-only --github-output` publishes the plan.
-// `--macos` plans and runs the macOS job (ADR-0096 section 7); `--only <tool>,...` keeps the checks run by those tools.
+// `--macos` plans and runs the macOS job (ADR-0097 section 7); `--only <tool>,...` keeps the checks run by those tools.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -235,7 +235,7 @@ function defaultLoadMacosCrates(root) {
 }
 
 /**
- * Adds the macOS job decision (ADR-0096 section 7): the macOS-specific crates the plan touches.
+ * Adds the macOS job decision (ADR-0097 section 7): the macOS-specific crates the plan touches.
  * A full plan (main pushes, scheduled runs, forced PRs) checks every macOS-specific crate. The set
  * comes only from `cargo xtask macos-crates`, so a failure to compute it fails the job.
  */
@@ -290,7 +290,7 @@ const AUTOMATION_CLIPPY = ["clippy", "--locked", "-p", "sigo-native", "--feature
 function buildChecks({ scoped, scope, packages, ci }) {
   return [
     // Dependency graph, manifest, lock and source rules in seconds, before the heavy checks
-    // (ADR-0096 section 4). It always checks the whole workspace.
+    // (ADR-0097 section 4). It always checks the whole workspace.
     { tool: "cargo", args: ["xtask", "invariants"] },
     // Rust and TypeScript domain codes match proto/sigo/rpc/v1/domain_codes.json; reads files only.
     {
@@ -323,7 +323,7 @@ function buildChecks({ scoped, scope, packages, ci }) {
       ],
     },
     // sigo-native's test-only `automation` feature (ADR-0087 section 7) is off in the passes above;
-    // lint it with both passes so the Desktop E2E build cannot rot (ADR-0096 section 5).
+    // lint it with both passes so the Desktop E2E build cannot rot (ADR-0097 section 5).
     {
       tool: "clippy",
       crate: "sigo-native",

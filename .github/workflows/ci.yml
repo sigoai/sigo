@@ -143,7 +143,7 @@ jobs:
           shard: ${{ matrix.platform }}
   rust-macos:
     # Both clippy passes and nextest for the macOS-specific crates (`cargo xtask macos-crates`), so AppKit, Keychain,
-    # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0096 section 7).
+    # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0097 section 7).
     # A PR checks the affected macOS-specific crates and ends after the plan step when there are none; main pushes,
     # nightly runs, and forced runs check all of them. The `rust` job keeps fmt, docs, invariants, and audits.
     needs: plan
@@ -473,12 +473,13 @@ jobs:
     # and desktop reuse the exact same executable without recompiling Rust.
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'sigo-bin')
+    # Required-tier consumers (cli-binary) use the Intel runner to avoid the constrained arm64 hosted pool.
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.plan.outputs.sigo-bin-platforms) }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 45
     env:
       TURBO_TOKEN: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN }}
     steps:
@@ -520,9 +521,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        os: [ubuntu-24.04, macos-15-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 30
     env:
       TURBO_FORCE: ${{ needs.plan.outputs.force }}
       TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}

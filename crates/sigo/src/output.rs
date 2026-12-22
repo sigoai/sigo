@@ -1,5 +1,5 @@
 //! The only place the `sigo` binary writes to the process streams outside `sigo_cli::output`
-//! (ADR-0096 section 5).
+//! (ADR-0097 section 5).
 #![expect(
     clippy::print_stderr,
     reason = "hidden internal personalities run before a CLI OutputWriter exists and report to stderr"

@@ -15,6 +15,7 @@ import { Placeholder } from "@tiptap/extensions";
 import { EditorContent, useEditor } from "@tiptap/react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
+import { useTiptapEditorFocusRestore } from "../desktop-host/use-tiptap-editor-focus-restore.ts";
 import { measureSlashMenuPosition } from "../tasks/task-collab-description-helpers.ts";
 import {
   TaskAttachmentUploadCard,
@@ -303,6 +304,10 @@ export function DocumentCollabSurface({
   useEffect(() => {
     bodyEditorRef.current = bodyEditor;
   }, [bodyEditor]);
+
+  const editorKey = `${workspaceId}:${documentId ?? "draft"}`;
+  useTiptapEditorFocusRestore(titleEditor, `${editorKey}:title`);
+  useTiptapEditorFocusRestore(bodyEditor, `${editorKey}:body`);
 
   useEffect(() => {
     if (titleEditor && !titleEditor.isDestroyed) titleEditor.setEditable(!effectiveReadOnly);

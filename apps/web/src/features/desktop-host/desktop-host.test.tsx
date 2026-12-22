@@ -267,4 +267,95 @@ describe("DesktopHost (host: desktop mode)", () => {
       code: SensitiveActionErrorCode.CANCELLED,
     });
   });
+
+  test("filters stale focus handoffs by generation and routes restore through the tab controller", () => {
+    const { transport, deliver } = createFakeTransport();
+    const desktopHost = createDesktopHost(transport);
+    hostsToDispose.push(desktopHost);
+
+    const focusEvents: Array<{
+      tabId: string;
+      route: string;
+      restoreCaret: boolean;
+      generation: number;
+    }> = [];
+    const stateEvents: Array<{ pageFocused: boolean; generation: number }> = [];
+    desktopHost.onFocusSurface((event) => focusEvents.push(event));
+    desktopHost.onFocusState((event) => stateEvents.push(event));
+
+    const captured: string[] = [];
+    const restores: Array<{
+      tabId: string;
+      route: string;
+      restoreCaret: boolean;
+      generation: number;
+    }> = [];
+    desktopHost.registerTabFocusController({
+      captureActiveTab: () => captured.push("capture"),
+      restoreTabFocus: (request) => {
+        restores.push(request);
+        return true;
+      },
+    });
+
+    deliver({
+      requestId: "",
+      payload: { case: "webFocusState", value: { pageFocused: false, generation: 4n } },
+    });
+    expect(desktopHost.isPageFocusSuspended()).toBe(true);
+    expect(desktopHost.getFocusGeneration()).toBe(4);
+    desktopHost.captureActiveTabFocus();
+    expect(captured).toEqual(["capture"]);
+
+    // Stale focus restore from an older native generation is ignored.
+    deliver({
+      requestId: "",
+      payload: {
+        case: "focusWebSurface",
+        value: { tabId: "primary", restoreCaret: true, generation: 3n, route: "/?workspaces=w" },
+      },
+    });
+    expect(focusEvents).toEqual([]);
+    expect(
+      desktopHost.restoreTabFocus({
+        tabId: "primary",
+        route: "/?workspaces=w",
+        restoreCaret: true,
+        generation: 3,
+      }),
+    ).toBe(false);
+
+    deliver({
+      requestId: "",
+      payload: { case: "webFocusState", value: { pageFocused: true, generation: 5n } },
+    });
+    expect(desktopHost.isPageFocusSuspended()).toBe(false);
+    deliver({
+      requestId: "",
+      payload: {
+        case: "focusWebSurface",
+        value: { tabId: "primary", restoreCaret: true, generation: 5n, route: "/?workspaces=w" },
+      },
+    });
+    expect(focusEvents).toEqual([
+      { tabId: "primary", restoreCaret: true, generation: 5, route: "/?workspaces=w" },
+    ]);
+    expect(stateEvents).toEqual([
+      { pageFocused: false, generation: 4 },
+      { pageFocused: true, generation: 5 },
+    ]);
+    expect(desktopHost.isFocusGenerationCurrent(5)).toBe(true);
+    expect(desktopHost.isFocusGenerationCurrent(4)).toBe(false);
+    expect(
+      desktopHost.restoreTabFocus({
+        tabId: "primary",
+        route: "/?workspaces=w",
+        restoreCaret: true,
+        generation: 5,
+      }),
+    ).toBe(true);
+    expect(restores).toEqual([
+      { tabId: "primary", route: "/?workspaces=w", restoreCaret: true, generation: 5 },
+    ]);
+  });
 });

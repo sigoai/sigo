@@ -1,7 +1,7 @@
 import { type Accessor, computed, Text, View } from "nsh";
 import { SigoInbox } from "sigo-native";
 
-import { Icon, Scroll } from "../ui/index.ts";
+import { Icon, Scroll, toast } from "../ui/index.ts";
 import {
   type AnyInboxGroup,
   type AnyInboxSnapshot,
@@ -87,7 +87,12 @@ export function InboxPanel(props: InboxPanelProps) {
     if (props.onNextNeedsYou) {
       props.onNextNeedsYou();
     } else {
-      void SigoInbox.nextNeedsYou();
+      void SigoInbox.nextNeedsYou().catch(() => {
+        toast({
+          title: "Could not open the terminal. Check its Computer and try again.",
+          tone: "danger",
+        });
+      });
     }
   };
 
@@ -95,7 +100,12 @@ export function InboxPanel(props: InboxPanelProps) {
     if (props.onOpenEntry) {
       props.onOpenEntry(coreId, terminalId);
     } else {
-      void SigoInbox.openEntry(coreId, terminalId);
+      void SigoInbox.openEntry(coreId, terminalId).catch(() => {
+        toast({
+          title: "Could not open the terminal. Check its Computer and try again.",
+          tone: "danger",
+        });
+      });
     }
   };
 

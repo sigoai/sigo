@@ -59,7 +59,7 @@ runs:
       env:
         SIGO_RUST_BIN_CACHE_URL: ${{ inputs.cache-url }}
         SIGO_RUST_BIN_CACHE_TOKEN: ${{ inputs.cache-token }}
-        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || (runner.arch == 'ARM64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin') }}
         BIN_OUT: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
       run: node tooling/check/rust-bin-cache.mjs restore --target "$RUST_TARGET" --out "$BIN_OUT"
     - name: Stage restored release binary
@@ -136,7 +136,7 @@ runs:
       env:
         SIGO_RUST_BIN_CACHE_URL: ${{ inputs.cache-url }}
         SIGO_RUST_BIN_CACHE_TOKEN: ${{ inputs.save-cache-token || inputs.cache-token }}
-        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || 'aarch64-apple-darwin' }}
+        RUST_TARGET: ${{ runner.os == 'Linux' && 'x86_64-unknown-linux-musl' || (runner.arch == 'ARM64' && 'aarch64-apple-darwin' || 'x86_64-apple-darwin') }}
         BIN_PATH: ${{ runner.os == 'Linux' && 'target/x86_64-unknown-linux-musl/release/sigo' || 'target/release/sigo' }}
       run: node tooling/check/rust-bin-cache.mjs save --target "$RUST_TARGET" --binary "$BIN_PATH"
     - name: Report sccache statistics

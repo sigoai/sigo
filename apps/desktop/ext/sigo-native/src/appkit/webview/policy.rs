@@ -17,15 +17,11 @@ pub(crate) const BUNDLED_ORIGIN: &str = "sigo-app://web";
 /// Canonical bundled origin prefix (`SIGO-1061`).
 pub(crate) const BUNDLED_ORIGIN_PREFIX: &str = "sigo-app://web/";
 
-/// Environment variable overriding the bundled `apps/web/dist` directory (debug/automation only).
-#[cfg(any(debug_assertions, feature = "automation"))]
-pub(crate) const WEB_DIST_DIR_ENV: &str = "SIGO_WEB_DIST_DIR";
-
 /// Configures where `sigo.webview` loads the embedded `apps/web` SPA from.
 ///
 /// Packaged builds serve `apps/web/dist` directly from `BundledScheme` (`sigo-app://web/`) via
-/// `SigoSchemeHandler` with zero loopback HTTP listeners. Explicit development overrides may set
-/// `SIGO_WEB_DEV_ORIGIN` to load from a Vite dev server (`DevOrigin`).
+/// `SigoSchemeHandler` with zero loopback HTTP listeners. Development launchers name a Vite dev
+/// server (`DevOrigin`) through `launch::LaunchConfig`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum WebOriginMode {
     DevOrigin(String),
@@ -378,17 +374,9 @@ pub(crate) fn resolve_asset_path(root: &Path, url: &str) -> Result<ResolvedAsset
     })
 }
 
-/// Locates the bundled `apps/web/dist` directory from `SIGO_WEB_DIST_DIR` (debug/automation only)
-/// or the packaged macOS app bundle (`Sigo.app/Contents/Resources/web-dist/`).
+/// Locates the bundled `apps/web/dist` directory in the packaged macOS app bundle (`Sigo.app/Contents/Resources/web-dist/`).
 #[must_use]
 pub(crate) fn resolve_bundled_web_dist() -> Option<PathBuf> {
-    #[cfg(any(debug_assertions, feature = "automation"))]
-    if let Some(configured) = std::env::var_os(WEB_DIST_DIR_ENV)
-        .map(PathBuf::from)
-        .filter(|path| !path.as_os_str().is_empty() && path.is_dir())
-    {
-        return Some(configured);
-    }
     if let Ok(exe) = std::env::current_exe()
         && let Some(contents_dir) = exe.parent().and_then(Path::parent)
     {

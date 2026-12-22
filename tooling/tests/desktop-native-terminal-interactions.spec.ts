@@ -167,15 +167,16 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     const kitty = await ux.kittyState("pane-0");
     expect(kitty.placements[0]?.imageId).toBe(42);
 
-    // NT-01: Inertial scrollback scrolling (sub-row pixels + rows) detaches from bottom with p95 <= 8.3ms.
+    // NT-01: Trackpad scrollback scrolling (fractional rows) detaches from bottom with p95 <= 8.3ms.
     const presentSamplesUs: number[] = [];
     for (let i = 0; i < 12; i++) {
       const scrolled = await ux.scroll({
         paneId: "pane-0",
         action: "wheel",
-        deltaYPx: 24.5,
+        deltaY: 24.5,
         cellHeight: 18,
       });
+      expect(scrolled.outcome).toEqual({ kind: "scroll", rows: 24.5 / 18 });
       expect(scrolled.atBottom).toBe(false);
       const metrics = await session.client.paneMetrics("pane-0");
       if (metrics.lastPresentUs > 0) presentSamplesUs.push(metrics.lastPresentUs);
@@ -607,6 +608,23 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect(mousePress.outcome).toBe("reportToPty");
     expect(mousePress.text).toBe("\x1b[<0;3;4M");
 
+    // NT-06: A trackpad gesture reports one wheel step per row of finger travel, not per event.
+    await ux.scroll({ paneId: "pane-mouse", action: "wheel", phase: "began", deltaY: 0 });
+    let reportedRows = 0;
+    for (let i = 0; i < 10; i++) {
+      const step = await ux.scroll({
+        paneId: "pane-mouse",
+        action: "wheel",
+        phase: "changed",
+        deltaY: 8,
+        cellHeight: 16,
+      });
+      if (step.outcome.kind === "report") reportedRows += Number(step.outcome.rows);
+    }
+    expect(reportedRows).toBe(5);
+    const lift = await ux.scroll({ paneId: "pane-mouse", action: "wheel", phase: "ended" });
+    expect(lift.outcome).toEqual({ kind: "none" });
+
     // Shift+click bypasses mouse reporting for local selection (NT-06).
     const shiftPress = await ux.mouseEvent({
       paneId: "pane-mouse",
@@ -618,7 +636,7 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     });
     expect(shiftPress.outcome).toBe("handleLocally");
 
-    // Alternate screen without mouse tracking sends negotiated arrow keys on wheel scroll (DP-081).
+    // Alternate screen without mouse tracking sends cursor keys on wheel scroll (DEC 1007, DP-081).
     writeFileSync(mouseProbeOut, "\x1b[?1002l\x1b[?1006l\x1b[?1049hALT_SCROLL\r\n");
     await expect
       .poll(async () => (await ux.kittyState("pane-mouse")).altScreen, {
@@ -628,11 +646,10 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     const altWheel = await ux.scroll({
       paneId: "pane-mouse",
       action: "wheel",
-      deltaYPx: 32,
+      deltaY: 32,
       cellHeight: 16,
     });
-    expect(altWheel.outcome.kind).toBe("sendKeys");
-    expect(altWheel.outcome.bytesHex).toBe("1b5b411b5b41");
+    expect(altWheel.outcome).toEqual({ kind: "cursorKeys", rows: 2 });
   });
 
   test("DP-082: desktop redraw triggers exactly one row-shrink and restore SIGWINCH cycle on real PTY", async () => {

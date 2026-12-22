@@ -1,7 +1,5 @@
-//! Account discovery, session lookup, browser PKCE exchange, sign-out, and account JWT minting.
+//! Account discovery, session lookup, sign-out, and account JWT minting.
 
-use base64::Engine as _;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use serde::{Deserialize, Serialize};
 use sigo_types::secret::SecretString;
 use url::Url;
@@ -13,13 +11,6 @@ use crate::origin::ServiceOrigin;
 pub const SERVICE_METADATA_PATH: &str = "/.well-known/sigo";
 pub const SERVICE_METADATA_VERSION: u32 = 2;
 pub const ACCOUNT_AUTH_PATH: &str = "/api/auth";
-pub const CLI_SIGN_IN_PATH: &str = "/v1/cli/sign-in";
-pub const CLI_CALLBACK_PATH: &str = "/auth/callback";
-pub const DESKTOP_PROTOCOL: &str = "sh.sigo.desktop";
-pub const DESKTOP_CALLBACK_URL: &str = "sh.sigo.desktop:/auth/callback";
-pub const DESKTOP_RETRY_URL: &str = "sh.sigo.desktop:/auth/retry";
-pub const DESKTOP_SIGN_IN_PATH: &str = "/v1/desktop/sign-in";
-pub const DESKTOP_SIGN_IN_COMPUTER_PARAM: &str = "computer";
 pub const ADD_DEVICE_LOGIN_PATH: &str = "/add-device-login";
 pub const DEVICE_CLIENT_ID: &str = "sigo-cli";
 pub const DEVICE_GRANT_TYPE: &str = "urn:ietf:params:oauth:grant-type:device_code";
@@ -128,18 +119,6 @@ pub struct AccountSession {
     pub personal_access_token: Option<PersonalAccessTokenInfo>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct BrowserTokenExchange {
-    pub token: SecretString,
-    pub user: AccountUser,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct PkceAuthorizationCode {
-    pub identifier: SecretString,
-    pub state: String,
-}
-
 /// One-time "Add phone" login handoff token issued by `POST /api/auth/add-device-login/issue`.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -195,44 +174,6 @@ pub struct DeviceReview {
     pub status: DeviceReviewStatus,
     #[serde(default)]
     pub client_id: Option<String>,
-}
-
-/// Decodes the base64url JSON authorization code `{ identifier, state }` returned via loopback callback.
-pub fn decode_pkce_authorization_code(raw: &str) -> Option<PkceAuthorizationCode> {
-    if !(16..=1024).contains(&raw.len())
-        || !raw
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return None;
-    }
-    let bytes = URL_SAFE_NO_PAD.decode(raw).ok()?;
-    let parsed: PkceAuthorizationCode = serde_json::from_slice(&bytes).ok()?;
-    if !(16..=128).contains(&parsed.identifier.expose_secret().len())
-        || !parsed
-            .identifier
-            .expose_secret()
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric())
-    {
-        return None;
-    }
-    if !(8..=128).contains(&parsed.state.len())
-        || !parsed
-            .state
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
-    {
-        return None;
-    }
-    Some(parsed)
-}
-
-#[derive(Serialize)]
-struct BrowserTokenRequest<'a> {
-    token: &'a str,
-    state: &'a str,
-    code_verifier: &'a str,
 }
 
 #[derive(Deserialize)]
@@ -427,50 +368,6 @@ impl ServiceClient {
         let session: Option<AccountSession> = serde_json::from_str(&text)
             .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
         Ok(session)
-    }
-
-    /// Exchanges a browser PKCE authorization code (`POST /api/auth/electron/token`).
-    pub async fn exchange_browser_code(
-        &self,
-        identifier: &str,
-        state: &str,
-        code_verifier: &str,
-    ) -> ServiceResult<BrowserTokenExchange> {
-        let url = self.endpoint(&format!("{ACCOUNT_AUTH_PATH}/electron/token"))?;
-        let response = self
-            .http()
-            .post(url)
-            .json(&BrowserTokenRequest {
-                token: identifier,
-                state,
-                code_verifier,
-            })
-            .send()
-            .await?;
-        let status = response.status();
-        if status.as_u16() == 401 {
-            return Err(ServiceError::Unauthorized);
-        }
-        if status.as_u16() == 429 {
-            return Err(ServiceError::RateLimited);
-        }
-        if !status.is_success() {
-            return Err(ServiceError::Status {
-                status: status.as_u16(),
-                code: None,
-                message: None,
-            });
-        }
-        let exchanged: BrowserTokenExchange = response
-            .json()
-            .await
-            .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
-        if exchanged.token.expose_secret().is_empty() {
-            return Err(ServiceError::InvalidResponse(
-                "empty session token in exchange response".to_owned(),
-            ));
-        }
-        Ok(exchanged)
     }
 
     /// Signs out a Bearer session (`POST /api/auth/sign-out`).
@@ -875,19 +772,6 @@ mod tests {
     fn formats_eight_char_user_code_with_dash() {
         assert_eq!(format_user_code("ABCD1234"), "ABCD-1234");
         assert_eq!(format_user_code("SHORT"), "SHORT");
-    }
-
-    #[test]
-    fn decodes_valid_pkce_code_and_rejects_malformed() {
-        let encoded = URL_SAFE_NO_PAD.encode(
-            r#"{"identifier":"AbCdEf0123456789xyz","state":"cli-4321-abcdefghijklmnopqrstuvwxyz0123456789ABCDEFG"}"#,
-        );
-        let decoded = decode_pkce_authorization_code(&encoded).unwrap();
-        assert_eq!(decoded.identifier.expose_secret(), "AbCdEf0123456789xyz");
-        assert!(decoded.state.starts_with("cli-4321-"));
-
-        assert!(decode_pkce_authorization_code("short").is_none());
-        assert!(decode_pkce_authorization_code("not+base64/url==").is_none());
     }
 
     async fn serve_once(

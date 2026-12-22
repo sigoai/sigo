@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, effect, keymap, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
@@ -45,6 +45,8 @@ import {
   type MainStageMode,
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
+import { registerComponentCommand } from "./shortcuts/index.ts";
+import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -65,9 +67,25 @@ export interface DesktopShellProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly windowWidth?: Accessor<number>;
-  readonly windowOpen?: Accessor<boolean>;
   readonly fullScreen?: Accessor<boolean>;
   readonly slots?: DeskShellSlots;
+}
+
+/** Computes pane-grid bounds inside the 44px titlebar/resizable rail shell (`DeskShell.dc.html`). */
+function resolveStageBounds(
+  shellWidth: number,
+  shellHeight: number,
+  sidebarInlineWidth: number,
+  rightRailInlineWidth: number,
+): ScratchStageBounds | undefined {
+  const padding = 6;
+  const titleBarHeight = 44;
+  const x = sidebarInlineWidth + padding;
+  const y = titleBarHeight;
+  const width = shellWidth - sidebarInlineWidth - rightRailInlineWidth - padding * 2;
+  const height = shellHeight - titleBarHeight - padding;
+  if (width <= 0 || height <= 0) return undefined;
+  return { x, y, width, height };
 }
 
 /**
@@ -75,19 +93,17 @@ export interface DesktopShellProps {
  * `DU-001`, `DU-002`, SIGO-1104).
  *
  * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
- * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
- * never unmounted), optional Right Rail slot, and Overlay root.
+ * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / demand-allocated Web surface --
+ * hidden after first open, never unmounted while the window is open), optional Right Rail slot,
+ * and Overlay root.
  */
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
   const sidebarManualOverlayOpen = signal(false);
   const rightRailOpen = signal(false);
   const rightRailWidth = signal(DEFAULT_RIGHT_RAIL_WIDTH);
-  const addPhoneOpen = signal(false);
-  effect(() => {
-    if (props.windowOpen?.() === false) addPhoneOpen.set(false);
-  });
   const newTerminalOpen = signal(false);
+  const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
   // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
@@ -113,6 +129,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
   );
+  const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
+  const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
+  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
@@ -125,7 +144,20 @@ export function DesktopShell(props: DesktopShellProps) {
   );
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
-  const rightRailMode = computed(() => narrowLayout().rightRailMode);
+  const rightRailMode = computed(() =>
+    webSurfaceActive() || recovering() ? "closed" : narrowLayout().rightRailMode,
+  );
+  const stageBounds = computed<ScratchStageBounds | undefined>(() => {
+    const size = shellSize();
+    if (size.width <= 0 || size.height <= 0) return undefined;
+    const layout = narrowLayout();
+    return resolveStageBounds(
+      size.width,
+      size.height,
+      layout.sidebarInlineWidth,
+      layout.rightRailInlineWidth,
+    );
+  });
 
   // Close the narrow-window sidebar overlay automatically if the window widens back to >= 820px.
   effect(() => {
@@ -135,7 +167,7 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const resolvedTheme = computed<"dark" | "light">(() => {
-    const raw = props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark";
+    const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
     return raw === "light" ? "light" : "dark";
   });
 
@@ -152,16 +184,6 @@ export function DesktopShell(props: DesktopShellProps) {
       props.snapshot().panes.length > 0 ||
       Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
   );
-
-  const webSurfaceActive = computed(() =>
-    Boolean(
-      !props.computerSnapshot?.().startupRecovery &&
-      props.webSurface &&
-      props.webSurface().visible &&
-      !props.webSurface().peekOpen,
-    ),
-  );
-  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
@@ -185,6 +207,7 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
+    if (recovering()) return "recovery";
     if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
     if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
     if (!hasWorkbench()) return "emptyWork";
@@ -223,17 +246,16 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleToggleRightRail = () => {
-    setRightRailOpenState(!rightRailOpen());
+    if (!webSurfaceActive()) setRightRailOpenState(!rightRailOpen());
   };
 
-  const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
-    overFocused: true,
-  });
-  cleanup(unbindFilesShortcut);
-
-  const handleOpenAddPhone = () => {
-    addPhoneOpen.set(true);
+  // Files is the only right rail surface, so both commands toggle it.
+  const toggleRightRailCommand = () => {
+    handleToggleRightRail();
+    return true;
   };
+  cleanup(registerComponentCommand("toggle-files", toggleRightRailCommand));
+  cleanup(registerComponentCommand("toggle-right-panel", toggleRightRailCommand));
 
   const handleOpenSearch = () => {
     void SigoShortcuts.openPalette("all", props.windowChrome?.().activePaneId ?? "").catch(() => {
@@ -306,11 +328,12 @@ export function DesktopShell(props: DesktopShellProps) {
     sidebarInbox: props.sidebarInbox,
     computers: props.computers,
     activeWebRoute,
+    webSurface: props.webSurface,
     resolvedTheme,
     onOpenSettings: openSettings,
-    onOpenAddPhone: handleOpenAddPhone,
+    onOpenAddPhone: () => openSettings("add-phone"),
     onOpenAccountAndDevices: () => openSettings("account"),
-    onOpenComputer: () => openSettings("computer"),
+    onOpenComputer: () => openSettings("general"),
     computerNotice: () => hasComputerNotice(props.computerSnapshot?.()),
   });
 
@@ -337,16 +360,12 @@ export function DesktopShell(props: DesktopShellProps) {
     <View
       testID="desktop-shell-root"
       class="relative flex-1 flex-col bg-surface-ground overflow-hidden"
+      onLayout={(event) => {
+        const { width, height } = event.bounds.size;
+        if (width > 0 && height > 0) shellSize.set({ width, height });
+      }}
     >
-      <View
-        class="flex-1 flex-col"
-        style={{
-          visibility: recovering() ? "hidden" : "visible",
-          pointerEvents: recovering() ? "none" : "auto",
-        }}
-      >
-        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
-
+      <View class="flex-1 flex-col">
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -358,6 +377,20 @@ export function DesktopShell(props: DesktopShellProps) {
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
+            webPeekActive={webPeekActive}
+            hiddenWorkbenchRailWidth={() =>
+              webSurfaceActive() || recovering() ? narrowLayout().rightRailInlineWidth : 0
+            }
+            recovery={() =>
+              props.computerSnapshot ? (
+                <StartupRecoveryView
+                  snapshot={props.computerSnapshot}
+                  inMainStage
+                  {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+                />
+              ) : null
+            }
+            webHeaderInset={() => (sidebarMode() === "inline" ? 0 : fullScreen() ? 52 : 120)}
           />
 
           <DeskRightRailHost
@@ -368,6 +401,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
         </View>
+        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
 
         <DeskOverlayRoot
           overlays={props.slots?.overlays}
@@ -386,23 +420,15 @@ export function DesktopShell(props: DesktopShellProps) {
           computers={props.computers}
           updaterSnapshot={props.updaterSnapshot}
           sidebarCollapsed={() => sidebarMode() !== "inline"}
+          rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
           coreLost={dimWorkbench}
           newTerminalOpen={newTerminalOpen}
           onNewTerminalOpenChange={handleNewTerminalOpenChange}
-          addPhoneOpen={addPhoneOpen}
-          onAddPhoneOpenChange={(next) => addPhoneOpen.set(next)}
           resolvedTheme={resolvedTheme}
           windowWidth={windowWidth}
+          stageBounds={stageBounds}
         />
       </View>
-      {() =>
-        recovering() && props.computerSnapshot ? (
-          <StartupRecoveryView
-            snapshot={props.computerSnapshot}
-            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-          />
-        ) : null
-      }
     </View>
   );
 }

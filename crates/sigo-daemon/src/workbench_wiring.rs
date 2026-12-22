@@ -35,6 +35,10 @@ impl CoreStatePort for DaemonCoreState {
     fn subscribe_selection_changes(&self) -> watch::Receiver<u64> {
         self.core_manager.subscribe_selection_changes()
     }
+
+    fn source_roots(&self) -> Vec<std::path::PathBuf> {
+        self.core_manager.source_roots()
+    }
 }
 
 /// EnvironmentStore/account-link adapter for the workbench `EnvironmentScopePort`.
@@ -70,6 +74,7 @@ pub(crate) struct DaemonAgentProjectionPort {
 
 impl AgentProjectionPort for DaemonAgentProjectionPort {
     fn subscribe_doc_invalidations(&self) -> broadcast::Receiver<DocInvalidatedEvent> {
+        self.agents.ensure_started();
         let mut source = AgentProjectionManager::subscribe_doc_invalidations(&self.agents);
         let (tx, rx) = broadcast::channel(64);
         self.tasks.spawn(async move {

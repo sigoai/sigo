@@ -1,4 +1,4 @@
-// The committed Cargo.lock of the NSH-generated Desktop workspace (ADR-0096 section 1).
+// The committed Cargo.lock of the NSH-generated Desktop workspace (ADR-0097 section 1).
 // NSH 0.10.1 keeps an existing generated lock and never passes `--locked`, so seeding every
 // generated workspace with the committed lock before an NSH command pins Sigo.app's Rust
 // dependencies; comparing afterwards catches any crate NSH or cargo resolved differently.
@@ -11,7 +11,7 @@ const APP_DIR = dirname(dirname(fileURLToPath(import.meta.url)));
 export const COMMITTED_LOCK_PATH = join(APP_DIR, "Cargo.lock");
 
 const UPDATE_HINT =
-  "Run `pnpm --filter @sigo/desktop check` locally, which writes the new resolution back, then commit apps/desktop/Cargo.lock (ADR-0096).";
+  "Run `pnpm --filter @sigo/desktop check` locally, which writes the new resolution back, then commit apps/desktop/Cargo.lock (ADR-0097).";
 
 // NSH writes one workspace per mode: `rust` for run/dev/test, `rust-describe` for
 // check/build/package. A staged app (the automation build) has its own pair.
@@ -109,7 +109,7 @@ export function runWithCommittedLock(
   if (status !== 0) {
     for (const { lock, drift } of drifted) {
       report(
-        `${lock} resolved different crates than ${committedLock}, which was not updated because the NSH command failed (exit ${status}):\n${drift.join("\n")}\nFix the failure and rerun to update apps/desktop/Cargo.lock (ADR-0096).`,
+        `${lock} resolved different crates than ${committedLock}, which was not updated because the NSH command failed (exit ${status}):\n${drift.join("\n")}\nFix the failure and rerun to update apps/desktop/Cargo.lock (ADR-0097).`,
       );
     }
     return status;
@@ -122,13 +122,13 @@ export function runWithCommittedLock(
         .map(({ lock, drift }) => `${lock}:\n${drift.join("\n")}`)
         .join(
           "\n",
-        )}\nAlign them (for example with \`cargo update --precise\` in one generated workspace), then rerun \`pnpm --filter @sigo/desktop check\` (ADR-0096).`,
+        )}\nAlign them (for example with \`cargo update --precise\` in one generated workspace), then rerun \`pnpm --filter @sigo/desktop check\` (ADR-0097).`,
     );
     return 1;
   }
   copyFileSync(first.lock, committedLock);
   report(
-    `Updated ${committedLock} from ${first.lock}:\n${first.drift.join("\n")}\nReview and commit apps/desktop/Cargo.lock (ADR-0096).`,
+    `Updated ${committedLock} from ${first.lock}:\n${first.drift.join("\n")}\nReview and commit apps/desktop/Cargo.lock (ADR-0097).`,
   );
   return 0;
 }

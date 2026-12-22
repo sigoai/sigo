@@ -114,7 +114,7 @@ index 0000000..0dcca0c
 +};
 +
 +/// DEC private modes packed into `info[Info.modes]` in bit order.
-+const TRACKED_MODES = [_]u16{ 1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035, 1036 };
++const TRACKED_MODES = [_]u16{ 1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67, 1035, 1036, 1007 };
 +
 +const Event = struct {
 +    const bell = 1;

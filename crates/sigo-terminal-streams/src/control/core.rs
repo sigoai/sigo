@@ -1,0 +1,736 @@
+//! Sans-IO terminal control state machine (ADR-0082 section 4, ADR-0085 section 2, ADR-0095).
+//!
+//! Owns viewers, the epoch, the single control lease together with its writer, pending takes, and
+//! Control grace deadlines. Callers pass time in as [`Instant`] values and lease I/O as a
+//! [`LeaseIo`] implementation, so the state machine itself never awaits and never reads a clock.
+
+use std::collections::{HashMap, HashSet};
+use std::time::Instant;
+
+use herdr_client::types::Display as CoreDisplay;
+use sigo_records::records::{
+    ControlHolder, ControlOwner, DownstreamRecord, InputRejection, MAX_RECORD_VIEWERS, TakeResult,
+    TerminalGrid,
+};
+
+use super::{CONTROL_GRACE, ControllerId, Departure, HandedOverControl, PtyInstance};
+use crate::util::has_display;
+
+/// The live input path behind a control lease: a core control channel's writer.
+pub(crate) trait LeaseIo {
+    /// Writes input bytes; `false` when the core channel is gone.
+    fn input(&self, data: &[u8], automatic: bool) -> bool;
+    /// Resizes the PTY; `false` when the core channel is gone.
+    fn resize(&self, grid: TerminalGrid) -> bool;
+    /// Merges display facts (cell size, colors, cursor) and reports them to core.
+    fn apply_display(&mut self, display: &CoreDisplay);
+    /// Closes the core control channel.
+    fn close(self);
+}
+
+/// Identifies one mount in a control group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct ViewerId(pub(crate) u64);
+
+/// Identifies one take waiting for its core attach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct TakeToken(u64);
+
+/// One mounted viewer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Viewer {
+    pub(crate) id: ViewerId,
+    pub(crate) controller: ControllerId,
+    pub(crate) holder: ControlHolder,
+    pub(crate) visible: bool,
+}
+
+/// A control take as the records channel received it.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct TakeRequest {
+    pub(crate) viewer: ViewerId,
+    /// The viewer's measured grid.
+    pub(crate) grid: TerminalGrid,
+    /// A reconnect take: never preempts and never resizes.
+    pub(crate) resume: bool,
+    /// The program currently running in the terminal.
+    pub(crate) pty: Option<PtyInstance>,
+    /// The terminal's current grid, used when a resume needs a fresh core attach.
+    pub(crate) current_grid: Option<TerminalGrid>,
+    pub(crate) display: CoreDisplay,
+}
+
+/// Which viewers must receive a fresh `control` record.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Broadcast {
+    pub(crate) exclude: Option<ViewerId>,
+    /// Pending file landings must stop because control moved.
+    pub(crate) cancel_files: bool,
+}
+
+/// Result of starting a take.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TakeStep {
+    Done(TakeOutcome),
+    /// Attach a core control channel at `grid`, then call [`ControlCore::finish_take`].
+    Attach {
+        token: TakeToken,
+        grid: TerminalGrid,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct TakeOutcome {
+    pub(crate) result: TakeResult,
+    pub(crate) broadcast: Option<Broadcast>,
+}
+
+impl TakeOutcome {
+    const fn quiet(result: TakeResult) -> Self {
+        Self {
+            result,
+            broadcast: None,
+        }
+    }
+}
+
+enum Lease<Io> {
+    /// A connected viewer holds control. `suspended` is a hidden mount's or a background
+    /// pre-size lease: it keeps the PTY size but accepts no input.
+    Held {
+        viewer: ViewerId,
+        controller: ControllerId,
+        holder: ControlHolder,
+        suspended: bool,
+        pty: Option<PtyInstance>,
+        io: Io,
+    },
+    /// The holder's channel dropped; its writer and PTY size wait for it until `deadline`.
+    Graced {
+        controller: ControllerId,
+        holder: ControlHolder,
+        pty: Option<PtyInstance>,
+        deadline: Instant,
+        io: Io,
+    },
+    /// Control held before a Host daemon restart; the holder reattaches without resizing.
+    Reclaimable {
+        controller: ControllerId,
+        holder: ControlHolder,
+        pty: Option<PtyInstance>,
+        deadline: Instant,
+    },
+}
+
+impl<Io> Lease<Io> {
+    fn controller(&self) -> &ControllerId {
+        match self {
+            Self::Held { controller, .. }
+            | Self::Graced { controller, .. }
+            | Self::Reclaimable { controller, .. } => controller,
+        }
+    }
+
+    fn holder(&self) -> &ControlHolder {
+        match self {
+            Self::Held { holder, .. }
+            | Self::Graced { holder, .. }
+            | Self::Reclaimable { holder, .. } => holder,
+        }
+    }
+
+    fn deadline(&self) -> Option<Instant> {
+        match self {
+            Self::Held { .. } => None,
+            Self::Graced { deadline, .. } | Self::Reclaimable { deadline, .. } => Some(*deadline),
+        }
+    }
+
+    fn into_io(self) -> Option<Io> {
+        match self {
+            Self::Held { io, .. } | Self::Graced { io, .. } => Some(io),
+            Self::Reclaimable { .. } => None,
+        }
+    }
+}
+
+/// How a take proceeds against the current state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Plan {
+    InPlace(InPlace),
+    /// Needs a new core control channel first.
+    Attach {
+        visible: bool,
+        grid: TerminalGrid,
+    },
+}
+
+/// A take decided without a new core attach.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum InPlace {
+    Conflict,
+    ReuseHidden,
+    ReuseVisible { resize: bool },
+    ReclaimGraced { resize: bool },
+}
+
+/// Pure control state for one terminal.
+pub(crate) struct ControlCore<Io> {
+    epoch: u32,
+    lease: Option<Lease<Io>>,
+    viewers: Vec<Viewer>,
+    pending: HashMap<TakeToken, TakeRequest>,
+    next_token: u64,
+}
+
+impl<Io: LeaseIo> ControlCore<Io> {
+    pub(crate) fn new() -> Self {
+        Self {
+            epoch: 1,
+            lease: None,
+            viewers: Vec::new(),
+            pending: HashMap::new(),
+            next_token: 1,
+        }
+    }
+
+    /// A control group whose holder controlled the terminal before a Host daemon restart.
+    pub(crate) fn handed_over(
+        handed: HandedOverControl,
+        pty: Option<PtyInstance>,
+        now: Instant,
+    ) -> Self {
+        let mut core = Self::new();
+        core.lease = Some(Lease::Reclaimable {
+            controller: handed.controller,
+            holder: handed.holder,
+            pty,
+            deadline: now + CONTROL_GRACE,
+        });
+        core
+    }
+
+    #[cfg(test)]
+    pub(crate) fn epoch(&self) -> u32 {
+        self.epoch
+    }
+
+    pub(crate) fn viewers(&self) -> &[Viewer] {
+        &self.viewers
+    }
+
+    /// No viewers, no lease, and no take in flight: the group can be dropped.
+    pub(crate) fn is_idle(&self) -> bool {
+        self.viewers.is_empty() && self.lease.is_none() && self.pending.is_empty()
+    }
+
+    /// The next Control grace deadline, if a lease is waiting for its holder.
+    pub(crate) fn next_deadline(&self) -> Option<Instant> {
+        self.lease.as_ref().and_then(Lease::deadline)
+    }
+
+    pub(crate) fn connect(&mut self, viewer: Viewer) -> Broadcast {
+        let id = viewer.id;
+        if let Some(existing) = self.viewers.iter_mut().find(|v| v.id == id) {
+            *existing = viewer;
+        } else {
+            self.viewers.push(viewer);
+        }
+        Broadcast {
+            exclude: Some(id),
+            cancel_files: false,
+        }
+    }
+
+    pub(crate) fn leave(&mut self, id: ViewerId, departure: Departure, now: Instant) -> Broadcast {
+        self.viewers.retain(|v| v.id != id);
+        let (controller, holder, suspended, pty, io) = match self.lease.take() {
+            Some(Lease::Held {
+                viewer,
+                controller,
+                holder,
+                suspended,
+                pty,
+                io,
+            }) if viewer == id => (controller, holder, suspended, pty, io),
+            other => {
+                self.lease = other;
+                return Broadcast {
+                    exclude: None,
+                    cancel_files: false,
+                };
+            }
+        };
+        if !suspended && departure == Departure::ChannelClosed && controller.can_return() {
+            self.lease = Some(Lease::Graced {
+                controller,
+                holder,
+                pty,
+                deadline: now + CONTROL_GRACE,
+                io,
+            });
+            return Broadcast {
+                exclude: None,
+                cancel_files: false,
+            };
+        }
+        io.close();
+        if !suspended {
+            self.epoch = self.epoch.saturating_add(1);
+        }
+        Broadcast {
+            exclude: None,
+            cancel_files: !suspended,
+        }
+    }
+
+    /// Records a mount's visibility. Hiding the holder suspends its lease.
+    pub(crate) fn set_visibility(&mut self, id: ViewerId, visible: bool) -> Broadcast {
+        for viewer in &mut self.viewers {
+            if viewer.id == id {
+                viewer.visible = visible;
+            }
+        }
+        let mut bumped = false;
+        if !visible
+            && let Some(Lease::Held {
+                viewer, suspended, ..
+            }) = self.lease.as_mut()
+            && *viewer == id
+            && !*suspended
+        {
+            *suspended = true;
+            self.epoch = self.epoch.saturating_add(1);
+            bumped = true;
+        }
+        Broadcast {
+            exclude: None,
+            cancel_files: bumped,
+        }
+    }
+
+    /// Ends a Control grace whose deadline passed.
+    pub(crate) fn tick(&mut self, now: Instant) -> Option<Broadcast> {
+        let expired = self
+            .lease
+            .as_ref()
+            .and_then(Lease::deadline)
+            .is_some_and(|deadline| deadline <= now);
+        if !expired {
+            return None;
+        }
+        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
+            io.close();
+        }
+        self.epoch = self.epoch.saturating_add(1);
+        Some(Broadcast {
+            exclude: None,
+            cancel_files: true,
+        })
+    }
+
+    pub(crate) fn begin_take(&mut self, request: TakeRequest) -> TakeStep {
+        let Some(plan) = self.plan(&request) else {
+            return TakeStep::Done(TakeOutcome::quiet(TakeResult::Unavailable));
+        };
+        match plan {
+            Plan::Attach { grid, .. } => {
+                let token = TakeToken(self.next_token);
+                self.next_token += 1;
+                self.pending.insert(token, request);
+                TakeStep::Attach { token, grid }
+            }
+            Plan::InPlace(plan) => TakeStep::Done(self.apply_in_place(&request, plan)),
+        }
+    }
+
+    /// Completes a take after its core attach; `io` is `None` when the attach failed. The take is
+    /// planned again against the current state, because anything may have happened meanwhile.
+    pub(crate) fn finish_take(&mut self, token: TakeToken, io: Option<Io>) -> TakeOutcome {
+        let Some(request) = self.pending.remove(&token) else {
+            if let Some(io) = io {
+                io.close();
+            }
+            return TakeOutcome::quiet(TakeResult::Unavailable);
+        };
+        let Some(mut io) = io else {
+            return TakeOutcome::quiet(TakeResult::Unavailable);
+        };
+        match self.plan(&request) {
+            None => {
+                io.close();
+                TakeOutcome::quiet(TakeResult::Unavailable)
+            }
+            Some(Plan::InPlace(InPlace::Conflict)) => {
+                io.close();
+                TakeOutcome::quiet(TakeResult::Conflict)
+            }
+            Some(Plan::Attach { visible, .. }) => {
+                let Some(viewer) = self.viewer(request.viewer).cloned() else {
+                    io.close();
+                    return TakeOutcome::quiet(TakeResult::Unavailable);
+                };
+                if let Some(old) = self.lease.take().and_then(Lease::into_io) {
+                    old.close();
+                }
+                if has_display(&request.display) {
+                    io.apply_display(&request.display);
+                }
+                self.lease = Some(Lease::Held {
+                    viewer: viewer.id,
+                    controller: viewer.controller,
+                    holder: viewer.holder,
+                    suspended: !visible,
+                    pty: request.pty,
+                    io,
+                });
+                if !visible {
+                    return TakeOutcome::quiet(TakeResult::Taken);
+                }
+                self.epoch = self.epoch.saturating_add(1);
+                TakeOutcome {
+                    result: TakeResult::Taken,
+                    broadcast: Some(Broadcast {
+                        exclude: Some(request.viewer),
+                        cancel_files: true,
+                    }),
+                }
+            }
+            Some(Plan::InPlace(plan)) => {
+                io.close();
+                self.apply_in_place(&request, plan)
+            }
+        }
+    }
+
+    pub(crate) fn holds(&self, id: ViewerId, epoch: u32) -> Result<(), InputRejection> {
+        match &self.lease {
+            Some(Lease::Held {
+                viewer,
+                suspended: false,
+                ..
+            }) if *viewer == id => {
+                if self.epoch == epoch {
+                    Ok(())
+                } else {
+                    Err(InputRejection::StaleEpoch)
+                }
+            }
+            _ => Err(InputRejection::NotHeld),
+        }
+    }
+
+    pub(crate) fn input(
+        &self,
+        id: ViewerId,
+        epoch: u32,
+        data: &[u8],
+        automatic: bool,
+    ) -> Result<(), InputRejection> {
+        self.holds(id, epoch)?;
+        match &self.lease {
+            Some(Lease::Held { io, .. }) if io.input(data, automatic) => Ok(()),
+            _ => Err(InputRejection::Unavailable),
+        }
+    }
+
+    /// Applies a viewer's resize when it holds control at `epoch`, or holds a suspended lease
+    /// while hidden.
+    pub(crate) fn resize(&self, id: ViewerId, epoch: u32, grid: TerminalGrid) -> bool {
+        let visible = self.viewer(id).is_some_and(|v| v.visible);
+        match &self.lease {
+            Some(Lease::Held {
+                viewer,
+                suspended,
+                io,
+                ..
+            }) if *viewer == id => {
+                let accepted = if *suspended {
+                    !visible
+                } else {
+                    self.epoch == epoch
+                };
+                accepted && io.resize(grid)
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn apply_display(&mut self, id: ViewerId, display: &CoreDisplay) {
+        if let Some(Lease::Held { viewer, io, .. }) = self.lease.as_mut()
+            && *viewer == id
+        {
+            io.apply_display(display);
+        }
+    }
+
+    pub(crate) fn owner_for(&self, id: ViewerId) -> ControlOwner {
+        match &self.lease {
+            Some(Lease::Held {
+                suspended: true, ..
+            })
+            | None => ControlOwner::None,
+            Some(Lease::Held { viewer, holder, .. }) => {
+                if *viewer == id {
+                    ControlOwner::SelfOwned
+                } else {
+                    ControlOwner::Other(holder.clone())
+                }
+            }
+            Some(lease) => {
+                // A lease waiting for its holder is vacant from that holder's own point of view.
+                let own = self
+                    .viewer(id)
+                    .is_some_and(|v| &v.controller == lease.controller());
+                if own {
+                    ControlOwner::None
+                } else {
+                    ControlOwner::Other(lease.holder().clone())
+                }
+            }
+        }
+    }
+
+    /// Visible viewers other than `id`'s app instance, at most one `Computer`, capped at
+    /// [`MAX_RECORD_VIEWERS`].
+    pub(crate) fn presence_for(&self, id: ViewerId) -> Vec<ControlHolder> {
+        let own = self.viewer(id).map(|v| &v.controller);
+        let mut seen = HashSet::new();
+        let mut seen_computer = false;
+        let mut out = Vec::new();
+        for viewer in &self.viewers {
+            if !viewer.visible || Some(&viewer.controller) == own {
+                continue;
+            }
+            if matches!(viewer.holder, ControlHolder::Computer) {
+                if seen_computer {
+                    continue;
+                }
+                seen_computer = true;
+            } else if !seen.insert(&viewer.controller) {
+                continue;
+            }
+            out.push(viewer.holder.clone());
+            if out.len() >= MAX_RECORD_VIEWERS {
+                break;
+            }
+        }
+        out
+    }
+
+    pub(crate) fn control_record(
+        &self,
+        id: ViewerId,
+        mount_id: u32,
+        take_id: u32,
+        take: TakeResult,
+    ) -> DownstreamRecord {
+        DownstreamRecord::Control {
+            mount_id,
+            epoch: self.epoch,
+            take_id,
+            take,
+            owner: self.owner_for(id),
+            viewers: self.presence_for(id),
+        }
+    }
+
+    pub(crate) fn is_observed_by_device(&self) -> bool {
+        self.viewers
+            .iter()
+            .any(|v| v.visible && matches!(v.holder, ControlHolder::Device { .. }))
+    }
+
+    /// Releases control for a planned restart, returning who held it so the next Host daemon
+    /// can wait for them.
+    pub(crate) fn hand_over(&mut self) -> Option<HandedOverControl> {
+        let lease = self.lease.take()?;
+        let handed = match &lease {
+            Lease::Held {
+                suspended: true, ..
+            } => None,
+            lease => Some(HandedOverControl {
+                controller: lease.controller().clone(),
+                holder: lease.holder().clone(),
+            }),
+        };
+        if let Some(io) = lease.into_io() {
+            io.close();
+        }
+        handed
+    }
+
+    /// Closes the lease writer; the group is going away.
+    pub(crate) fn shut_down(&mut self) {
+        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
+            io.close();
+        }
+    }
+
+    fn viewer(&self, id: ViewerId) -> Option<&Viewer> {
+        self.viewers.iter().find(|v| v.id == id)
+    }
+
+    /// `None` when the requesting viewer is no longer mounted.
+    fn plan(&self, request: &TakeRequest) -> Option<Plan> {
+        let viewer = self.viewer(request.viewer)?;
+        if !viewer.visible {
+            return Some(self.plan_hidden(request));
+        }
+        let mine = &viewer.controller;
+        let resume = request.resume;
+        let resume_grid = request.current_grid.unwrap_or(request.grid);
+        let attach = |grid| Plan::Attach {
+            visible: true,
+            grid,
+        };
+        Some(match &self.lease {
+            Some(Lease::Held { viewer, .. }) if *viewer == request.viewer => {
+                Plan::InPlace(InPlace::ReuseVisible { resize: !resume })
+            }
+            Some(Lease::Graced {
+                controller, pty, ..
+            }) if controller == mine => {
+                if *pty == request.pty {
+                    Plan::InPlace(InPlace::ReclaimGraced { resize: !resume })
+                } else if resume {
+                    Plan::InPlace(InPlace::Conflict)
+                } else {
+                    attach(request.grid)
+                }
+            }
+            Some(Lease::Reclaimable {
+                controller, pty, ..
+            }) if controller == mine => {
+                if *pty == request.pty {
+                    attach(if resume { resume_grid } else { request.grid })
+                } else if resume {
+                    Plan::InPlace(InPlace::Conflict)
+                } else {
+                    attach(request.grid)
+                }
+            }
+            Some(Lease::Held {
+                suspended: true, ..
+            })
+            | None => attach(if resume { resume_grid } else { request.grid }),
+            Some(_) if resume => Plan::InPlace(InPlace::Conflict),
+            Some(_) => attach(request.grid),
+        })
+    }
+
+    fn plan_hidden(&self, request: &TakeRequest) -> Plan {
+        if request.resume {
+            return Plan::InPlace(InPlace::Conflict);
+        }
+        match &self.lease {
+            Some(Lease::Held {
+                viewer,
+                suspended: true,
+                ..
+            }) if *viewer == request.viewer => Plan::InPlace(InPlace::ReuseHidden),
+            Some(_) => Plan::InPlace(InPlace::Conflict),
+            None if self
+                .viewers
+                .iter()
+                .any(|v| v.id != request.viewer && v.visible) =>
+            {
+                Plan::InPlace(InPlace::Conflict)
+            }
+            None => Plan::Attach {
+                visible: false,
+                grid: request.grid,
+            },
+        }
+    }
+
+    /// Applies a plan that needs no new core attach.
+    fn apply_in_place(&mut self, request: &TakeRequest, plan: InPlace) -> TakeOutcome {
+        match plan {
+            InPlace::Conflict => TakeOutcome::quiet(TakeResult::Conflict),
+            InPlace::ReuseHidden => {
+                if !self.resize_lease(request.grid) {
+                    self.fail_lease(false);
+                    return TakeOutcome::quiet(TakeResult::Unavailable);
+                }
+                self.lease_display(&request.display);
+                TakeOutcome::quiet(TakeResult::Taken)
+            }
+            InPlace::ReuseVisible { resize } | InPlace::ReclaimGraced { resize } => {
+                if resize && !self.resize_lease(request.grid) {
+                    self.fail_lease(true);
+                    return TakeOutcome {
+                        result: TakeResult::Unavailable,
+                        broadcast: Some(Broadcast {
+                            exclude: Some(request.viewer),
+                            cancel_files: true,
+                        }),
+                    };
+                }
+                if matches!(plan, InPlace::ReclaimGraced { .. }) {
+                    self.reclaim(request.viewer);
+                } else if let Some(Lease::Held { suspended, .. }) = self.lease.as_mut() {
+                    *suspended = false;
+                }
+                self.lease_display(&request.display);
+                self.epoch = self.epoch.saturating_add(1);
+                TakeOutcome {
+                    result: TakeResult::Taken,
+                    broadcast: Some(Broadcast {
+                        exclude: Some(request.viewer),
+                        cancel_files: true,
+                    }),
+                }
+            }
+        }
+    }
+
+    fn reclaim(&mut self, id: ViewerId) {
+        if let Some(Lease::Graced {
+            controller,
+            holder,
+            pty,
+            io,
+            ..
+        }) = self.lease.take()
+        {
+            self.lease = Some(Lease::Held {
+                viewer: id,
+                controller,
+                holder,
+                suspended: false,
+                pty,
+                io,
+            });
+        }
+    }
+
+    fn resize_lease(&self, grid: TerminalGrid) -> bool {
+        match &self.lease {
+            Some(Lease::Held { io, .. } | Lease::Graced { io, .. }) => io.resize(grid),
+            _ => false,
+        }
+    }
+
+    fn lease_display(&mut self, display: &CoreDisplay) {
+        if !has_display(display) {
+            return;
+        }
+        if let Some(Lease::Held { io, .. } | Lease::Graced { io, .. }) = self.lease.as_mut() {
+            io.apply_display(display);
+        }
+    }
+
+    fn fail_lease(&mut self, bump_epoch: bool) {
+        if let Some(io) = self.lease.take().and_then(Lease::into_io) {
+            io.close();
+        }
+        if bump_epoch {
+            self.epoch = self.epoch.saturating_add(1);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "core_tests.rs"]
+mod tests;

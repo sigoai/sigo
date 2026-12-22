@@ -69,6 +69,12 @@ export const FORBIDDEN_RULES = [
     message: "References deleted Electron packaging/updater dependency.",
   },
   {
+    id: "no-electron-account-exchange",
+    pattern: /(?:@better-auth\/electron|electron\/token|desktop\/authorize|exchange_browser_code)/,
+    message: "References the retired Desktop or CLI Account exchange.",
+    allowlist: [/^apps\/server\/test\/account-login-cutover\.test\.ts$/],
+  },
+  {
     id: "no-desktop-workbench-bridge",
     pattern: /\bdesktopWorkbench\b/,
     message: "References deleted Electron preload bridge (`desktopWorkbench`).",

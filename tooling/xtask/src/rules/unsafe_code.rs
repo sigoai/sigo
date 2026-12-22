@@ -1,5 +1,5 @@
 //! `unsafe` is opted into only at the quarantine: a reasoned `expect(unsafe_code)` at the
-//! allowlisted crate roots and module declarations (ADR-0096 section 3).
+//! allowlisted crate roots and module declarations (ADR-0097 section 3).
 
 use syn::Attribute;
 use syn::visit::{self, Visit};
@@ -31,7 +31,7 @@ const ALLOWLIST: &[(&str, Position<'static>)] = &[
     ),
 ];
 
-const FIX: &str = "move the unsafe code into crates/sigo-platform behind a safe function and call that; a new quarantine needs an ADR decision and an entry in ALLOWLIST in tooling/xtask/src/rules/unsafe_code.rs (ADR-0096 section 3)";
+const FIX: &str = "move the unsafe code into crates/sigo-platform behind a safe function and call that; a new quarantine needs an ADR decision and an entry in ALLOWLIST in tooling/xtask/src/rules/unsafe_code.rs (ADR-0097 section 3)";
 
 pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
     let mut violations = Vec::new();

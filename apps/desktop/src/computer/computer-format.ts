@@ -10,121 +10,138 @@ export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
   );
 }
 
-export interface ServiceCopy {
-  readonly label: string;
-  readonly description: string;
+export type ServiceAction =
+  | "goOffline"
+  | "goOnline"
+  | "retry"
+  | "updateComputer"
+  | "updateDesktop"
+  | "restartDesktop";
+
+export interface ServiceProblem {
+  readonly title: string;
+  readonly why?: string;
   readonly actionLabel?: string;
-  readonly actionKind?:
-    | "goOffline"
-    | "goOnline"
-    | "retry"
-    | "updateComputer"
-    | "updateDesktop"
-    | "restartDesktop";
+  readonly action?: ServiceAction;
+  /** Text for a bug report, when Sigo could not start. */
+  readonly details?: string;
 }
 
-/**
- * Resolves canonical `DeskComputerService.dc.html` copy for each `servicePhase`.
- */
-export function describeComputerService(
+function updateDesktopAction(updater: UpdaterSnapshot | undefined) {
+  if (!updater || updater.disabled) return {};
+  return updater.state === "readyToRestart"
+    ? { actionLabel: "Restart", action: "restartDesktop" as const }
+    : { actionLabel: "Update", action: "updateDesktop" as const };
+}
+
+function startFailure(snap: ComputerSnapshot): ServiceProblem {
+  const failed = snap.startupFailureCount;
+  const at = new Date(snap.startupFailureAtMs);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const message = snap.startupFailureMessage.replace(/\.$/, "");
+  return {
+    title: "Sigo couldn't start on this computer",
+    actionLabel: "Try again",
+    action: "goOnline",
+    ...(failed > 0 && {
+      why: `${message}. Failed ${failed} ${failed === 1 ? "time" : "times"}, last at ${time}`,
+      details: [
+        `Sigo ${snap.startupFailureVersion} failed to start ${failed} ${failed === 1 ? "time" : "times"}`,
+        snap.startupFailureMessage,
+        snap.startupFailureCode,
+        at.toISOString(),
+      ].join(" | "),
+    }),
+  };
+}
+
+/** What stops this computer, in the words of `DeskComputerService.dc.html`. Nothing while it works. */
+export function describeServiceProblem(
   snap: ComputerSnapshot,
   updater?: UpdaterSnapshot,
-): ServiceCopy {
-  if (snap.daemonHolder === "cli" && snap.servicePhase === "running") {
+): ServiceProblem | undefined {
+  const version = snap.incompatibleDaemonVersion || "a version";
+  if (snap.servicePhase === "updateDesktop") {
     return {
-      label: "Computer service running via CLI",
-      description: `Connected to the Host daemon started from your terminal (PID ${snap.daemonPid}).`,
+      title: "Update Sigo to reach this computer",
+      why: `It runs ${version}, newer than this app`,
+      ...updateDesktopAction(updater),
     };
   }
-  switch (snap.servicePhase) {
-    case "running":
-      return {
-        label: "Computer service is running",
-        description: "Sigo stays running on this computer after you quit the app.",
-        actionLabel: "Go offline",
-        actionKind: "goOffline",
-      };
-    case "degraded":
-      return {
-        label: "Computer service is running",
-        description: "Some features need attention. Everything else keeps working.",
-        actionLabel: "Go offline",
-        actionKind: "goOffline",
-      };
-    case "offline":
-      return {
-        label: "Computer offline",
-        description: "Other devices cannot connect until you go online.",
-        actionLabel: "Go online",
-        actionKind: "goOnline",
-      };
-    case "restarting":
-      return {
-        label: "Restarting computer service",
-        description: "Reconnecting to this computer automatically.",
-      };
-    case "updating":
-      return {
-        label: "Updating this computer",
-        description: "Installing the computer service that matches this version of Desktop.",
-      };
-    case "startFailed":
-      return {
-        label: "Computer service needs attention",
-        description: "Sigo could not start on this computer. Go online to try again.",
-        actionLabel: "Go online",
-        actionKind: "goOnline",
-      };
-    case "attention":
-      return {
-        label: "Computer service needs attention",
-        description: "Try again to restore access from your other devices.",
-        actionLabel: "Go online",
-        actionKind: "goOnline",
-      };
-    case "updateDesktop":
-      return {
-        label: "Desktop needs an update",
-        description:
-          updater?.disabled || !updater
-            ? "Install the latest Desktop to connect to this computer."
-            : "The computer service requires a newer Desktop to connect.",
-        ...(!updater || updater.disabled
-          ? {}
-          : updater.state === "readyToRestart"
-            ? { actionLabel: "Restart to update", actionKind: "restartDesktop" as const }
-            : { actionLabel: "Update Desktop", actionKind: "updateDesktop" as const }),
-      };
-    case "updateComputer":
-      return {
-        label: "This computer needs an update",
-        description: snap.canUpdateComputer
-          ? "The computer service is too old for this Desktop."
-          : "Run sigo update on this computer, then try again.",
-        actionLabel: snap.canUpdateComputer ? "Update this computer" : "Try again",
-        actionKind: snap.canUpdateComputer ? "updateComputer" : "retry",
-      };
-    case "removed":
-      return {
-        label: "Computer service removed",
-        description: "The background service and its system registration were removed.",
-        actionLabel: "Go online",
-        actionKind: "goOnline",
-      };
-    default:
-      return {
-        label: "Starting computer service",
-        description: "Other devices can connect once the service is ready.",
-      };
+  if (snap.servicePhase === "updateComputer") {
+    const title = "This computer needs an update";
+    return snap.canUpdateComputer
+      ? {
+          title,
+          why: `It runs ${version}, too old for this app`,
+          actionLabel: "Update",
+          action: "updateComputer",
+        }
+      : {
+          title,
+          why: "Run sigo update in a terminal on this computer",
+          actionLabel: "Try again",
+          action: "retry",
+        };
   }
+  if (snap.servicePhase === "startFailed" || snap.startupFailureCount > 0) {
+    return startFailure(snap);
+  }
+  if (snap.servicePhase === "attention") {
+    return {
+      title: "Your other devices can't reach this computer",
+      actionLabel: "Go online",
+      action: "goOnline",
+    };
+  }
+  return undefined;
 }
 
-/**
- * Formats startup failure headline matching `DeskComputerService` (`state=startFailed`).
- */
-export function formatStartupFailureHeadline(snap: ComputerSnapshot): string {
-  const version = snap.startupFailureVersion || "Sigo";
-  const count = Math.max(snap.startupFailureCount, 1);
-  const times = count === 1 ? "time" : "times";
-  return `Sigo ${version} failed to start ${count} ${times}`;
+/** The main window's words until the workbench can open (`DeskComputerOffline.dc.html`). */
+export function describeStartupRecovery(
+  snap: ComputerSnapshot,
+  updater?: UpdaterSnapshot,
+): ServiceProblem {
+  const why = "Your terminals are here once it is back";
+  const problem = describeServiceProblem(snap, updater);
+  if (!problem) {
+    return ["offline", "removed"].includes(snap.servicePhase)
+      ? { title: "This computer is offline", why, actionLabel: "Go online", action: "goOnline" }
+      : { title: "Going online…", why };
+  }
+  if (snap.servicePhase === "attention" && !problem.why) {
+    return { ...problem, title: "Sigo can't reach this computer", why, actionLabel: "Try again" };
+  }
+  return snap.servicePhase === "updateDesktop"
+    ? { ...problem, title: "Update Sigo to continue" }
+    : problem;
+}
+
+export interface ReachState {
+  /** What the person asked for, so it stays on while Sigo is getting there or cannot. */
+  readonly on: boolean;
+  readonly note: string;
+  /** Another program keeps this computer online, so the switch cannot turn it off. */
+  readonly locked: boolean;
+}
+
+export function describeReach(snap: ComputerSnapshot): ReachState {
+  const phase = snap.servicePhase;
+  if (snap.daemonHolder === "cli" && phase === "running") {
+    return {
+      on: true,
+      locked: true,
+      note: "Started from your terminal. Stop it there to go offline",
+    };
+  }
+  const notes: Readonly<Record<string, string>> = {
+    starting: "Going online…",
+    restarting: "Going online…",
+    updating: "Updating…",
+  };
+  return {
+    on: phase !== "offline" && phase !== "removed",
+    locked: false,
+    note: notes[phase] ?? "Even after you quit Sigo",
+  };
 }

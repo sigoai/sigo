@@ -258,6 +258,12 @@ pub enum BridgeOutgoing {
         request_id: String,
         tab_id: String,
         restore_caret: bool,
+        generation: u64,
+        route: String,
+    },
+    WebFocusState {
+        page_focused: bool,
+        generation: u64,
     },
     SessionCleared {
         service_origin: String,

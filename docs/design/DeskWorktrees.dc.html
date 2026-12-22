@@ -26,7 +26,7 @@ body{margin:0}
 .worktree-tag{border:1px solid var(--line);border-radius:var(--radius-capsule);padding:0 6px;font-size:11px}
 .worktree-footer{display:flex;gap:8px;align-items:center;justify-content:flex-end}
 .worktree-button{height:37.5px;border:0;border-radius:var(--radius-capsule);padding:0 16px;font:inherit;font-weight:600;color:var(--fg);background:var(--fill-regular)}
-.worktree-confirm{background:var(--accent);color:var(--fg-on-accent)}
+.worktree-confirm{background:var(--fill-primary);color:var(--fg-on-primary)}
 </style>
 </helmet>
 <div class="{{themeClass}} worktree-page">
@@ -96,7 +96,7 @@ class Component extends DCLogic {
       isNew: !isOpen,
       title: isOpen ? 'Open worktree' : 'New worktree',
       label: isOpen ? 'Filter worktrees' : 'Branch name',
-      hint: isOpen ? 'Enter opens Inbox in its last available Tab.' : "Enter creates the branch from this checkout's HEAD (main) and opens its Space.",
+      hint: isOpen ? 'Enter opens feature/inbox where you left it.' : "Enter creates the branch from this checkout's HEAD (main) and opens its Space.",
       keys: isOpen ? 'Up and down to move, Esc to close' : 'Esc Close',
       action: isOpen ? 'Open worktree' : 'Create worktree'
     };

@@ -1,6 +1,7 @@
 import type {
   ComputerSnapshot,
   LayoutShellSnapshot,
+  ScratchSnapshot,
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
@@ -17,7 +18,6 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
     revision: 1,
     reducedMotion: true,
     openAtLogin: false,
-    lastDeepLink: "",
     lastExternalUrl: "",
     runtimeReady: true,
     automationActive: false,
@@ -27,7 +27,10 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
     terminalFontFamily: "JetBrains Mono",
     terminalFontSizePx: 13,
     terminalOptionAsAlt: "false",
+    terminalColorScheme: "theme",
+    terminalCopyOnSelect: false,
     secureKeyboardEntry: false,
+    secureKeyboardEntryManual: false,
     filePeekOpen: false,
     filePeekPath: "",
     filePeekCanOpenExternally: false,
@@ -167,7 +170,7 @@ export function makeFixtureLayoutSnapshot(
   };
 }
 
-export function makeFixtureWindowChrome(): WindowChromeSliceVm {
+export function makeFixtureWindowChrome(theme: "dark" | "light" = "dark"): WindowChromeSliceVm {
   return {
     windowTitle: "Sigo",
     activeEnvironmentId: "local",
@@ -182,6 +185,9 @@ export function makeFixtureWindowChrome(): WindowChromeSliceVm {
     reducedMotion: true,
     signedIn: false,
     computerFilter: "this",
+    themePreference: theme === "light" ? "light" : "dark",
+    theme,
+    density: "comfortable",
   };
 }
 
@@ -308,15 +314,13 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
 
 export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapshot {
   return {
-    mounted: true,
-    ready: true,
-    visible: false,
+    host: { kind: "ready" },
+    presentation: { kind: "workbench" },
     activeTabId: "tab-workspaces",
     activeRoute: "/?workspaces=ws-1",
     activeTitle: "Workspaces",
     mountedTabs: 1,
     openTabs: [],
-    peekOpen: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",
@@ -324,7 +328,6 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     resolvedTheme: theme,
     density: "comfortable",
     reducedMotion: true,
-    devOrigin: "",
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
     lastFocusTarget: "pane",
@@ -334,5 +337,48 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     lastWipedAccountId: "",
     lastWipedStoreUuid: "",
     revision: 1,
+  };
+}
+
+export function makeFixtureScratchSnapshot(
+  overrides: Partial<ScratchSnapshot> = {},
+): ScratchSnapshot {
+  return {
+    open: false,
+    phase: "hidden",
+    paneId: "p1",
+    terminalId: "t1",
+    root: "~/repos/sigo",
+    name: "sigo",
+    heading: "Scratch · sigo",
+    zoomed: false,
+    focusTarget: "main-pane",
+    pasteMenuEnabled: true,
+    searchCommandEnabled: true,
+    searchOpen: false,
+    observing: false,
+    pasteGeneration: 0,
+    generation: 0,
+    error: "",
+    recoveryAction: "",
+    rootSource: "terminal",
+    spaceId: "sp-1",
+    foregroundBusy: false,
+    canOpen: true,
+    disabledReason: "",
+    needsSpace: false,
+    openAsPaneBusy: false,
+    heightRatio: 0.4,
+    heightPx: 340,
+    stageWidthPx: 1164,
+    stageHeightPx: 850,
+    sheetWidthPx: 1168,
+    sheetHeightPx: 342,
+    cols: 96,
+    rows: 15,
+    pendingInputBytes: 0,
+    hasLiveSession: true,
+    revision: 1,
+    ...overrides,
   };
 }

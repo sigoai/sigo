@@ -19,7 +19,7 @@ body { margin: 0 }
 .xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
 .xs-btn.ghost { background: transparent; color: var(--fg-muted) }
 .xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
 .xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
 .xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
 .xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
@@ -71,7 +71,7 @@ body { margin: 0 }
 .xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
 /* Discussion: everything floats over the page or sits in a rail the reader opens. Selecting never moves the page. */
 .ed-tools { z-index: 20; display: flex; gap: 2px; padding: 4px; border-radius: var(--radius-capsule) }
-.ed-tools .xs-btn { background: transparent } .ed-tools .xs-btn:first-child { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.ed-tools .xs-btn { background: transparent } .ed-tools .xs-btn:first-child { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
 .ed-at-passage { position-anchor: --xp-passage; left: anchor(left); top: calc(anchor(bottom) + 10px) }
 .ed-above { position-anchor: --xp-passage; right: anchor(right); bottom: calc(anchor(top) + 8px) }
 .ed-at-figure { position-anchor: --xp-figure; right: calc(anchor(right) + 12px); top: calc(anchor(top) + 88px) }
@@ -79,7 +79,7 @@ body { margin: 0 }
 .ed-field { min-height: 44px; font-size: 14px; line-height: 21px }
 .ed-caret { display: inline-block; width: 1.5px; height: 17px; margin-left: 1px; vertical-align: -3px; background: var(--accent) }
 .ed-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px }
-.ed-send { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent) }
+.ed-send { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary) }
 .ed-send[disabled] { background: var(--fill-regular); color: var(--fg-disabled) }
 .ed-to { margin-left: -8px }
 .ed-rail { position: absolute; z-index: 5; top: 52px; right: 8px; bottom: 8px; width: 348px; box-sizing: border-box; display: flex; flex-direction: column }

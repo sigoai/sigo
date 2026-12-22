@@ -75,5 +75,6 @@ pub(crate) fn make_test_wiring(state_dir: &Path) -> Arc<DaemonWiring> {
         allow_remote_writes: false,
         claude_home: sigo_conversations::resolve_claude_home(),
         explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+        follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
     })
 }

@@ -1,10 +1,11 @@
-import { type Accessor, computed, effect, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, keymap, View } from "nsh";
 import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShellSnapshot,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
+  SigoScratch,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
@@ -14,7 +15,9 @@ import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
+import { type ScratchStageBounds, scratchOwnsFocus } from "../scratch/scratch-sheet-model.ts";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
+import { ScratchSpaceChooser } from "../scratch/ScratchSpaceChooser.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
 import { PendingInputRecovery } from "./PendingInputRecovery.tsx";
 
@@ -26,11 +29,13 @@ export interface DeskWorkbenchOverlaysProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm>;
   readonly sidebarCollapsed: Accessor<boolean>;
+  readonly rightRailInlineWidth: Accessor<number>;
   readonly coreLost: Accessor<boolean>;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly newTerminalOpen: Accessor<boolean>;
   readonly onNewTerminalOpenChange: (open: boolean) => void;
   readonly slots?: DeskShellOverlaySlots;
+  readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
 }
 
 /**
@@ -42,6 +47,9 @@ export interface DeskWorkbenchOverlaysProps {
  */
 export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   const noticeId = computed(() => props.layout?.()?.paneEditNoticeId);
+  const workbenchForeground = computed(
+    () => (props.webSurface?.().presentation.kind ?? "workbench") === "workbench",
+  );
   let shown = noticeId();
   effect(() => {
     const id = noticeId();
@@ -51,10 +59,35 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     if (title) toast({ tone: "attention", title });
   });
 
+  // `Cmd+Enter` while Scratch owns focus converts the session into a normal pane (`Decision 0113`).
+  effect(() => {
+    const current = props.scratch?.();
+    if (!current?.open || current.phase !== "ready" || props.newTerminalOpen()) return;
+    if (!scratchOwnsFocus(current.focusTarget)) {
+      return;
+    }
+    try {
+      const unbind = keymap.bind(
+        "cmd+enter",
+        () => {
+          const latest = props.scratch?.();
+          if (!latest?.open || latest.phase !== "ready" || latest.openAsPaneBusy) return;
+          void SigoScratch.openAsPane().catch(() => {
+            // Placement failures stay visible on the Scratch sheet notice until retried or dismissed.
+          });
+        },
+        { when: "always", repeat: false, overFocused: true },
+      );
+      cleanup(() => unbind());
+    } catch {
+      // Non-fatal in headless test environments without keymap registration.
+    }
+  });
+
   return (
     <View
       testID="desk-workbench-overlays"
-      class="absolute inset-0"
+      class="absolute inset-0 z-40"
       style={{ pointerEvents: "box-none" }}
     >
       {props.slots?.worktreePicker ? (
@@ -62,6 +95,30 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       ) : props.layout ? (
         <WorktreePickerOverlay layout={props.layout} />
       ) : null}
+
+      {props.slots?.peek ? (
+        props.slots.peek()
+      ) : (
+        <>
+          {() =>
+            props.layout && workbenchForeground() ? (
+              <TerminalPeekOverlay
+                layout={props.layout}
+                sidebarCollapsed={props.sidebarCollapsed}
+                {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
+              />
+            ) : null
+          }
+          {props.webSurface ? (
+            <ExplainerPeek
+              webSurface={props.webSurface}
+              sidebarCollapsed={props.sidebarCollapsed}
+              rightRailInlineWidth={props.rightRailInlineWidth}
+              {...(props.layout ? { theme: () => props.layout!().theme } : {})}
+            />
+          ) : null}
+        </>
+      )}
 
       {props.slots?.scratchSheet ? (
         props.slots.scratchSheet()
@@ -72,29 +129,17 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           theme={props.resolvedTheme()}
           sidebarCollapsed={props.sidebarCollapsed}
           coreLost={props.coreLost}
+          {...(props.stageBounds ? { stageBounds: props.stageBounds } : {})}
         />
       ) : null}
 
-      {props.slots?.peek ? (
-        props.slots.peek()
-      ) : (
-        <>
-          {props.layout ? (
-            <TerminalPeekOverlay
-              layout={props.layout}
-              sidebarCollapsed={props.sidebarCollapsed}
-              {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
-            />
-          ) : null}
-          {props.webSurface ? (
-            <ExplainerPeek
-              webSurface={props.webSurface}
-              sidebarCollapsed={props.sidebarCollapsed}
-              {...(props.layout ? { theme: () => props.layout!().theme } : {})}
-            />
-          ) : null}
-        </>
-      )}
+      {props.scratch ? (
+        <ScratchSpaceChooser
+          scratch={props.scratch}
+          {...(props.layout ? { layout: props.layout } : {})}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+        />
+      ) : null}
 
       {props.slots?.newTerminal ? (
         props.slots.newTerminal()
@@ -107,11 +152,16 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
         />
       )}
 
-      {props.layout ? (
-        <View class="absolute inset-x-0 top-12 items-center" style={{ pointerEvents: "box-none" }}>
-          <PendingInputRecovery layout={props.layout} />
-        </View>
-      ) : null}
+      {() =>
+        props.layout && workbenchForeground() ? (
+          <View
+            class="absolute inset-x-0 top-12 items-center"
+            style={{ pointerEvents: "box-none" }}
+          >
+            <PendingInputRecovery layout={props.layout} />
+          </View>
+        ) : null
+      }
       {props.slots?.toasts ? (
         props.slots.toasts()
       ) : (

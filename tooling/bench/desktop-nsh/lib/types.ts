@@ -1,6 +1,21 @@
 // Shared Zod schemas and result contracts for the Sigo NSH Desktop performance gate suite (ADR-0087, SIGO-1058).
 import { z } from "zod";
 
+import { candidateIdentitySchema, gate10ResultSchema } from "./idle-types.ts";
+import {
+  cpuBreakdownSchema,
+  quietMetadataSchema,
+  quietRuleModeSchema,
+  verdictSchema,
+  type CpuBreakdown,
+  type QuietMetadata,
+  type QuietRuleMode,
+  type Verdict,
+} from "./metrics-types.ts";
+export { candidateIdentitySchema, gate10ResultSchema } from "./idle-types.ts";
+export { cpuBreakdownSchema, quietMetadataSchema, quietRuleModeSchema, verdictSchema };
+export type { CpuBreakdown, QuietMetadata, QuietRuleMode, Verdict };
+
 export const gateIdSchema = z.enum([
   "gate1",
   "gate2-startup",
@@ -9,41 +24,9 @@ export const gateIdSchema = z.enum([
   "gate7",
   "gate8",
   "gate9",
+  "gate10-idle-recovery",
 ]);
 export type GateId = z.infer<typeof gateIdSchema>;
-
-export const verdictSchema = z.enum(["pass", "fail", "warn", "skipped"]);
-export type Verdict = z.infer<typeof verdictSchema>;
-
-export const quietRuleModeSchema = z.enum(["strict", "flood-aware"]);
-export type QuietRuleMode = z.infer<typeof quietRuleModeSchema>;
-
-export const cpuBreakdownSchema = z.object({
-  appMean: z.number(),
-  daemonMean: z.number(),
-  coreMean: z.number(),
-  ptyChildrenMean: z.number(),
-  windowServerMean: z.number(),
-  externalMean: z.number(),
-});
-export type CpuBreakdown = z.infer<typeof cpuBreakdownSchema>;
-
-export const quietMetadataSchema = z.object({
-  loadBefore: z.number(),
-  loadDuringMean: z.number(),
-  loadDuringMax: z.number(),
-  loadAfter: z.number(),
-  sampleCount: z.number().int().nonnegative(),
-  externalCpuMean: z.number(),
-  externalCpuMax: z.number(),
-  ownCpuMean: z.number(),
-  ownCpuMax: z.number(),
-  cpuBreakdown: cpuBreakdownSchema.optional(),
-  ruleMode: quietRuleModeSchema,
-  valid: z.boolean(),
-  violations: z.array(z.string()),
-});
-export type QuietMetadata = z.infer<typeof quietMetadataSchema>;
 
 export const latencyStatsSchema = z.object({
   n: z.number().int().nonnegative(),
@@ -280,6 +263,7 @@ export const anyGateResultSchema = z.discriminatedUnion("gate", [
   gate7ResultSchema,
   gate8ResultSchema,
   gate9ResultSchema,
+  gate10ResultSchema,
 ]);
 export type AnyGateResult = z.infer<typeof anyGateResultSchema>;
 
@@ -300,6 +284,7 @@ export const suiteHostMetadataSchema = z.object({
       height: z.number(),
     }),
   ),
+  candidate: candidateIdentitySchema.optional(),
   startedAt: z.string(),
   finishedAt: z.string(),
 });

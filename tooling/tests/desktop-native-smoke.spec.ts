@@ -46,6 +46,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     try {
       session = await launchNativeDesktop(root, {
         ...(core && { coreSocket: core.socketPath }),
+        serviceOrigin: "http://127.0.0.1:1",
       });
 
       const health = await session.client.health();
@@ -96,10 +97,6 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       });
       expect(await session.client.externalUrls()).toEqual(["https://sigo.sh/docs"]);
 
-      // Deep-link delivery hook.
-      const afterDeepLink = await session.client.injectDeepLink("sigo://auth/callback?code=abc");
-      expect(afterDeepLink.lastDeepLink).toBe("sigo://auth/callback?code=abc");
-
       // Isolated test keychain persists only to the temp file, never macOS Keychain.
       await session.client.keychainSet("account-bearer", "tok_smoke_test");
       expect(await session.client.keychainGet("account-bearer")).toBe("tok_smoke_test");
@@ -124,13 +121,26 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
       await session.client.answerQuitDialog("cancel");
       expect((await session.client.quitDialogs())[0]?.answer).toBe("cancel");
 
-      // Pane grid returns a structured error for an unmounted pane, while the pre-warmed Web
-      // surface evaluates JS cleanly via the automation seam.
+      // Pane grid returns a structured error for an unmounted pane, while the demand-allocated
+      // Web surface stays cold until first open and then evaluates JS via the automation seam.
       await expect(session.client.paneGridText("pane-1")).rejects.toMatchObject({
         data: { code: "pane_not_found" },
       });
+      expect(await session.client.webviewState()).toMatchObject({
+        host: { kind: "dormant" },
+      });
+      await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
+      await expect
+        .poll(async () => {
+          const state = await session!.client.webviewState();
+          return state.host.kind === "ready";
+        })
+        .toBe(true);
       const webEval = await session.client.evalWebSurface("typeof document.title");
       expect(webEval.value).toBe("string");
+
+      const navigation = await session.client.injectWorkbenchDeepLink("sigo://open");
+      expect(navigation.workbenchTarget).toEqual({ kind: "open" });
 
       // Clean shutdown via automation app.quit.
       await session.close();
@@ -148,8 +158,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     // Neither the protocol marker nor dev/automation override env vars exist in release binaries.
     expect(binaryBytes.includes(Buffer.from("sigo.automation.v1"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_SOCKET"))).toBe(false);
-    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DEV_ORIGIN"))).toBe(false);
-    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DIST_DIR"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_DEV_LAUNCH"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_WEB_INSPECTABLE"))).toBe(false);
 
     // Launching the release binary with SIGO_AUTOMATION_SOCKET set must not bind the socket.

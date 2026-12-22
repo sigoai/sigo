@@ -7,6 +7,8 @@ date: 2026-12-04
 
 # 0062 Inbox and pane headers lead with bare Agent brand icons and trail Sigo status glyphs
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): time and Space name left the rows, and a finished task has no green dot. Bare agent icons and one trailing mark stay.
+
 > 2026-12-04, decided by the owner after comparing the latest `DeskShell` board with `herdr-app`.
 
 ## Background

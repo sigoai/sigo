@@ -56,7 +56,7 @@ const entries =
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskModels Fixture">
     {() => (
-      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+      <View class="m-auto w-[760px] h-[560px] bg-surface-ground">
         <SettingsContent
           activeSection={() => "models"}
           onSelectSection={() => {}}
@@ -73,7 +73,7 @@ mount(() => (
                 sidebarBots={botsSnap}
                 {...(entries ? { initialEntries: () => entries } : {})}
                 initialLoading={() => isLoading}
-                initialError={() => (isError ? "Check that it is online, then try again." : "")}
+                initialError={() => (isError ? "Check that this computer is online" : "")}
               />
             ),
           }}

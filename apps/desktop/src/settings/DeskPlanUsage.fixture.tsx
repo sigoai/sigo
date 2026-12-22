@@ -48,7 +48,7 @@ const usageData = signal(makePlanUsageFixture(boot.plan));
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskPlanUsage Fixture">
     {() => (
-      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+      <View class="m-auto w-[760px] h-[560px] bg-surface-ground">
         <SettingsContent
           activeSection={() => "plan"}
           onSelectSection={() => {}}
@@ -58,15 +58,8 @@ mount(() => (
           account={accountSnap}
           computerSnapshot={computerSnap}
           sidebarBots={botsSnap}
-          planTag={() => (boot.plan === "max" ? "Max" : boot.plan === "pro" ? "Pro" : "Free")}
           pageSlots={{
-            plan: () => (
-              <PlanAndUsageSettingsPage
-                account={accountSnap}
-                sidebarBots={botsSnap}
-                initialUsage={usageData}
-              />
-            ),
+            plan: () => <PlanAndUsageSettingsPage account={accountSnap} initialUsage={usageData} />,
           }}
         />
       </View>

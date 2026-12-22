@@ -3,7 +3,7 @@
 # Desktop · New Bot (DeskBotNew)
 
 - Source: [DeskBotNew.dc.html](../DeskBotNew.dc.html)
-- Source hash: `sha256:0e6079af1b98ec3b`
+- Source hash: `sha256:e6df847e1097fdf1`
 - Page title: Desktop · New Bot
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -60,7 +60,7 @@ State screenshots (run `pnpm design:render DeskBotNew` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 

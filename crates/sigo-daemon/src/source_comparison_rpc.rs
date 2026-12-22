@@ -201,6 +201,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                         "This Computer is not linked to that Account.",
                                     )
                                 })?;
+                                machine.wake_follow_ups();
                                 return Ok(AuthorizeFollowUpResponse { capability });
                             }
                             Err(SourceError::Cancelled) => {

@@ -71,17 +71,22 @@ pub struct FilePeekState {
     pub can_open_externally: bool,
 }
 
-/// Persisted terminal typography, Option-as-Alt, and Secure Keyboard Entry settings (`DP-080`,
-/// `DP-102`, `NT-08`, `NT-10`).
+/// Persisted terminal text, color, and input settings (`DP-080`, `DP-102`, `NT-08`, `NT-10`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", default)]
 pub struct PersistedTerminalSettings {
     pub font_family: String,
     pub font_size_px: f32,
     /// `"false"` (native), `"left"`, `"right"`, `"true"` (both sides as Alt).
     pub option_as_alt: String,
     pub secure_keyboard_entry_manual: bool,
+    /// `"sigo"`, `"contrast"`, `"paper"`, or `"theme"`.
+    pub color_scheme: String,
+    pub copy_on_select: bool,
 }
+
+/// Terminal color choices, matching `TERMINAL_SCHEME_NAMES` in `@sigo/design-tokens`.
+const COLOR_SCHEMES: [&str; 4] = ["sigo", "contrast", "paper", "theme"];
 
 impl Default for PersistedTerminalSettings {
     fn default() -> Self {
@@ -90,6 +95,8 @@ impl Default for PersistedTerminalSettings {
             font_size_px: DEFAULT_FONT_SIZE_PX,
             option_as_alt: String::from("true"),
             secure_keyboard_entry_manual: false,
+            color_scheme: String::from("theme"),
+            copy_on_select: false,
         }
     }
 }
@@ -272,6 +279,21 @@ impl TerminalInteractionController {
         format_option_as_alt(mode).clone_into(&mut guard.settings.option_as_alt);
         persist_settings_locked(&guard);
         mode
+    }
+
+    /// Persists the terminal colors. An unknown name follows the app theme.
+    pub fn set_color_scheme(&self, scheme: &str) {
+        let known = COLOR_SCHEMES.contains(&scheme);
+        let mut guard = self.lock();
+        guard.settings.color_scheme = String::from(if known { scheme } else { "theme" });
+        persist_settings_locked(&guard);
+    }
+
+    /// Persists copy on select.
+    pub fn set_copy_on_select(&self, enabled: bool) {
+        let mut guard = self.lock();
+        guard.settings.copy_on_select = enabled;
+        persist_settings_locked(&guard);
     }
 
     /// Updates manual Secure Keyboard Entry toggle (`NT-10`) and synchronizes Carbon OS state.
@@ -694,14 +716,32 @@ mod tests {
         let opt = ctrl.set_option_as_alt("left");
         assert_eq!(opt, OptionAsAlt::Left);
 
+        ctrl.set_color_scheme("contrast");
+        ctrl.set_copy_on_select(true);
+
         // Reload from disk and verify persistence across restarts.
         let reloaded = TerminalInteractionController::new(Some(&dir));
         let settings = reloaded.settings();
         assert_eq!(settings.font_family, "Menlo");
         assert_eq!(settings.font_size_px, 18.0);
         assert_eq!(settings.option_as_alt_mode(), OptionAsAlt::Left);
+        assert_eq!(settings.color_scheme, "contrast");
+        assert!(settings.copy_on_select);
+
+        reloaded.set_color_scheme("unknown");
+        assert_eq!(reloaded.settings().color_scheme, "theme");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn settings_saved_before_colors_and_copy_on_select_keep_their_values() {
+        let old = r#"{"fontFamily":"Menlo","fontSizePx":16.0,"optionAsAlt":"left","secureKeyboardEntryManual":true}"#;
+        let settings: PersistedTerminalSettings = serde_json::from_str(old).unwrap();
+        assert_eq!(settings.font_family, "Menlo");
+        assert!(settings.secure_keyboard_entry_manual);
+        assert_eq!(settings.color_scheme, "theme");
+        assert!(!settings.copy_on_select);
     }
 
     #[test]

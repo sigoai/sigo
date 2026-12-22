@@ -9,7 +9,7 @@ component: apps/desktop/src/workbench/TerminalPaneView.tsx#TerminalPaneView
 
 The terminal card body fills the card edge to edge (`surface-terminal` clipped by `PaneCard`'s `radius-panel`, decision 0055) with a single native scroll container where scrollback history and the live screen share one vertical axis while rendering only one viewport canvas. By default it uses the configured font size and pans horizontally if wider than the pane. `Fit screen` locks the scale captured on click (press again to re-fit, or choose `Original size` to restore). Display controls are floating capsule buttons (`surface-float` + `elevation-rest` + 0.5px `line-hair`) overlaid in the bottom-right corner without reducing terminal height. Rules are documented in design decision 0040.
 
-On the alternate screen, the renderer extends a program background shared by at least two thirds of the perimeter cells through the viewport padding and any space beyond the last complete cell. The board illustrates one program color using `surface-float`. The pane surface is the fallback for mixed edges and the main screen.
+The terminal grid has 8 points of padding on each edge. It fits whole cells using the same fractional cell dimensions as the renderer. On the alternate screen, the renderer extends a program background shared by at least two thirds of the perimeter cells through the viewport padding and any space beyond the last complete cell. The board illustrates one program color using `surface-float`. The pane surface is the fallback for mixed edges and the main screen.
 
 ## History anchoring on the active controller
 

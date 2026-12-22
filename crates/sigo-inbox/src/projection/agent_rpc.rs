@@ -205,6 +205,7 @@ impl AgentProjectionManager {
                 Ok(())
             };
         }
+        self.ensure_started();
         let Some(pref) = req.reference else {
             return Err(Trailer::error(
                 StatusCode::InvalidArgument,

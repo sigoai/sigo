@@ -3,7 +3,7 @@
 # Desktop · Workspace · Designs (DeskWorkspaceDesigns)
 
 - Source: [DeskWorkspaceDesigns.dc.html](../DeskWorkspaceDesigns.dc.html)
-- Source hash: `sha256:2959691c4f4e3168`
+- Source hash: `sha256:530264637636bff7`
 - Page title: Desktop · Workspace · Designs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -70,7 +70,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceDesigns` into `docs/desi
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-diff-added`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 

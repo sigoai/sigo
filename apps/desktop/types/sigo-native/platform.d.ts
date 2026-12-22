@@ -32,7 +32,7 @@ export interface AccountSnapshot {
 
 export interface SigoAccountModule {
   snapshot(): Promise<Accessor<AccountSnapshot>>;
-  signIn(provider: string): Promise<AccountSnapshot>;
+  signIn(): Promise<AccountSnapshot>;
   openBrowserAgain(): Promise<AccountSnapshot>;
   cancelSignIn(): Promise<AccountSnapshot>;
   signOut(): Promise<AccountSnapshot>;
@@ -83,6 +83,13 @@ export interface SigoUpdaterModule {
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
 }
 
+export interface DegradedModuleSnapshot {
+  readonly module: string;
+  readonly code: string;
+  readonly message: string;
+  readonly recoveryAction: string;
+}
+
 export interface ComputerSnapshot {
   readonly servicePhase: string;
   readonly startupRecovery: boolean;
@@ -108,12 +115,7 @@ export interface ComputerSnapshot {
   readonly startupFailureAtMs: number;
   readonly degradedCount: number;
   readonly degradedSummary: string;
-  readonly degradedModules: readonly {
-    readonly module: string;
-    readonly code: string;
-    readonly message: string;
-    readonly recoveryAction: string;
-  }[];
+  readonly degradedModules: readonly DegradedModuleSnapshot[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
   readonly startedHidden: boolean;
@@ -121,6 +123,28 @@ export interface ComputerSnapshot {
   readonly trayStatus: string;
   readonly directoryEventCount: number;
   readonly revision: number;
+}
+
+export type TrayItemAction =
+  | "none"
+  | "open-window"
+  | "go-offline"
+  | "go-online"
+  | "update-download"
+  | "update-install"
+  | "update-open-download"
+  | "quit";
+
+export interface TrayItemProjection {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly action: TrayItemAction;
+}
+
+export interface TrayProjection {
+  readonly status: string;
+  readonly items: readonly TrayItemProjection[];
 }
 
 export interface SigoComputerModule {
@@ -133,8 +157,8 @@ export interface SigoComputerModule {
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
-  traySnapshotJson(): Promise<string>;
-  clickTrayItem(itemId: string): Promise<string>;
+  trayProjection(): Promise<Accessor<TrayProjection>>;
+  clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
   resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
 }
@@ -165,6 +189,8 @@ export interface ComputerEntrySnapshot {
   readonly isSelf: boolean;
   readonly status: string;
   readonly serviceOnline: boolean;
+  readonly lastSeenAtMs?: number | null;
+  readonly latencyMs?: number | null;
   readonly generation: string;
   readonly verificationCode: string;
   readonly pendingExpiresAtMs: number;
@@ -214,6 +240,8 @@ export interface NativeMenuItemVm {
   readonly displayLabel: string;
   readonly accelerator: string;
   readonly enabled: boolean;
+  /** Hidden Scratch has an active foreground process (Create/View menu status). */
+  readonly statusDot: boolean;
   readonly generation: number;
   readonly targetSpaceId: string;
 }
@@ -266,9 +294,21 @@ export interface ShortcutsSnapshot {
   readonly revision: number;
 }
 
+export interface TerminalCommandRequest {
+  readonly sequence: number;
+  readonly action: string;
+}
+
+export interface TerminalCommandQueue {
+  readonly requests: readonly TerminalCommandRequest[];
+}
+
 export interface SigoShortcutsModule {
   snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
+  terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
+  ackTerminalCommands(sequence: number): void;
   savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
+  exportPreferences(path: string): Promise<void>;
   resetAll(): Promise<ShortcutsSnapshot>;
   savePaletteMemory(memoryJson: string): Promise<ShortcutsSnapshot>;
   savePaletteFavorites(favoritesJson: string): Promise<ShortcutsSnapshot>;
@@ -296,4 +336,22 @@ export interface SigoMenuProbeModule {
   markClosed(): number;
   snapshotJson(): string;
   ackSelection(revision: number): void;
+}
+
+export interface SigoNativeMetricsModule {
+  recordTrayCommit(signatureJson: string): boolean;
+  snapshotJson(): string;
+}
+
+export interface WindowLifecycleSnapshot {
+  readonly open: boolean;
+  readonly releases: number;
+  readonly reopens: number;
+  readonly activeWork: readonly string[];
+}
+
+export interface SigoWindowModule {
+  open(): Promise<Accessor<boolean>>;
+  setOpen(open: boolean): WindowLifecycleSnapshot;
+  lifecycle(): WindowLifecycleSnapshot;
 }

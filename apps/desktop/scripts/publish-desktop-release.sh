@@ -7,6 +7,18 @@ repo=${GITHUB_REPOSITORY:?}
 tag=${GITHUB_REF_NAME:?}
 commit=${RELEASE_COMMIT:?}
 dmg="Sigo-$version-macos-aarch64.dmg"
+script_dir=$(cd "$(dirname "$0")" && pwd)
+repo_root=$(cd "$script_dir/../../.." && pwd)
+evidence=${IDLE_EVIDENCE_PATH:?Missing signed-candidate idle/recovery evidence path}
+limits=${IDLE_LIMITS_PATH:?Missing signed-candidate idle/recovery release limits path}
+
+# Refuse to touch GitHub Releases before the signed-candidate evidence passes (ADR-0093).
+node "$repo_root/tooling/bench/desktop-nsh/release-evidence.mjs" verify \
+  --evidence "$evidence" \
+  --policy "$limits" \
+  --commit "$commit" \
+  --version "$version" \
+  --archive "$artifact_dir/Sigo-$version-macos-aarch64.tar.gz"
 
 [[ "$tag" == "desktop-v$version" ]]
 [[ "$(gh api "repos/$repo/commits/refs/tags/$tag" --jq .sha)" == "$commit" ]]

@@ -129,9 +129,9 @@ describe.skipIf(!hasChromium)("double rendering", { timeout: 60_000 }, () => {
     expect(output).toMatch(/Probe\/default\.fixed\.png: \d+ pixel\(s\) differ/);
   });
 
-  // Regression for SIGO-571: DeskQueue left a 127px tile unrasterized in some captures, and BrandHalftone captured its
+  // Regression for SIGO-571: the DeskQueue board (now DeskHome) left a 127px tile unrasterized in some captures, and BrandHalftone captured its
   // infinite dot animation at whatever frame the screenshot landed on.
-  test.each(["DeskQueue", "BrandHalftone"])(
+  test.each(["DeskHome", "BrandHalftone"])(
     "every state of %s renders identically twice",
     { timeout: 120_000 },
     async (board) => {

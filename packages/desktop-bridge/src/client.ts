@@ -401,9 +401,8 @@ export function createDesktopBridgeClient(
     onSyncShortcuts(listener) {
       return events.onSyncShortcuts(listener);
     },
-    onFocusSurface(listener) {
-      return events.onFocusSurface(listener);
-    },
+    onFocusSurface: (listener) => events.onFocusSurface(listener),
+    onFocusState: (listener) => events.onFocusState(listener),
     onPaletteSearchRequest(listener) {
       return events.onPaletteSearchRequest(listener);
     },

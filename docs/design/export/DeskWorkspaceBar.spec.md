@@ -3,7 +3,7 @@
 # Component · DeskWorkspaceBar Workspace top bar (DeskWorkspaceBar)
 
 - Source: [DeskWorkspaceBar.dc.html](../DeskWorkspaceBar.dc.html)
-- Source hash: `sha256:010c0791f7b99207`
+- Source hash: `sha256:4f02b185e43884e2`
 - Page title: Component · Workspace top bar
 - Group: Shared components
 - Preview size: 1440 × 120
@@ -418,7 +418,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
+`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-attention`, `--surface-ground`, `--surface-popover`, `--tile-`
 
 ## Structure
 

@@ -7,6 +7,7 @@ pub(crate) mod divider;
 pub(crate) mod glyph_cache;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
+pub(crate) mod power;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 pub(crate) mod webview;
@@ -15,6 +16,7 @@ pub(crate) mod window_placement;
 
 use nsh_platform_macos::Components;
 use nsh_platform_macos::objc2::MainThreadMarker;
+use nsh_platform_macos::objc2_app_kit::NSWorkspace;
 
 /// Verifies we are on the macOS AppKit main thread without forging a `MainThreadMarker`.
 #[expect(
@@ -31,6 +33,11 @@ pub(crate) fn register(components: &Components) {
     pane_edit::register(components);
     divider::register(components);
     webview::register(components);
+}
+
+/// The system's Reduce transparency setting, as it is now.
+pub(crate) fn reduce_transparency() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
 /// Gracefully joins background GPU submitter and glyph cache worker threads and disables Secure

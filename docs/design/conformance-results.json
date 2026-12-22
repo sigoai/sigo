@@ -736,18 +736,6 @@
     },
     {
       "board": "DeskAddProvider",
-      "file": "platform-desktop__step-connected__error-invalidKey.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddProvider",
-      "file": "platform-desktop__step-connected__error-invalidKey.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddProvider",
       "file": "platform-desktop__step-custom__error-invalidKey.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
       "status": "over-threshold"
@@ -1439,18 +1427,6 @@
     {
       "board": "DeskSettingsNav",
       "file": "page-appearance__signedIn-true__platform-desktop.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskSettingsNav",
-      "file": "page-computer__signedIn-true__platform-desktop.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskSettingsNav",
-      "file": "page-computer__signedIn-true__platform-desktop.light.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"
     },
@@ -2148,90 +2124,6 @@
       "board": "RequestCard",
       "file": "platform-desk__requestMode-terminal__settled-false.light.png",
       "fixture": "desktop-native:apps/desktop/src/chat/fixtures/RequestCard.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-core-lost.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-core-lost.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-hidden.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-hidden.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-offline.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-offline.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-open.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-open.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-running-dot.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-running-dot.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-with-peek.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-with-peek.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-zoomed.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "ScratchTerminal",
-      "file": "scratch-zoomed.light.png",
-      "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
       "status": "over-threshold"
     },
     {

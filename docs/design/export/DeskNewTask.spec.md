@@ -3,7 +3,7 @@
 # Desktop · New Task (DeskNewTask)
 
 - Source: [DeskNewTask.dc.html](../DeskNewTask.dc.html)
-- Source hash: `sha256:9c06d76531037079`
+- Source hash: `sha256:05c45129421531c6`
 - Page title: Desktop · New Task
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -99,7 +99,7 @@ State screenshots (run `pnpm design:render DeskNewTask` into `docs/design/export
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-orange`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-done`, `--surface-card`, `--surface-ground`
+`--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-blue`, `--label-orange`, `--label-red`, `--label-teal`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

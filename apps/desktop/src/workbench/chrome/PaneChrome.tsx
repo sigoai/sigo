@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, type Point, signal, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
@@ -13,6 +13,7 @@ import {
 } from "sigo-native";
 
 import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import { registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
@@ -268,6 +269,14 @@ export function PaneChrome(props: PaneChromeProps) {
     renameDraft.set(title());
     renaming.set(true);
   };
+
+  cleanup(
+    registerComponentCommand("rename-pane", () => {
+      if (!focused()) return false;
+      startRename();
+      return true;
+    }),
+  );
 
   const commitRename = () => {
     if (!renaming()) return;

@@ -165,7 +165,7 @@ export function AccountHome({
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
   if (state.kind === "unavailable")
     return (
-      <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+      <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
         <Callout
           tone="destructive"
           alert

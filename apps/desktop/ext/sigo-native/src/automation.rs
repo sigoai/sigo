@@ -93,6 +93,7 @@ const CAPABILITIES: &[&str] = &[
     "core.power",
     "webview.eval",
     "webview.state",
+    "webview.processId",
     "webview.tabs",
     "webview.focus",
     "webview.appearance",
@@ -104,6 +105,7 @@ const CAPABILITIES: &[&str] = &[
     "account.sensitiveAction",
     "account.bridgeFrame",
     "computers",
+    "devices",
     "test.keychain",
     "test.externalUrls",
     "test.deepLink",
@@ -112,11 +114,15 @@ const CAPABILITIES: &[&str] = &[
     "test.confirmDialog",
     "test.menu",
     "test.tray",
+    "test.runtimeMetrics",
     "test.motion",
     "updater",
     "shortcuts",
     "scratch",
     "window.placement",
+    "window.lifecycle",
+    "window.minimize",
+    "window.restore",
     "window.settingsSnapshot",
     "window.setSize",
     "window.screenshot",
@@ -610,7 +616,9 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!(state))
         }
         "layout.snapshot" => RpcResponse::ok(id, json!(layout.snapshot())),
-        "layout.dispatchIntent" => handle_layout_dispatch_intent(id, params, layout).await,
+        "layout.dispatchIntent" => {
+            handle_layout_dispatch_intent(id, params, layout, web_surface).await
+        }
         "layout.clipboard" => RpcResponse::ok(id, json!({ "text": layout.clipboard_text() })),
         "pane.gridText" => handle_pane_grid_text(id, &params, workbench),
         "pane.metrics" => handle_pane_metrics(id, &params, workbench),
@@ -824,6 +832,13 @@ async fn dispatch_method(
         }
         "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
         "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "webview.processId" => {
+            #[cfg(target_os = "macos")]
+            let pid = crate::appkit::webview::content_process_id().await;
+            #[cfg(not(target_os = "macos"))]
+            let pid = None::<i32>;
+            RpcResponse::ok(id, json!({ "pid": pid }))
+        }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
             let tab_id = params
@@ -922,7 +937,7 @@ async fn dispatch_method(
             }
         }
         "account.snapshot" => RpcResponse::ok(id, json!(account.snapshot())),
-        "account.signIn" => handle_account_sign_in(id, params, account).await,
+        "account.signIn" => handle_account_sign_in(id, account).await,
         "account.openBrowserAgain" => match account.open_browser_again().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
@@ -1200,6 +1215,27 @@ async fn dispatch_method(
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
         },
+        "devices.list" => match crate::owner_devices::list(computers).await {
+            Ok(devices) => RpcResponse::ok(id, json!(devices)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "devices.revoke" => {
+            let param = |name: &str| {
+                params
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let action = crate::owner_devices::OwnerDeviceAction::Revoke {
+                device_id: param("deviceId"),
+                ask_as: Some(param("name")),
+            };
+            match crate::owner_devices::apply(computers, account, action).await {
+                Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
+                Err(err) => rpc_shell_error(id, &err),
+            }
+        }
         "computers.listDevices" => {
             let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
@@ -1273,8 +1309,7 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "test.deepLink.inject" => {
-            handle_inject_deep_link(id, params, store, account, layout, computers, web_surface)
-                .await
+            handle_inject_deep_link(id, params, layout, computers, web_surface).await
         }
         "test.loginItem.get" => RpcResponse::ok(id, json!(computer.login_item().snapshot())),
         "test.loginItem.set" => {
@@ -1328,6 +1363,23 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "test.tray.click" => handle_tray_click(id, params, store, updater, computer, tracker).await,
+        "test.runtimeMetrics.snapshot" => match crate::native_metrics::snapshot_json() {
+            Ok(json_text) => match serde_json::from_str::<Value>(&json_text) {
+                Ok(value) => RpcResponse::ok(id, value),
+                Err(err) => RpcResponse::err(
+                    id,
+                    -32603,
+                    format!("invalid runtime metrics payload: {err}"),
+                    None,
+                ),
+            },
+            Err(err) => RpcResponse::err(
+                id,
+                -32603,
+                format!("failed to serialize runtime metrics: {err}"),
+                None,
+            ),
+        },
         "test.motion.setReduced" => handle_set_reduced_motion(id, &params, store),
         "updater.snapshot" => match updater.snapshot() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
@@ -1508,7 +1560,7 @@ async fn dispatch_method(
             {
                 Ok(result) => {
                     if result.executed && item_id == "toggle-scratch" {
-                        let _ = scratch.toggle().await;
+                        let _ = scratch.toggle_and_wait().await;
                     }
                     RpcResponse::ok(id, json!(result))
                 }
@@ -1550,6 +1602,7 @@ async fn dispatch_method(
                 text.to_owned(),
                 key_code,
                 expected_pane.to_owned(),
+                crate::appkit::pane::automation::modifiers(&params),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
@@ -1566,10 +1619,40 @@ async fn dispatch_method(
                     );
                 }
             };
+            let is_cmd_enter = event.phase == "keyDown"
+                && event.meta
+                && !event.ctrl
+                && !event.alt
+                && !event.shift
+                && (event.key.eq_ignore_ascii_case("enter")
+                    || event.code == "Enter"
+                    || event.code == "NumpadEnter");
+            let scratch_snap = scratch.snapshot();
+            if is_cmd_enter
+                && scratch_snap.open
+                && scratch_snap.phase == "ready"
+                && matches!(
+                    scratch_snap.focus_target.as_str(),
+                    "scratch-input" | "scratch-header" | "scratch-search"
+                )
+            {
+                let _ = scratch.open_as_pane().await;
+                return RpcResponse::ok(
+                    id,
+                    json!({
+                        "handledBy": "native-shortcut",
+                        "action": "open-as-pane",
+                        "keystroke": "cmd+enter",
+                        "consumed": true,
+                        "sentToPty": false,
+                        "snapshot": shortcuts.snapshot(),
+                    }),
+                );
+            }
             match shortcuts.dispatch_key_event(event, layout, workbench).await {
                 Ok(outcome) => {
                     if outcome.consumed && outcome.action == "toggle-scratch" {
-                        let _ = scratch.toggle().await;
+                        let _ = scratch.toggle_and_wait().await;
                     }
                     RpcResponse::ok(id, json!(outcome))
                 }
@@ -1577,16 +1660,75 @@ async fn dispatch_method(
             }
         }
         "scratch.snapshot" => RpcResponse::ok(id, json!(scratch.snapshot())),
-        "scratch.toggle" => match scratch.toggle().await {
+        // Deterministic automation semantics: toggle/open wait until the request settles
+        // (ready/hidden/error/core_lost/needs_space); *Now variants return immediately.
+        "scratch.toggle" => match scratch.toggle_and_wait().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
         },
-        "scratch.open" => match scratch.open().await {
+        "scratch.toggleNow" => match scratch.toggle() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "scratch.open" => match scratch.open_and_wait().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "scratch.openNow" => match scratch.open() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
         },
         "scratch.close" => RpcResponse::ok(id, json!(scratch.close())),
         "scratch.toggleZoom" => RpcResponse::ok(id, json!(scratch.toggle_zoom())),
+        "scratch.setZoomed" => {
+            let Some(zoomed) = params.get("zoomed").and_then(Value::as_bool) else {
+                return RpcResponse::err(id, -32602, "missing boolean param: zoomed", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_zoomed(zoomed)))
+        }
+        "scratch.retry" => match scratch.retry() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "scratch.openForSpace" => {
+            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
+            };
+            match scratch.open_for_space(space_id) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, &err),
+            }
+        }
+        "scratch.cancelSpacePicker" => RpcResponse::ok(id, json!(scratch.cancel_space_picker())),
+        "scratch.dismissError" => RpcResponse::ok(id, json!(scratch.dismiss_error())),
+        "scratch.openAsPane" => match scratch.open_as_pane().await {
+            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+            Err(err) => rpc_shell_error(id, &err),
+        },
+        "scratch.setStageGeometry" => {
+            let Some(width) = params.get("width").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: width", None);
+            };
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_stage_geometry(width, height)))
+        }
+        "scratch.setSheetHeight" => {
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_sheet_height(height)))
+        }
+        "scratch.setSheetSize" => {
+            let Some(width) = params.get("width").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: width", None);
+            };
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_sheet_size(width, height)))
+        }
         "scratch.setFocus" => {
             let Some(target) = params.get("target").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: target", None);
@@ -1669,9 +1811,11 @@ async fn dispatch_method(
                 )
             }
         }
+        "window.lifecycle" => RpcResponse::ok(id, json!(workbench.window_demand().snapshot())),
         "window.close" => {
             #[cfg(target_os = "macos")]
             {
+                let _ = workbench.window_demand().set_open(false);
                 let snap = crate::appkit::window_placement::close_main_window().await;
                 RpcResponse::ok(id, json!(snap))
             }
@@ -1683,6 +1827,7 @@ async fn dispatch_method(
         "window.activate" => {
             #[cfg(target_os = "macos")]
             {
+                let _ = workbench.window_demand().set_open(true);
                 let snap = crate::appkit::window_placement::activate_and_center_main_window().await;
                 RpcResponse::ok(id, json!(snap))
             }
@@ -1692,6 +1837,38 @@ async fn dispatch_method(
                     id,
                     -32005,
                     "window.activate is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.minimize" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::minimize_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.minimize is only available on macOS",
+                    None,
+                )
+            }
+        }
+        "window.restore" => {
+            #[cfg(target_os = "macos")]
+            {
+                let snap = crate::appkit::window_placement::restore_main_window().await;
+                RpcResponse::ok(id, json!(snap))
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                RpcResponse::err(
+                    id,
+                    -32005,
+                    "window.restore is only available on macOS",
                     None,
                 )
             }
@@ -1901,6 +2078,7 @@ async fn handle_layout_dispatch_intent(
     id: Value,
     params: Value,
     layout: &LayoutController,
+    web_surface: &WebSurfaceController,
 ) -> RpcResponse {
     let intent_value = params.get("intent").cloned().unwrap_or(params);
     let intent: LayoutShellIntent = match serde_json::from_value(intent_value) {
@@ -1909,7 +2087,7 @@ async fn handle_layout_dispatch_intent(
             return RpcResponse::err(id, -32602, format!("invalid layout intent: {err}"), None);
         }
     };
-    match layout.dispatch_intent_async(intent).await {
+    match crate::dispatch_desktop_layout_intent(layout, web_surface, intent).await {
         Ok(snapshot) => RpcResponse::ok(id, json!({ "ok": true, "snapshot": snapshot })),
         Err(err) => rpc_shell_error(id, &err),
     }
@@ -2007,26 +2185,18 @@ async fn handle_webview_eval(
     if script.trim().is_empty() {
         return RpcResponse::err(id, -32602, "script must not be empty", None);
     }
-    if web_surface.snapshot().mounted {
-        return match web_surface.eval_js(script.to_owned()).await {
+    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
+        Ok(true) => match web_surface.eval_js(script.to_owned()).await {
             Ok(value) => RpcResponse::ok(id, json!({ "value": value })),
             Err(err) => rpc_shell_error(id, &err),
-        };
-    }
-    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
-        Ok(true) => RpcResponse::ok(id, json!({ "value": Value::Null })),
+        },
         Ok(false) => rpc_shell_error(id, &ShellError::WebViewNotMounted),
         Err(err) => rpc_shell_error(id, &err),
     }
 }
 
-async fn handle_account_sign_in(
-    id: Value,
-    params: Value,
-    account: &AccountController,
-) -> RpcResponse {
-    let provider = params.get("provider").and_then(Value::as_str);
-    match account.begin_sign_in(provider).await {
+async fn handle_account_sign_in(id: Value, account: &AccountController) -> RpcResponse {
+    match account.begin_sign_in().await {
         Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
         Err(err) => rpc_shell_error(id, &err),
     }
@@ -2142,8 +2312,6 @@ fn handle_keychain_list(id: Value, store: &ShellStore, account: &AccountControll
 async fn handle_inject_deep_link(
     id: Value,
     params: Value,
-    store: &ShellStore,
-    account: &AccountController,
     layout: &LayoutController,
     computers: &ComputersManager,
     web_surface: &WebSurfaceController,
@@ -2151,30 +2319,19 @@ async fn handle_inject_deep_link(
     let Some(url) = params.get("url").and_then(Value::as_str) else {
         return RpcResponse::err(id, -32602, "missing string param: url", None);
     };
-    let outcome = match crate::deep_link::dispatch_incoming_deep_link(
-        url,
-        store,
-        account,
-        layout,
-        computers,
-        web_surface,
-    )
-    .await
-    {
-        Ok(outcome) => outcome,
-        Err(err) => return rpc_shell_error(id, &err),
-    };
+    let outcome =
+        match crate::deep_link::handle_workbench_deep_link(url, layout, computers, web_surface)
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(err) => return rpc_shell_error(id, &err),
+        };
     RpcResponse::ok(
         id,
         json!({
             "ok": true,
-            "snapshot": outcome.snapshot,
-            "accountHandled": outcome.account_handled,
-            "workbenchHandled": outcome.workbench.handled,
-            "workbenchTarget": outcome.workbench.target,
-            "account": account.snapshot(),
-            "layout": layout.snapshot(),
-            "webSurface": web_surface.snapshot(),
+            "workbenchHandled": outcome.handled,
+            "workbenchTarget": outcome.target,
         }),
     )
 }
@@ -2473,7 +2630,7 @@ fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {
         ShellError::ActionCancelled => (-32006, "action_cancelled"),
         ShellError::Unauthenticated(_) => (-32007, "unauthenticated"),
         ShellError::Account(_) => (-32008, "account_error"),
-        ShellError::Workbench(_) => (-32009, "workbench_error"),
+        ShellError::Workbench(_) | ShellError::SplitPlacement { .. } => (-32009, "workbench_error"),
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
@@ -2542,10 +2699,6 @@ mod tests {
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
-        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
-        let chat = ChatController::new(workbench.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -2553,6 +2706,16 @@ mod tests {
             computers.clone(),
             shortcuts.clone(),
         );
+        let scratch = ScratchController::new(
+            workbench.clone(),
+            layout.clone(),
+            shortcuts.clone(),
+            web_surface.clone(),
+            runtime.spawner(),
+        );
+        let chat = ChatController::new(workbench.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
         start_on_socket(
             &runtime,
             store.clone(),
@@ -2597,6 +2760,22 @@ mod tests {
             .await;
             assert_eq!(health["result"]["protocol"], AUTOMATION_PROTOCOL);
             assert_eq!(health["result"]["runtimeReady"], true);
+
+            // Runtime measurement hooks expose tray commit and periodic probe counters (SIGO-1140).
+            let metrics = rpc_call(
+                &mut stream,
+                json!({
+                    "jsonrpc": "2.0",
+                    "id": 21,
+                    "token": "test-secret",
+                    "method": "test.runtimeMetrics.snapshot"
+                }),
+            )
+            .await;
+            assert!(metrics["result"]["desktop"]["periodicSupervisorTicks"].is_number());
+            assert!(metrics["result"]["tray"]["commits"].is_number());
+            assert!(metrics["result"]["tray"]["equivalentCommits"].is_number());
+            assert!(metrics["result"]["environment"]["statusCalls"].is_number());
 
             // Dispatch intent updates reactive snapshot.
             let updated = rpc_call(
@@ -2729,7 +2908,6 @@ mod tests {
                 }),
             )
             .await;
-            assert_eq!(deep_open["result"]["accountHandled"], false);
             assert_eq!(deep_open["result"]["workbenchHandled"], true);
             assert_eq!(deep_open["result"]["workbenchTarget"]["kind"], "open");
 

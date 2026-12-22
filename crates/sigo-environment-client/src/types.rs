@@ -79,25 +79,33 @@ pub enum EnvironmentClientError {
 }
 
 impl EnvironmentClientError {
-    /// Maps an error to a machine [`DisconnectReason`] when it indicates transport loss or failure.
-    #[must_use]
-    pub fn as_disconnect_reason(&self) -> Option<DisconnectReason> {
+    /// Classifies why a connect attempt failed or a Secure channel closed. Never applied to a
+    /// call error: only a channel close ends a connection generation (ADR-0095).
+    pub(crate) const fn connect_failure_reason(&self) -> DisconnectReason {
         match self {
-            Self::SocketMissing => Some(DisconnectReason::SocketMissing),
+            Self::SocketMissing => DisconnectReason::SocketMissing,
             Self::PermissionDenied(_) | Self::DeviceRevoked | Self::SignInRequired => {
-                Some(DisconnectReason::PermissionDenied)
+                DisconnectReason::PermissionDenied
             }
             Self::ProtocolMismatch(_) | Self::LocalProtocolMismatch { .. } => {
-                Some(DisconnectReason::ProtocolMismatch)
+                DisconnectReason::ProtocolMismatch
             }
             Self::SocketRefused
             | Self::ComputerOffline(_)
             | Self::ApprovalPending { .. }
-            | Self::Transport(_) => Some(DisconnectReason::TransportClosed),
-            Self::DeadlineExceeded | Self::Domain { .. } | Self::NotConnected | Self::Closed => {
-                None
-            }
+            | Self::Transport(_)
+            | Self::DeadlineExceeded
+            | Self::Domain { .. }
+            | Self::NotConnected
+            | Self::Closed => DisconnectReason::TransportClosed,
         }
+    }
+
+    /// Whether a call error may mean the call's Secure channel is closing. It only tells a
+    /// replay-safe call to look at its channel; the error itself never ends the generation.
+    #[must_use]
+    pub(crate) const fn may_signal_channel_close(&self) -> bool {
+        matches!(self, Self::Transport(_) | Self::ComputerOffline(_))
     }
 }
 
@@ -187,6 +195,15 @@ pub enum TransportTarget {
     Relay(Box<RelayTarget>),
 }
 
+/// Local Hello version negotiation result carried on [`EnvironmentConnectionSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocalProtocolMismatchInfo {
+    /// `true` when Desktop must be updated; `false` when the Host daemon/Computer must be updated.
+    pub update_desktop: bool,
+    /// Daemon version reported by the handshake, when available.
+    pub daemon_version: Option<String>,
+}
+
 /// Observable connection snapshot published by [`crate::EnvironmentClient`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EnvironmentConnectionSnapshot {
@@ -196,6 +213,10 @@ pub struct EnvironmentConnectionSnapshot {
     pub connected: bool,
     /// Monotonic handshake generation incremented on every successful reconnect.
     pub generation: u64,
+    /// Last connection loss or failure reason, if disconnected/reconnecting/failed.
+    pub failure_reason: Option<DisconnectReason>,
+    /// Local protocol mismatch details when negotiation requires an explicit update action.
+    pub local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
     /// Active Host daemon PID (`0` when disconnected).
     pub daemon_pid: u64,
     /// Environment identifier reported by the Host daemon.
@@ -244,6 +265,8 @@ impl Default for EnvironmentConnectionSnapshot {
             state_label: "disconnected",
             connected: false,
             generation: 0,
+            failure_reason: None,
+            local_protocol_mismatch: None,
             daemon_pid: 0,
             environment_id: String::new(),
             protocol_version: 0,

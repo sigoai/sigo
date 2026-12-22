@@ -3,7 +3,7 @@
 # Component · LabelPicker label picker (LabelPicker)
 
 - Source: [LabelPicker.dc.html](../LabelPicker.dc.html)
-- Source hash: `sha256:d92dd1b4016ac387`
+- Source hash: `sha256:2e667a8d00e6e0f4`
 - Page title: Component · LabelPicker label picker
 - Group: Shared components
 - Preview size: 400 × 560
@@ -71,7 +71,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrollbar-hover`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line-control`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-popover`
 
 ## Structure
 

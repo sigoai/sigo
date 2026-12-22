@@ -553,6 +553,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         &options.state_dir,
         options.replica_credential_reader.map(|provider| provider.0),
         shutdown_rx.clone(),
+        relay_state.link_generation(),
     ) {
         let _ = explainer_outbox.set(outbox);
     }
@@ -646,6 +647,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         crate::files_wiring::resolve_environment_id(&options.state_dir, &streams),
         tracker.clone(),
     );
+    let follow_ups_wake = Arc::new(tokio::sync::Notify::new());
     let rpc_state = Arc::new(DaemonWiring {
         state_dir: options.state_dir.clone(),
         app_version: options.app_version.clone(),
@@ -672,6 +674,7 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         allow_remote_writes,
         claude_home: resolve_claude_home(),
         explainer_outbox,
+        follow_ups_wake,
     });
     let daemon_token = CancellationToken::new();
     let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
@@ -716,6 +719,16 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     supervise_non_core_stores(&options.state_dir, &supervision);
     rpc_state.access.migrate_legacy_if_existing();
     agents.spawn(shutdown_rx.clone());
+    let linked_with_trusted_devices =
+        crate::relay_link::read_environment_snapshot(&options.state_dir)
+            .ok()
+            .flatten()
+            .is_some_and(|snapshot| snapshot.unlinked_at.is_none() && snapshot.trusted_devices > 0);
+    if linked_with_trusted_devices
+        || crate::runtime_supervisor::has_configured_work(&options.state_dir)
+    {
+        agents.ensure_started();
+    }
     let _marks_loop = inbox_marks.spawn_loop(agents.clone(), shutdown_rx.clone());
     let _notifications_loop = notifications.spawn_loop(shutdown_rx.clone());
     workspace_replica.resume_pending_outboxes_at_boot();

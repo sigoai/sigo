@@ -30,6 +30,7 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
+- `tucked`: true / false
 
 `SidebarFooter` renders the `workspaces` (`off`, `solo`, `shared`) and signed-in / signed-out footer geometry for `platform=desktop`; `SidebarExplainersEntry` renders the conditional `explainerEntry` row. Other `DeskShell` board states are hosted in their respective Stage 4 slots.
 
@@ -55,6 +56,7 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 | `panes`            | Hosted by `SplitTree`                | Owned by `SIGO-1117`                                             |
 | `viewer`           | Hosted by `DeskTitleBar`             | Owned by `SIGO-1107`                                             |
 | `filesToggle`      | Hosted by `DeskTitleBar`             | Owned by `SIGO-1112`                                             |
+| `headerEnd`        | Hosted by the top bar                | None yet (Decision 0168)                                         |
 | `offlineMachine`   | Hosted by `sidebar.spaces`           | Owned by `SIGO-1105`                                             |
 | `offlineFor`       | Hosted by `sidebar.spaces`           | Owned by `SIGO-1105`                                             |
 | `dimMain`          | Hosted by `DeskMainStage`            | Owned by `SIGO-1104`                                             |
@@ -65,6 +67,8 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 | `inbox`            | Hosted by `sidebar.inbox`            | Owned by `SIGO-1105`                                             |
 | `paneProps`        | Board-only helper                    | Demo helper on board only                                        |
 | `toast`            | Hosted by `overlays.toasts`          | Owned by `SIGO-1111`                                             |
+| `tucked`           | None yet (Decision 0168)             | `Only this one`: the other panes become names in the title row   |
+| `home`             | None yet (Decision 0169)             | Home is in front, so its row is the selected one                 |
 
 ## Tokens
 

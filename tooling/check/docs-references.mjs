@@ -11,6 +11,13 @@ import { fileURLToPath } from "node:url";
 
 const REPO_ROOT = resolve(fileURLToPath(new URL("../..", import.meta.url)));
 
+/**
+ * Third-party docs vendored byte-for-byte from upstream. They cite paths in their own repository,
+ * so first-party reference and link checks skip them; their integrity is pinned by a manifest test
+ * instead (`.agents/skills/nsh`: tooling/tests/nsh-skill.test.mjs).
+ */
+export const VENDORED_DOC_DIRS = [".agents/skills/nsh/"];
+
 /** Agent-facing docs whose references must resolve. */
 export const DOC_PATHSPECS = [
   "AGENTS.md",
@@ -18,6 +25,7 @@ export const DOC_PATHSPECS = [
   "README.md",
   "docs/agents/*.md",
   ".agents/skills/**/*.md",
+  ...VENDORED_DOC_DIRS.map((dir) => `:(exclude)${dir}**`),
 ];
 
 /** Top-level directories whose cited paths are checked. Other tokens are not repository paths. */

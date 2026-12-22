@@ -1,7 +1,7 @@
 [graph]
 all-features = false
 no-default-features = false
-# Audit only what ships and what CI tests on (ADR-0096 section 1): the release targets plus the CI
+# Audit only what ships and what CI tests on (ADR-0097 section 1): the release targets plus the CI
 # test host. NSH's host crates for iOS, Android, Windows and web stay out of both workspaces' graphs.
 targets = [
   "x86_64-unknown-linux-musl",

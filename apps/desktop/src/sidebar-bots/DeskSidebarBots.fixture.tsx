@@ -88,7 +88,7 @@ async function readBootState(): Promise<FixtureBootState> {
 
 const boot = await readBootState();
 
-const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome());
+const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.theme));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
 const sidebarBots = signal<SidebarBotsSliceVm>(
@@ -108,8 +108,8 @@ function activateWebRoute(route: string, title: string) {
   lastAction.set(`web:${route}`);
   webSurfaceSnap.set({
     ...webSurfaceSnap(),
-    visible: true,
-    ready: true,
+    presentation: { kind: "page" },
+    host: { kind: "ready" },
     activeTabId: `tab:${route}`,
     activeRoute: route,
     activeTitle: title,
@@ -142,7 +142,9 @@ mount(() => (
                   <SidebarBotsSection
                     slice={sidebarBots}
                     activeRoute={() =>
-                      webSurfaceSnap().visible ? webSurfaceSnap().activeRoute : ""
+                      webSurfaceSnap().presentation.kind === "page"
+                        ? webSurfaceSnap().activeRoute
+                        : ""
                     }
                     onOpenBot={(bot) => activateWebRoute(bot.route, bot.name)}
                     onNewBot={() => activateWebRoute("/?bots=new", "New Bot")}
@@ -167,7 +169,9 @@ mount(() => (
                   <SidebarExplainersEntry
                     slice={sidebarBots}
                     activeRoute={() =>
-                      webSurfaceSnap().visible ? webSurfaceSnap().activeRoute : ""
+                      webSurfaceSnap().presentation.kind === "page"
+                        ? webSurfaceSnap().activeRoute
+                        : ""
                     }
                     onOpenExplainers={() => activateWebRoute("/?explainers", "Explainers")}
                   />
@@ -176,7 +180,9 @@ mount(() => (
                   <SidebarFooter
                     slice={sidebarBots}
                     activeRoute={() =>
-                      webSurfaceSnap().visible ? webSurfaceSnap().activeRoute : ""
+                      webSurfaceSnap().presentation.kind === "page"
+                        ? webSurfaceSnap().activeRoute
+                        : ""
                     }
                     onOpenWorkspaces={() =>
                       activateWebRoute("/?workspaces=ws-personal", "Workspaces")
@@ -190,7 +196,7 @@ mount(() => (
                       openSettings("account");
                     }}
                     computerNotice={() => computerSnap().degradedCount > 0}
-                    onOpenComputer={() => openSettings("computer")}
+                    onOpenComputer={() => openSettings("general")}
                     onOpenSettings={() => {
                       lastAction.set("settings");
                       ctx.onOpenSettings();

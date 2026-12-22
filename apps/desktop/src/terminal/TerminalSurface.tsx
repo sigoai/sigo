@@ -1,5 +1,6 @@
-import { terminalPalette } from "@sigo/design-tokens";
+import { SPACING_UNIT_PX, TERMINAL_SCHEME_NAMES, terminalPalette } from "@sigo/design-tokens";
 import { type Accessor, colorScheme, computed, nativeComponent, token, type Tokens } from "nsh";
+import { SigoShell } from "sigo-native";
 
 export interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -9,8 +10,14 @@ const PaneSurface = nativeComponent<{
   readonly paneId: string;
   readonly visible: boolean;
   readonly focused: boolean;
+  readonly padding: number;
   readonly palette: ReturnType<typeof terminalPalette>;
-}>("sigo.pane", { props: ["paneId", "visible", "focused", "palette"] });
+  readonly defaultColors: { readonly foreground: string; readonly background: string };
+}>("sigo.pane", {
+  props: ["padding", "paneId", "visible", "focused", "palette", "defaultColors"],
+});
+
+const shell = await SigoShell.snapshot();
 
 interface TerminalSurfaceProps {
   readonly paneId: string;
@@ -22,11 +29,26 @@ interface TerminalSurfaceProps {
 }
 
 export function TerminalSurface(props: TerminalSurfaceProps) {
+  const scheme = computed(() => {
+    const kept = shell().terminalColorScheme;
+    return TERMINAL_SCHEME_NAMES.find((name) => name === kept) ?? "theme";
+  });
+  // Only terminals that follow the theme blend into the pane around them.
+  const inCard = computed(() => scheme() === "theme" && props.backgroundToken !== undefined);
   const palette = computed(() => {
-    const base = terminalPalette("theme", colorScheme());
-    const backgroundToken = props.backgroundToken?.();
+    const base = terminalPalette(scheme(), colorScheme());
+    const backgroundToken = inCard() ? props.backgroundToken?.() : undefined;
     // NSH returns #RRGGBBAA. Terminal backgrounds are opaque RGB.
     return backgroundToken ? { ...base, background: token(backgroundToken).slice(0, 7) } : base;
+  });
+  // What programs see when they query colors (OSC 10/11). Cards always report the focused surface,
+  // so moving focus never makes programs repaint (ADR-0028).
+  const defaultColors = computed(() => {
+    const { background, foreground } = terminalPalette(scheme(), colorScheme());
+    return {
+      foreground,
+      background: inCard() ? token("surface-pane").slice(0, 7) : background,
+    };
   });
 
   return (
@@ -38,7 +60,9 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       paneId={props.paneId}
       visible={props.visible}
       focused={props.focused}
+      padding={2 * SPACING_UNIT_PX}
       palette={palette()}
+      defaultColors={defaultColors()}
     />
   );
 }

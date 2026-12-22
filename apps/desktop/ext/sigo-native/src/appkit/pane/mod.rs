@@ -14,12 +14,14 @@ pub(crate) mod clipboard;
 pub(crate) mod drag_drop;
 pub(crate) mod ime;
 mod input;
+mod keys;
 mod layer;
 pub(crate) mod pointer;
 mod render_thread;
 pub(crate) mod resize_tx;
 pub(crate) mod secure_input;
 mod submitter;
+mod vsync;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -33,12 +35,15 @@ use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
+use sigo_terminal_client::DefaultColors;
 use tokio::sync::oneshot;
 
 use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
-use crate::appkit::pane::render_thread::{LayerHandle, PaneRenderHandle, PaneRenderShared};
+use crate::appkit::pane::render_thread::{
+    LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
+};
 pub(crate) use crate::appkit::pane::submitter::GpuContext;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
@@ -49,6 +54,64 @@ thread_local! {
     /// between `sigo.webview` and `sigo.pane` (`makeFirstResponder`).
     static LIVE_PANE_RESPONDERS: RefCell<BTreeMap<String, Retained<SigoPaneImeView>>> =
         const { RefCell::new(BTreeMap::new()) };
+    /// Hidden capture responder that receives keys/IME/paste while Scratch is `opening`
+    /// (`SIGO-1189` input isolation).
+    static SCRATCH_CAPTURE_VIEW: RefCell<Option<Retained<SigoPaneImeView>>> =
+        const { RefCell::new(None) };
+}
+
+/// Moves AppKit first responder to the Scratch capture responder on the main thread right now so
+/// keys, paste, and IME commits aimed at a not-yet-ready Scratch never reach the previously
+/// focused pane or Web editor, even before the async Host summon settles (`SIGO-1189`).
+fn focus_scratch_capture_on_main() -> bool {
+    SCRATCH_CAPTURE_VIEW.with(|slot| {
+        let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else {
+            return false;
+        };
+        let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let window = app.keyWindow().or_else(|| app.mainWindow());
+        let Some(window) = window else {
+            return false;
+        };
+        let existing = slot.borrow().clone();
+        let view = if let Some(view) = existing {
+            if view.window().is_none() {
+                let Some(content) = window.contentView() else {
+                    return false;
+                };
+                view.removeFromSuperview();
+                content.addSubview(&view);
+            }
+            view
+        } else {
+            let Some(content) = window.contentView() else {
+                return false;
+            };
+            let view = SigoPaneImeView::new(
+                mtm,
+                Arc::new(crate::appkit::pane::render_thread::PaneRenderShared::new()),
+            );
+            content.addSubview(&view);
+            *slot.borrow_mut() = Some(view.clone());
+            view
+        };
+        let Some(window) = view.window() else {
+            return false;
+        };
+        let responder: &nsh_platform_macos::objc2_app_kit::NSResponder = &view;
+        window.makeFirstResponder(Some(responder))
+    })
+}
+
+/// Stale-safe synchronous capture handoff: moves first responder only when `generation` is still
+/// the active Scratch generation at the instant the main thread runs the handoff.
+pub(crate) fn focus_scratch_capture_if_current(generation: u64) -> bool {
+    dispatch2::run_on_main(|_| {
+        if !crate::scratch::capture_generation_current(generation) {
+            return false;
+        }
+        focus_scratch_capture_on_main()
+    })
 }
 
 fn holds_split_composition(pane_id: &str) -> bool {
@@ -92,12 +155,32 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
     rx.await.unwrap_or(false)
 }
 
+pub(crate) async fn has_focused_terminal() -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let focused = LIVE_PANE_RESPONDERS.with(|cell| {
+            cell.borrow().values().any(|view| {
+                let responder: &NSResponder = view;
+                !view.isHiddenOrHasHiddenAncestor()
+                    && view.window().is_some_and(|window| {
+                        window
+                            .firstResponder()
+                            .is_some_and(|first| std::ptr::eq(responder, &*first))
+                    })
+            })
+        });
+        let _ = tx.send(focused);
+    });
+    rx.await.unwrap_or(false)
+}
+
 struct PaneComponent {
     surface_view: Retained<SigoPaneSurfaceView>,
     input_view: Retained<SigoPaneInputView>,
     ime_view: Retained<SigoPaneImeView>,
     shared: Arc<PaneRenderShared>,
     pane_id: Option<String>,
+    default_colors: Option<DefaultColors>,
     render_handle: Option<PaneRenderHandle>,
 }
 
@@ -122,6 +205,7 @@ impl PaneComponent {
             ime_view,
             shared,
             pane_id: None,
+            default_colors: None,
             render_handle: None,
         }
     }
@@ -163,6 +247,9 @@ impl PaneComponent {
             tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
+        if let Some(colors) = self.default_colors {
+            pane.set_default_colors(colors);
+        }
         let metrics = workbench.render_metrics(pane_id);
         metrics.record_mount();
         self.input_view.set_pane(Some(Arc::clone(&pane)));
@@ -215,6 +302,7 @@ impl Drop for PaneComponent {
         }
         self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
+        self.surface_view.stop_scroll_vsync();
         self.input_view.set_ime_view(None);
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);
@@ -229,6 +317,11 @@ impl NativeComponent for PaneComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         match name {
+            "padding" => {
+                let points = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
+                self.shared
+                    .set_padding(points.clamp(0.0, f64::from(u16::MAX)) as u32);
+            }
             "paneId" => {
                 if let Some(id) = value.and_then(JsonValue::as_str) {
                     self.attach_pane(id);
@@ -243,6 +336,19 @@ impl NativeComponent for PaneComponent {
             "palette" => {
                 if let Some(value) = value {
                     self.shared.set_palette(value);
+                }
+            }
+            "defaultColors" => {
+                let Some(colors) = value.and_then(parse_default_colors) else {
+                    return;
+                };
+                // `attach_pane` reports them when this prop arrives before `paneId`.
+                self.default_colors = Some(colors);
+                if let Some(pane_id) = &self.pane_id
+                    && let Ok((_, workbench)) = crate::workbench_handles()
+                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                {
+                    pane.set_default_colors(colors);
                 }
             }
             "visible" => {

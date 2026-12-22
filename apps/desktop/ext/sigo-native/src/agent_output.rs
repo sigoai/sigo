@@ -1,7 +1,7 @@
 //! The `--agent` launch stream contract (`DP-040..043`): the single `READY` line on stdout, the
 //! token expiry `WARN` and the fatal `ERROR` lines on stderr, and the exit status. This is the only
 //! place `sigo-native` writes to the process streams or exits; other diagnostics go through
-//! `tracing` (ADR-0096 section 5).
+//! `tracing` (ADR-0097 section 5).
 #![expect(
     clippy::print_stdout,
     clippy::print_stderr,

@@ -18,13 +18,13 @@ Detached floating Explainer Peek overlay positioned above the pane stage without
 
 ## States
 
-- Closed (`peekOpen === false`, renders nothing) and open (`peekOpen === true`, animates opacity via `AnimatedValue`, snapping under `reduceMotion`).
+- Closed (renders nothing) and open (`presentation.kind === "peek"`, animates opacity via `AnimatedValue`, snapping under `reduceMotion`).
 
 ## Props mapping
 
-| Board prop | Component prop                                    | Notes                                           |
-| ---------- | ------------------------------------------------- | ----------------------------------------------- |
-| `peek`     | `webSurface().peekOpen`, `peekTitle`, `peekRoute` | Drives visibility, title, route, pin, and close |
+| Board prop | Component prop                                             | Notes                                           |
+| ---------- | ---------------------------------------------------------- | ----------------------------------------------- |
+| `peek`     | `webSurface().presentation.kind`, `peekTitle`, `peekRoute` | Drives visibility, title, route, pin, and close |
 
 ## Tokens
 

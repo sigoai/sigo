@@ -6,24 +6,21 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import {
-  DESKTOP_CALLBACK_URL,
-  DESKTOP_SIGN_IN_COMPUTER_PARAM,
-} from "#test-fixtures/accounts-contract";
+import { desktopSignInBrowserSchema } from "#test-fixtures/accounts-contract";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import {
   AccountTokenStatus,
   decodeNativeToWebBase64,
   encodeWebToNativeBase64,
 } from "../../packages/desktop-bridge/src/index.ts";
-import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import {
   AutomationRpcError,
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop, waitForDesktopSignInBrowserUrl } from "./desktop-native-sign-in.ts";
 
 // Native NSH Desktop Account E2E verification (ADR-0087 §5 & §7, SIGO-1050).
 // Covers parity items DP-039 (Add phone one-time login handoff), DP-046 (CLI-linked signed-out
@@ -104,7 +101,55 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     }
   });
 
-  test("DP-048: signed-out local usability, PKCE sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions", async () => {
+  test("HTTPS Desktop sign-in survives restart before approval and browser close after approval", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    root = mkdtempSync(join(tmpdir(), "sigo-native-account-handoff-"));
+    const github = fakeGitHub();
+    site = await startAccountSite({ github });
+    const options = {
+      serviceOrigin: site.service.origin.origin,
+      env: { SIGO_COMPUTER_NAME: "Studio MacBook" },
+    };
+    session = await launchNativeDesktop(root, options);
+    await routeGitHub(page, github);
+    expect((await session.client.accountSignIn()).phase).toBe("signingIn");
+    const browserUrl = await waitForDesktopSignInBrowserUrl(session.client);
+    await session.close();
+    session = await launchNativeDesktop(root, options);
+    expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
+    await session.client.accountOpenBrowserAgain();
+    expect((await session.client.externalUrls()).at(-1) === browserUrl).toBe(true);
+    await page.goto(browserUrl);
+    await expect(
+      page.getByRole("heading", { name: "Sign in to Sigo Desktop on Studio MacBook" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Continue with GitHub" }).click();
+    await expect(page.getByRole("button", { name: "Continue as Ada Lovelace" })).toBeVisible();
+    expect((await session.client.accountSnapshot()).phase).toBe("signingIn");
+    const approved = page.waitForResponse(
+      (response) => response.url().endsWith("/approve") && response.ok(),
+    );
+    await page.getByRole("button", { name: "Continue as Ada Lovelace" }).click();
+    await approved;
+    const context = page.context();
+    const statusUrl = page.url();
+    await page.close();
+    await expect
+      .poll(() => session?.client.accountSnapshot())
+      .toMatchObject({
+        phase: "signedIn",
+        accountName: "Ada Lovelace",
+      });
+    expect(await session.client.keychainList()).toHaveLength(1);
+    const reopened = await context.newPage();
+    await reopened.goto(statusUrl);
+    await expect(reopened.getByRole("heading", { name: "Connected to Sigo" })).toBeVisible();
+    expect(new URL(reopened.url()).hash).toBe("");
+  });
+
+  test("DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions", async () => {
     test.setTimeout(120_000);
     root = mkdtempSync(join(tmpdir(), "sigo-native-account-"));
     const github = fakeGitHub();
@@ -128,39 +173,25 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     expect(signedOut.serviceOrigin).toBe(service.origin.origin);
     expect(await session.client.keychainList()).toEqual([]);
 
-    // Phase 2 (signingIn): opens system browser URL with ?computer=Studio MacBook; reopen uses exact URL.
+    // A pending request shows the Computer name and reopening preserves its URL.
     const signingIn = await session.client.accountSignIn();
     expect(signingIn.phase).toBe("signingIn");
-    const firstUrls = await session.client.externalUrls();
-    expect(firstUrls).toHaveLength(1);
-    expect(new URL(firstUrls[0]!).searchParams.get(DESKTOP_SIGN_IN_COMPUTER_PARAM)).toBe(
-      "Studio MacBook",
-    );
+    const browserUrl = new URL(await waitForDesktopSignInBrowserUrl(session.client));
+    expect(await session.client.externalUrls()).toEqual([browserUrl.href]);
+    const status = await service.fetch(browserUrl.pathname.replace(/\/browser$/, ""));
+    expect(desktopSignInBrowserSchema.parse(await status.json())).toEqual({
+      state: "waiting",
+      computer: "Studio MacBook",
+    });
 
     await session.client.accountOpenBrowserAgain();
-    const reopenedUrls = await session.client.externalUrls();
-    expect(reopenedUrls).toHaveLength(2);
-    expect(reopenedUrls[1]).toBe(reopenedUrls[0]);
+    expect(await session.client.externalUrls()).toEqual([browserUrl.href, browserUrl.href]);
 
     // Cancel returns cleanly to signedOut.
     const afterCancel = await session.client.accountCancelSignIn();
     expect(afterCancel.phase).toBe("signedOut");
 
-    // Phase 3 (failed): error callback transitions to failed.
-    await session.client.accountSignIn();
-    await session.client.injectDeepLink(`${DESKTOP_CALLBACK_URL}#error=sign_in_failed`);
-    const failed = await session.client.accountSnapshot();
-    expect(failed.phase).toBe("failed");
-    expect(failed.failureCode).toBe("sign_in_failed");
-
-    // Retry from failed -> complete real PKCE sign-in against local Miniflare Service.
-    await session.client.accountSignIn();
-    const retryUrl = (await session.client.externalUrls()).at(-1);
-    expect(retryUrl).toBeDefined();
-    const { deepLink } = await followDesktopSignIn(service, github, retryUrl!);
-    await session.client.injectDeepLink(deepLink);
-
-    const signedIn = await session.client.accountSnapshot();
+    const signedIn = await signInNativeDesktop(session, service, github);
     expect(signedIn.phase).toBe("signedIn");
     expect(signedIn.accountName).toBe("Ada Lovelace");
     expect(signedIn.accountEmail).toBe("ada@example.test");
@@ -336,10 +367,7 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
       serviceOrigin: service.origin.origin,
     });
 
-    await session.client.accountSignIn();
-    const openUrl = (await session.client.externalUrls()).at(-1);
-    const { deepLink } = await followDesktopSignIn(service, github, openUrl!);
-    await session.client.injectDeepLink(deepLink);
+    await signInNativeDesktop(session, service, github);
     expect((await session.client.accountSnapshot()).phase).toBe("signedIn");
 
     // Confirm native Add phone action -> issues single-use 43-char add-device-login token.
@@ -426,10 +454,7 @@ test.describe("native NSH desktop account sign-in, JWT, Keychain & sensitive act
     expect(signedOut.linkedNoticeServer).toBe(service.origin.host);
 
     // Signing in on Desktop transitions to signedIn and clears the signed-out CLI notice.
-    await session.client.accountSignIn();
-    const openUrl = (await session.client.externalUrls()).at(-1);
-    const { deepLink } = await followDesktopSignIn(service, github, openUrl!);
-    await session.client.injectDeepLink(deepLink);
+    await signInNativeDesktop(session, service, github);
 
     const signedIn = await session.client.accountSnapshot();
     expect(signedIn.phase).toBe("signedIn");

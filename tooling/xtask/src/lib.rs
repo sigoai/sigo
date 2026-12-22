@@ -1,4 +1,4 @@
-//! Repository invariants for the Rust workspace, run as `cargo xtask invariants` (ADR-0096 section 4).
+//! Repository invariants for the Rust workspace, run as `cargo xtask invariants` (ADR-0097 section 4).
 //!
 //! Each rule reads `cargo metadata`, manifests, lock files or source parsed with `syn`, and reports
 //! [`Violation`]s that name a location and the fix. The crate is a workspace member outside the
@@ -73,9 +73,9 @@ rules! {
     CrateLayers => Check::Metadata(rules::layers::check),
     /// Machine crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
     MachineSansIo => Check::Metadata(rules::machine::check),
-    /// `nsh.json`, the workspace NSH pins and both locks name one NSH version (ADR-0096 section 2).
+    /// `nsh.json`, the workspace NSH pins and both locks name one NSH version (ADR-0097 section 2).
     NshVersion => Check::Files(rules::nsh::check),
-    /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
+    /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0097 section 1).
     LockAgreement => Check::Files(rules::locks::check),
     /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
     /// (ADR-0087 section 10).
@@ -85,18 +85,18 @@ rules! {
     /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
     StringErrors => Check::Source(rules::string_errors::check),
     /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
-    /// ADR-0096 section 5).
+    /// ADR-0097 section 5).
     PanicLintExemptions => Check::Source(rules::panic_lints::check),
     /// The untrusted-input crates deny `clippy::arithmetic_side_effects` at their crate root
-    /// (ADR-0096 section 5).
+    /// (ADR-0097 section 5).
     ArithmeticSideEffects => Check::Source(rules::arithmetic::check),
-    /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
+    /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0097 section 3).
     UnsafeAllowlist => Check::Source(rules::unsafe_code::check),
     /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out
-    /// (ADR-0087 section 10, ADR-0096 section 8).
+    /// (ADR-0087 section 10, ADR-0097 section 8).
     MachineNoStd => Check::Source(rules::no_std::check),
     /// A `clippy.toml` below the root keeps every root entry, since clippy reads only the nearest
-    /// one (ADR-0096 section 8).
+    /// one (ADR-0097 section 8).
     ClippyConfig => Check::Metadata(rules::clippy_config::check),
 }
 

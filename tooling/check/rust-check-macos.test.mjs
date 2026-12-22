@@ -1,4 +1,4 @@
-// The macOS job's plan and check selection in rust-check.mjs (ADR-0096 section 7).
+// The macOS job's plan and check selection in rust-check.mjs (ADR-0097 section 7).
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";

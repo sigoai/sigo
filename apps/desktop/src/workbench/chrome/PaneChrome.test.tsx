@@ -116,20 +116,44 @@ test("mounted terminal panes share the card background across focus, solo, and a
     });
   }
 
+  // Programs see the focused surface in every card, so focus changes report nothing new.
+  function expectReportedColors(background: string, foreground: string) {
+    for (const paneId of ["p1", "p2"]) {
+      expect(app.nativeProps(`id:pane-surface-${paneId}`)).toMatchObject({
+        props: { defaultColors: { background, foreground } },
+      });
+    }
+  }
+
   expectPaneColors("p1", "#1d1d23", "#D4D4D9");
   expectPaneColors("p2", "#15151a", "#D4D4D9");
+  expectReportedColors("#1d1d23", "#D4D4D9");
   await app.press("id:btn-focus-p2");
   expectPaneColors("p1", "#15151a", "#D4D4D9");
   expectPaneColors("p2", "#1d1d23", "#D4D4D9");
+  expectReportedColors("#1d1d23", "#D4D4D9");
 
   await app.setColorScheme("light");
   expectPaneColors("p1", "#f6f6f7", "#27272A");
   expectPaneColors("p2", "#ffffff", "#27272A");
+  expectReportedColors("#ffffff", "#27272A");
   await app.press("id:btn-p1-solo");
   expectPaneColors("p1", "#ffffff", "#27272A");
 
   await app.setColorScheme("dark");
   expectPaneColors("p1", "#15151a", "#D4D4D9");
+
+  // Colors chosen in Settings replace the card's, also in what programs are told.
+  await app.press("id:btn-contrast-colors");
+  await app.waitUntil(() =>
+    JSON.stringify(app.nativeProps("id:pane-surface-p1")).includes("#000000"),
+  );
+  for (const paneId of ["p1", "p2"]) {
+    expect(app.nativeProps(`id:pane-surface-${paneId}`)).toMatchObject({
+      props: { palette: { background: "#000000", foreground: "#FFFFFF" } },
+    });
+  }
+  expectReportedColors("#000000", "#FFFFFF");
 });
 
 test("terminal keyboard status follows attachment and control while preserving the terminal surface", async () => {

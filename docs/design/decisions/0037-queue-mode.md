@@ -7,6 +7,8 @@ date: 2026-11-27
 
 # 0037 Queue mode: clear Needs you items one by one
 
+> Superseded on the desktop by [0169](./0169-one-main-line-and-home.md) (2026-12-22): the stack on Home replaces the full-screen page and its button, and `⇧⌘J` goes to the next thing that waits. Mobile keeps this decision.
+
 ## Background
 
 "Needs you" is Sigo's core action. Today it is an amber outline in a fixed grid plus ⌘J to jump. After handling one, you still have to find the next one yourself.

@@ -28,7 +28,7 @@ body{margin:0}
       <dc-import name="DeskWorkspaceBar" theme="{{theme}}" platform="{{platform}}" tab="projects" menu="closed" workspace="payments" primary="false" guest="{{guest}}" hint-size="100%,900px"></dc-import>
     </div>
 
-    <main aria-label="Project Payments v2" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+    <main aria-label="Project Payments v2" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
 
       <sc-if value="{{deleted}}" hint-placeholder-val="{{ false }}">
         <div style="flex: 1; display: grid; place-items: center; text-align: center; padding: 24px">
@@ -53,7 +53,7 @@ body{margin:0}
             <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.25"></circle><circle cx="8" cy="8" r="1.25"></circle><circle cx="12.5" cy="8" r="1.25"></circle></svg>
           </button>
           <sc-if value="{{canCreateTask}}" hint-placeholder-val="{{ false }}">
-          <button type="button" aria-keyshortcuts="C" style="height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">
+          <button type="button" aria-keyshortcuts="C" style="height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; font-weight: 600">
             <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
             New Task
           </button>
@@ -433,7 +433,7 @@ class Component extends DCLogic {
       propertyButton, briefEditable: String(!guest), briefLabel: guest ? 'Project brief' : 'Project brief editor',
       nameInput: textInput + 'color: var(--fg); font-size: 20px; line-height: 28px; font-weight: 600;',
       summaryInput: textInput + 'color: var(--fg-muted); font-size: 13px; line-height: 20px;',
-      primaryButton: 'height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600;',
+      primaryButton: 'height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600;',
       props, done, tabs, taskGroups, activity, docs,
       statusPie: pie(0.5, 3.5),
       ringDash: (C * frac).toFixed(2) + ' ' + C.toFixed(2),

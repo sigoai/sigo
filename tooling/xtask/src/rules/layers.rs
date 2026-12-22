@@ -199,7 +199,7 @@ fn member_violations(workspace: &Workspace, member: &Member) -> Vec<Violation> {
 fn edge_violation(from: &str, from_layer: u8, to: &str) -> Option<String> {
     if OUTSIDE_DAG.contains(&to) {
         return Some(format!(
-            "crate '{from}' must not depend on repository tooling '{to}' (ADR-0096 section 4): remove the dependency"
+            "crate '{from}' must not depend on repository tooling '{to}' (ADR-0097 section 4): remove the dependency"
         ));
     }
     // A crate without a layer is reported at its own manifest, not at each dependent.

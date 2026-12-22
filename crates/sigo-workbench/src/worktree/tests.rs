@@ -277,3 +277,31 @@ fn deterministic_worktree_intent_id_matches_ts_uuid_v8_shape() {
     assert_eq!(&id[14..15], "8");
     assert_eq!(&id[19..20], "8");
 }
+
+#[tokio::test]
+async fn scratch_root_matches_files_local_root_rule() {
+    let root = temp_dir("sigo-scratch-parity");
+    let repo = root.join("myrepo");
+    run_git(&root, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+    let nested = repo.join("pkg/src");
+    fs::create_dir_all(&nested).unwrap();
+    let plain = root.join("plain");
+    fs::create_dir_all(&plain).unwrap();
+
+    for cwd in [
+        nested.to_string_lossy().into_owned(),
+        plain.to_string_lossy().into_owned(),
+    ] {
+        let scratch = resolve_local_scratch_root(&cwd)
+            .await
+            .expect("scratch root");
+        let (_cancel_tx, mut cancel) = watch::channel(false);
+        let files = sigo_host_core::resolve_local_root_path(&cwd, GIT_READ_TIMEOUT, &mut cancel)
+            .await
+            .expect("files resolver")
+            .expect("files root");
+        assert_eq!(scratch.0, files.root_path.to_string_lossy().into_owned());
+        assert_eq!(scratch.1, files.name);
+    }
+    let _ = fs::remove_dir_all(&root);
+}

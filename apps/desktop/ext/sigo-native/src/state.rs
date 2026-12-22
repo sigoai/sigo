@@ -8,6 +8,20 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::watch;
 
+use crate::terminal_keys::TerminalScrollTarget;
+
+/// Typed failure categories for native `Open as pane` split placement so UI recovery copy never
+/// depends on matching error text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitPlacementFailure {
+    /// The layout changed before the split could be applied to the target pane.
+    TargetChanged,
+    /// Transport or ambiguous outcome: reconnect and check the layout before retrying.
+    OutcomeUnconfirmed,
+    /// Other layout rejection; select an open pane in the target Space and retry.
+    Rejected,
+}
+
 /// Typed errors returned by `sigo-native` shell and composition root operations.
 #[derive(Debug, Error)]
 pub enum ShellError {
@@ -34,6 +48,13 @@ pub enum ShellError {
     /// Workbench environment or terminal client operation failed.
     #[error("workbench error: {0}")]
     Workbench(String),
+
+    /// A typed split placement failure for `Open as pane`.
+    #[error("split placement failed: {detail}")]
+    SplitPlacement {
+        kind: SplitPlacementFailure,
+        detail: String,
+    },
 
     /// User cancelled a native confirmation sheet before contacting the Service.
     #[error("action cancelled by user")]
@@ -132,8 +153,6 @@ pub struct ShellSnapshot {
     pub reduced_motion: bool,
     /// Whether login-item auto-launch is enabled (or stubbed in test mode).
     pub open_at_login: bool,
-    /// Most recent deep link delivered to the app, or empty when none.
-    pub last_deep_link: String,
     /// Most recent external URL captured or opened, or empty when none.
     pub last_external_url: String,
     /// Whether the owned Tokio runtime is ready.
@@ -152,8 +171,14 @@ pub struct ShellSnapshot {
     pub terminal_font_size_px: u16,
     /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
     pub terminal_option_as_alt: String,
+    /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
+    pub terminal_color_scheme: String,
+    /// Whether finishing a mouse selection in a terminal copies it.
+    pub terminal_copy_on_select: bool,
     /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
     pub secure_keyboard_entry: bool,
+    /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
+    pub secure_keyboard_entry_manual: bool,
     /// Whether File Peek is open (`DP-083`, `DP-084`).
     pub file_peek_open: bool,
     /// Resolved path currently shown in File Peek (empty when closed).
@@ -174,7 +199,6 @@ impl Default for ShellSnapshot {
             reduced_motion: std::env::var("SIGO_TEST_REDUCED_MOTION")
                 .is_ok_and(|value| value == "1" || value.eq_ignore_ascii_case("true")),
             open_at_login: false,
-            last_deep_link: String::new(),
             last_external_url: String::new(),
             runtime_ready: true,
             automation_active: cfg!(feature = "automation"),
@@ -184,7 +208,10 @@ impl Default for ShellSnapshot {
             terminal_font_family: String::from("JetBrains Mono"),
             terminal_font_size_px: 14,
             terminal_option_as_alt: String::from("true"),
+            terminal_color_scheme: String::from("theme"),
+            terminal_copy_on_select: false,
             secure_keyboard_entry: false,
+            secure_keyboard_entry_manual: false,
             file_peek_open: false,
             file_peek_path: String::new(),
             file_peek_can_open_externally: false,
@@ -223,11 +250,6 @@ pub enum ShellIntent {
     RevealInFinder {
         /// Local filesystem path to reveal.
         path: String,
-    },
-    /// Deliver an incoming `sigo://` deep link to the shell.
-    InjectDeepLink {
-        /// Deep link URL.
-        url: String,
     },
     /// Update login-item auto-launch preference.
     SetLoginItem {
@@ -330,6 +352,12 @@ pub enum ShellIntent {
         #[serde(rename = "paneId")]
         pane_id: String,
     },
+    /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
+    ScrollPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        target: TerminalScrollTarget,
+    },
     /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
     SetTerminalFont {
         family: Option<String>,
@@ -340,6 +368,10 @@ pub enum ShellIntent {
     StepTerminalFontSize { direction: i8 },
     /// Update macOS Option-as-Alt mode (`"false" | "left" | "right" | "true"`, `DP-102`).
     SetTerminalOptionAsAlt { mode: String },
+    /// Choose terminal colors (`"sigo" | "contrast" | "paper" | "theme"`).
+    SetTerminalColorScheme { scheme: String },
+    /// Turn copy on select on or off for every terminal.
+    SetTerminalCopyOnSelect { enabled: bool },
     /// Toggle manual macOS Secure Keyboard Entry (`NT-10`).
     SetSecureKeyboardEntry { enabled: bool },
     /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
@@ -420,19 +452,74 @@ pub struct QuitDialogRecord {
     pub answer: Option<String>,
 }
 
-/// Tray menu item representation exposed to the automation tray probe.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// Stable action keys carried by tray projection items.
+pub mod tray_action {
+    pub const NONE: &str = "none";
+    pub const OPEN_WINDOW: &str = "open-window";
+    pub const GO_OFFLINE: &str = "go-offline";
+    pub const GO_ONLINE: &str = "go-online";
+    pub const UPDATE_DOWNLOAD: &str = "update-download";
+    pub const UPDATE_INSTALL: &str = "update-install";
+    pub const UPDATE_OPEN_DOWNLOAD: &str = "update-open-download";
+    pub const QUIT: &str = "quit";
+}
+
+/// One displayed tray menu item in the typed latest-value projection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-pub struct TrayItemSnapshot {
+pub struct TrayItemProjection {
     /// Stable menu item identifier.
     pub id: String,
     /// Visible menu label.
     pub label: String,
     /// Whether the item is enabled.
     pub enabled: bool,
+    /// Canonical action key dispatched for a click on this displayed item.
+    pub action: String,
 }
 
-/// Current tray probe snapshot.
+/// Typed latest-value tray projection; excludes revisions, labels cache and click diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TrayProjection {
+    /// Current tray status line shown in the menu and tooltip.
+    pub status: String,
+    /// Ordered displayed menu items.
+    pub items: Vec<TrayItemProjection>,
+}
+
+impl Default for TrayProjection {
+    fn default() -> Self {
+        Self {
+            status: String::from("idle"),
+            items: vec![
+                TrayItemProjection {
+                    id: String::from("open-sigo"),
+                    label: String::from("Open Sigo"),
+                    enabled: true,
+                    action: String::from(tray_action::OPEN_WINDOW),
+                },
+                TrayItemProjection {
+                    id: String::from("quit-sigo"),
+                    label: String::from("Quit Sigo"),
+                    enabled: true,
+                    action: String::from(tray_action::QUIT),
+                },
+            ],
+        }
+    }
+}
+
+impl From<&TraySnapshot> for TrayProjection {
+    fn from(snapshot: &TraySnapshot) -> Self {
+        Self {
+            status: snapshot.status.clone(),
+            items: snapshot.items.clone(),
+        }
+    }
+}
+
+/// Current tray probe snapshot (displayed projection plus automation diagnostics).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TraySnapshot {
@@ -441,7 +528,7 @@ pub struct TraySnapshot {
     /// Ordered menu labels matching `trayLabels()` in the Electron fixture.
     pub labels: Vec<String>,
     /// Structured menu items.
-    pub items: Vec<TrayItemSnapshot>,
+    pub items: Vec<TrayItemProjection>,
     /// Ordered log of clicked tray item ids.
     pub clicked_ids: Vec<String>,
 }
@@ -449,15 +536,17 @@ pub struct TraySnapshot {
 impl Default for TraySnapshot {
     fn default() -> Self {
         let items = vec![
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("open-sigo"),
                 label: String::from("Open Sigo"),
                 enabled: true,
+                action: String::from(tray_action::OPEN_WINDOW),
             },
-            TrayItemSnapshot {
+            TrayItemProjection {
                 id: String::from("quit-sigo"),
                 label: String::from("Quit Sigo"),
                 enabled: true,
+                action: String::from(tray_action::QUIT),
             },
         ];
         let labels = items.iter().map(|item| item.label.clone()).collect();
@@ -481,8 +570,6 @@ pub struct AutomationHooksState {
     pub test_keychain: BTreeMap<String, String>,
     /// Captured `openExternal` URLs in invocation order.
     pub opened_urls: Vec<String>,
-    /// Captured deep links in delivery order.
-    pub deep_links: Vec<String>,
     /// Captured quit confirmation prompts.
     pub quit_dialogs: Vec<QuitDialogRecord>,
     /// Tray status and menu items probe state.
@@ -503,6 +590,7 @@ pub struct ShellStore {
     inner: Arc<RwLock<InnerState>>,
     snapshot_tx: watch::Sender<ShellSnapshot>,
     quit_tx: watch::Sender<bool>,
+    tray_projection_tx: watch::Sender<TrayProjection>,
 }
 
 impl Default for ShellStore {
@@ -517,13 +605,13 @@ impl ShellStore {
         let snapshot = ShellSnapshot::default();
         let (snapshot_tx, _) = watch::channel(snapshot.clone());
         let (quit_tx, _) = watch::channel(false);
+        let hooks = AutomationHooksState::default();
+        let (tray_projection_tx, _) = watch::channel(TrayProjection::from(&hooks.tray));
         Self {
-            inner: Arc::new(RwLock::new(InnerState {
-                snapshot,
-                hooks: AutomationHooksState::default(),
-            })),
+            inner: Arc::new(RwLock::new(InnerState { snapshot, hooks })),
             snapshot_tx,
             quit_tx,
+            tray_projection_tx,
         }
     }
 
@@ -541,6 +629,18 @@ impl ShellStore {
     /// Subscribes to graceful app quit requests.
     pub fn subscribe_quit(&self) -> watch::Receiver<bool> {
         self.quit_tx.subscribe()
+    }
+
+    /// Returns the latest typed tray projection.
+    #[must_use]
+    pub fn tray_projection(&self) -> TrayProjection {
+        self.tray_projection_tx.borrow().clone()
+    }
+
+    /// Subscribes to typed tray projection changes (notified only when displayed state changes).
+    #[must_use]
+    pub fn subscribe_tray_projection(&self) -> watch::Receiver<TrayProjection> {
+        self.tray_projection_tx.subscribe()
     }
 
     /// Requests graceful application exit.
@@ -613,10 +713,6 @@ impl ShellStore {
                         .spawn();
                 }
             }
-            ShellIntent::InjectDeepLink { url } => {
-                guard.hooks.deep_links.push(url.clone());
-                guard.snapshot.last_deep_link = url;
-            }
             ShellIntent::SetLoginItem { open_at_login } => {
                 guard.snapshot.open_at_login = open_at_login;
             }
@@ -636,6 +732,8 @@ impl ShellStore {
             ShellIntent::Reset => {
                 guard.snapshot = ShellSnapshot::default();
                 guard.hooks = AutomationHooksState::default();
+                let projection = TrayProjection::from(&guard.hooks.tray);
+                self.publish_tray_projection(projection);
             }
             ShellIntent::ConnectLocal { .. }
             | ShellIntent::MountPane { .. }
@@ -653,8 +751,11 @@ impl ShellStore {
             | ShellIntent::SetTerminalFont { .. }
             | ShellIntent::StepTerminalFontSize { .. }
             | ShellIntent::SetTerminalOptionAsAlt { .. }
+            | ShellIntent::SetTerminalColorScheme { .. }
+            | ShellIntent::SetTerminalCopyOnSelect { .. }
             | ShellIntent::SetSecureKeyboardEntry { .. }
             | ShellIntent::RedrawPane { .. }
+            | ShellIntent::ScrollPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }
             | ShellIntent::CloseFilePeek
             | ShellIntent::OpenFilePeekExternally
@@ -695,6 +796,29 @@ impl ShellStore {
         let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
         guard.hooks.panes.insert(grid.pane_id.clone(), grid);
         Ok(())
+    }
+
+    /// Mutates tray state and publishes the typed projection only when displayed fields change.
+    pub fn with_tray_mut(
+        &self,
+        f: impl FnOnce(&mut TraySnapshot),
+    ) -> Result<TraySnapshot, ShellError> {
+        let mut guard = self.inner.write().map_err(|_| ShellError::StatePoisoned)?;
+        f(&mut guard.hooks.tray);
+        let tray = guard.hooks.tray.clone();
+        self.publish_tray_projection(TrayProjection::from(&tray));
+        Ok(tray)
+    }
+
+    fn publish_tray_projection(&self, projection: TrayProjection) {
+        let _ = self.tray_projection_tx.send_if_modified(|current| {
+            if *current == projection {
+                false
+            } else {
+                *current = projection;
+                true
+            }
+        });
     }
 
     /// Runs a closure with mutable access to test capability hook state.

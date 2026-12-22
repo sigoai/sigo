@@ -7,10 +7,9 @@ import { startViteDev } from "./vite-dev.ts";
 // `pnpm dev` pages require cross-origin isolation (ADR-0028): SPA HTML fallbacks (deep links like /computers/<id>)
 // must also include COOP/COEP/CORP headers, otherwise `crossOriginIsolated` is false and the local terminal engine loses SharedArrayBuffer (SIGO-298).
 
-let close: (() => Promise<void>) | undefined;
+const closers: (() => Promise<void>)[] = [];
 afterEach(async () => {
-  await close?.();
-  close = undefined;
+  for (const close of closers.splice(0)) await close();
 });
 
 async function freePort(): Promise<number> {
@@ -33,7 +32,7 @@ test(
       instance: "test",
       branch: "test",
     });
-    close = () => server.close();
+    closers.push(() => server.close());
     for (const path of ["/", "/computers/env-test?space=s1"]) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, {
         headers: { Accept: "text/html" },
@@ -51,5 +50,53 @@ test(
         corp: "same-origin",
       });
     }
+  },
+);
+
+test(
+  "starting Vite leaves process SIGTERM and stdin lifecycle listeners to the launcher",
+  { timeout: 60_000 },
+  async () => {
+    const beforeSigterm = process.listeners("SIGTERM");
+    const beforeStdinEnd = process.stdin.listeners("end");
+    const preferred = await freePort();
+    const server = await startViteDev({
+      port: preferred,
+      environmentId: "env-signal",
+      instance: "signal",
+      branch: "test",
+    });
+    closers.push(() => server.close());
+    expect(process.listeners("SIGTERM")).toEqual(beforeSigterm);
+    expect(process.stdin.listeners("end")).toEqual(beforeStdinEnd);
+  },
+);
+
+test(
+  "concurrent dev servers fall back to the next free port instead of failing",
+  { timeout: 60_000 },
+  async () => {
+    const preferred = await freePort();
+    const first = await startViteDev({
+      port: preferred,
+      environmentId: "env-a",
+      instance: "a",
+      branch: "test",
+    });
+    closers.push(() => first.close());
+    const second = await startViteDev({
+      port: preferred,
+      environmentId: "env-b",
+      instance: "b",
+      branch: "test",
+    });
+    closers.push(() => second.close());
+    expect(first.port).toBe(preferred);
+    expect(second.port).not.toBe(preferred);
+    expect(second.port).toBeGreaterThan(preferred);
+    const response = await fetch(`http://127.0.0.1:${second.port}/`, {
+      headers: { Accept: "text/html" },
+    });
+    expect(response.headers.get("content-type")).toContain("text/html");
   },
 );

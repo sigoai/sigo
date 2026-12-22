@@ -3,7 +3,7 @@
 # Web · Terminal keyboard entry and exit (TerminalKeyboardAccess)
 
 - Source: [TerminalKeyboardAccess.dc.html](../TerminalKeyboardAccess.dc.html)
-- Source hash: `sha256:e7082e831a54b293`
+- Source hash: `sha256:aee285c4e81ac852`
 - Page title: Terminal keyboard entry and exit
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,11 +53,11 @@ State screenshots (run `pnpm design:render TerminalKeyboardAccess` into `docs/de
 
 - **DeskShell** (platform={{platform}}, theme={{theme}})
 - **TerminalViewport** (theme={{theme}}, state=latest)
-- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, embedded=true, exit-unbound={{isWeb}})
+- **DeskKeyboardSettings** (theme={{theme}}, platform={{platform}}, state=list, dimmed={{calibrationOpen}}, exit-unbound={{isWeb}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-lift`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--surface-terminal`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -78,21 +78,19 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“separator”
       - button role=“menuitem” type=“button” “End terminal”
 - if `{{settingsOpen}}`
-  - section role=“dialog” aria-label=“Settings”
-    - h2 “Shortcuts”
-    - component **DeskKeyboardSettings**
+  - component **DeskKeyboardSettings**
 - if `{{calibrationOpen}}`
   - section role=“dialog” aria-modal=“true”
-    - h2 “Calibrate exit shortcut”
+    - h2 “Key to leave the terminal”
     - p “{{calibrationHelp}}”
     - div role=“region” aria-label=“Test exit combination”
       - kbd “{{testCombination}}”
     - p role=“status” “{{calibrationStatus}}”
     - button type=“button” “Cancel”
     - if `{{canRetry}}`
-      - button type=“button” “Try another combination”
+      - button type=“button” “Try another”
     - if `{{calibrationReceived}}`
-      - button type=“button” “Save exit shortcut”
+      - button type=“button” “Save”
 
 ## Copy
 
@@ -104,26 +102,20 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Font size”
 - “Close pane (keep running)”
 - “End terminal”
-- “Settings”
-- “Shortcuts”
-- “Calibrate exit shortcut”
+- “Key to leave the terminal”
 - “Test exit combination”
 - “Cancel”
-- “Try another combination”
-- “Save exit shortcut”
+- “Try another”
+- “Save”
 
 ### Script (default data and state-switched copy)
 
-- “Press the exit combination in the area below. Once confirmed, press it while typing to return to the output area.”
-- “Press the exit combination in the area below. After saving, the new combination replaces the current exit shortcut.”
-- “the system, browser, or assistive technology”
-- “the system or assistive technology”
-- “the browser, system, and assistive technology”
-- “the system and assistive technology”
-- “Combination received. Confirm that”
-- “took no other action before saving.”
-- “No combination received. It may have been handled by”
-- “. Try another combination, or”
-- “cancel calibration.”
-- “Waiting for a test press in this area.”
+- “Press it here once, to make sure nothing else takes it first.”
+- “the browser and macOS”
+- “Got it. Save it if”
+- “did nothing else.”
+- “Nothing arrived.”
+- “The browser, macOS”
+- “or another app may use it. Try another.”
+- “Waiting for the keys…”
 - “Ctrl + Shift + F12”

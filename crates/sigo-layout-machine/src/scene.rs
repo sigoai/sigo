@@ -13,11 +13,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::edit::{ClosedEntry, LayoutIntent};
 use crate::model::{
-    AgentState, LayoutModel, NormalizedRect, PaneNode, SplitAxis, SplitChildSize, SplitDirection,
-    SplitNode, TabModel, VersionedLayoutDocument, normalize_weight,
+    AgentState, LayoutModel, NormalizedRect, PaneContent, PaneNode, SpaceModel, SplitAxis,
+    SplitChildSize, SplitDirection, SplitNode, TabModel, VersionedLayoutDocument, normalize_weight,
 };
 
-/// Maximum closed entries kept in the single-step Reopen Closed history stack.
+/// Maximum closed entries kept in the Reopen Closed history stack.
 pub const MAX_CLOSED_HISTORY: usize = 20;
 
 /// Minimum fraction of a pair's combined weight that either side of a split divider may shrink to.
@@ -293,7 +293,7 @@ impl WindowChromeMetrics {
 pub struct WorkbenchSceneMachine {
     document: VersionedLayoutDocument,
     active_space_id: Option<String>,
-    active_tab_by_space: BTreeMap<String, String>,
+    recent_tabs_by_space: BTreeMap<String, Vec<String>>,
     focused_pane_by_tab: BTreeMap<String, String>,
     zoomed_pane_id: Option<String>,
     peek: Option<PeekSession>,
@@ -319,7 +319,7 @@ impl WorkbenchSceneMachine {
         Self {
             document: VersionedLayoutDocument::default(),
             active_space_id: None,
-            active_tab_by_space: BTreeMap::new(),
+            recent_tabs_by_space: BTreeMap::new(),
             focused_pane_by_tab: BTreeMap::new(),
             zoomed_pane_id: None,
             peek: None,
@@ -336,6 +336,42 @@ impl WorkbenchSceneMachine {
     /// Reconciles an authoritative versioned layout document from the Host daemon while preserving
     /// valid active space/tab/pane selection and clearing stale zoom/drag state.
     pub fn apply_document(&mut self, doc: VersionedLayoutDocument) {
+        if let Some(space_id) = self.active_space_id.as_deref()
+            && let Some(tab_id) = self.active_tab_id()
+        {
+            if let Some(next_tab) = doc.model.tab(space_id, tab_id) {
+                if let Some(pane_id) = self.focused_pane_id()
+                    && next_tab.root.find_pane(pane_id).is_none()
+                    && let Some(previous_tab) = self.active_tab()
+                    && let Some(next_pane) =
+                        surviving_split_neighbor(&previous_tab.root, pane_id, &next_tab.root)
+                {
+                    self.focused_pane_by_tab
+                        .insert(tab_id.to_owned(), next_pane.to_owned());
+                }
+            } else {
+                let replacement = self
+                    .document
+                    .model
+                    .space(space_id)
+                    .zip(doc.model.space(space_id))
+                    .and_then(|(previous, next)| self.tab_after_removal(previous, next, tab_id))
+                    .map(str::to_owned);
+                if let Some(tab_id) = replacement {
+                    let space_id = space_id.to_owned();
+                    self.remember_tab(&space_id, &tab_id);
+                }
+                self.zoomed_pane_id = None;
+                self.divider_drag = None;
+            }
+        }
+        self.recent_tabs_by_space.retain(|space_id, tabs| {
+            let Some(space) = doc.model.space(space_id) else {
+                return false;
+            };
+            tabs.retain(|id| space.tabs.iter().any(|tab| &tab.id == id));
+            !tabs.is_empty()
+        });
         self.document = doc;
         self.reconcile_selection();
     }
@@ -358,12 +394,19 @@ impl WorkbenchSceneMachine {
     #[must_use]
     pub fn active_tab_id(&self) -> Option<&str> {
         let space_id = self.active_space_id.as_deref()?;
-        self.active_tab_by_space.get(space_id).map(String::as_str)
+        self.recent_tabs_by_space
+            .get(space_id)?
+            .last()
+            .map(String::as_str)
     }
 
     #[must_use]
     pub fn focused_pane_id(&self) -> Option<&str> {
-        let tab_id = self.active_tab_id()?;
+        self.focused_pane_in_tab(self.active_tab_id()?)
+    }
+
+    #[must_use]
+    pub fn focused_pane_in_tab(&self, tab_id: &str) -> Option<&str> {
         self.focused_pane_by_tab.get(tab_id).map(String::as_str)
     }
 
@@ -463,8 +506,8 @@ impl WorkbenchSceneMachine {
             self.divider_drag = None;
         }
         self.active_space_id = Some(space_id.to_owned());
-        self.active_tab_by_space
-            .insert(space_id.to_owned(), tab.id.clone());
+        let tab_id = tab.id.clone();
+        self.remember_tab(space_id, &tab_id);
         self.reconcile_selection();
         true
     }
@@ -478,7 +521,7 @@ impl WorkbenchSceneMachine {
         if available.is_empty() {
             return None;
         }
-        let current_tab_id = self.active_tab_by_space.get(&space_id).map(String::as_str);
+        let current_tab_id = self.active_tab_id();
         let current_pos = available
             .iter()
             .position(|t| Some(t.id.as_str()) == current_tab_id)
@@ -501,7 +544,7 @@ impl WorkbenchSceneMachine {
             self.divider_drag = None;
         }
         self.active_space_id = Some(space_id.clone());
-        self.active_tab_by_space.insert(space_id, tab_id.clone());
+        self.remember_tab(&space_id, &tab_id);
         self.focused_pane_by_tab.insert(tab_id, pane_id.to_owned());
         true
     }
@@ -864,7 +907,7 @@ impl WorkbenchSceneMachine {
         }
     }
 
-    /// Pops the most recently closed entry for single-step Reopen Closed (`⇧⌘T`).
+    /// Pops the most recently closed entry for Reopen Closed (`⇧⌘T`).
     pub fn pop_closed(&mut self) -> Option<ClosedEntry> {
         self.closed_history.pop()
     }
@@ -910,6 +953,43 @@ impl WorkbenchSceneMachine {
         self.undo_toast = None;
     }
 
+    fn remember_tab(&mut self, space_id: &str, tab_id: &str) {
+        let history = self
+            .recent_tabs_by_space
+            .entry(space_id.to_owned())
+            .or_default();
+        if history.last().is_none_or(|id| id != tab_id) {
+            history.retain(|id| id != tab_id);
+            history.push(tab_id.to_owned());
+        }
+    }
+
+    fn tab_after_removal<'a>(
+        &self,
+        previous: &SpaceModel,
+        next: &'a SpaceModel,
+        removed: &str,
+    ) -> Option<&'a str> {
+        let available = |id: &str| {
+            next.tabs
+                .iter()
+                .find(|tab| tab.id == id && tab.is_available())
+        };
+        let recent = self
+            .recent_tabs_by_space
+            .get(&previous.id)
+            .and_then(|tabs| tabs.iter().rev().find_map(|id| available(id)));
+        if let Some(tab) = recent {
+            return Some(&tab.id);
+        }
+        let index = previous.tabs.iter().position(|tab| tab.id == removed)?;
+        previous.tabs[index + 1..]
+            .iter()
+            .chain(previous.tabs[..index].iter().rev())
+            .find_map(|tab| available(&tab.id))
+            .map(|tab| tab.id.as_str())
+    }
+
     fn reconcile_selection(&mut self) {
         let spaces = &self.document.model.spaces;
         let Some(active_space) = self
@@ -927,21 +1007,17 @@ impl WorkbenchSceneMachine {
         self.active_space_id = Some(active_space_id.clone());
 
         let Some(chosen_tab) = self
-            .active_tab_by_space
-            .get(&active_space_id)
-            .and_then(|tid| active_space.tabs.iter().find(|t| t.id == *tid))
+            .active_tab_id()
+            .and_then(|id| active_space.tabs.iter().find(|tab| tab.id == id))
             .or_else(|| active_space.tabs.iter().find(|t| t.is_available()))
             .or_else(|| active_space.tabs.first())
         else {
-            self.active_tab_by_space.remove(&active_space_id);
+            self.recent_tabs_by_space.remove(&active_space_id);
             self.zoomed_pane_id = None;
             self.divider_drag = None;
             return;
         };
         let chosen_tab_id = chosen_tab.id.clone();
-        self.active_tab_by_space
-            .insert(active_space_id, chosen_tab_id.clone());
-
         let panes = chosen_tab.panes();
         let chosen_pane_id = self
             .focused_pane_by_tab
@@ -951,7 +1027,7 @@ impl WorkbenchSceneMachine {
             .map(|p| p.id.clone());
         match chosen_pane_id {
             Some(pid) => {
-                self.focused_pane_by_tab.insert(chosen_tab_id, pid);
+                self.focused_pane_by_tab.insert(chosen_tab_id.clone(), pid);
             }
             None => {
                 self.focused_pane_by_tab.remove(&chosen_tab_id);
@@ -963,7 +1039,37 @@ impl WorkbenchSceneMachine {
         {
             self.zoomed_pane_id = None;
         }
+        self.remember_tab(&active_space_id, &chosen_tab_id);
     }
+}
+
+fn surviving_split_neighbor<'a>(
+    previous: &'a SplitNode,
+    removed: &str,
+    next: &SplitNode,
+) -> Option<&'a str> {
+    let SplitNode::Split { children, .. } = previous else {
+        return None;
+    };
+    let index = children
+        .iter()
+        .position(|child| child.find_pane(removed).is_some())?;
+    if let Some(neighbor) = surviving_split_neighbor(&children[index], removed, next) {
+        return Some(neighbor);
+    }
+    let mut before = Vec::new();
+    let mut after = Vec::new();
+    for child in &children[..index] {
+        child.collect_panes(&mut before);
+    }
+    for child in &children[index + 1..] {
+        child.collect_panes(&mut after);
+    }
+    before.into_iter().rev().chain(after).find_map(|pane| {
+        next.find_pane(&pane.id)
+            .filter(|pane| !matches!(pane.content, PaneContent::Empty))
+            .map(|_| pane.id.as_str())
+    })
 }
 
 fn find_split_children<'a>(

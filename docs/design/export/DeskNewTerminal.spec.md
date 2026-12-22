@@ -3,7 +3,7 @@
 # Desktop · New terminal (DeskNewTerminal)
 
 - Source: [DeskNewTerminal.dc.html](../DeskNewTerminal.dc.html)
-- Source hash: `sha256:2817ce02516b7f73`
+- Source hash: `sha256:add0f81d1db8c52e`
 - Page title: Sigo · New terminal
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -36,7 +36,7 @@ State screenshots (run `pnpm design:render DeskNewTerminal` into `docs/design/ex
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--tile-1`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
@@ -51,7 +51,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - button type=“button”
     - “MacBook Pro”
     - “/”
-    - “H”
+    - svg
     - “sigo”
     - “/”
     - “sigo-13”
@@ -74,7 +74,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - input type=“text” placeholder=“e.g. SIGO-23 implementation”
   - “Place”
   - div role=“radiogroup” aria-label=“Placement”
-    - button role=“radio” aria-checked=“true” type=“button” “New tab”
+    - button role=“radio” aria-checked=“true” type=“button” “On its own”
     - button role=“radio” aria-checked=“false” type=“button” “Split right”
     - button role=“radio” aria-checked=“false” type=“button” “Split below”
   - “Terminals run in the core and keep running when the window is closed”
@@ -92,7 +92,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Where”
 - “MacBook Pro”
 - “/”
-- “H”
 - “sigo”
 - “sigo-13”
 - “feat/sigo-13-component-library”
@@ -106,7 +105,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “e.g. SIGO-23 implementation”
 - “Place”
 - “Placement”
-- “New tab”
+- “On its own”
 - “Split right”
 - “Split below”
 - “Terminals run in the core and keep running when the window is closed”

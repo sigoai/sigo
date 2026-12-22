@@ -28,9 +28,8 @@ pub use crate::jwt::{
 };
 pub use crate::lifecycle::{
     AccountLifecycle, AccountPhase, AccountProfile, AccountViewModel, CredentialSource,
-    DESKTOP_COMPUTER_NAME_MAX_LENGTH, DesktopHandoff, LinkedAccountNotice, PkceMaterial,
-    SignInFailure, build_desktop_sign_in_url, generate_pkce, parse_desktop_handoff,
-    sanitize_computer_name, server_host_from_origin,
+    DESKTOP_COMPUTER_NAME_MAX_LENGTH, LinkedAccountNotice, SignInFailure, sanitize_computer_name,
+    server_host_from_origin,
 };
 pub use crate::ports::{
     BoxFuture, ConfirmationDecision, ConfirmationPort, ConfirmationPrompt,

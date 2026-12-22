@@ -11,6 +11,10 @@ use sigo_protocol::terminals::v1::{
     summon_scratch_request,
 };
 
+use crate::EnvironmentClient;
+use crate::client::Replay;
+use crate::types::EnvironmentClientError;
+
 /// Git repository location anchoring worktree catalog and entry requests.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorktreeSourceInfo {
@@ -352,6 +356,103 @@ pub(crate) fn build_remove_scratch_request(
             core_id: core_id.to_owned(),
             terminal_id: terminal_id.to_owned(),
         }),
+    }
+}
+
+impl EnvironmentClient {
+    /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
+    pub async fn get_worktree_catalog(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: Option<crate::worktree::WorktreeSourceInfo>,
+        branch: Option<String>,
+    ) -> Result<crate::worktree::WorktreeCatalogInfo, EnvironmentClientError> {
+        let core_id = core_id.to_owned();
+        let space_id = space_id.to_owned();
+        self.call(Replay::Safe, move |conn, opts| {
+            let core_id = core_id.clone();
+            let space_id = space_id.clone();
+            let source = source.clone();
+            let branch = branch.clone();
+            Box::pin(async move {
+                conn.get_worktree_catalog(
+                    &core_id,
+                    &space_id,
+                    source.as_ref(),
+                    branch.as_deref(),
+                    opts.rpc_timeout,
+                )
+                .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `WorktreeService/EnterWorktree` with either an existing checkout (`Open`) or a
+    /// branch plan (`Branch`, including creating a new branch).
+    pub async fn enter_worktree(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: &crate::worktree::WorktreeSourceInfo,
+        choice: &crate::worktree::EnterWorktreeChoice,
+    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        conn.enter_worktree(core_id, space_id, source, choice, self.rpc_timeout())
+            .await
+    }
+
+    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
+    pub async fn enter_worktree_open(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        source: &crate::worktree::WorktreeSourceInfo,
+        path: &str,
+    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
+        let choice = crate::worktree::EnterWorktreeChoice::Open {
+            path: path.to_owned(),
+        };
+        self.enter_worktree(core_id, space_id, source, &choice)
+            .await
+    }
+
+    /// Executes `WorktreeService/GetAgentAvailability`.
+    pub async fn get_agent_availability(
+        &self,
+        core_id: &str,
+    ) -> Result<crate::worktree::AgentAvailabilityInfo, EnvironmentClientError> {
+        let core_id = core_id.to_owned();
+        self.call(Replay::Safe, move |conn, opts| {
+            let core_id = core_id.clone();
+            Box::pin(async move {
+                conn.get_agent_availability(&core_id, opts.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
+    pub async fn summon_scratch(
+        &self,
+        target: crate::worktree::ScratchSummonTarget,
+    ) -> Result<crate::worktree::ScratchTerminalInfo, EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        conn.summon_scratch(target, self.rpc_timeout()).await
+    }
+
+    /// Executes `WorktreeService/RemoveScratch`.
+    pub async fn remove_scratch(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        conn.remove_scratch(environment_id, core_id, terminal_id, self.rpc_timeout())
+            .await
     }
 }
 

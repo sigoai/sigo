@@ -29,7 +29,7 @@ sigo-environment-client = { workspace = true }
 sigo-host-core = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-layout-machine = { workspace = true }
-sigo-platform = { workspace = true, features = ["keychain"] }
+sigo-platform = { workspace = true, features = ["keychain", "fs-watch"] }
 sigo-relay-initiator = { workspace = true }
 sigo-release = { workspace = true }
 sigo-service-client = { workspace = true }
@@ -80,6 +80,8 @@ objc2-quartz-core = { workspace = true, features = [
   "std",
   "objc2-core-foundation",
   "objc2-metal",
+  "CADisplayLink",
+  "CAFrameRateRange",
   "CALayer",
   "CAMetalLayer",
   "CATransaction",

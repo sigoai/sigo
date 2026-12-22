@@ -21,6 +21,7 @@ export {
   type DesktopBridgeDensity,
   type DesktopBridgeExplainerSummaryInput,
   type DesktopBridgeFocusEvent,
+  type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchItemKind,
@@ -108,6 +109,7 @@ export {
   ThemePreferenceSchema,
   UpdatePreferencesIntentSchema,
   UpdateShortcutsIntentSchema,
+  WebFocusStateSchema,
   WebSurfaceReadySchema,
   WebToNativeSchema,
   type AccountTokenResponse,
@@ -158,6 +160,7 @@ export {
   type SyncShortcuts,
   type UpdatePreferencesIntent,
   type UpdateShortcutsIntent,
+  type WebFocusState,
   type WebSurfaceReady,
   type WebToNative,
 } from "./gen/sigo/desktop_bridge/v1/desktop_bridge_pb.ts";

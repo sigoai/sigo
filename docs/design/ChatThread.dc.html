@@ -248,7 +248,18 @@ body{margin:0}
       </button>
     </section>
   </sc-if>
-  <!-- Message input (decisions 0055, 0097, 0119): a one-row floating box (+, text, Send) with the agent's settings and usage in an unframed row under it. An open question sits inside the box, above the row (decision 0117) -->
+  <!-- The next step (decision 0169) has one place, right above the message field: short answers to a question, what to do with a finished turn, or the next thing that waits. Longer options stay rows inside the box -->
+  <sc-if value="{{hasNext}}" hint-placeholder-val="{{ true }}">
+  <div role="group" aria-label="Next step" style="padding: 4px 16px 0">
+    <sc-if value="{{askShort}}" hint-placeholder-val="{{ true }}">
+      <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="options" on-terminal="{{toTerminal}}" hint-size="100%,62px"></dc-import>
+    </sc-if>
+    <div style="{{nextRow}}">
+      <sc-for list="{{nextSteps}}" as="n" hint-placeholder-count="0"><button type="button" style="{{n.style}}"><sc-if value="{{n.dot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>{{n.label}}<span aria-hidden="true" style="font-size: 12px; opacity: .6">{{n.key}}</span></button></sc-for>
+    </div>
+  </div>
+  </sc-if>
+  <!-- Message input (decisions 0055, 0097, 0119): a one-row floating box (+, text, Send) with the agent's settings and usage in an unframed row under it. A question with long options sits inside the box, above the row (decision 0117) -->
   <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
   <div style="margin: 10px 12px 6px; display: flex; flex-direction: column; gap: 6px">
     <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
@@ -287,7 +298,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"status":{"editor":"enum","options":["open","sent","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"next":{"editor":"enum","options":["none","next","home"],"default":"none"},"status":{"editor":"enum","options":["open","sent","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -333,9 +344,12 @@ class Component extends DCLogic {
     };
     // The agent works: subagents run, or a plan is in progress (decision 0119 draws the live row then)
     // A finished turn (plan done) has no live row; its background work stays in the strip (decision 0121)
-    const working = status === 'open' && plan !== 'done' && (activity !== 'none' || plan === 'open');
+    // next: the question was just answered here. next = something else waits, home = nothing does; the agent works again
+    const next = this.props.next ?? 'none';
+    const working = status === 'open' && plan !== 'done' && (activity !== 'none' || plan === 'open' || next !== 'none');
     // Waiting on a question: no live row then; the question sits in the composer (decision 0117)
-    const asking = status === 'open' && activity === 'none' && (plan === 'none' || plan === 'folded');
+    const asking = status === 'open' && activity === 'none' && next === 'none' && (plan === 'none' || plan === 'folded');
+    const askShort = asking && (this.props.requestMode ?? 'options') === 'options';
     // Background work (decision 0121): bare 16px marks for a subagent, a command and a monitor
     const icons = {
       agent: 'M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6',
@@ -391,7 +405,12 @@ class Component extends DCLogic {
         { name: 'chat-entries.ts', dir: 'contexts/conversations/src/headless', add: 14, del: 2 }
       ].map((c) => ({ ...c, label: c.dir + '/' + c.name + ', ' + c.add + ' added, ' + c.del + ' removed' })),
       // The board draws the working line without a question; a question sits inside the composer (decision 0117)
-      showRequest: asking,
+      showRequest: asking && !askShort, askShort,
+      // A finished turn that changed files offers what to do with it; the buttons send those words to the agent and nothing more
+      hasNext: askShort || (status === 'open' && (plan === 'done' || next !== 'none')), nextRow: askShort ? 'display: none;' : 'display: flex; flex-wrap: wrap; gap: 8px;',
+      nextSteps: (askShort ? [] : next === 'next' ? [{ label: 'Next: Computer slowdown check', key: '⇧⌘J', dot: true }] : next === 'home' ? [{ label: 'Back to Home', key: '⌘N' }]
+        : [{ label: 'Open a pull request', key: '1', first: true }, { label: 'Explain it to me', key: '2' }]).map((n) => ({ ...n, dot: !!n.dot,
+        style: 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (n.first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') })),
       // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
       placeholder: asking ? ((this.props.requestMode ?? 'options') === 'terminal' ? 'Answer in the terminal to continue' : 'Pick an option to continue') : 'Message Claude Code',
       planOpen: status === 'open' && plan === 'open', planFolded: status === 'open' && plan === 'folded', planDone: status === 'open' && plan === 'done',

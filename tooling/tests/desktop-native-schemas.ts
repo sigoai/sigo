@@ -34,7 +34,6 @@ export const shellSnapshotSchema = z.object({
   revision: z.number(),
   reducedMotion: z.boolean(),
   openAtLogin: z.boolean(),
-  lastDeepLink: z.string(),
   lastExternalUrl: z.string(),
   runtimeReady: z.boolean(),
   automationActive: z.boolean(),
@@ -220,6 +219,7 @@ export const traySnapshotSchema = z.object({
       id: z.string(),
       label: z.string(),
       enabled: z.boolean(),
+      action: z.string(),
     }),
   ),
   clickedIds: z.array(z.string()),
@@ -277,16 +277,26 @@ export const webTabSchema = z.object({
   active: z.boolean(),
 });
 
+const webHostPhaseSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("dormant") }),
+  z.object({ kind: z.literal("loading"), slow: z.boolean() }),
+  z.object({ kind: z.literal("ready") }),
+  z.object({
+    kind: z.literal("failed"),
+    reason: z.object({
+      kind: z.enum(["originMissing", "bundleMissing", "unreachable", "crashed"]),
+    }),
+  }),
+]);
+
 export const webSurfaceSnapshotSchema = z.object({
-  mounted: z.boolean(),
-  ready: z.boolean(),
-  visible: z.boolean(),
+  host: webHostPhaseSchema,
+  presentation: z.object({ kind: z.enum(["workbench", "page", "peek"]) }),
   activeTabId: z.string(),
   activeRoute: z.string(),
   activeTitle: z.string(),
   mountedTabs: z.number(),
   openTabs: z.array(webTabSchema),
-  peekOpen: z.boolean(),
   peekTabId: z.string(),
   peekRoute: z.string(),
   peekTitle: z.string(),
@@ -294,7 +304,6 @@ export const webSurfaceSnapshotSchema = z.object({
   resolvedTheme: z.string(),
   density: z.string(),
   reducedMotion: z.boolean(),
-  devOrigin: z.string(),
   serviceOrigin: z.string(),
   accountId: z.string(),
   lastFocusTarget: z.string(),
@@ -310,6 +319,7 @@ export type WebSurfaceSnapshot = z.infer<typeof webSurfaceSnapshotSchema>;
 
 export const scratchSnapshotSchema = z.object({
   open: z.boolean(),
+  phase: z.string(),
   paneId: z.string(),
   terminalId: z.string(),
   root: z.string(),
@@ -322,10 +332,42 @@ export const scratchSnapshotSchema = z.object({
   searchOpen: z.boolean(),
   observing: z.boolean(),
   pasteGeneration: z.number(),
+  generation: z.number(),
+  error: z.string(),
+  recoveryAction: z.string(),
+  rootSource: z.string(),
+  spaceId: z.string(),
+  foregroundBusy: z.boolean(),
+  canOpen: z.boolean(),
+  disabledReason: z.string(),
+  needsSpace: z.boolean(),
+  openAsPaneBusy: z.boolean(),
+  heightRatio: z.number(),
+  heightPx: z.number(),
+  stageWidthPx: z.number(),
+  stageHeightPx: z.number(),
+  sheetWidthPx: z.number(),
+  sheetHeightPx: z.number(),
+  cols: z.number(),
+  rows: z.number(),
+  pendingInputBytes: z.number(),
+  hasLiveSession: z.boolean(),
   revision: z.number(),
 });
 
 export type ScratchSnapshot = z.infer<typeof scratchSnapshotSchema>;
+
+export const openAsPaneOutcomeSchema = z.object({
+  ok: z.boolean(),
+  spaceId: z.string(),
+  tabId: z.string(),
+  paneId: z.string(),
+  terminalId: z.string(),
+  error: z.string(),
+  recoveryAction: z.string(),
+});
+
+export type OpenAsPaneOutcome = z.infer<typeof openAsPaneOutcomeSchema>;
 
 export const guardedPasteOutcomeSchema = z.object({
   target: z.string(),
@@ -369,6 +411,15 @@ export const settingsWindowSnapshotSchema = z
   .nullable();
 
 export type SettingsWindowSnapshot = z.infer<typeof settingsWindowSnapshotSchema>;
+
+export const windowLifecycleSnapshotSchema = z.object({
+  open: z.boolean(),
+  releases: z.number(),
+  reopens: z.number(),
+  activeWork: z.array(z.string()),
+});
+
+export type WindowLifecycleSnapshot = z.infer<typeof windowLifecycleSnapshotSchema>;
 
 export const windowSizeSnapshotSchema = z.object({
   visible: z.boolean(),

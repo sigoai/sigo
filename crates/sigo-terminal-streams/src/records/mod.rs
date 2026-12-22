@@ -1,4 +1,4 @@
-//! Revision 7 binary terminal records channel over raw mux streams.
+//! Revision 8 binary terminal records channel over raw mux streams.
 
 mod forwarder;
 mod handlers;
@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex as StdMutex};
+use std::sync::{Arc, Mutex as StdMutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use herdr_client::types::Display as CoreDisplay;
@@ -21,7 +21,10 @@ use sigo_rpc::RpcContext;
 use sigo_types::sync::MutexExt;
 use tokio::sync::{Notify, mpsc};
 
-use crate::control::TerminalControlGroup;
+use crate::control::{
+    ControlTake, ControllerId, Departure, HerdrAttach, PtyInstance, TerminalControl, Viewer,
+    ViewerId, ViewerRuntime,
+};
 use crate::manager::TerminalStreams;
 use crate::stream::SharedTerminalStream;
 use crate::terminal_images::{MountImages, MountLandingCallbacks};
@@ -89,29 +92,47 @@ pub(crate) fn send_record(
     }
 }
 
+/// Who opened a records channel and what control they may hold.
+pub struct RecordsCaller {
+    /// How other viewers see this caller as a control holder.
+    pub holder: ControlHolder,
+    /// The app instance a Control grace waits for; `None` for callers without a stable identity.
+    pub controller: Option<ControllerId>,
+    /// Output resume scope for this caller's cursors.
+    pub resume_scope: String,
+    /// Whether this caller may take control at all.
+    pub allow_control: bool,
+}
+
 struct MountCallbacksImpl {
     mount_id: u32,
-    viewer_id: u64,
-    control: Arc<TerminalControlGroup>,
+    viewer: ViewerId,
+    /// Set once the mount joined its control group.
+    control: Arc<OnceLock<Arc<TerminalControl>>>,
     out_tx: ChannelOutboundTx,
 }
 
 impl MountLandingCallbacks for MountCallbacksImpl {
     fn holds(&self, epoch: u32) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        let control = Arc::clone(&self.control);
-        let viewer_id = self.viewer_id;
-        Box::pin(async move { control.holds(viewer_id, epoch).await.is_ok() })
+        let control = self.control.get().cloned();
+        let viewer = self.viewer;
+        Box::pin(async move {
+            match control {
+                Some(control) => control.holds(viewer, epoch).await.is_ok(),
+                None => false,
+            }
+        })
     }
 
     fn write(&self, epoch: u32, bytes: &[u8]) -> Pin<Box<dyn Future<Output = bool> + Send + '_>> {
-        let control = Arc::clone(&self.control);
-        let viewer_id = self.viewer_id;
+        let control = self.control.get().cloned();
+        let viewer = self.viewer;
         let bytes = bytes.to_vec();
         Box::pin(async move {
-            control
-                .send_input(viewer_id, epoch, &bytes, false)
-                .await
-                .is_ok()
+            match control {
+                Some(control) => control.input(viewer, epoch, &bytes, false).await.is_ok(),
+                None => false,
+            }
         })
     }
 
@@ -155,11 +176,10 @@ impl MountLandingCallbacks for MountCallbacksImpl {
 }
 
 pub(crate) struct ActiveMount {
-    pub(crate) viewer_id: u64,
+    pub(crate) viewer: ViewerId,
     pub(crate) stream: Arc<SharedTerminalStream>,
-    pub(crate) control: Arc<TerminalControlGroup>,
+    pub(crate) control: Arc<TerminalControl>,
     pub(crate) forwarder: tokio::task::JoinHandle<()>,
-    pub(crate) expected_restart_pty: Option<(u32, u64)>,
     pub(crate) visible: Arc<AtomicBool>,
     pub(crate) visibility_notify: Arc<Notify>,
     pub(crate) display: CoreDisplay,
@@ -177,21 +197,23 @@ impl TerminalStreams {
     pub async fn handle_records_stream_scoped_with_control(
         &self,
         stream: Arc<MuxStream>,
-        holder: ControlHolder,
-        resume_scope: String,
+        caller: RecordsCaller,
         ctx: RpcContext,
-        allow_control: bool,
     ) {
         tracing::debug!("opened terminal records stream");
         let channel_session_id = self
             .inner
             .next_channel_session_id
             .fetch_add(1, Ordering::Relaxed);
-        let presence_key = if resume_scope.starts_with("device:") {
-            resume_scope.clone()
-        } else {
-            format!("session:{channel_session_id}")
-        };
+        let RecordsCaller {
+            holder,
+            controller,
+            resume_scope,
+            allow_control,
+        } = caller;
+        let controller = controller.unwrap_or(ControllerId::Anonymous {
+            channel: channel_session_id,
+        });
         let channel_epoch = Instant::now();
         let now_ms = move || u64::try_from(channel_epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
 
@@ -209,7 +231,7 @@ impl TerminalStreams {
             interactive_yield_until_ms: Arc::new(AtomicU64::new(0)),
         };
 
-        // Send initial `0x41 hello` (revision 7, maxRecordBytes = 65600).
+        // Send initial `0x41 hello` (revision 8, maxRecordBytes = 65600).
         send_record(
             &DownstreamRecord::Hello {
                 version: TERMINAL_RECORDS_VERSION,
@@ -371,8 +393,7 @@ impl TerminalStreams {
                             )
                             .await;
 
-                        let (shared, start_offset, snapshot, expected_restart_pty) = match open_res
-                        {
+                        let (shared, start_offset, snapshot) = match open_res {
                             Ok(v) => v,
                             Err(reason) => {
                                 send_record(
@@ -384,14 +405,15 @@ impl TerminalStreams {
                             }
                         };
 
-                        let control = self.control_group_for(&reference).await;
-                        let viewer_id = self.inner.next_viewer_id.fetch_add(1, Ordering::Relaxed);
+                        let viewer =
+                            ViewerId(self.inner.next_viewer_id.fetch_add(1, Ordering::Relaxed));
                         let (ctrl_tx, ctrl_rx) = mpsc::unbounded_channel();
+                        let mount_control = Arc::new(OnceLock::new());
                         let images = Arc::new(StdMutex::new(MountImages::new(
                             Arc::new(MountCallbacksImpl {
                                 mount_id,
-                                viewer_id,
-                                control: Arc::clone(&control),
+                                viewer,
+                                control: Arc::clone(&mount_control),
                                 out_tx: out_tx.clone(),
                             }),
                             self.inner.tasks.clone(),
@@ -402,17 +424,25 @@ impl TerminalStreams {
                             let mut sg = shared.state.lock_unpoisoned();
                             sg.active_viewers += 1;
                         }
-                        control
+                        let (control, ctrl) = self
+                            .inner
+                            .controls
                             .connect(
-                                viewer_id,
-                                presence_key.clone(),
-                                holder.clone(),
-                                visible,
-                                mount_id,
-                                ctrl_tx,
-                                Arc::clone(&images),
+                                &reference,
+                                Viewer {
+                                    id: viewer,
+                                    controller: controller.clone(),
+                                    holder: holder.clone(),
+                                    visible,
+                                },
+                                ViewerRuntime {
+                                    mount_id,
+                                    control_tx: ctrl_tx,
+                                    images: Arc::clone(&images),
+                                },
                             )
                             .await;
+                        let _ = mount_control.set(Arc::clone(&control));
                         if matches!(holder, ControlHolder::Device { .. }) {
                             let cb = self.inner.on_device_observe.lock_unpoisoned().clone();
                             if let Some(callback) = cb {
@@ -461,17 +491,7 @@ impl TerminalStreams {
                                 &out_tx,
                             );
                         }
-                        let ctrl = control
-                            .control_snapshot_for(
-                                viewer_id,
-                                &presence_key,
-                                mount_id,
-                                0,
-                                TakeResult::None,
-                            )
-                            .await;
                         send_record(&ctrl, &mut state.encode_scratch, &out_tx);
-                        control.broadcast_control(Some(viewer_id), false).await;
 
                         // Spawn output & control forwarder for this mount (reusing its frame buffer).
                         let visible_flag = Arc::new(AtomicBool::new(visible));
@@ -502,11 +522,10 @@ impl TerminalStreams {
                         state.mounts.insert(
                             mount_id,
                             ActiveMount {
-                                viewer_id,
+                                viewer,
                                 stream: shared,
                                 control,
                                 forwarder,
-                                expected_restart_pty,
                                 visible: visible_flag,
                                 visibility_notify,
                                 display: CoreDisplay::default(),
@@ -521,7 +540,13 @@ impl TerminalStreams {
                         if let Some(m) = state.mounts.remove(&mount_id) {
                             m.forwarder.abort();
                             m.images.lock_unpoisoned().dispose();
-                            self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
+                            self.detach_viewer(
+                                &m.stream,
+                                &m.control,
+                                m.viewer,
+                                Departure::Unmounted,
+                            )
+                            .await;
                         }
                         send_record(
                             &DownstreamRecord::Unmounted {
@@ -557,8 +582,7 @@ impl TerminalStreams {
                                 state.focused_mount_id.store(0, Ordering::Relaxed);
                             }
                         }
-                        let epoch_bumped = m.control.set_visibility(m.viewer_id, visible).await;
-                        m.control.broadcast_control(None, epoch_bumped).await;
+                        m.control.set_visibility(m.viewer, visible).await;
                     }
                     UpstreamRecord::Take {
                         mount_id,
@@ -588,8 +612,7 @@ impl TerminalStreams {
                             );
                             continue;
                         };
-                        let is_visible = m.visible.load(Ordering::Acquire);
-                        if is_visible {
+                        if m.visible.load(Ordering::Acquire) {
                             let _ = state.focused_mount_id.compare_exchange(
                                 0,
                                 u64::from(mount_id),
@@ -600,13 +623,7 @@ impl TerminalStreams {
                         if !allow_control {
                             let reply = m
                                 .control
-                                .control_snapshot_for(
-                                    m.viewer_id,
-                                    &presence_key,
-                                    mount_id,
-                                    take_id,
-                                    TakeResult::Unavailable,
-                                )
+                                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
                                 .await;
                             let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
                             if let Some(started) = started_at {
@@ -623,29 +640,44 @@ impl TerminalStreams {
                             }
                             continue;
                         }
-                        let (take_result, broadcast_change) = self
-                            .handle_take(
-                                &m.stream,
-                                &m.control,
-                                m.viewer_id,
-                                holder.clone(),
-                                TerminalGrid { cols, rows },
-                                is_visible,
-                                resume,
-                                m.expected_restart_pty,
-                                &m.display,
+                        let (closed, pty, current_grid) = {
+                            let g = m.stream.state.lock_unpoisoned();
+                            (
+                                g.closed,
+                                g.pty_pid.map(|pid| PtyInstance {
+                                    pid,
+                                    created_ms: g.pty_created_ms,
+                                }),
+                                (g.cols > 0 && g.rows > 0).then_some(TerminalGrid {
+                                    cols: g.cols,
+                                    rows: g.rows,
+                                }),
                             )
-                            .await;
-                        let reply = m
-                            .control
-                            .control_snapshot_for(
-                                m.viewer_id,
-                                &presence_key,
-                                mount_id,
-                                take_id,
-                                take_result,
-                            )
-                            .await;
+                        };
+                        let (take_result, reply) = if closed {
+                            let reply = m
+                                .control
+                                .snapshot(m.viewer, mount_id, take_id, TakeResult::Unavailable)
+                                .await;
+                            (TakeResult::Unavailable, reply)
+                        } else {
+                            m.control
+                                .take(ControlTake {
+                                    viewer: m.viewer,
+                                    mount_id,
+                                    take_id,
+                                    grid: TerminalGrid { cols, rows },
+                                    resume,
+                                    pty,
+                                    current_grid,
+                                    display: m.display.clone(),
+                                    attach: Box::new(HerdrAttach {
+                                        streams: self.clone(),
+                                        stream: Arc::clone(&m.stream),
+                                    }),
+                                })
+                                .await
+                        };
                         let pending = send_record(&reply, &mut state.encode_scratch, &out_tx);
                         if let Some(started) = started_at {
                             let elapsed_ms = started.elapsed().as_millis();
@@ -658,9 +690,6 @@ impl TerminalStreams {
                                 pending_bytes = pending,
                                 "Terminal reconnect take replied (mount {mount_id}, take {take_id}, {take_label}, processing ms {elapsed_ms}, pending bytes {pending})."
                             );
-                        }
-                        if broadcast_change {
-                            m.control.broadcast_control(Some(m.viewer_id), true).await;
                         }
                     }
                     UpstreamRecord::Resize {
@@ -680,28 +709,21 @@ impl TerminalStreams {
                             );
                             continue;
                         };
-                        let is_visible = m.visible.load(Ordering::Acquire);
                         let accepted = m
                             .control
-                            .resize(m.viewer_id, is_visible, epoch, cols, rows)
+                            .resize(m.viewer, epoch, TerminalGrid { cols, rows })
                             .await;
                         if !accepted {
                             let ctrl = m
                                 .control
-                                .control_snapshot_for(
-                                    m.viewer_id,
-                                    &presence_key,
-                                    mount_id,
-                                    0,
-                                    TakeResult::None,
-                                )
+                                .snapshot(m.viewer, mount_id, 0, TakeResult::None)
                                 .await;
                             send_record(&ctrl, &mut state.encode_scratch, &out_tx);
                         }
                     }
                     record => {
                         state
-                            .handle_data_record(record, self, &out_tx, &presence_key, now_ms)
+                            .handle_data_record(record, self, &out_tx, now_ms)
                             .await;
                     }
                 }
@@ -724,11 +746,18 @@ impl TerminalStreams {
             );
         }
 
-        // Clean up all state.mounts when the client stream closes.
+        // Clean up all state.mounts when the client stream closes. Control held by this app
+        // instance waits for it under a Control grace unless its access was revoked.
+        let departure = if revoked_access {
+            Departure::Revoked
+        } else {
+            Departure::ChannelClosed
+        };
         for (_, m) in state.mounts.drain() {
             m.forwarder.abort();
             m.images.lock_unpoisoned().dispose();
-            self.detach_viewer(&m.stream, &m.control, m.viewer_id).await;
+            self.detach_viewer(&m.stream, &m.control, m.viewer, departure)
+                .await;
         }
         if revoked_access {
             self.evict_resume_scope(&resume_scope).await;

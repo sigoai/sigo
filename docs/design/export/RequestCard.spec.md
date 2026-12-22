@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:4433e996cf23af2f`
+- Source hash: `sha256:eb1ee45e5b1560f8`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -82,7 +82,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
+`--accent`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
 
 ## Structure
 
@@ -113,15 +113,20 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{answer.key}}”
       - “{{answer.text}}”
   - if `{{open}}`
-    - if `{{isIos}}`
-      - svg
-    - “{{waited}}”
-    - if `{{isIos}}`
-      - a → IOSInbox “{{more}}”
+    - if `{{hasWait}}`
+      - if `{{isIos}}`
+        - svg
+      - “{{waited}}”
+      - if `{{isIos}}`
+        - a → IOSInbox “{{more}}”
     - p “{{question}}”
     - if `{{isOptions}}`
       - div role=“group” aria-label=“Options”
-        - each `{{options}}` as `o`
+        - each `{{pills}}` as `o`
+          - button aria-label=“{{o.label}}” type=“button”
+            - “{{o.text}}”
+            - “{{o.key}}”
+        - each `{{rows}}` as `o`
           - button aria-label=“{{o.label}}” type=“button”
             - “{{o.pointer}}”
             - “{{o.key}}”
@@ -165,6 +170,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Wait for Android testing”
 - “Keep the ticket in review until observing, take control and input are tested on a device.”
 - “Other reply…”
+- “Mark as unverified”
+- “Wait for Android”
 - “Wait for me to finish testing on Android”
 - “Pick”
 - “Operation approval”

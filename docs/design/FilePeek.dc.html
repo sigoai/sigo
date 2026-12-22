@@ -22,7 +22,7 @@ body{margin:0}
 
   <sc-if value="{{hasTarget}}" hint-placeholder-val="{{ false }}">
     <!-- Send target: while the Send button is hovered or focused, the target pane shows the accent dashed frame of decision 0045, without text because the button already names it -->
-    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 279px; top: 55px; bottom: 11px; width: 777px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
+    <div aria-hidden="true" style="position: absolute; z-index: 2; left: 279px; top: 11px; bottom: 11px; width: 777px; box-sizing: border-box; border: 1.5px dashed var(--accent); border-radius: var(--radius-card); background: var(--accent-dim); pointer-events: none"></div>
   </sc-if>
 
   <sc-if value="{{hasPeek}}" hint-placeholder-val="{{ true }}">
@@ -144,9 +144,9 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasFilePane}}" hint-placeholder-val="{{ false }}">
-  <!-- File pane: a pinned peek. It takes a grid cell beside terminals and follows the pane card shell (decisions 0021, 0022, 0025, 0056, 0138). This overlay mirrors the DeskShell grid geometry. -->
-  <div style="position: absolute; left: 276px; right: 296px; top: 52px; bottom: 8px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 6px; pointer-events: none">
-    <section aria-label="workbench-layout.tsx file pane" style="grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-pane); overflow: hidden; pointer-events: auto">
+  <!-- File pane: a pinned peek. It takes a grid cell beside terminals, a card like them (decision 0168). This overlay mirrors the DeskShell grid geometry. -->
+  <div style="position: absolute; left: 264px; right: 280px; top: 8px; bottom: 8px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; pointer-events: none">
+    <section aria-label="workbench-layout.tsx file pane" style="grid-column: 2; grid-row: 2; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-card); box-shadow: 0 0 0 .5px var(--line); background: var(--surface-pane); overflow: hidden; pointer-events: auto">
       <header style="height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
         <h2 style="margin: 0; flex: none; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap">workbench-layout.tsx</h2>
@@ -305,10 +305,10 @@ class Component extends DCLogic {
     const segOn = state === 'diff' ? 'Diff' : segLabels[0];
 
     // Peek width: 100 columns of code (820px) anchored to the rail when at least 320px of the pane grid stays visible (wide, a 1920px window);
-    // otherwise it covers the pane grid exactly, so no sliver of a cut terminal is left. It starts below the tab bar. The rail keeps its place so arrow keys can browse the tree.
+    // otherwise it covers the pane grid exactly, so no sliver of a cut terminal is left. It covers the whole work area. The rail keeps its place so arrow keys can browse the tree.
     const wide = this.props.wide === true;
     // The sheet is outset by 1px so the Needs you ring of a covered pane does not show around it.
-    const peekRight = railOpen ? 296 : 8;
+    const peekRight = railOpen ? 272 : 8;
     const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
     const termLines = [
       [['● ', 'done'], ['Update(apps/web/src/features/workbench/workbench-layout.tsx)']],
@@ -339,7 +339,7 @@ class Component extends DCLogic {
       grid: isPane ? { cols: 'minmax(0, 1.2fr) minmax(0, 1fr)' } : null,
       paneProps: null,
       hasPeek: !isPane, hasFilePane: isPane,
-      peekStyle: 'position: absolute; z-index: 3; top: 51px; bottom: 7px; right: ' + (peekRight - 1) + 'px; ' + (wide ? 'width: 821px;' : 'left: 275px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
+      peekStyle: 'position: absolute; z-index: 3; top: 7px; bottom: 7px; right: ' + (peekRight - 1) + 'px; ' + (wide ? 'width: 821px;' : 'left: 263px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
       hasTarget: wide && state === 'selection',
       file: { ...file, nameStyle: 'margin: 0; font-size: 13px; line-height: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (gone ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (gone ? ' text-decoration: line-through;' : '') },
       hasSeg: !['loading', 'gone', 'fromTerminal', 'image', 'binary', 'oversized'].includes(state),

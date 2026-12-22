@@ -3,7 +3,7 @@
 # Desktop · Workbench · Terminal peek (TerminalPeek)
 
 - Source: [TerminalPeek.dc.html](../TerminalPeek.dc.html)
-- Source hash: `sha256:a0b09d7635fb4421`
+- Source hash: `sha256:efb2a138bb7d1e66`
 - Page title: Sigo Workbench · Terminal peek
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -169,6 +169,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Click outside”
 - “Close”
 - “Esc”
-- “Browse Inbox”
+- “Browse tasks”
 - “You took control”
 - “Close Esc”

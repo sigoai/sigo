@@ -1,4 +1,4 @@
-//! Machine crates declare `no_std` (ADR-0087 section 10, ADR-0096 section 8).
+//! Machine crates declare `no_std` (ADR-0087 section 10, ADR-0097 section 8).
 
 use crate::support::Fixture;
 use xtask::Rule;
@@ -37,8 +37,8 @@ fn a_machine_crate_on_std_in_production_fails_at_its_crate_root() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-environment-machine/src/lib.rs:1: machine crate 'sigo-environment-machine' must declare `#![cfg_attr(not(test), no_std)]` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0096 section 8)",
-            "crates/sigo-layout-machine/src/lib.rs:1: machine crate 'sigo-layout-machine' must declare `#![cfg_attr(not(test), no_std)]` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0096 section 8)",
+            "crates/sigo-environment-machine/src/lib.rs:1: machine crate 'sigo-environment-machine' must declare `#![cfg_attr(not(test), no_std)]` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0097 section 8)",
+            "crates/sigo-layout-machine/src/lib.rs:1: machine crate 'sigo-layout-machine' must declare `#![cfg_attr(not(test), no_std)]` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0097 section 8)",
         ]
     );
 }

@@ -7,6 +7,8 @@ date: 2026-12-17
 
 # 0153 Close keys follow the Mac, and undo reopens any recent close
 
+> Wording changed by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): messages say `terminals` and `on its own` instead of `tab`. The keys and the undo rules stay.
+
 > 2026-12-17. Supersedes [0044](./0044-undo-close-pane.md). Web and Desktop; mobile is out of scope.
 
 ## Background
@@ -29,11 +31,19 @@ date: 2026-12-17
 - `Split left` and `Split up` are Commands without a default key. People can bind them.
 - A browser keeps some of these keys for itself, such as `⌘⇧T`. There, the notice's `Undo` and the Command palette do the same.
 
+### Desktop focus
+
+- Creating a pane or tab from a shortcut, menu, or the tab bar `+` selects the new pane and gives it keyboard focus as soon as it can receive input.
+- Closing the focused pane moves focus to the nearest surviving branch within its split, preferring the neighbor on the left or above, then the neighbor on the right or below. If the split has no surviving pane, look one level up.
+- Closing the active tab, including by closing its last pane, returns to the most recently used surviving tab in the same Space and its remembered pane. With no tab history, choose the closest available tab to the right, then to the left. Closing a background pane or tab preserves the current selection.
+- The Rust scene applies the same focus choice to a pane close preview and its confirmed layout. AppKit transfers keyboard focus to the selected view when it is ready and still current.
+
 ### Undo
 
 - One history covers panes (File panes too), tabs, and the Space that went away with its last tab. Each press reopens the close before the last one.
 - It holds the last 20 closes made in this window. It does not expire, and it survives a reload and, on Desktop, a restart. Closes made on other devices do not count.
 - Undo restores the same running terminal to its Space, tab, split, size, and name, and focuses it. It never starts a new process and never shows a terminal twice.
+- On Desktop, undoing a tab close restores focus to the pane that was active in that tab. If that pane could not be restored, focus goes to the first pane that was restored.
 - What cannot be restored exactly is said plainly:
   - The original place is gone: the pane opens in a new tab of its Space.
   - The terminal is already open elsewhere: go there.
@@ -62,4 +72,4 @@ Closing is safe because programs keep running, so it needs no confirmation, only
 
 ## Corresponding check rules
 
-`tooling/tests/reopen-closed.spec.ts` covers the keys, the notice, and undo on a real core. Board: MainUndoClose.
+`tooling/tests/reopen-closed.spec.ts` covers the keys, the notice, and undo on a real core. `tooling/tests/desktop-native-pane-focus.spec.ts` checks the AppKit responder and terminal input after creating, closing, and reopening panes and tabs. Board: MainUndoClose.

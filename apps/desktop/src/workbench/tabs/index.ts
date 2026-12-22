@@ -1,7 +1,8 @@
 export { CollapsedSpaceChip } from "./CollapsedSpaceChip.tsx";
 export type { CollapsedSpaceChipProps } from "./CollapsedSpaceChip.tsx";
 export { TabBar } from "./TabBar.tsx";
-export type { TabBarActionOverrides, TabBarProps } from "./TabBar.tsx";
+export type { TabBarProps } from "./TabBar.tsx";
+export type { TabBarActionOverrides } from "./tab-bar-actions.ts";
 export {
   adaptLayoutToTabBarSlice,
   buildCreateMenuEntries,

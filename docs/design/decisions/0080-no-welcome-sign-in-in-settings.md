@@ -7,6 +7,10 @@ date: 2026-12-06
 
 # 0080 No welcome page; sign-in lives in Settings
 
+> Partly superseded by [0169](./0169-one-main-line-and-home.md) (2026-12-22, desktop): with no terminals the first page is Home. A missing core is still explained in the work area.
+
+> Revised by [0167](./0167-settings-window-on-s2.md) (2026-12-22): the account sits at the bottom of the Settings sidebar and opens Account. It is still the only place to sign in.
+
 > 2026-12-06, decided by the owner: the first launch opens the terminal workbench like herdr-app, and the account is entered from Settings like a launcher's settings window.
 
 ## Background

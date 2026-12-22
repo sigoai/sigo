@@ -1,6 +1,6 @@
 //! Generated Protobuf control-plane types and service method paths for Sigo (ADR-0072, ADR-0081).
 
-// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0096
+// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0097
 // section 5). Unit tests run with overflow checks, so an overflow there already fails the test.
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
@@ -165,7 +165,7 @@ pub const METHOD_PEER_ENVIRONMENT_ATTACH: &str =
 pub const METHOD_PEER_ENVIRONMENT_TARGET_TERMINAL_RECORDS: &str =
     "/sigo.environment.v1.PeerEnvironmentTargetService/TerminalRecords";
 
-/// Dedicated raw mux stream path for revision 7 binary terminal records (`InteractiveTerminal`, uncompressed).
+/// Dedicated raw mux stream path for revision 8 binary terminal records (`InteractiveTerminal`, uncompressed).
 pub const METHOD_TERMINAL_RECORDS: &str = "/sigo.terminals.v1.TerminalService/Records";
 
 /// Supported Environment protocol versions for this build.

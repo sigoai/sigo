@@ -569,6 +569,85 @@ impl CoreManager {
         self.resolve_source().sockets
     }
 
+    /// Directories whose filesystem events can change local core discovery (explicit socket
+    /// parents, persisted selection parent, or scanned runtime/state roots).
+    ///
+    /// Used by the Environment projection supervisor to wait for core socket creation/removal
+    /// without periodic directory rescans.
+    pub fn source_roots(&self) -> Vec<PathBuf> {
+        use std::collections::BTreeSet;
+
+        fn push_dir(dir: PathBuf, roots: &mut BTreeSet<PathBuf>) {
+            if dir.is_dir() {
+                #[cfg(target_os = "linux")]
+                {
+                    let scan_dir = dir.clone();
+                    roots.insert(dir);
+                    if let Ok(entries) = fs::read_dir(&scan_dir) {
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            if path.is_dir() {
+                                roots.insert(path);
+                            }
+                        }
+                    }
+                }
+                #[cfg(not(target_os = "linux"))]
+                roots.insert(dir);
+            } else if let Some(parent) = dir.parent().filter(|parent| parent.is_dir()) {
+                roots.insert(parent.to_path_buf());
+            }
+        }
+
+        let mut roots = BTreeSet::new();
+        if let Some(explicit) = &self.inner.explicit_sockets {
+            for socket in explicit {
+                if let Some(parent) = socket.parent() {
+                    push_dir(parent.to_path_buf(), &mut roots);
+                }
+            }
+            return roots.into_iter().collect();
+        }
+        if let Some(selected) = read_saved_core_selection(&self.inner.state_dir) {
+            if let Some(parent) = selected.parent() {
+                push_dir(parent.to_path_buf(), &mut roots);
+            }
+            return roots.into_iter().collect();
+        }
+
+        let mut runtime_roots = Vec::new();
+        if let Ok(xdg) = std::env::var("XDG_RUNTIME_DIR")
+            && !xdg.is_empty()
+            && Path::new(&xdg).is_absolute()
+        {
+            runtime_roots.push(PathBuf::from(xdg));
+        }
+        #[cfg(target_os = "linux")]
+        {
+            let run_user = PathBuf::from(format!("/run/user/{}", sigo_host_core::current_euid()));
+            if !runtime_roots.contains(&run_user) {
+                runtime_roots.push(run_user);
+            }
+        }
+        for root in runtime_roots {
+            push_dir(root.join("herdr-core"), &mut roots);
+        }
+        let state_base = std::env::var("XDG_STATE_HOME")
+            .ok()
+            .filter(|v| !v.is_empty() && Path::new(v).is_absolute())
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var("HOME")
+                    .ok()
+                    .filter(|v| !v.is_empty())
+                    .map(|home| PathBuf::from(home).join(".local").join("state"))
+            });
+        if let Some(base) = state_base {
+            push_dir(base.join("herdr-core"), &mut roots);
+        }
+        roots.into_iter().collect()
+    }
+
     /// Probes the current source and all locally discovered candidates concurrently.
     pub async fn get_core_state(&self) -> GetCoreStateResponse {
         let source = self.resolve_source();
@@ -1283,6 +1362,7 @@ mod tests {
             allow_remote_writes: false,
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
+            follow_ups_wake: Arc::new(tokio::sync::Notify::new()),
         });
         let router = crate::rpc_router::DaemonRouter::new(&state);
 

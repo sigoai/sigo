@@ -100,9 +100,9 @@ class Component extends DCLogic {
     const coreLost = state === 'core-lost';
     const running = state === 'running-dot';
 
-    // Pane grid bounds (DeskShell): left 270px, right 6px, top 44px, bottom 6px, so 850px high. The sheet covers the full grid width and is outset by 2px
-    // on every free edge so no pane card edge or Needs-you ring shows beside or below it. Default height is 40% of the grid.
-    const gridLeft = 268, gridRight = 4, gridTop = 42, gridBottom = 4, gridH = 850;
+    // Work area bounds (DeskShell, decision 0168): left 264px, right 8px, top 8px, bottom 8px, so 884px high. Scratch covers its full width and is
+    // outset by 1px on every free edge so no edge of a pane shows beside or below it. Default height is 40% of the work area.
+    const gridLeft = 263, gridRight = 7, gridTop = 7, gridBottom = 7, gridH = 884;
     const sheetH = Math.round(gridH * 0.4) + 2;
     const dim = coreLost ? ' opacity: .45; filter: saturate(0); pointer-events: none;' : '';
     const sheetStyle = 'position: absolute; z-index: 4; left: ' + gridLeft + 'px; right: ' + gridRight + 'px; bottom: ' + gridBottom + 'px; ' + (zoomed ? 'top: ' + gridTop + 'px;' : 'height: ' + sheetH + 'px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;';

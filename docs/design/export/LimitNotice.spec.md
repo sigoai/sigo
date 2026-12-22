@@ -3,7 +3,7 @@
 # Component · LimitNotice plan limit notice (LimitNotice)
 
 - Source: [LimitNotice.dc.html](../LimitNotice.dc.html)
-- Source hash: `sha256:c7363664c2146ba2`
+- Source hash: `sha256:fc0fa9ed223ae94d`
 - Page title: Component · LimitNotice
 - Group: Shared components
 - Preview size: 720 × 1060
@@ -54,7 +54,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--status-attention`, `--surface-card`
 
 ## Structure
 

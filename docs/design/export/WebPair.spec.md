@@ -3,7 +3,7 @@
 # Web · Sign in (WebPair)
 
 - Source: [WebPair.dc.html](../WebPair.dc.html)
-- Source hash: `sha256:5ce644c9f093ce50`
+- Source hash: `sha256:7a9fd3a03f509436`
 - Page title: Sign in to Sigo
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -25,7 +25,7 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | mode=web, lastUsed=none | web | implemented | 0 |
 | mode=web, lastUsed=github / google | web | implemented | 0 |
-| mode=desktop / desktopContinue, lastUsed=none | web | implemented | 0 |
+| mode=desktop / desktopContinue, lastUsed=none | web | implemented | 3 |
 
 State screenshots (run `pnpm design:render WebPair` into `docs/design/export/WebPair/`, 2×, not committed):
 
@@ -48,7 +48,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-primary-dim`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

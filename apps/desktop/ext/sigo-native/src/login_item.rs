@@ -276,7 +276,7 @@ fn resolve_persist_path(state_dir: &Path) -> (PathBuf, bool) {
     (state_dir.join("desktop-login-item.json"), stubbed)
 }
 
-fn detect_started_hidden() -> bool {
+pub(crate) fn detect_started_hidden() -> bool {
     if std::env::var(START_HIDDEN_ENV).is_ok_and(|v| v == "1" || v.eq_ignore_ascii_case("true")) {
         return true;
     }

@@ -7,6 +7,8 @@ date: 2026-12
 
 # 0055 Desktop aligned with the native macOS style
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): Spaces use a folder icon instead of a letter tile, in the sidebar, the Command palette and New terminal.
+
 > 2026-12-03, finalized by the owner: the design follows the Apple style. During implementation, the existing component library is reworked, the sidebar uses native vibrancy, and glisse is not introduced.
 
 ## Background

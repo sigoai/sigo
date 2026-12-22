@@ -1,10 +1,11 @@
 import { mount, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type {
-  LayoutShellSnapshot,
-  PaneChromeSliceVm,
-  PaneSummarySnapshot,
-  ShellSnapshot,
+import {
+  type LayoutShellSnapshot,
+  type PaneChromeSliceVm,
+  type PaneSummarySnapshot,
+  type ShellSnapshot,
+  SigoShell,
 } from "sigo-native";
 
 import {
@@ -254,6 +255,16 @@ mount(() => (
               size="sm"
               label="Toggle Solo"
               onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
+            />
+            <Button
+              testID="btn-contrast-colors"
+              size="sm"
+              label="Contrast Colors"
+              onPress={() =>
+                void SigoShell.dispatch(
+                  JSON.stringify({ type: "setTerminalColorScheme", scheme: "contrast" }),
+                )
+              }
             />
             <Button
               testID="btn-reduced-motion"

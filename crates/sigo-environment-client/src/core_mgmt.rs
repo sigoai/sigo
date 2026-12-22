@@ -6,6 +6,7 @@
 use sigo_environment_machine::CoreHealthEvent;
 
 use crate::EnvironmentClient;
+use crate::client::Replay;
 use crate::transport::BoxFuture;
 use crate::types::EnvironmentClientError;
 
@@ -316,7 +317,8 @@ pub trait EnvironmentStreamPort: Send + Sync {
 impl EnvironmentClient {
     /// Executes `EnvironmentService/Ping` (typed liveness check).
     pub async fn ping(&self) -> Result<(), EnvironmentClientError> {
-        self.call_idempotent_rpc(|conn, options| {
+        crate::metrics::record_ping_call();
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.ping(options.rpc_timeout).await })
         })
         .await
@@ -328,7 +330,7 @@ impl EnvironmentClient {
         &self,
         next_executable: Option<String>,
     ) -> Result<PrepareRestartInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_port().await?;
+        let conn = self.ensure_channel().await?;
         let timeout = self.rpc_timeout().max(std::time::Duration::from_secs(15));
         let info = conn.prepare_restart(next_executable, timeout).await?;
         self.begin_planned_restart(Some(info.new_pid)).await;
@@ -339,7 +341,7 @@ impl EnvironmentClient {
     pub async fn get_local_environment(
         &self,
     ) -> Result<LocalEnvironmentInfo, EnvironmentClientError> {
-        self.call_idempotent_rpc(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.get_local_environment(options.rpc_timeout).await })
         })
         .await
@@ -349,7 +351,7 @@ impl EnvironmentClient {
     pub async fn get_account_link_status(
         &self,
     ) -> Result<AccountLinkStatusInfo, EnvironmentClientError> {
-        self.call_idempotent_rpc(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.get_account_link_status(options.rpc_timeout).await })
         })
         .await
@@ -357,12 +359,17 @@ impl EnvironmentClient {
 
     /// Executes `CoreManagementService/GetCoreState` and updates the client's `CoreHealthMachine`.
     pub async fn get_core_state(&self) -> Result<CoreStateSnapshot, EnvironmentClientError> {
+        crate::metrics::record_core_state_call();
+        let generation = self.snapshot().generation;
         let snapshot = self
-            .call_idempotent_rpc(|conn, options| {
+            .call(Replay::Safe, |conn, options| {
                 Box::pin(async move { conn.get_core_state(options.rpc_timeout).await })
             })
             .await?;
-        self.ingest_core_state(&snapshot).await;
+        let current = self.snapshot();
+        if current.connected && current.generation == generation {
+            self.ingest_core_state(&snapshot).await;
+        }
         Ok(snapshot)
     }
 
@@ -372,7 +379,7 @@ impl EnvironmentClient {
         &self,
         socket: &str,
     ) -> Result<CoreSelectOutcomeInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_port().await?;
+        let conn = self.ensure_channel().await?;
         let outcome = conn.select_core(socket, self.rpc_timeout()).await?;
         if outcome == CoreSelectOutcomeInfo::Selected {
             self.apply_core_health_event(CoreHealthEvent::CoreSelected {
@@ -385,7 +392,7 @@ impl EnvironmentClient {
 
     /// Executes `CoreManagementService/GetCoreLog`.
     pub async fn get_core_log(&self) -> Result<Vec<CoreLogEntryInfo>, EnvironmentClientError> {
-        self.call_idempotent_rpc(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.get_core_log(options.rpc_timeout).await })
         })
         .await
@@ -399,7 +406,7 @@ impl EnvironmentClient {
         at_ms: i64,
     ) -> Result<CorePowerReport, EnvironmentClientError> {
         self.apply_power_event(event).await;
-        let conn = self.ensure_connected_port().await?;
+        let conn = self.ensure_channel().await?;
         conn.report_core_power(event, at_ms, self.rpc_timeout())
             .await
     }
@@ -408,7 +415,7 @@ impl EnvironmentClient {
     pub async fn get_host_daemon_status(
         &self,
     ) -> Result<HostDaemonStatusInfo, EnvironmentClientError> {
-        self.call_idempotent_rpc(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.get_host_daemon_status(options.rpc_timeout).await })
         })
         .await
@@ -419,8 +426,13 @@ impl EnvironmentClient {
         &self,
         resume_cursor: Option<EnvironmentStreamCursor>,
     ) -> Result<Box<dyn EnvironmentStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_port().await?;
-        conn.stream_environment(resume_cursor, self.rpc_timeout())
-            .await
+        self.call(Replay::Safe, move |conn, options| {
+            let resume_cursor = resume_cursor.clone();
+            Box::pin(async move {
+                conn.stream_environment(resume_cursor, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
     }
 }

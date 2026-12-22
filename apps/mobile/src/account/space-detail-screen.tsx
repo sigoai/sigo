@@ -268,17 +268,17 @@ export function SpaceDetailScreen({
       <PageHeaderDeclaration header={header} />
       <SpacesScrollContext value={scrollProps}>
         {state.kind === "refused" ? (
-          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <Callout tone="destructive" alert testID="space-detail-refused">
               {refusalMessages[state.reason]}
             </Callout>
           </FormScrollView>
         ) : state.kind === "update-required" ? (
-          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <ComputerUpdateCallout action={state.action} testID="space-detail-update-required" />
           </FormScrollView>
         ) : state.kind === "failed" ? (
-          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <Callout
               tone="destructive"
               alert
@@ -289,7 +289,7 @@ export function SpaceDetailScreen({
             </Callout>
           </FormScrollView>
         ) : closedRemotely ? (
-          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-6 gap-4">
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-4 p-6">
             <EmptyState
               icon="browsers-outline"
               title="Space closed"
@@ -300,7 +300,7 @@ export function SpaceDetailScreen({
             </Button>
           </FormScrollView>
         ) : !directory || !space ? (
-          <FormScrollView className="bg-surface-grouped" contentContainerClassName="p-4 gap-3">
+          <FormScrollView className="bg-surface-grouped" contentContainerClassName="gap-3 p-4">
             <SkeletonList
               count={3}
               accessibilityLabel={`Loading ${title}`}

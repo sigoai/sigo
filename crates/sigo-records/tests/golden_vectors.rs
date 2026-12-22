@@ -272,7 +272,7 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
 }
 
 #[test]
-fn terminal_records_golden_vectors_rev7() {
+fn terminal_records_golden_vectors_current_revision() {
     let path = repo_root().join("packages/golden-vectors/vectors/terminal-records/records.json");
     let raw = std::fs::read_to_string(&path).expect("read records.json");
     let doc: Value = serde_json::from_str(&raw).expect("parse records.json");

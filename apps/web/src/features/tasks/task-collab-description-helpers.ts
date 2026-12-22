@@ -19,11 +19,19 @@ export interface CollabTiptapSurfaceProps {
     | readonly import("./task-collab-image.tsx").PendingAttachmentUpload[]
     | undefined;
   readonly initialSlashOpen?: boolean | undefined;
+  readonly focusRestoreKey?: string | undefined;
 }
 
 export function sizeLimitWarningFor(isBrief: boolean): string {
   const label = isBrief ? "Brief" : "Description";
   return `${label} reached the 512 KB limit. Remove some content before adding more.`;
+}
+
+export function taskDescriptionPlaceholder(isBrief: boolean, readOnly: boolean): string {
+  if (isBrief) return "Write a brief... type / for blocks";
+  return readOnly
+    ? "No description yet."
+    : "Add description... type / for blocks or - [ ] for a checklist";
 }
 
 export const textEncoder = new TextEncoder();

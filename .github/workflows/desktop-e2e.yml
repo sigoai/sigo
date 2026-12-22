@@ -42,7 +42,7 @@ jobs:
         run: |
           pnpm --filter @sigo/desktop check
           # Audit the NSH-generated Desktop workspace (committed apps/desktop/Cargo.lock) with the
-          # root deny.toml, cargo-deny's default from the repository root (ADR-0096 section 1).
+          # root deny.toml, cargo-deny's default from the repository root (ADR-0097 section 1).
           # `bans` stays root-only: duplicates and the nsh quarantine describe Sigo's own graph.
           cargo deny --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml check advisories licenses sources
           pnpm --filter @sigo/desktop package:automation

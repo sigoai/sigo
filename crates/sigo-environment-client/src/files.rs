@@ -28,6 +28,7 @@ use sigo_protocol::files::v1::{
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 
+use crate::EnvironmentClient;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 use crate::types::EnvironmentClientError;
 
@@ -1143,6 +1144,183 @@ fn map_search_entry(entry: FilesSearchEntry) -> FilesSearchEntryInfo {
             })
             .collect(),
     }
+}
+
+impl EnvironmentClient {
+    /// Executes `FilesService/FilesHello` (native Desktop client only; denied on Web carrier).
+    pub async fn files_hello(&self) -> Result<FilesHelloInfo, EnvironmentClientError> {
+        let req = encode_files_hello_request();
+        let bytes = self.unary_rpc_bytes(FILES_HELLO_PATH, req, true).await?;
+        decode_files_hello_response(&bytes)
+    }
+
+    /// Executes `FilesService/OpenRootForSpace` to resolve a Space's Git/directory root handle.
+    pub async fn files_open_root_for_space(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        space_id: &str,
+        operation_id: &str,
+    ) -> Result<FilesRootInfo, EnvironmentClientError> {
+        let req =
+            encode_open_root_for_space_request(environment_id, core_id, space_id, operation_id);
+        let bytes = self
+            .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_SPACE_PATH, req, true)
+            .await?;
+        decode_open_root_for_space_response(&bytes)
+    }
+
+    /// Executes `FilesService/OpenRootForFile` to resolve a root handle and relative path for a file.
+    pub async fn files_open_root_for_file(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        path: &str,
+        operation_id: &str,
+    ) -> Result<OpenRootForFileInfo, EnvironmentClientError> {
+        let req = encode_open_root_for_file_request(environment_id, core_id, path, operation_id);
+        let bytes = self
+            .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_FILE_PATH, req, true)
+            .await?;
+        decode_open_root_for_file_response(&bytes)
+    }
+
+    /// Executes `FilesService/ResolveTerminalPath` against a terminal's active cell cwd.
+    pub async fn files_resolve_terminal_path(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+        target: &FilesTerminalTarget,
+        mode: FilesTerminalResolveModeInfo,
+        operation_id: &str,
+    ) -> Result<ResolveTerminalPathInfo, EnvironmentClientError> {
+        let req = encode_resolve_terminal_path_request(
+            environment_id,
+            core_id,
+            terminal_id,
+            target,
+            mode,
+            operation_id,
+        );
+        let bytes = self
+            .unary_rpc_bytes(FILES_RESOLVE_TERMINAL_PATH, req, true)
+            .await?;
+        decode_resolve_terminal_path_response(&bytes)
+    }
+
+    /// Executes `FilesService/ListDir` for lazy per-directory listing.
+    pub async fn files_list_dir(
+        &self,
+        root: &str,
+        path: &str,
+        operation_id: &str,
+    ) -> Result<ListDirInfo, EnvironmentClientError> {
+        let req = encode_list_dir_request(root, path, operation_id);
+        let bytes = self.unary_rpc_bytes(FILES_LIST_DIR_PATH, req, true).await?;
+        decode_list_dir_response(&bytes)
+    }
+
+    /// Streams and collects `FilesService/ReadFile` metadata and content chunks.
+    pub async fn files_read_file(
+        &self,
+        root: &str,
+        path: &str,
+        max_bytes: Option<u64>,
+        purpose: FilesReadPurpose,
+        operation_id: &str,
+    ) -> Result<FilesReadFileResult, EnvironmentClientError> {
+        let req = encode_read_file_request(root, path, max_bytes, purpose, operation_id);
+        let mut stream = self
+            .open_server_stream_bytes(FILES_READ_FILE_PATH, req)
+            .await?;
+        collect_read_file_stream(stream.as_mut()).await
+    }
+
+    /// Streams and collects `FilesService/ReadDiff` metadata and structured hunks.
+    pub async fn files_read_diff(
+        &self,
+        root: &str,
+        path: &str,
+        operation_id: &str,
+    ) -> Result<FilesReadDiffResult, EnvironmentClientError> {
+        let req = encode_read_diff_request(root, path, operation_id);
+        let mut stream = self
+            .open_server_stream_bytes(FILES_READ_DIFF_PATH, req)
+            .await?;
+        collect_read_diff_stream(stream.as_mut()).await
+    }
+
+    /// Opens a `FilesService/Watch` server stream (on-demand while Files rail is open).
+    pub async fn files_watch(
+        &self,
+        root: &str,
+        operation_id: &str,
+        session_id: &str,
+    ) -> Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError> {
+        let req = encode_watch_request(root, operation_id, session_id);
+        let stream = self.open_server_stream_bytes(FILES_WATCH_PATH, req).await?;
+        Ok(Box::new(RpcFilesWatchStream::new(stream)))
+    }
+
+    /// Opens a `FilesService/WatchChanges` server stream (on-demand while Files rail is open).
+    pub async fn files_watch_changes(
+        &self,
+        root: &str,
+        operation_id: &str,
+        session_id: &str,
+    ) -> Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError> {
+        let req = encode_watch_changes_request(root, operation_id, session_id);
+        let stream = self
+            .open_server_stream_bytes(FILES_WATCH_CHANGES_PATH, req)
+            .await?;
+        Ok(Box::new(RpcFilesWatchChangesStream::new(stream)))
+    }
+
+    /// Opens a `FilesService/Search` server stream.
+    pub async fn files_search(
+        &self,
+        root: &str,
+        query: &str,
+        limit: Option<u32>,
+        operation_id: &str,
+    ) -> Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError> {
+        let req = encode_search_request(root, query, limit, operation_id);
+        let stream = self
+            .open_server_stream_bytes(FILES_SEARCH_PATH, req)
+            .await?;
+        Ok(Box::new(RpcFilesSearchStream::new(stream)))
+    }
+
+    /// Executes `FilesService/SetOpenFiles` to report open FilePeek/file-pane paths for watch priority.
+    pub async fn files_set_open_files(
+        &self,
+        session_id: &str,
+        root: &str,
+        paths: &[String],
+    ) -> Result<(), EnvironmentClientError> {
+        let req = encode_set_open_files_request(session_id, root, paths);
+        let bytes = self
+            .unary_rpc_bytes(FILES_SET_OPEN_FILES_PATH, req, true)
+            .await?;
+        decode_set_open_files_response(&bytes)
+    }
+
+    /// Executes `FilesService/CancelOperation` to cancel an in-flight Files RPC.
+    pub async fn files_cancel_operation(
+        &self,
+        operation_id: &str,
+    ) -> Result<bool, EnvironmentClientError> {
+        let req = encode_cancel_operation_request(operation_id);
+        let bytes = self
+            .unary_rpc_bytes(FILES_CANCEL_OPERATION_PATH, req, false)
+            .await?;
+        decode_cancel_operation_response(&bytes)
+    }
+
+    // -----------------------------------------------------------------------
+    // ModelAccessService (SIGO-1120)
+    // -----------------------------------------------------------------------
 }
 
 #[cfg(test)]

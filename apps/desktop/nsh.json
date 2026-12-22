@@ -14,7 +14,9 @@
   "capabilities": {
     "application": true,
     "windows": true,
-    "clipboard": true
+    "clipboard": true,
+    "notifications": true,
+    "picker": true
   },
   "window": {
     "title": "Sigo",

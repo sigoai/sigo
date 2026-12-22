@@ -1,12 +1,12 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Desktop · Shortcut editor (DeskKeyboardSettings)
+# Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:d48fd3ee62065447`
-- Page title: Shortcut editor
+- Source hash: `sha256:2e903b2aacf41f4f`
+- Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
-- Preview size: 720 × 780
+- Preview size: 1440 × 900
 - Theme: dark / light
 
 ## State table
@@ -17,22 +17,29 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict / browserConflicts / restore | "list" |
+| `state` | enum | list / menu / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict / browserConflicts / restore | "list" |
 | `exitUnbound` | data | — | — |
+| `dimmed` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 2 |
+| platform=desktop, state=menu | desktop | partial | 0 |
+| platform=web, state=menu | web | not-started | 0 |
+| platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 0 |
 | platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 1 |
-| platform=desktop, state=restore | desktop | partial | 1 |
-| platform=web, state=browserConflicts / restore | web | implemented | 0 |
+| platform=desktop, state=restore | desktop | partial | 0 |
+| platform=web, state=browserConflicts / restore | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/design/export/DeskKeyboardSettings/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
+| platform=desktop, state=menu | dark | `DeskKeyboardSettings/platform-desktop__state-menu.dark.png` |
+| platform=desktop, state=menu | light | `DeskKeyboardSettings/platform-desktop__state-menu.light.png` |
+| platform=web, state=menu | dark | `DeskKeyboardSettings/platform-web__state-menu.dark.png` |
+| platform=web, state=menu | light | `DeskKeyboardSettings/platform-web__state-menu.light.png` |
 | platform=desktop, state=list | dark | `DeskKeyboardSettings/platform-desktop__state-list.dark.png` |
 | platform=desktop, state=list | light | `DeskKeyboardSettings/platform-desktop__state-list.light.png` |
 | platform=desktop, state=recording | dark | `DeskKeyboardSettings/platform-desktop__state-recording.dark.png` |
@@ -80,228 +87,190 @@ State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/desi
 
 ## Shared components
 
-Does not reference shared components.
+- **DeskShell** (theme={{theme}}, platform={{platform}})
+- **DeskSettingsNav** (theme={{theme}}, page=keyboard, platform={{platform}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- section aria-label=“Shortcuts overview”
-  - label “Search shortcuts by name or key”
-  - span role=“presentation”
-    - svg
-    - input type=“search”
-  - if `{{isWeb}}`
-    - “In terminal input, {{conflictCount}} shortcuts take over browser keys.”
-    - button aria-expanded=“{{conflictsOpen}}” type=“button” “{{conflictToggle}}”
-  - if `{{showConflicts}}`
-    - each `{{pairs}}` as `p`
-      - kbd “{{p.key}}”
-      - “{{p.action}}”
-      - “instead of {{p.browser}}”
-    - p “Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom, DevTools, and printing always stay with the browser.”
-  - section
-    - h2 “Shortcuts”
-    - ul aria-label=“App actions”
-      - li
-        - “Collapse sidebar”
-        - “{{scopeLabel}}”
-        - button aria-label=“{{editAria}}” aria-expanded=“{{expanded}}” type=“button”
-          - if `{{hasExample}}`
-            - kbd “{{exampleKey}}”
-          - if `{{isDisabled}}` “No key”
-          - if `{{isTerminal}}` “Passed to terminal”
-          - if `{{layoutConflict}}` “Off · overlaps in this layout”
-        - if `{{showEditor}}`
-          - section aria-label=“Edit the Collapse sidebar shortcut”
-            - if `{{isDesktop}}`
-              - label “Recording use”
-              - button type=“button”
-                - “Replace primary binding”
-                - svg
-            - “Recording mode”
-            - div role=“radiogroup”
-              - button role=“radio” aria-checked=“{{characterChecked}}” type=“button” “Character”
-              - button role=“radio” aria-checked=“{{positionChecked}}” type=“button” “Physical position”
-            - label “Scope”
-            - button type=“button”
-              - “{{editScope}}”
-              - svg
-            - “Combination”
-            - button type=“button”
-              - if `{{hasRecorded}}`
-                - kbd “{{recordedKey}}”
-              - “{{captureText}}”
-            - span role=“status” “{{captureStatus}}”
-            - if `{{showConflict}}`
-              - “{{conflictDetail}}”
-              - label
-                - input type=“checkbox”
-                - “Unbind the conflicting action”
-            - if `{{showProtected}}`
-              - “This key normally goes to the terminal program. After saving, the app action takes it in this scope.”
-              - label
-                - input type=“checkbox”
-                - “I confirm overriding program input”
-            - button type=“button”
-              - “Other options”
-              - svg
-            - button type=“button” “Cancel”
-            - button type=“button” “{{saveLabel}}”
-      - li
-        - “Back to output area”
-        - “While typing in a terminal”
-        - button aria-label=“Change the exit key, {{exitKey}}” type=“button”
-          - if `{{hasExitKey}}`
-            - kbd “{{exitKey}}”
-          - if `{{exitUnbound}}` “Set a key”
+- component **DeskShell**
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
+  - aside
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Settings”
+    - component **DeskSettingsNav**
+  - header
+    - h1 “Keyboard”
+    - button aria-label=“More” type=“button”
+      - svg
+    - if `{{menuOpen}}`
+      - div role=“menu” aria-label=“More”
+        - button role=“menuitem” type=“button” “Test a shortcut…”
+        - button role=“menuitem” type=“button” “Export…”
+        - button role=“menuitem” type=“button” “Import…”
+        - button role=“menuitem” type=“button” “Restore defaults…”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Settings” type=“button”
+        - svg
+  - main
+    - section
+      - h2 “In terminals”
+      - label “Copy on select”
+      - button role=“switch” aria-checked=“false” type=“button”
+      - “Use Option as Alt”
+      - button type=“button”
+        - “Off”
+        - svg
       - if `{{isDesktop}}`
-        - li
-          - “Increase terminal font size”
-          - “In the focused terminal”
-          - button aria-label=“Change the Increase terminal font size shortcut” type=“button”
-            - kbd “{{zoomKey}}”
-            - “or”
-            - kbd “{{zoomAlias}}”
-    - p “Click a key to change it. {{managedNote}}”
-  - section
-    - h2 “Terminal input”
-    - label “Copy on select”
-    - “Selecting text in a terminal copies it, in this {{appName}} only”
-    - button role=“switch” aria-checked=“false” type=“button”
-    - “Left Option key”
-    - “Alt is what terminal programs read for shortcuts like Alt+B”
-    - div role=“radiogroup”
-      - button role=“radio” aria-checked=“true” type=“button” “Types characters”
-      - button role=“radio” aria-checked=“false” type=“button” “Acts as Alt”
-    - “Right Option key”
-    - div role=“radiogroup”
-      - button role=“radio” aria-checked=“true” type=“button” “Types characters”
-      - button role=“radio” aria-checked=“false” type=“button” “Acts as Alt”
-  - section
-    - h2 “Advanced”
-    - “Test a shortcut”
-    - “See which part of Sigo receives a key press”
-    - button type=“button” “Test shortcut”
-    - “Back up shortcuts”
-    - “Save them to a file, or load a file from another computer”
-    - button type=“button” “Export”
-    - button type=“button” “Import…”
-    - “Restore defaults”
-    - “Shortcuts, copy on select, and the Option keys go back to how they shipped”
-    - button type=“button” “Restore…”
+        - label “Secure Keyboard Entry”
+        - “Other apps can't read what you type”
+        - button role=“switch” aria-checked=“false” type=“button”
+    - section
+      - h2 “Shortcuts”
+      - label
+        - svg
+        - input aria-label=“Search shortcuts by name or key” type=“search” placeholder=“Search by name or key”
+      - if `{{isWeb}}`
+        - “In a terminal, 3 shortcuts take over browser keys”
+        - button aria-expanded=“{{conflictsOpen}}” type=“button” “{{conflictToggle}}”
+      - ul aria-label=“Shortcuts”
+        - each `{{rows}}` as `r`
+          - if `{{r.plain}}`
+            - li
+              - button aria-label=“Change {{r.name}}” type=“button”
+                - “{{r.name}}”
+                - if `{{r.sub}}` “{{r.sub}}”
+                - “{{r.key}}”
+          - if `{{r.editing}}`
+            - li
+              - “{{r.name}}”
+              - button type=“button” “{{recorded}}”
+              - p role=“status” “{{help}}”
+              - if `{{options}}`
+                - “Current key”
+                - button type=“button”
+                  - “{{useValue}}”
+                  - svg
+                - “Follow”
+                - button type=“button”
+                  - “Key position”
+                  - svg
+                - “Works”
+                - button type=“button”
+                  - “{{whereValue}}”
+                  - svg
+                - “Or”
+                - button type=“button” “No key”
+                - button type=“button” “Pass to terminal”
+              - button aria-expanded=“{{optionsOpen}}” type=“button”
+                - “Options”
+                - svg
+              - button type=“button” “Cancel”
+              - button type=“button” “{{save}}”
+  - if `{{dimmed}}`
   - if `{{restoring}}`
     - div role=“alertdialog” aria-modal=“true”
-      - h2 “Restore all defaults?”
-      - p “Default shortcuts come back for this device and computer, copy on select turns off, and both Option keys go back to typing characters. Your calibrated exit key {{exitKey}} stays.”
+      - h2 “Restore default shortcuts?”
+      - p “{{restoreBody}}”
       - button type=“button” “Cancel”
-      - button type=“button” “Restore defaults”
+      - button type=“button” “Restore”
 
 ## Copy
 
 ### Template
 
-- “Shortcuts overview”
-- “Search shortcuts by name or key”
-- “In terminal input, {{conflictCount}} shortcuts take over browser keys.”
-- “instead of {{p.browser}}”
-- “Outside terminal input the browser keeps its keys. Tabs, windows, address bar, zoom, DevTools, and printing always stay with the browser.”
-- “Shortcuts”
-- “App actions”
-- “Collapse sidebar”
-- “No key”
-- “Passed to terminal”
-- “Off · overlaps in this layout”
-- “Edit the Collapse sidebar shortcut”
-- “Recording use”
-- “Replace primary binding”
-- “Recording mode”
-- “Character”
-- “Physical position”
-- “Scope”
-- “Combination”
-- “Unbind the conflicting action”
-- “This key normally goes to the terminal program. After saving, the app action takes it in this scope.”
-- “I confirm overriding program input”
-- “Other options”
-- “Cancel”
-- “Back to output area”
-- “While typing in a terminal”
-- “Change the exit key, {{exitKey}}”
-- “Set a key”
-- “Increase terminal font size”
-- “In the focused terminal”
-- “Change the Increase terminal font size shortcut”
-- “or”
-- “Click a key to change it. {{managedNote}}”
-- “Terminal input”
-- “Copy on select”
-- “Selecting text in a terminal copies it, in this {{appName}} only”
-- “Left Option key”
-- “Alt is what terminal programs read for shortcuts like Alt+B”
-- “Types characters”
-- “Acts as Alt”
-- “Right Option key”
-- “Advanced”
-- “Test a shortcut”
-- “See which part of Sigo receives a key press”
-- “Test shortcut”
-- “Back up shortcuts”
-- “Save them to a file, or load a file from another computer”
-- “Export”
+- “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
+- “Keyboard”
+- “More”
+- “Test a shortcut…”
+- “Export…”
 - “Import…”
-- “Restore defaults”
-- “Shortcuts, copy on select, and the Option keys go back to how they shipped”
-- “Restore…”
-- “Restore all defaults?”
-- “Default shortcuts come back for this device and computer, copy on select turns off, and both Option keys go back to typing characters. Your calibrated exit key {{exitKey}} stays.”
+- “Restore defaults…”
+- “In terminals”
+- “Copy on select”
+- “Use Option as Alt”
+- “Off”
+- “Secure Keyboard Entry”
+- “Other apps can't read what you type”
+- “Shortcuts”
+- “Search shortcuts by name or key”
+- “Search by name or key”
+- “In a terminal, 3 shortcuts take over browser keys”
+- “Change {{r.name}}”
+- “Current key”
+- “Follow”
+- “Key position”
+- “Works”
+- “Or”
+- “No key”
+- “Pass to terminal”
+- “Options”
+- “Cancel”
+- “Restore default shortcuts?”
+- “Restore”
 
 ### Script (default data and state-switched copy)
 
-- “Ctrl+Shift+KeyM”
+- “Esc cancels”
+- “Save”
+- “Ctrl+Shift+M”
+- “Follows the place of the key, whatever the layout prints on it”
 - “⌘J”
+- “Next needs you uses ⌘J. It will be left without a key”
+- “Use anyway”
 - “⌘K”
+- “Command palette uses ⌘K. It will be left without a key”
+- “Pass to terminal”
 - “Ctrl+C”
+- “Terminal programs use Ctrl+C. They won't receive it any more”
 - “⌘Q”
-- “Press a combination. Tab leaves the recorder, Escape cancels”
-- “Recorded by physical position”
-- “Resolve the conflict below before saving”
-- “Confirm overriding program input before saving”
-- “This key is reserved by the”
-- “. Choose another combination”
-- “⌘F”
-- “Search terminal”
-- “Find in page”
-- “⌘D”
+- “The browser keeps ⌘Q. Try another”
+- “⌘Q quits Sigo. Try another”
+- “No key”
+- “Goes to the terminal”
+- “Off in this keyboard layout”
+- “Command palette”
+- “New terminal”
+- “⌘T”
 - “Split right”
-- “bookmark this page”
-- “⇧⌘D”
+- “⌘D”
+- “Instead of the browser's bookmark”
 - “Split down”
-- “bookmark all tabs”
-- “Close”
-- “Edit”
-- “Close the Collapse sidebar shortcut editor”
-- “Edit the Collapse sidebar shortcut”
-- “Workbench”
-- “Terminal input”
-- “Waiting for a combination…”
-- “Record combination”
+- “⇧⌘D”
+- “Instead of the browser's bookmark all tabs”
+- “Collapse sidebar”
 - “⌘B”
-- “Anywhere in the workbench”
-- “While typing in a terminal”
-- “Passing to terminal leaves Command palette without a key.”
-- “This key already runs Next needs you in terminal input. Saving leaves that action without a key.”
-- “Confirm pass to terminal”
-- “Save binding”
-- “Shift + Escape”
-- “Ctrl + Shift + F9”
-- “Ctrl+Shift++”
-- “Ctrl+Shift+=”
-- “Hide, quit, edit, and window menu actions stay with the desktop app”
-- “Tabs, windows, address bar, printing, and browser zoom stay with the browser”
+- “Files”
+- “⇧⌘E”
+- “Search terminal”
+- “⌘F”
+- “Instead of the browser's find”
+- “Leave the terminal”
+- “Set a key”
+- “Ctrl+Shift+F9”
+- “⇧Esc”
+- “Bigger terminal text”
+- “⌘+ or ⌘=”
 - “Hide”
-- “Show which”
+- “Show”
+- “Press the new keys…”
+- “Replace”
+- “Replace ⌘B”
+- “In terminals”
+- “Everywhere”
+- “Shortcuts, copy on select and the Option keys go”
+- “Every shortcut goes”
+- “back to how Sigo shipped. The key you tested for leaving a terminal stays.”

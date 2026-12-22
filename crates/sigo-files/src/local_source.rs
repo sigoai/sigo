@@ -98,83 +98,71 @@ pub(crate) async fn run_readonly_git(
     }
 }
 
+/// Canonical Files root rule shared by Files and Scratch: canonical working directory, hardened
+/// `git rev-parse --show-toplevel` when inside a repository, else that canonical directory.
+#[derive(Debug, Clone)]
+pub(crate) struct ResolvedLocalRootPath {
+    pub root_path: PathBuf,
+    pub name: String,
+    pub kind: FilesRootKind,
+}
+
+/// Resolves the canonical Files root path for `cwd` without reading extra Git metadata.
+pub(crate) async fn resolve_local_root_path(
+    cwd: &str,
+    timeout: Duration,
+    cancel: &mut watch::Receiver<bool>,
+) -> Result<ResolvedLocalRootPath, FilesError> {
+    let resolved = sigo_host_core::resolve_local_root_path(cwd, timeout, cancel)
+        .await
+        .map_err(|err| match err.kind() {
+            io::ErrorKind::Interrupted => FilesError::cancelled(),
+            io::ErrorKind::TimedOut => FilesError::timeout("Git operation timed out."),
+            _ => map_io_error(&err, true),
+        })?
+        .ok_or_else(|| FilesError::not_directory("Working directory is not a directory."))?;
+    Ok(ResolvedLocalRootPath {
+        root_path: resolved.root_path,
+        name: resolved.name,
+        kind: if resolved.is_git {
+            FilesRootKind::Git
+        } else {
+            FilesRootKind::Directory
+        },
+    })
+}
+
 /// Resolves a local working directory into its enclosing Git worktree root (or plain directory).
 pub(crate) async fn resolve_local_root(
     cwd: &str,
     timeout: Duration,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<ResolvedLocalRoot, FilesError> {
-    check_cancelled(cancel)?;
-    let cwd_owned = cwd.to_owned();
-    let real_cwd = tokio::task::spawn_blocking(move || -> Result<PathBuf, FilesError> {
-        let real = fs::canonicalize(&cwd_owned).map_err(|e| map_io_error(&e, true))?;
-        let meta = fs::metadata(&real).map_err(|e| map_io_error(&e, true))?;
-        if !meta.is_dir() {
-            return Err(FilesError::not_directory(
-                "Working directory is not a directory.",
-            ));
+    let resolved = resolve_local_root_path(cwd, timeout, cancel).await?;
+    let branch = if resolved.kind == FilesRootKind::Git {
+        match run_readonly_git(
+            &["symbolic-ref", "--quiet", "--short", "HEAD"],
+            &resolved.root_path,
+            None,
+            timeout,
+            cancel,
+        )
+        .await?
+        {
+            Some(out) => {
+                let s = String::from_utf8_lossy(&out).trim().to_owned();
+                (!s.is_empty()).then_some(s)
+            }
+            None => None,
         }
-        Ok(real)
-    })
-    .await
-    .map_err(|_| FilesError::internal_error("Failed to inspect working directory."))??;
-
-    if let Some(stdout) = run_readonly_git(
-        &["rev-parse", "--show-toplevel"],
-        &real_cwd,
-        None,
-        timeout,
-        cancel,
-    )
-    .await?
-    {
-        let trimmed = String::from_utf8_lossy(&stdout).trim().to_owned();
-        if !trimmed.is_empty() {
-            let root_real = tokio::task::spawn_blocking(move || {
-                fs::canonicalize(&trimmed).map_err(|e| map_io_error(&e, true))
-            })
-            .await
-            .map_err(|_| FilesError::internal_error("Failed to resolve Git repository root."))??;
-
-            let branch = match run_readonly_git(
-                &["symbolic-ref", "--quiet", "--short", "HEAD"],
-                &root_real,
-                None,
-                timeout,
-                cancel,
-            )
-            .await?
-            {
-                Some(out) => {
-                    let s = String::from_utf8_lossy(&out).trim().to_owned();
-                    (!s.is_empty()).then_some(s)
-                }
-                None => None,
-            };
-            let name = root_real
-                .file_name()
-                .and_then(|n| n.to_str())
-                .filter(|s| !s.is_empty())
-                .map_or_else(|| root_real.to_string_lossy().into_owned(), str::to_owned);
-            return Ok(ResolvedLocalRoot {
-                root_path: root_real,
-                name,
-                kind: FilesRootKind::Git,
-                branch,
-            });
-        }
-    }
-
-    let name = real_cwd
-        .file_name()
-        .and_then(|n| n.to_str())
-        .filter(|s| !s.is_empty())
-        .map_or_else(|| real_cwd.to_string_lossy().into_owned(), str::to_owned);
+    } else {
+        None
+    };
     Ok(ResolvedLocalRoot {
-        root_path: real_cwd,
-        name,
-        kind: FilesRootKind::Directory,
-        branch: None,
+        root_path: resolved.root_path,
+        name: resolved.name,
+        kind: resolved.kind,
+        branch,
     })
 }
 

@@ -1,4 +1,4 @@
-//! A crate-level `clippy.toml` keeps every root `clippy.toml` entry (ADR-0096 section 8).
+//! A crate-level `clippy.toml` keeps every root `clippy.toml` entry (ADR-0097 section 8).
 
 use crate::support::Fixture;
 use xtask::Rule;
@@ -34,7 +34,7 @@ fn a_missing_key_fails_at_the_crate_config() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-terminal-machine/clippy.toml:1: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'future-size-threshold = 8192': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0096 section 8)"
+            "crates/sigo-terminal-machine/clippy.toml:1: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'future-size-threshold = 8192': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0097 section 8)"
         ]
     );
 }
@@ -48,8 +48,8 @@ fn a_missing_array_element_and_a_changed_value_fail_at_their_keys() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-terminal-machine/clippy.toml:1: clippy.toml sets 'allow-unwrap-in-tests = false' where the root clippy.toml sets 'allow-unwrap-in-tests = true': keep the root value, since clippy reads only the nearest clippy.toml (ADR-0096 section 8)",
-            "crates/sigo-terminal-machine/clippy.toml:3: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'disallowed-methods' element '{ path = \"std::thread::spawn\", reason = \"threads have owners\" }': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0096 section 8)",
+            "crates/sigo-terminal-machine/clippy.toml:1: clippy.toml sets 'allow-unwrap-in-tests = false' where the root clippy.toml sets 'allow-unwrap-in-tests = true': keep the root value, since clippy reads only the nearest clippy.toml (ADR-0097 section 8)",
+            "crates/sigo-terminal-machine/clippy.toml:3: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'disallowed-methods' element '{ path = \"std::thread::spawn\", reason = \"threads have owners\" }': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0097 section 8)",
         ]
     );
 }
@@ -64,7 +64,7 @@ fn a_config_in_a_parent_directory_is_reported_once() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/clippy.toml:1: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'future-size-threshold = 8192': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0096 section 8)"
+            "crates/clippy.toml:1: clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry 'future-size-threshold = 8192': clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0097 section 8)"
         ]
     );
 }

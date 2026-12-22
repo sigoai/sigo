@@ -3,7 +3,7 @@
 # Desktop · Bot home Materials (DeskBotMaterials)
 
 - Source: [DeskBotMaterials.dc.html](../DeskBotMaterials.dc.html)
-- Source hash: `sha256:b80b4e9da54ace4b`
+- Source hash: `sha256:406d27628bd60ae3`
 - Page title: Desktop · Bot home Materials
 - Group: Desktop / Web
 - Preview size: 340 × 1160
@@ -74,7 +74,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-group`
+`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-attention`, `--status-attention-dim`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-group`
 
 ## Structure
 

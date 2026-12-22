@@ -16,6 +16,7 @@ pub mod search;
 pub mod selection;
 mod session;
 mod types;
+mod wheel;
 
 pub use control::PaneControlSnapshot;
 pub use file_drop::{
@@ -27,7 +28,7 @@ pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};
 pub use presence::{SessionPresenceTracker, map_control_holders};
 pub use resume::{PaneResumeState, ResumeDisposition};
-pub use scrollback::{ScrollbackSnapshot, ScrollbarGeometry, WheelScrollAction};
+pub use scrollback::ScrollbackSnapshot;
 pub use search::{TerminalSearchSnapshot, ViewportMatchSpan};
 pub use selection::{AbsCellPos, SelectionMode, ViewportSelectionSpan};
 pub use session::TerminalSession;
@@ -36,8 +37,9 @@ pub use sigo_records::records::{
     FileUploadStatus, PasteResult, TerminalImageType, TerminalResumeCursor,
 };
 pub use sigo_terminal_machine::{
-    HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent, HandoffMachine,
-    HandoffPhase, HandoffTarget, ObservingBanner, TakePolicy, ViewerPresence,
+    DefaultColors, GridSize, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry,
+    HandoffEvent, HandoffMachine, HandoffPhase, HandoffTarget, ObservingBanner, TakePolicy,
+    ViewerPresence,
 };
 pub use sigo_vt::{
     CursorStyle, KeyAction, KeyInput, KeyMods, MouseAction, MouseButton, MouseFormat, MouseInput,
@@ -48,4 +50,8 @@ pub use types::{
     KittyImageUpload, MAX_FONT_SIZE_PX, MIN_FONT_SIZE_PX, PaneAccessibilitySnapshot,
     PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
     TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
+};
+pub use wheel::{
+    CellPoints, LINES_PER_WHEEL_NOTCH, WheelContext, WheelDelta, WheelInput, WheelMotion,
+    WheelPhase, WheelPointer, WheelRoute,
 };

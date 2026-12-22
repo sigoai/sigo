@@ -1,6 +1,6 @@
 //! The macOS-specific crates: members whose Rust source mentions `target_os = "macos"` (or
 //! `target_vendor = "apple"`) in tokens, or that declare a macOS-targeted dependency
-//! (ADR-0096 sections 4 and 7). The CI plan runs macOS clippy and tests when one is affected.
+//! (ADR-0097 sections 4 and 7). The CI plan runs macOS clippy and tests when one is affected.
 
 use std::fs;
 use std::path::Path;

@@ -32,7 +32,21 @@ test("renders persistent DeskShell with 44px fused titlebar, 264px drawer sideba
   await app.press("id:desk-sidebar-settings-button");
   await app.waitFor("id:desk-settings-content");
   await app.press("id:desk-settings-nav-account");
-  await app.waitFor("Not Signed In");
-  expect(app.shows("Get started")).toBe(true);
+  await app.waitFor("Not signed in");
   expect(app.shows("Sign in")).toBe(true);
+});
+
+test("closing the last window leaves the app root mounted so a reopen restores the workbench", async () => {
+  const app = await open("../App.tsx", { platform: "macos" });
+  await app.waitFor("id:desktop-shell-root");
+  expect(app.windowIds()).toContain("main");
+
+  await app.window("main").pressClose();
+  await app.waitUntil(() => app.window("main").state() === null);
+  expect(app.windowIds()).not.toContain("main");
+  expect(app.quit()).toBe(false);
+
+  await app.reopen();
+  await app.waitFor("id:desktop-shell-root");
+  expect(app.windowIds()).toContain("main");
 });

@@ -123,7 +123,7 @@ export function PaywallScreen({
     <View testID="settings-paywall" className="flex-1 bg-surface-canvas">
       <FormScrollView
         style={styles.scroll}
-        contentContainerClassName="px-5 pt-2 pb-8 gap-4"
+        contentContainerClassName="gap-4 px-5 pb-8 pt-2"
         {...scrollProps}
       >
         <View className="gap-1.5">

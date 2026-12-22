@@ -8,14 +8,15 @@ use std::time::Duration;
 
 use sigo_records::records::{
     ControlHolder, ControlOwner, FileUploadStatus, MAX_TERMINAL_IMAGE_BYTES, PasteResult,
-    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalGrid, TerminalImageType, TerminalResumeCursor,
-    UnmountReason, UpstreamRecord,
+    TERMINAL_IMAGE_CHUNK_BYTES, TakeResult, TerminalImageType, TerminalResumeCursor, UnmountReason,
+    UpstreamRecord,
 };
 use sigo_terminal_machine::{
-    CellSize, GridSize, TakePolicy, TerminalAction, TerminalEvent, TerminalMachine, ViewerPresence,
+    CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
+    ViewerPresence,
 };
 use sigo_vt::{
-    ActiveScreen, KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig,
+    KeyEncoder, KeyInput, MouseInput, MouseModes, OptionAsAlt, RenderState, ScrollbackConfig,
     Terminal, TerminalEvent as VtEvent,
 };
 use tokio::sync::{mpsc, oneshot, watch};
@@ -37,7 +38,7 @@ use crate::paste::{
 };
 use crate::presence::map_control_holders;
 use crate::resume::{PaneResumeState, ResumeDisposition};
-use crate::scrollback::{ScrollbackSnapshot, ScrollbackState, WheelScrollAction};
+use crate::scrollback::{ScrollbackSnapshot, ScrollbackState};
 use crate::search::{SearchController, TerminalSearchSnapshot};
 use crate::selection::{
     AbsCellPos, SelectionMode, SelectionState, extract_selection_text, word_bounds_in_row,
@@ -47,10 +48,13 @@ use crate::types::{
     PaneFrameExtras, PaneGridText, TerminalAddress, TerminalClientError, TerminalFontSettings,
     TerminalPaneConfig, TerminalViewModel, UploadReceipt, WakeSink,
 };
+use crate::wheel::{InputModes, WheelContext, WheelInput, WheelMotion, WheelPointer, WheelState};
 
 const KITTY_MAX_SIDE: u32 = 4096;
 const KITTY_MAX_BYTES: u32 = 16 << 20;
 const REDRAW_RESTORE_MS: u64 = 100;
+/// Local VT size until the layout measures the pane. Never sent to the Host daemon.
+const UNMEASURED_VT_GRID: GridSize = GridSize::new(80, 24);
 
 /// Maximum buffered text that can be submitted as a single terminal input record.
 pub const MAX_PENDING_TEXT_BYTES: usize = sigo_terminal_machine::MAX_INPUT_CHUNK_BYTES;
@@ -80,11 +84,15 @@ struct PaneCore {
     is_remote_machine: bool,
     fallback_cwd: Option<String>,
     resume: PaneResumeState,
-    take: TakePolicy,
+    /// Size of the local VT, which follows the PTY only while this pane holds control.
+    vt_grid: GridSize,
     title: String,
     bell_count: u64,
-    /// Terminal modes read from the most recent `sigo-vt` capture.
-    captured: CapturedModes,
+    synchronized_output: bool,
+    password_input: bool,
+    /// Input-relevant VT modes from the latest capture. Modes change only when output is fed, so
+    /// pointer and paste input read this instead of capturing the screen again.
+    vt_modes: InputModes,
     unmounted_reason: Option<UnmountReason>,
     /// Scope of the next capture: the renderer repacks every row after a reset, resize or scroll.
     next_capture: CaptureScope,
@@ -93,18 +101,6 @@ struct PaneCore {
     pending_file_insert_ids: HashSet<u32>,
     upload_receipts: Vec<UploadReceipt>,
     clipboard_writes: Vec<Vec<u8>>,
-}
-
-/// Terminal-owned modes the pane mirrors from its last `sigo-vt` capture.
-#[derive(Clone, Copy, Debug, Default)]
-struct CapturedModes {
-    /// DEC 2026 synchronized output is active.
-    synchronized_output: bool,
-    /// The cursor sits in a password prompt (echo off).
-    password_input: bool,
-    /// DEC 2004 bracketed paste is active.
-    bracketed_paste: bool,
-    screen: ActiveScreen,
 }
 
 /// How much of the grid the next [`TerminalPane::with_render_frame`] capture repacks.
@@ -134,6 +130,10 @@ pub struct TerminalPane {
     focused: AtomicBool,
     input_gated: AtomicBool,
     pending_key_echo: AtomicBool,
+    /// Main-thread wheel routing and accumulation. Never held together with a wait on `core`.
+    wheel: Mutex<WheelState>,
+    /// Local scrollback rows requested by the wheel, applied once per rendered frame.
+    pending_scroll: PendingScroll,
     dirty_generation: AtomicU64,
     output_bytes: AtomicU64,
     input_bytes: AtomicU64,
@@ -150,8 +150,8 @@ impl TerminalPane {
         tracker: TaskTracker,
         shutdown: CancellationToken,
     ) -> Result<Self, TerminalClientError> {
-        let cols = config.cols.max(1);
-        let rows = config.rows.max(1);
+        let vt_grid = config.grid.unwrap_or(UNMEASURED_VT_GRID);
+        let GridSize { cols, rows } = vt_grid;
         let mut vt = Terminal::new(cols, rows, config.scrollback)?;
         if config.cell_width_px > 0 && config.cell_height_px > 0 {
             let _ = vt.resize(
@@ -161,8 +161,10 @@ impl TerminalPane {
                 u32::from(config.cell_height_px),
             );
         }
+        let vt_modes = read_input_modes(&mut vt);
         let key_encoder = KeyEncoder::new()?;
         let mouse = MouseController::new()?;
+        let wheel = WheelState::new()?;
         let mut scrollback = ScrollbackState::default();
         let sb_snap = scrollback.sync(&mut vt);
         let mut machine = TerminalMachine::new();
@@ -174,7 +176,7 @@ impl TerminalPane {
             height: config.cell_height_px,
         });
         let actions = machine.transition(TerminalEvent::MountRequested {
-            grid: GridSize::new(cols, rows),
+            grid: config.grid,
             cell,
             // Keep upstream visibility active on mount so `sigo-vt` stays continuously fed even
             // when a tab or window starts hidden (ADR-0087 section 4). Local GPU rendering is
@@ -240,10 +242,12 @@ impl TerminalPane {
                 is_remote_machine: config.is_remote_machine,
                 fallback_cwd: config.fallback_cwd.clone(),
                 resume: PaneResumeState::default(),
-                take: config.take,
+                vt_grid,
                 title: String::new(),
                 bell_count: 0,
-                captured: CapturedModes::default(),
+                synchronized_output: false,
+                password_input: false,
+                vt_modes,
                 unmounted_reason: None,
                 next_capture: CaptureScope::Full,
                 kitty_generations: HashMap::new(),
@@ -257,6 +261,8 @@ impl TerminalPane {
             focused: AtomicBool::new(config.focused),
             input_gated: AtomicBool::new(false),
             pending_key_echo: AtomicBool::new(false),
+            wheel: Mutex::new(wheel),
+            pending_scroll: PendingScroll::default(),
             dirty_generation: AtomicU64::new(1),
             output_bytes: AtomicU64::new(0),
             input_bytes: AtomicU64::new(0),
@@ -264,6 +270,7 @@ impl TerminalPane {
             pending_pastes: Mutex::new(HashMap::new()),
             view_model_tx,
         };
+        pane.sync_wheel_context_locked(&pane.lock_core());
         pane.dispatch_actions(actions);
         Ok(pane)
     }
@@ -532,7 +539,7 @@ impl TerminalPane {
     /// Returns `true` when the VT reports a password prompt (no-echo input, `NT-10`).
     #[must_use]
     pub fn is_password_input(&self) -> bool {
-        self.lock_core().captured.password_input
+        self.lock_core().password_input
     }
 
     /// Evaluates the `Ctrl+V` paste-key policy (`DP-085..087`, `DP-089`).
@@ -559,10 +566,7 @@ impl TerminalPane {
             if encoded.is_empty() {
                 return 0;
             }
-            let snapped = {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                scrollback.snap_to_bottom(vt)
-            };
+            let snapped = self.snap_to_bottom_locked(&mut core);
             let _ = core.selection.clear();
             if snapped {
                 core.next_capture = CaptureScope::Full;
@@ -589,6 +593,17 @@ impl TerminalPane {
         self.send_key(input, opt)
     }
 
+    /// Sends a line-editing shortcut: `legacy` readline bytes while the program keeps the legacy
+    /// keyboard protocol, or the encoded key once it negotiated Kitty keyboard flags.
+    pub fn send_edit_key(&self, legacy: &[u8], input: &KeyInput<'_>) -> usize {
+        let kitty_flags = self.lock_core().vt_modes.kitty_flags;
+        if kitty_flags == 0 {
+            self.send_raw_bytes(legacy)
+        } else {
+            self.send_key_with_pane_option(input)
+        }
+    }
+
     /// Sends UTF-8 text bytes directly to the terminal (committed IME text and automation).
     pub fn send_text(&self, text: &str) -> usize {
         self.send_raw_bytes(text.as_bytes())
@@ -604,10 +619,7 @@ impl TerminalPane {
         self.pending_key_echo.store(true, Ordering::Release);
         let (snapped, actions) = {
             let mut core = self.lock_core();
-            let snapped = {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                scrollback.snap_to_bottom(vt)
-            };
+            let snapped = self.snap_to_bottom_locked(&mut core);
             if snapped {
                 core.next_capture = CaptureScope::Full;
             }
@@ -638,7 +650,7 @@ impl TerminalPane {
         if self.is_input_gated() || !core.machine.is_controlled() {
             return PendingTextSubmission::NotReady;
         }
-        if secure_entry || core.captured.password_input {
+        if secure_entry || core.password_input {
             return PendingTextSubmission::Secure;
         }
         if text.is_empty() {
@@ -667,10 +679,7 @@ impl TerminalPane {
         {
             return PendingTextSubmission::Disconnected;
         }
-        let snapped = {
-            let PaneCore { vt, scrollback, .. } = &mut *core;
-            scrollback.snap_to_bottom(vt)
-        };
+        let snapped = self.snap_to_bottom_locked(&mut core);
         self.input_bytes
             .fetch_add(text.len() as u64, Ordering::Relaxed);
         self.pending_key_echo.store(true, Ordering::Release);
@@ -689,14 +698,7 @@ impl TerminalPane {
         if text.is_empty() {
             return 0;
         }
-        let bracketed = {
-            let mut core = self.lock_core();
-            if let Ok(state) = core.vt.capture(false) {
-                core.captured.bracketed_paste = state.modes.bracketed_paste();
-            }
-            core.next_capture = CaptureScope::Full;
-            core.captured.bracketed_paste
-        };
+        let bracketed = self.lock_core().vt_modes.modes.bracketed_paste();
         let payload = encode_text_paste(text, bracketed);
         self.send_raw_bytes(&payload)
     }
@@ -721,12 +723,8 @@ impl TerminalPane {
             } else {
                 Vec::new()
             };
-            if let Ok(state) = core.vt.capture(false) {
-                core.captured.bracketed_paste = state.modes.bracketed_paste();
-            }
-            core.next_capture = CaptureScope::Full;
             let epoch = core.machine.state().epoch().unwrap_or(1);
-            (epoch, core.captured.bracketed_paste, take_actions)
+            (epoch, core.vt_modes.modes.bracketed_paste(), take_actions)
         };
         self.dispatch_actions(take_actions);
         let records = build_image_paste_records(
@@ -821,7 +819,7 @@ impl TerminalPane {
             let Some(epoch) = core.machine.state().epoch() else {
                 return false;
             };
-            let grid = core.machine.grid();
+            let grid = core.vt_grid;
             if grid.rows <= 1 {
                 return false;
             }
@@ -865,108 +863,37 @@ impl TerminalPane {
         true
     }
 
-    /// Handles trackpad / mouse-wheel scrolling (`NT-01`, `DP-081`, `NT-06`).
-    ///
-    /// Positive `delta_y_px` scrolls UP into scrollback history; negative scrolls DOWN toward latest.
-    pub fn handle_wheel(
-        &self,
-        delta_y_px: f32,
-        cell_height_css: f32,
-        x_css: f32,
-        y_css: f32,
-        cell_width_css: f32,
-        mods: sigo_vt::KeyMods,
-    ) -> WheelScrollAction {
-        let (outcome, pty_bytes) = {
-            let mut core = self.lock_core();
-            // Capture live mouse/alt-screen modes without clearing dirty rows for the render thread.
-            let (mouse_modes, screen, cursor_keys, kitty_flags) = {
-                let captured = core.vt.capture(false).ok().map(|state| {
-                    (
-                        state.mouse_modes(),
-                        state.screen,
-                        state.modes.cursor_keys(),
-                        state.kitty_keyboard_flags,
-                    )
-                });
-                if let Some(tuple) = captured {
-                    core.captured.screen = tuple.1;
-                    tuple
-                } else {
-                    (
-                        sigo_vt::MouseModes::default(),
-                        core.captured.screen,
-                        false,
-                        0,
-                    )
-                }
-            };
-            let alt_screen = screen.is_alternate();
-            core.next_capture = CaptureScope::Full;
-
-            // If mouse tracking is active and Shift is not held, forward wheel clicks to MouseEncoder.
-            if MouseController::should_report(&mouse_modes, mods) {
-                let button = if delta_y_px > 0.0 {
-                    sigo_vt::MouseButton::WheelUp
-                } else {
-                    sigo_vt::MouseButton::WheelDown
-                };
-                let mouse_in = MouseInput {
-                    action: sigo_vt::MouseAction::Press,
-                    button: Some(button),
-                    mods,
-                    x: x_css,
-                    y: y_css,
-                    cell_width: cell_width_css.max(1.0),
-                    cell_height: cell_height_css.max(1.0),
-                    track_last_cell: false,
-                };
-                if let MouseRouteOutcome::ReportToPty(bytes) =
-                    core.mouse.handle_event(&mouse_in, &mouse_modes)
-                {
-                    (WheelScrollAction::SendKeys(bytes.clone()), Some(bytes))
-                } else {
-                    (WheelScrollAction::NoOp, None)
-                }
-            } else {
-                let action = {
-                    let PaneCore { vt, scrollback, .. } = &mut *core;
-                    scrollback.apply_wheel_delta(
-                        vt,
-                        delta_y_px,
-                        cell_height_css,
-                        alt_screen,
-                        cursor_keys,
-                        kitty_flags,
-                    )
-                };
-                match &action {
-                    WheelScrollAction::LocalScroll { .. } => {
-                        self.publish_view_model_locked(&core);
-                        (action, None)
-                    }
-                    WheelScrollAction::SendKeys(bytes) => (action.clone(), Some(bytes.clone())),
-                    WheelScrollAction::NoOp => (WheelScrollAction::NoOp, None),
-                }
+    /// Handles one parsed wheel or trackpad event (`NT-01`, `DP-081`, `NT-06`) without touching
+    /// the VT lock: local scrollback motion is applied with the next frame, and program-bound
+    /// motion becomes pointer input that never takes control. Returns what the event did.
+    pub fn handle_wheel(&self, input: &WheelInput, pointer: WheelPointer) -> WheelMotion {
+        let (motion, bytes) = self.lock_wheel().handle(input, pointer);
+        match motion {
+            WheelMotion::Scroll { rows } => {
+                self.pending_scroll.add(rows);
+                self.mark_dirty_and_wake();
             }
-        };
-
-        if let Some(bytes) = pty_bytes {
-            let _ = self.send_raw_bytes(&bytes);
-        } else if matches!(outcome, WheelScrollAction::LocalScroll { .. }) {
-            self.mark_dirty_and_wake();
+            WheelMotion::Report { .. } | WheelMotion::CursorKeys { .. } => {
+                self.send_pointer_bytes(&bytes);
+            }
+            WheelMotion::None => {}
         }
-        outcome
+        motion
+    }
+
+    /// Applies wheel scrolling still waiting for a frame and returns the resulting snapshot. The
+    /// render thread does this as part of every frame; automation calls it to observe a gesture.
+    pub fn apply_pending_scroll(&self) -> ScrollbackSnapshot {
+        let mut core = self.lock_core();
+        self.apply_pending_scroll_locked(&mut core);
+        core.scrollback.snapshot()
     }
 
     /// Scrolls viewport by signed integer rows (negative = up into scrollback, positive = down).
     pub fn scroll_by_rows(&self, delta_rows: isize) -> ScrollbackSnapshot {
         let snap = {
             let mut core = self.lock_core();
-            let snap = {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                scrollback.scroll_by_rows(vt, delta_rows)
-            };
+            let snap = self.navigate_locked(&mut core, |sb, vt| sb.scroll_by_rows(vt, delta_rows));
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             snap
@@ -979,10 +906,7 @@ impl TerminalPane {
     pub fn scroll_to_top(&self) -> ScrollbackSnapshot {
         let snap = {
             let mut core = self.lock_core();
-            let snap = {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                scrollback.scroll_to_top(vt)
-            };
+            let snap = self.navigate_locked(&mut core, ScrollbackState::scroll_to_top);
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             snap
@@ -995,10 +919,7 @@ impl TerminalPane {
     pub fn scroll_to_bottom(&self) -> ScrollbackSnapshot {
         let snap = {
             let mut core = self.lock_core();
-            {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.snap_to_bottom(vt);
-            }
+            let _ = self.snap_to_bottom_locked(&mut core);
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
             core.scrollback.snapshot()
@@ -1014,18 +935,21 @@ impl TerminalPane {
     }
 
     /// Routes a pointer event through `MouseController` against live VT modes (`NT-06`).
+    ///
+    /// A press is intentional input and takes control when Observing (GLOSSARY "Take control");
+    /// hover, drag, and release reports are pointer input that never does.
     pub fn handle_mouse_event(&self, input: &MouseInput) -> MouseRouteOutcome {
         let outcome = {
             let mut core = self.lock_core();
-            let modes = match core.vt.capture(false) {
-                Ok(state) => state.mouse_modes(),
-                Err(_) => return MouseRouteOutcome::HandleLocally,
-            };
-            core.next_capture = CaptureScope::Full;
+            let modes = mouse_modes(core.vt_modes, core.vt_grid);
             core.mouse.handle_event(input, &modes)
         };
         if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
-            let _ = self.send_raw_bytes(bytes);
+            if input.action == sigo_vt::MouseAction::Press {
+                let _ = self.send_raw_bytes(bytes);
+            } else {
+                self.send_pointer_bytes(bytes);
+            }
         }
         outcome
     }
@@ -1057,7 +981,7 @@ impl TerminalPane {
                     );
                 }
                 SelectionMode::Line => {
-                    let last_col = core.machine.grid().cols.saturating_sub(1);
+                    let last_col = core.vt_grid.cols.saturating_sub(1);
                     core.selection.begin_span(
                         AbsCellPos { abs_row, col: 0 },
                         AbsCellPos {
@@ -1091,9 +1015,9 @@ impl TerminalPane {
         self.mark_dirty_and_wake();
     }
 
-    /// Completes an active drag selection.
-    pub fn finish_selection(&self) {
-        self.lock_core().selection.finish();
+    /// Completes an active drag selection. Returns `false` when the user only clicked.
+    pub fn finish_selection(&self) -> bool {
+        self.lock_core().selection.finish()
     }
 
     /// Sets an explicit selection in viewport coordinates (used by tests & automation).
@@ -1200,8 +1124,7 @@ impl TerminalPane {
                 search.update_query(vt, query, case_sensitive)?
             };
             if let Some(row) = target_row {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.scroll_to_row(vt, row);
+                let _ = self.navigate_locked(&mut core, |sb, vt| sb.scroll_to_row(vt, row));
             }
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
@@ -1216,8 +1139,7 @@ impl TerminalPane {
         let snap = {
             let mut core = self.lock_core();
             if let Some(row) = core.search.next_match() {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.scroll_to_row(vt, row);
+                let _ = self.navigate_locked(&mut core, |sb, vt| sb.scroll_to_row(vt, row));
                 core.next_capture = CaptureScope::Full;
             }
             self.publish_view_model_locked(&core);
@@ -1232,8 +1154,7 @@ impl TerminalPane {
         let snap = {
             let mut core = self.lock_core();
             if let Some(row) = core.search.prev_match() {
-                let PaneCore { vt, scrollback, .. } = &mut *core;
-                let _ = scrollback.scroll_to_row(vt, row);
+                let _ = self.navigate_locked(&mut core, |sb, vt| sb.scroll_to_row(vt, row));
                 core.next_capture = CaptureScope::Full;
             }
             self.publish_view_model_locked(&core);
@@ -1430,6 +1351,7 @@ impl TerminalPane {
                 u32::from(cell_width_px),
                 u32::from(cell_height_px),
             );
+            core.vt_grid = GridSize::new(cols, rows);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
                 let _ = scrollback.sync(vt);
@@ -1444,6 +1366,40 @@ impl TerminalPane {
         };
         self.dispatch_actions(actions);
         self.mark_dirty_and_wake();
+    }
+
+    /// Reports the grid the pane's viewport fits while it observes, without resizing the local VT
+    /// (which keeps showing the PTY at the holder's size). Observing never resizes the PTY; the
+    /// grid only presizes this pane's next take, and an opened pane that waited for a measured grid
+    /// takes control now (ADR-0095).
+    pub fn measure_viewport(&self, cols: u16, rows: u16, cell_width_px: u16, cell_height_px: u16) {
+        let cell = (cell_width_px > 0 && cell_height_px > 0).then_some(CellSize {
+            width: cell_width_px,
+            height: cell_height_px,
+        });
+        let actions = {
+            let mut core = self.lock_core();
+            if !core.machine.is_observing() {
+                return;
+            }
+            let actions = core.machine.transition(TerminalEvent::GridResized {
+                grid: GridSize::new(cols, rows),
+                cell,
+            });
+            self.publish_view_model_locked(&core);
+            actions
+        };
+        self.dispatch_actions(actions);
+    }
+
+    /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
+    /// appearance reaches programs such as Codex. Repeating the same colors sends nothing.
+    pub fn set_default_colors(&self, colors: DefaultColors) {
+        let actions = self
+            .lock_core()
+            .machine
+            .transition(TerminalEvent::DefaultColorsChanged { colors });
+        self.dispatch_actions(actions);
     }
 
     /// Captures the current VT [`RenderState`] under lock for GPU scene building (`sigo-native`).
@@ -1464,11 +1420,12 @@ impl TerminalPane {
         f: impl FnOnce(&RenderState<'_>, &PaneFrameExtras) -> R,
     ) -> Result<R, TerminalClientError> {
         let mut core = self.lock_core();
+        self.apply_pending_scroll_locked(&mut core);
         let sb_snap = {
             let PaneCore { vt, scrollback, .. } = &mut *core;
             scrollback.sync(vt)
         };
-        let above_row = if sb_snap.sub_row_px > 0.0 && sb_snap.viewport_offset > 0 {
+        let above_row = if sb_snap.sub_row > 0.0 && sb_snap.viewport_offset > 0 {
             let prev_idx = u32::try_from(sb_snap.viewport_offset - 1).ok();
             prev_idx.and_then(|idx| {
                 core.vt
@@ -1530,7 +1487,7 @@ impl TerminalPane {
         }
 
         // Capture final snapshot (if `kitty_image` ran, keep full flag so dirty rows are preserved).
-        let (result, sync_out, password_input, screen, bracketed_paste) = {
+        let (result, sync_out, password_input, vt_modes) = {
             let PaneCore {
                 vt,
                 selection,
@@ -1542,8 +1499,8 @@ impl TerminalPane {
             let state = vt.capture(effective_full || !kitty_uploads.is_empty())?;
             let sync_out = state.modes.synchronized_output();
             let password_input = state.cursor.password_input;
-            let screen = state.screen;
-            let bracketed_paste = state.modes.bracketed_paste();
+            let alt_screen = state.screen.is_alternate();
+            let vt_modes = InputModes::from_state(&state);
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
             let (search_matches, active_search_match) =
@@ -1562,30 +1519,29 @@ impl TerminalPane {
                 kitty_uploads,
                 kitty_cleared,
                 password_input,
-                alt_screen: screen.is_alternate(),
+                alt_screen,
             };
             let result = f(&state, &extras);
-            (result, sync_out, password_input, screen, bracketed_paste)
+            (result, sync_out, password_input, vt_modes)
         };
 
         let mut vm_changed = false;
-        if core.captured.synchronized_output != sync_out {
-            core.captured.synchronized_output = sync_out;
+        if core.synchronized_output != sync_out {
+            core.synchronized_output = sync_out;
             vm_changed = true;
         }
-        if core.captured.password_input != password_input {
-            core.captured.password_input = password_input;
+        if core.password_input != password_input {
+            core.password_input = password_input;
             vm_changed = true;
         }
         if core.kitty_placement_count != placement_count {
             core.kitty_placement_count = placement_count;
             vm_changed = true;
         }
-        core.captured.screen = screen;
-        core.captured.bracketed_paste = bracketed_paste;
         if vm_changed {
             self.publish_view_model_locked(&core);
         }
+        self.note_vt_modes_locked(&mut core, vt_modes);
         self.pending_key_echo.store(false, Ordering::Release);
         Ok(result)
     }
@@ -1725,15 +1681,13 @@ impl TerminalPane {
                 (
                     state.cursor.password_input,
                     state.placements.len(),
-                    state.screen,
-                    state.modes.bracketed_paste(),
+                    InputModes::from_state(&state),
                 )
             });
-            if let Some((pwd, kitty_count, screen, bracketed_paste)) = captured_flags {
-                core.captured.screen = screen;
-                core.captured.bracketed_paste = bracketed_paste;
-                if core.captured.password_input != pwd {
-                    core.captured.password_input = pwd;
+            if let Some((pwd, kitty_count, vt_modes)) = captured_flags {
+                self.note_vt_modes_locked(&mut core, vt_modes);
+                if core.password_input != pwd {
+                    core.password_input = pwd;
                     vm_changed = true;
                 }
                 if core.kitty_placement_count != kitty_count {
@@ -1760,8 +1714,9 @@ impl TerminalPane {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let disposition = core.resume.on_resume_started(cursor, snapshot);
         if disposition == ResumeDisposition::ResetForFreshSnapshot {
-            let grid = core.machine.grid();
-            if let Ok(fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
+            let grid = core.vt_grid;
+            if let Ok(mut fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
+                core.vt_modes = read_input_modes(&mut fresh_vt);
                 core.vt = fresh_vt;
                 {
                     let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1777,19 +1732,8 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let actions = {
             let mut core = self.lock_core();
-            *self
-                .upstream_tx
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
-            let grid = core.machine.grid();
-            let take = core.take;
-            let _ = core.machine.transition(TerminalEvent::StreamReset);
-            let actions = core.machine.transition(TerminalEvent::MountRequested {
-                grid,
-                cell: None,
-                visible: true,
-                take,
-            });
+            *self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner()) = new_tx;
+            let actions = core.machine.transition(TerminalEvent::Remount);
             core.unmounted_reason = None;
             core.next_capture = CaptureScope::Full;
             self.publish_view_model_locked(&core);
@@ -1898,6 +1842,91 @@ impl TerminalPane {
         self.dispatch_actions(actions);
     }
 
+    /// Sends pointer-derived report bytes (wheel, hover, drag, release). Unlike typed input it never
+    /// takes control, never snaps scrollback, and is not a keystroke awaiting echo.
+    fn send_pointer_bytes(&self, bytes: &[u8]) {
+        if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
+            return;
+        }
+        let actions = self
+            .lock_core()
+            .machine
+            .transition(TerminalEvent::PointerInput {
+                data: bytes.to_vec(),
+            });
+        if !actions.is_empty() {
+            self.input_bytes
+                .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+        }
+        self.dispatch_actions(actions);
+    }
+
+    /// Snaps scrollback to the live bottom, discarding wheel motion not yet applied.
+    fn snap_to_bottom_locked(&self, core: &mut PaneCore) -> bool {
+        self.navigate_locked(core, ScrollbackState::snap_to_bottom)
+    }
+
+    /// Runs an explicit scrollback navigation. Wheel motion not yet applied is discarded so it
+    /// cannot move the viewport away from where the user just asked to go.
+    fn navigate_locked<R>(
+        &self,
+        core: &mut PaneCore,
+        navigate: impl FnOnce(&mut ScrollbackState, &mut Terminal) -> R,
+    ) -> R {
+        self.pending_scroll.clear();
+        let PaneCore { vt, scrollback, .. } = core;
+        navigate(scrollback, vt)
+    }
+
+    fn apply_pending_scroll_locked(&self, core: &mut PaneCore) {
+        let rows = self.pending_scroll.take();
+        if rows == 0.0 {
+            return;
+        }
+        let before = core.scrollback.snapshot();
+        let after = {
+            let PaneCore { vt, scrollback, .. } = &mut *core;
+            scrollback.scroll_by(vt, rows)
+        };
+        if after == before {
+            return;
+        }
+        core.next_capture = CaptureScope::Full;
+        if (after.rows_from_bottom, after.at_bottom) != (before.rows_from_bottom, before.at_bottom)
+        {
+            self.publish_view_model_locked(core);
+        }
+    }
+
+    fn note_vt_modes_locked(&self, core: &mut PaneCore, vt_modes: InputModes) {
+        if core.vt_modes != vt_modes {
+            core.vt_modes = vt_modes;
+            self.sync_wheel_context_locked(core);
+        }
+    }
+
+    /// Publishes the modes and control state wheel routing reads without the VT lock.
+    fn sync_wheel_context_locked(&self, core: &PaneCore) {
+        let grid = core.vt_grid;
+        let context = WheelContext {
+            input: core.vt_modes,
+            cols: grid.cols,
+            rows: grid.rows,
+            controlled: matches!(
+                core.machine.state(),
+                sigo_terminal_machine::ControlState::Controlled { .. }
+                    | sigo_terminal_machine::ControlState::Taking { .. }
+            ),
+        };
+        self.lock_wheel().set_context(context);
+    }
+
+    fn lock_wheel(&self) -> std::sync::MutexGuard<'_, WheelState> {
+        self.wheel
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
     fn lock_core(&self) -> std::sync::MutexGuard<'_, PaneCore> {
         self.core
             .lock()
@@ -1931,22 +1960,13 @@ impl TerminalPane {
             .clone();
         for action in actions {
             let record = match action {
-                TerminalAction::SendMount {
-                    visible,
-                    initial_grid,
-                } => {
+                TerminalAction::SendMount { visible } => {
                     let mode = self
                         .core
                         .lock()
                         .unwrap_or_else(std::sync::PoisonError::into_inner)
                         .resume
-                        .mount_mode(
-                            true,
-                            TerminalGrid {
-                                cols: initial_grid.cols,
-                                rows: initial_grid.rows,
-                            },
-                        );
+                        .mount_mode();
                     UpstreamRecord::Mount {
                         mount_id: self.mount_id,
                         visible,
@@ -1981,6 +2001,12 @@ impl TerminalPane {
                     width: cell.width,
                     height: cell.height,
                 },
+                TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
+                    mount_id: self.mount_id,
+                    fg: colors.foreground,
+                    bg: colors.background,
+                    cursor: colors.cursor,
+                },
                 TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
                     mount_id: self.mount_id,
                     epoch,
@@ -2003,7 +2029,7 @@ impl TerminalPane {
     }
 
     fn publish_view_model_locked(&self, core: &PaneCore) {
-        let grid = core.machine.grid();
+        let grid = core.vt_grid;
         let other_holder = match core.machine.state() {
             sigo_terminal_machine::ControlState::Observing { other_holder } => other_holder.clone(),
             _ => None,
@@ -2021,7 +2047,7 @@ impl TerminalPane {
             other_holder,
             viewers: core.machine.viewers().to_vec(),
             viewer_presence_label: core.machine.viewer_presence_label(),
-            synchronized_output: core.captured.synchronized_output,
+            synchronized_output: core.synchronized_output,
             bell_count: core.bell_count,
             output_bytes: self.output_bytes.load(Ordering::Relaxed),
             input_bytes: self.input_bytes.load(Ordering::Relaxed),
@@ -2033,11 +2059,50 @@ impl TerminalPane {
             search: core.search.snapshot(),
             font_family: core.font.family.clone(),
             font_size_px: saturating_u16(core.font.size_px.round()),
-            password_input: core.captured.password_input,
+            password_input: core.password_input,
             keyboard_access: core.keyboard_access.label(),
             is_remote_machine: core.is_remote_machine,
             kitty_placement_count: core.kitty_placement_count,
         };
         let _ = self.view_model_tx.send_replace(vm);
+        self.sync_wheel_context_locked(core);
+    }
+}
+
+/// Reads modes from a terminal that has not been rendered yet (construction, fresh snapshot).
+fn read_input_modes(vt: &mut Terminal) -> InputModes {
+    vt.capture(true)
+        .map(|state| InputModes::from_state(&state))
+        .unwrap_or_default()
+}
+
+fn mouse_modes(input: InputModes, grid: GridSize) -> MouseModes {
+    MouseModes {
+        tracking: input.modes.mouse_tracking(),
+        format: input.modes.mouse_format(),
+        cols: grid.cols,
+        rows: grid.rows,
+    }
+}
+
+/// Wheel rows handed from the main thread to the next rendered frame, summed lock-free.
+#[derive(Debug, Default)]
+struct PendingScroll(AtomicU64);
+
+impl PendingScroll {
+    fn add(&self, rows: f64) {
+        let _ = self
+            .0
+            .try_update(Ordering::AcqRel, Ordering::Acquire, |bits| {
+                Some((f64::from_bits(bits) + rows).to_bits())
+            });
+    }
+
+    fn take(&self) -> f64 {
+        f64::from_bits(self.0.swap(0.0_f64.to_bits(), Ordering::AcqRel))
+    }
+
+    fn clear(&self) {
+        self.0.store(0.0_f64.to_bits(), Ordering::Release);
     }
 }

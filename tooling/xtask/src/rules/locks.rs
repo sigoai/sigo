@@ -1,5 +1,5 @@
 //! The root lock and the committed Desktop lock resolve every shared semver-compatible line to the
-//! same version (ADR-0096 section 1). Desktop may also hold older majors that only NSH crates use,
+//! same version (ADR-0097 section 1). Desktop may also hold older majors that only NSH crates use,
 //! and the root may hold crates Desktop never links.
 
 use std::collections::BTreeMap;
@@ -21,7 +21,7 @@ pub(crate) fn check(root: &Path) -> Vec<Violation> {
         return vec![Violation::new(
             DESKTOP_LOCK,
             1,
-            "the committed Desktop lock is missing: run `pnpm --filter @sigo/desktop check`, which writes it, and commit it (ADR-0096 section 1)",
+            "the committed Desktop lock is missing: run `pnpm --filter @sigo/desktop check`, which writes it, and commit it (ADR-0097 section 1)",
         )];
     }
     let (root_lock, desktop_lock) = match (
@@ -48,7 +48,7 @@ pub(crate) fn check(root: &Path) -> Vec<Violation> {
                     DESKTOP_LOCK,
                     *desktop_line,
                     format!(
-                        "'{name}' {compatible} resolves to {here} here but to {there} in {ROOT_LOCK}:{root_line}: both locks must resolve each shared semver-compatible line alike; run `cargo update -p {name}@{there} --precise {here}` at the root, or {} (ADR-0096 section 1)",
+                        "'{name}' {compatible} resolves to {here} here but to {there} in {ROOT_LOCK}:{root_line}: both locks must resolve each shared semver-compatible line alike; run `cargo update -p {name}@{there} --precise {here}` at the root, or {} (ADR-0097 section 1)",
                         desktop_update_hint(name, &format!("@{here}"), &there)
                     ),
                 )

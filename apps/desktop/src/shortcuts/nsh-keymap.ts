@@ -4,9 +4,13 @@ import { desktopMenuOf } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
   isFixedShortcut,
+  isNavigationShortcut,
+  isTerminalEditShortcut,
+  isTerminalViewShortcut,
   keyboardPreferencesSchema,
   resolveShortcutBindings,
   shortcutTriggerLabel,
+  TERMINAL_EDIT_SHORTCUTS,
   type Binding,
   type DesktopCommandId,
   type EffectiveShortcutBindings,
@@ -17,7 +21,8 @@ import {
 } from "@sigo/keymap";
 import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
-import { desktopCommandTitle } from "./desktop-command-routing.ts";
+import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
+import { desktopCommandTitle, isUnsupportedDesktopCommand } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   host: "desktop",
@@ -235,7 +240,7 @@ export interface NshKeymapSpec {
   readonly action: DesktopCommandId;
   readonly keystroke: string;
   readonly when: "always" | "notEditing";
-  readonly repeat: false;
+  readonly repeat: boolean;
   readonly scope: Binding["scope"];
   readonly label: string;
 }
@@ -245,11 +250,18 @@ export interface NshKeymapSpec {
  * - Editor-protected keys (`cmd+b`, `cmd+i`, `cmd+u`, `cmd+z`, `shift+cmd+z`, `cmd+a`, `cmd+c`,
  *   `cmd+v`, `cmd+x`) ALWAYS use `"notEditing"` so TipTap and text inputs are never hijacked.
  * - App-global workbench combos use `"always"`.
+ * - A `"workbench"` binding uses `"notEditing"`: its chord belongs to the program in a terminal.
  * - All other bindings use `"notEditing"` (safe while editing).
- * - `repeat` is ALWAYS `false` (fixes DP-108 held New Space).
+ *
+ * NSH counts a focused `sigo.pane` as a text editor, so it never fires `"notEditing"` there. The
+ * native terminal matches those bindings itself (`terminal_keys.rs`).
  */
-export function nshWhenForBinding(action: ShortcutId, keystroke: string): "always" | "notEditing" {
-  if (isEditorProtectedKeystroke(keystroke)) return "notEditing";
+export function nshWhenForBinding(
+  action: ShortcutId,
+  keystroke: string,
+  scope: Binding["scope"] = "application",
+): "always" | "notEditing" {
+  if (scope === "workbench" || isEditorProtectedKeystroke(keystroke)) return "notEditing";
   if (ALWAYS_WHEN_ACTIONS.has(action)) return "always";
   return "notEditing";
 }
@@ -271,7 +283,7 @@ export function resolveDesktopBindings(
 ): EffectiveShortcutBindings {
   return resolveShortcutBindings(
     MACOS_DESKTOP_ENVIRONMENT,
-    DESKTOP_COMMAND_IDS,
+    [...DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS],
     preferences.bindings,
   );
 }
@@ -288,20 +300,44 @@ export function buildNshKeymapSpecs(
   for (const binding of effective.bindings) {
     if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
     const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
-    if (!action) continue;
+    if (!action || isUnsupportedDesktopCommand(action)) continue;
     const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
     if (!keystroke || seenKeystrokes.has(keystroke)) continue;
     seenKeystrokes.add(keystroke);
     specs.push({
       action,
       keystroke,
-      when: nshWhenForBinding(action, keystroke),
-      repeat: false,
+      when: nshWhenForBinding(action, keystroke, binding.scope),
+      // Holding a key steps through tabs, panes, sizes and history, and creates only one Space.
+      repeat:
+        isTerminalViewShortcut(action) ||
+        (isNavigationShortcut(action) && !action.startsWith("select-")),
       scope: binding.scope,
       label: shortcutTriggerLabel(binding.trigger, true),
     });
   }
   return specs;
+}
+
+/** Line-editing chords only a focused terminal takes; NSH never binds them, so text fields keep them. */
+export function buildTerminalEditBindings(
+  effective: EffectiveShortcutBindings,
+): readonly RegisteredKeyBindingVm[] {
+  return effective.bindings.flatMap((binding) => {
+    if (!isTerminalEditShortcut(binding.action)) return [];
+    const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
+    if (!keystroke) return [];
+    return [
+      {
+        action: binding.action,
+        keystroke,
+        when: "terminal",
+        repeat: true,
+        scope: binding.scope,
+        label: shortcutTriggerLabel(binding.trigger, true),
+      },
+    ];
+  });
 }
 
 export function buildTerminalPassKeystrokes(
@@ -323,6 +359,7 @@ export interface DesktopMenuContext {
   readonly hasFocusedTerminal: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
+  readonly scratch?: ScratchMenuState;
 }
 
 /**
@@ -342,7 +379,13 @@ export function buildDesktopMenuItems(
   }
 
   return DESKTOP_COMMAND_IDS.map((action) => {
-    const title = desktopCommandTitle(action, context.sidebarCollapsed);
+    const scratch = context.scratch;
+    const scratchToggle = action === "toggle-scratch" && scratch !== undefined;
+    const title = scratchToggle
+      ? scratch.open
+        ? "Hide Scratch"
+        : "Toggle Scratch"
+      : desktopCommandTitle(action, context.sidebarCollapsed);
     const primaryLabel = byAction.get(action)?.[0] ?? "";
     const displayLabel = primaryLabel ? `${title}  ${primaryLabel}` : title;
     const paletteEntry =
@@ -351,11 +394,19 @@ export function buildDesktopMenuItems(
       action === "search-spaces" ||
       action === "keyboard-settings";
     const enabled =
+      !isUnsupportedDesktopCommand(action) &&
       (!context.paletteOpen || paletteEntry) &&
       (action !== "new-terminal" || context.hasActiveSpace) &&
       (action !== "new-tab" || context.hasActiveSpace) &&
       (action !== "close-pane" || context.hasFocusedPane) &&
-      (!action.startsWith("split-") || context.hasFocusedTerminal);
+      (!action.startsWith("split-") || context.hasFocusedTerminal) &&
+      (!scratchToggle || scratch.open || scratch.canOpen);
+    const statusDot =
+      scratchToggle &&
+      !scratch.open &&
+      scratch.foregroundBusy &&
+      scratch.canOpen &&
+      scratch.disabledReason.length === 0;
 
     return {
       id: action,
@@ -366,6 +417,7 @@ export function buildDesktopMenuItems(
       // Display-only label: key dispatch flows through NSH `keymap.bind` (never double-fires).
       accelerator: "",
       enabled,
+      statusDot,
       generation: context.menuGeneration,
       targetSpaceId: context.activeSpaceId,
     };

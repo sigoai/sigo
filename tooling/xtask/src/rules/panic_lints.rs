@@ -1,5 +1,5 @@
 //! Production code has no crate-level or module-level exemption from the zero-panic lints or
-//! `indexing_slicing` (ADR-0080, ADR-0096 section 5); a proven exception is a local `expect` on
+//! `indexing_slicing` (ADR-0080, ADR-0097 section 5); a proven exception is a local `expect` on
 //! the one item.
 
 use syn::visit::{self, Visit};
@@ -62,7 +62,7 @@ impl Finder<'_> {
                 self.path,
                 line(attr.pound_token.span),
                 format!(
-                    "production code must not declare {written} for {}: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0096 section 5)",
+                    "production code must not declare {written} for {}: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0097 section 5)",
                     banned.join(", ")
                 ),
             ));

@@ -144,7 +144,7 @@ export function makeModelsFixtureEntries(
     return [
       {
         environmentId: "env-local",
-        name: "leendeMacBook-Pro",
+        name: "MacBook Pro",
         isLocal: true,
         online: true,
         overview: {
@@ -162,7 +162,7 @@ export function makeModelsFixtureEntries(
   return [
     {
       environmentId: "env-local",
-      name: "leendeMacBook-Pro",
+      name: "MacBook Pro",
       isLocal: true,
       online: true,
       overview: {
@@ -209,7 +209,7 @@ export function makeModelsFixtureEntries(
           ...(attention
             ? [
                 {
-                  codingPlan: "claude_code",
+                  codingPlan: "claude-code",
                   displayName: "Claude Code",
                   state: "sign_in_required",
                   credentialId: "",
@@ -259,7 +259,7 @@ export function makeModelsFixtureEntries(
     },
     {
       environmentId: "env-offline",
-      name: "ziyideMacBook-Pro",
+      name: "home-mini",
       isLocal: false,
       online: false,
     },

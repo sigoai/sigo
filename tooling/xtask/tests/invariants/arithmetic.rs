@@ -1,12 +1,12 @@
-//! Untrusted-input crates deny `clippy::arithmetic_side_effects` at their root (ADR-0096 section 5).
+//! Untrusted-input crates deny `clippy::arithmetic_side_effects` at their root (ADR-0097 section 5).
 
 use crate::support::Fixture;
 use xtask::Rule;
 
 const RULES: &[Rule] = &[Rule::ArithmeticSideEffects];
 const DENY: &str = "//! Fixture.\n#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]\n";
-const MISSING: &str = "must declare `#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]` in src/lib.rs and use checked_*, saturating_* or wrapping_* arithmetic with typed errors (ADR-0096 section 5)";
-const LOWERED: &str = "untrusted-input crates must not lower clippy::arithmetic_side_effects for a file or module: put a #[expect(clippy::arithmetic_side_effects, reason = \"<proof>\")] on the single item that needs it (ADR-0096 section 5)";
+const MISSING: &str = "must declare `#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]` in src/lib.rs and use checked_*, saturating_* or wrapping_* arithmetic with typed errors (ADR-0097 section 5)";
+const LOWERED: &str = "untrusted-input crates must not lower clippy::arithmetic_side_effects for a file or module: put a #[expect(clippy::arithmetic_side_effects, reason = \"<proof>\")] on the single item that needs it (ADR-0097 section 5)";
 
 #[test]
 fn untrusted_input_crates_that_deny_at_the_root_pass_and_other_crates_are_free() {

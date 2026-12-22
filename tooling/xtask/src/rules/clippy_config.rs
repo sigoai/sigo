@@ -1,4 +1,4 @@
-//! A `clippy.toml` below the workspace root keeps every root entry (ADR-0096 section 8).
+//! A `clippy.toml` below the workspace root keeps every root entry (ADR-0097 section 8).
 //!
 //! Clippy reads only the `clippy.toml` nearest to a crate's manifest, so a crate-level file
 //! replaces the root one instead of extending it. It may add keys and array elements, never drop or
@@ -85,7 +85,7 @@ fn entry_violations(config: &Toml, table: &Table, key: &str, root: &Value) -> Ve
             path,
             line,
             format!(
-                "clippy.toml sets '{key} = {}' where the root clippy.toml sets '{key} = {}': keep the root value, since clippy reads only the nearest clippy.toml (ADR-0096 section 8)",
+                "clippy.toml sets '{key} = {}' where the root clippy.toml sets '{key} = {}': keep the root value, since clippy reads only the nearest clippy.toml (ADR-0097 section 8)",
                 canonical(local),
                 canonical(root)
             ),
@@ -98,7 +98,7 @@ fn missing(path: &str, line: usize, entry: &str) -> Violation {
         path,
         line,
         format!(
-            "clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry {entry}: clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0096 section 8)"
+            "clippy.toml replaces the root clippy.toml for the crates below it but lacks root entry {entry}: clippy reads only the nearest clippy.toml, so copy every root entry into it (ADR-0097 section 8)"
         ),
     )
 }

@@ -9,7 +9,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -28,7 +28,7 @@ use sigo_service_client::environments::{AccountEnvironment, AccountEnvironments}
 use sigo_service_client::signing::{DeviceKeyJwk, EnvironmentSigner};
 use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_terminal_client::{
-    KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TakePolicy, TerminalAddress,
+    GridSize, KeyAction, KeyInput, KeyMods, OptionAsAlt, PasteResult, TakePolicy, TerminalAddress,
     TerminalImageType, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 use sigo_types::secret::SecretString;
@@ -39,6 +39,7 @@ use tokio_util::task::TaskTracker;
 use crate::account::AccountController;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
+use crate::window::WindowDemandWatcher;
 use crate::workbench::WorkbenchManager;
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
@@ -552,6 +553,8 @@ struct ComputersInner {
     runtime_handle: tokio::runtime::Handle,
     watcher_tracker: TaskTracker,
     watcher_shutdown: CancellationToken,
+    window_pause: Mutex<CancellationToken>,
+    window_suspended: AtomicBool,
 }
 
 /// Process-wide multi-computer session coordinator for `sigo-native` (`SIGO-1055`).
@@ -604,7 +607,68 @@ impl ComputersManager {
                 runtime_handle: runtime.handle(),
                 watcher_tracker: TaskTracker::new(),
                 watcher_shutdown: CancellationToken::new(),
+                window_pause: Mutex::new(CancellationToken::new()),
+                window_suspended: AtomicBool::new(false),
             }),
+        }
+    }
+
+    fn replace_window_pause_token(&self) -> CancellationToken {
+        let mut guard = self
+            .inner
+            .window_pause
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let next = CancellationToken::new();
+        std::mem::replace(&mut *guard, next)
+    }
+
+    /// Releases remote Relay watchers/clients and pauses computer sync when the last window closes.
+    pub async fn pause_window_work(&self) {
+        if self.inner.window_suspended.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        self.replace_window_pause_token().cancel();
+        let (sessions, clients) = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            let mut sessions = Vec::new();
+            let mut clients = Vec::new();
+            for entry in state.computers.values_mut() {
+                if !entry.is_self {
+                    if let Some(session) = entry.terminal_session.take() {
+                        sessions.push(session);
+                    }
+                    if let Some(client) = entry.client.take() {
+                        clients.push(client);
+                    }
+                }
+            }
+            (sessions, clients)
+        };
+        for session in sessions {
+            session.shutdown().await;
+        }
+        for client in clients {
+            client.shutdown().await;
+        }
+        let _ = self.publish_snapshot();
+    }
+
+    /// Reconciles remote computers again after the workbench window reopens.
+    pub async fn resume_window_work(&self) {
+        if !self.inner.window_suspended.swap(false, Ordering::AcqRel) {
+            return;
+        }
+        if !self.inner.workbench.window_demand().is_open() {
+            return;
+        }
+        let _ = self.replace_window_pause_token();
+        if self.inner.account.snapshot().phase == "signedIn" {
+            let _ = self.refresh_computers().await;
         }
     }
 
@@ -642,11 +706,36 @@ impl ComputersManager {
                 }
                 last_phase = next.phase.clone();
                 if next.phase == "signedIn" {
-                    if let Err(err) = manager.on_signed_in().await {
-                        tracing::debug!(error = %err, "post-sign-in computer sync deferred");
+                    if manager.inner.workbench.window_demand().is_open() {
+                        if let Err(err) = manager.on_signed_in().await {
+                            tracing::debug!(error = %err, "post-sign-in computer sync deferred");
+                        }
+                    } else {
+                        let mut state = manager
+                            .inner
+                            .state
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                        state.signed_in = true;
                     }
                 } else if next.phase == "signedOut" {
                     manager.on_signed_out().await;
+                }
+            }
+        });
+
+        let window_manager = self.clone();
+        let window_shutdown = runtime.shutdown_token();
+        let mut window_changes = WindowDemandWatcher::new(&self.inner.workbench.window_demand());
+        runtime.spawn_tracked(async move {
+            loop {
+                tokio::select! {
+                    () = window_shutdown.cancelled() => break,
+                    changed = window_changes.next_change() => match changed {
+                        Some(true) => window_manager.resume_window_work().await,
+                        Some(false) => window_manager.pause_window_work().await,
+                        None => break,
+                    }
                 }
             }
         });
@@ -674,7 +763,6 @@ impl ComputersManager {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = true;
         }
-        let _ = self.link_local_daemon_if_available().await;
         self.refresh_computers().await
     }
 
@@ -741,6 +829,16 @@ impl ComputersManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         Ok(res.linked_account_id.is_some())
+    }
+
+    /// Whether the local Host daemon considers itself linked on `service_origin`.
+    async fn local_daemon_is_linked(&self, service_origin: &str) -> bool {
+        let Some(env) = self.inner.workbench.local_environment() else {
+            return false;
+        };
+        env.status().await.is_ok_and(|status| {
+            status.link_state == "linked" && status.service_origin == service_origin
+        })
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
@@ -818,17 +916,25 @@ impl ComputersManager {
             return Ok(self.publish_snapshot());
         }
 
-        // Link local Host daemon if present so it shows up online in Account environments.
-        let _ = self.link_local_daemon_if_available().await;
-
         let service_origin = self.inner.account.service_origin();
         let service_client = ServiceClient::new(service_origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let bearer = self.inner.account.session_bearer().await?;
-        let listed: AccountEnvironments = service_client
-            .list_environments(bearer.expose_secret())
-            .await
-            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let list = || async {
+            service_client
+                .list_environments(bearer.expose_secret())
+                .await
+                .map_err(|err| ShellError::Account(err.to_string()))
+        };
+        let mut listed: AccountEnvironments = list().await?;
+        // Link this computer only when it is not linked yet. Linking is a write on the Service, so
+        // repeating it on every refresh runs into its rate limit.
+        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
+        if (!is_listed || !self.local_daemon_is_linked(service_origin.as_str()).await)
+            && self.link_local_daemon_if_available().await.unwrap_or(false)
+        {
+            listed = list().await?;
+        }
         let meta = service_client
             .discover()
             .await
@@ -1058,6 +1164,12 @@ impl ComputersManager {
         let manager = self.clone();
         let mut rx = client.subscribe();
         let shutdown = self.inner.watcher_shutdown.clone();
+        let window_pause = self
+            .inner
+            .window_pause
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
         let _guard = self.inner.runtime_handle.enter();
         drop(self.inner.watcher_tracker.spawn(async move {
             loop {
@@ -1082,6 +1194,7 @@ impl ComputersManager {
                 }
                 tokio::select! {
                     () = shutdown.cancelled() => break,
+                    () = window_pause.cancelled() => break,
                     changed = rx.changed() => {
                         if changed.is_err() {
                             break;
@@ -1329,8 +1442,9 @@ impl ComputersManager {
                     core_id: core_id.clone(),
                     terminal_id: resolved_terminal_id.clone(),
                 },
-                req.cols.unwrap_or(80),
-                req.rows.unwrap_or(24),
+                req.cols
+                    .zip(req.rows)
+                    .map(|(cols, rows)| GridSize::new(cols, rows)),
             );
             cfg.visible = false;
             cfg.focused = false;

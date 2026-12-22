@@ -14,6 +14,7 @@ pub mod core_mgmt;
 pub mod daemon_host;
 pub mod files;
 pub mod inbox_handoff;
+pub mod metrics;
 pub mod model_access;
 mod proto_edge;
 pub mod reconnect;
@@ -66,6 +67,7 @@ pub use inbox_handoff::{
     InboxPermissionPromptInfo, InboxSnapshotInfo, InboxStreamEvent, InboxStreamPort,
     OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
 };
+pub use metrics::{EnvironmentClientMetrics, snapshot as environment_client_metrics_snapshot};
 pub use model_access::{
     CoalescedQuotaEventInfo, CodingPlanChoiceInfo, CodingPlanChoicesInfo,
     CodingPlanModelChoiceInfo, CodingPlanReadinessInfo, CodingPlanSignInTerminalRefInfo,
@@ -80,8 +82,9 @@ pub use model_access::{
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
     BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    DaemonEvent, DaemonHolder, LoginItemMachine, LoginItemPolicy, QUIT_ONLINE_CONFIRMATION_MESSAGE,
-    QuitPolicy, TrayStatusProjection, evaluate_quit_policy, project_tray_status,
+    DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
+    QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
+    project_tray_status,
 };
 pub use sigo_host_core::SocketEndpoint;
 pub use transport::local::{
@@ -98,8 +101,8 @@ pub use types::{
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
-    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
+    LayoutSnapshot, LinkAccountResult, LocalProtocolMismatchInfo, PendingDeviceApprovalInfo,
+    RelayAccessInfo, RelayTarget, RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

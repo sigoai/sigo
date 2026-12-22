@@ -1,4 +1,4 @@
-//! The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
+//! The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0097 section 1).
 
 use crate::support::{Fixture, lock};
 use xtask::Rule;
@@ -50,7 +50,7 @@ fn a_shared_line_that_resolves_differently_fails_at_both_locations() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "apps/desktop/Cargo.lock:8: 'libc' 0.2 resolves to 0.2.180 here but to 0.2.177 in Cargo.lock:3: both locks must resolve each shared semver-compatible line alike; run `cargo update -p libc@0.2.177 --precise 0.2.180` at the root, or `cargo update --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml -p libc@0.2.180 --precise 0.2.177` and copy that lock to apps/desktop/Cargo.lock (ADR-0096 section 1)"
+            "apps/desktop/Cargo.lock:8: 'libc' 0.2 resolves to 0.2.180 here but to 0.2.177 in Cargo.lock:3: both locks must resolve each shared semver-compatible line alike; run `cargo update -p libc@0.2.177 --precise 0.2.180` at the root, or `cargo update --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml -p libc@0.2.180 --precise 0.2.177` and copy that lock to apps/desktop/Cargo.lock (ADR-0097 section 1)"
         ]
     );
 }
@@ -75,7 +75,7 @@ fn a_missing_desktop_lock_fails() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "apps/desktop/Cargo.lock:1: the committed Desktop lock is missing: run `pnpm --filter @sigo/desktop check`, which writes it, and commit it (ADR-0096 section 1)"
+            "apps/desktop/Cargo.lock:1: the committed Desktop lock is missing: run `pnpm --filter @sigo/desktop check`, which writes it, and commit it (ADR-0097 section 1)"
         ]
     );
 }

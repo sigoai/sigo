@@ -14,7 +14,9 @@ use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
 use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextInputClient, NSView};
+use nsh_platform_macos::objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSMenuItem, NSTextInputClient, NSView,
+};
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSPoint, NSRange,
     NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
@@ -248,9 +250,10 @@ impl ImeSession {
         );
         let cw = f64::from(metrics.cell_width_pt.max(1.0));
         let ch = f64::from(metrics.cell_height_pt.max(1.0));
+        let padding = f64::from(metrics.padding_pt);
         let rect = LocalRect {
-            x: f64::from(col) * cw,
-            y: f64::from(row) * ch,
+            x: padding + f64::from(col) * cw,
+            y: padding + f64::from(row) * ch,
             width: cw * f64::from(span_cols.max(1)),
             height: ch,
         };
@@ -361,6 +364,29 @@ define_class!(
         fn key_down(&self, event: &NSEvent) {
             self.handle_key_down(event);
         }
+
+        /// Takes Command shortcuts before the menu bar while this terminal owns the keyboard.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            self.handle_key_equivalent(event)
+        }
+
+        /// Edit > Copy.
+        #[unsafe(method(copy:))]
+        fn copy_action(&self, _sender: Option<&AnyObject>) {
+            self.copy_selection();
+        }
+
+        /// Edit > Paste.
+        #[unsafe(method(paste:))]
+        fn paste_action(&self, _sender: Option<&AnyObject>) {
+            self.paste_clipboard();
+        }
+
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            self.validates_menu_action(item.action())
+        }
     }
 
     // SAFETY: Every Objective-C method matches Apple's `NSTextInputClient` protocol signature.
@@ -368,6 +394,19 @@ define_class!(
         #[unsafe(method(insertText:replacementRange:))]
         unsafe fn insert_text(&self, string: &AnyObject, _replacement_range: NSRange) {
             let text = extract_ns_text(string);
+            if !text.is_empty() {
+                let source = self
+                    .ivars()
+                    .pane
+                    .borrow()
+                    .as_ref()
+                    .map(|pane| pane.pane_id().to_owned());
+                if crate::scratch::capture_text(source.as_deref(), &text) {
+                    let _ = self.ivars().session.borrow_mut().unmark_text();
+                    self.ivars().shared.set_preedit(None);
+                    return;
+                }
+            }
             let owns_composition = self.ivars().composition_owner.borrow_mut().take();
             let interpreting = self.ivars().session.borrow().current_key.is_some();
             let action = self.ivars().session.borrow_mut().insert_text(text);
@@ -553,7 +592,11 @@ impl SigoPaneImeView {
         if let Some(window) = self.window() {
             self.ivars().focus_on_attach.set(false);
             let pane = self.ivars().pane.borrow().clone();
+            let scratch_target = pane
+                .as_ref()
+                .is_some_and(|pane| crate::scratch::scratch_pane_should_focus(pane.pane_id()));
             if let Some(pane) = pane
+                && !scratch_target
                 && let Ok((_, layout)) = crate::layout_handles()
                 && layout.selected_pane().is_some_and(|id| {
                     pane.pane_id() != crate::layout::PEEK_PANE_ID && id != pane.pane_id()
@@ -598,6 +641,9 @@ impl SigoPaneImeView {
     }
 
     pub(crate) fn handle_key_down(&self, event: &NSEvent) {
+        if self.route_key(event) {
+            return;
+        }
         let ctx = ImeKeyContext {
             key_code: event.keyCode(),
             mods: mods_from_flags(event.modifierFlags()),
@@ -607,6 +653,20 @@ impl SigoPaneImeView {
                 KeyAction::Press
             },
         };
+        if ctx.key_code == 36
+            && ctx.mods == KeyMods::SUPER
+            && crate::scratch::capture_should_open_as_pane(
+                self.ivars()
+                    .pane
+                    .borrow()
+                    .as_ref()
+                    .map(|pane| pane.pane_id().to_owned())
+                    .as_deref(),
+            )
+        {
+            crate::scratch::capture_open_as_pane();
+            return;
+        }
         // Release the `RefMut` guard before calling into AppKit (`interpretKeyEvents:`) or
         // `end_key_down()`, because `interpretKeyEvents:` synchronously re-enters
         // `NSTextInputClient` callbacks (`selectedRange`, `insertText:`, etc.).
@@ -637,6 +697,18 @@ impl SigoPaneImeView {
     }
 
     fn send_encoded_key(&self, ctx: ImeKeyContext, text: &str) {
+        let source = self
+            .ivars()
+            .pane
+            .borrow()
+            .as_ref()
+            .map(|pane| pane.pane_id().to_owned());
+        if crate::scratch::capture_should_claim(source.as_deref()) {
+            if let Some(captured) = capture_key_text(ctx.key_code) {
+                let _ = crate::scratch::capture_text(source.as_deref(), captured);
+            }
+            return;
+        }
         let (key, unshifted) = keys::from_macos_keycode(ctx.key_code);
         self.with_pane(|pane| {
             if !accepts_terminal_input(pane) {
@@ -657,11 +729,40 @@ impl SigoPaneImeView {
         });
     }
 
+    /// The terminal this view types into.
+    pub(super) fn terminal_pane(&self) -> Option<Arc<TerminalPane>> {
+        self.ivars().pane.borrow().clone()
+    }
+
+    /// Whether an input method is composing, which then owns every key.
+    pub(super) fn is_composing(&self) -> bool {
+        self.ivars().session.borrow().has_marked_text()
+    }
+
     fn with_pane(&self, f: impl FnOnce(&TerminalPane)) {
-        let pane = self.ivars().pane.borrow().clone();
+        let pane = self.terminal_pane();
         if let Some(pane) = pane {
             f(&pane);
         }
+    }
+}
+
+/// Maps non-character keys routed through `doCommandBySelector:` to terminal bytes while Scratch
+/// captures input during `opening` (`SIGO-1189`).
+fn capture_key_text(key_code: u16) -> Option<&'static str> {
+    match key_code {
+        36 | 76 => Some("\r"),
+        51 => Some("\u{7f}"),
+        48 => Some("\t"),
+        123 => Some("\u{1b}[D"),
+        124 => Some("\u{1b}[C"),
+        125 => Some("\u{1b}[B"),
+        126 => Some("\u{1b}[A"),
+        115 => Some("\u{1b}[H"),
+        119 => Some("\u{1b}[F"),
+        116 => Some("\u{1b}[5~"),
+        121 => Some("\u{1b}[6~"),
+        _ => None,
     }
 }
 
@@ -1133,6 +1234,7 @@ mod tests {
             rows: 10,
             cell_width_pt: 8.5,
             cell_height_pt: 18.0,
+            padding_pt: 8.0,
         };
 
         // Without preedit: rect matches VT cursor cell (4, 2).
@@ -1140,8 +1242,8 @@ mod tests {
         assert_eq!(
             rect,
             LocalRect {
-                x: 34.0,
-                y: 36.0,
+                x: 42.0,
+                y: 44.0,
                 width: 8.5,
                 height: 18.0
             }
@@ -1155,8 +1257,8 @@ mod tests {
         assert_eq!(
             rect0,
             LocalRect {
-                x: 34.0,
-                y: 36.0,
+                x: 42.0,
+                y: 44.0,
                 width: 17.0,
                 height: 18.0
             }
@@ -1167,8 +1269,8 @@ mod tests {
         assert_eq!(
             rect2,
             LocalRect {
-                x: 0.0,
-                y: 54.0,
+                x: 8.0,
+                y: 62.0,
                 width: 17.0,
                 height: 18.0
             }
@@ -1192,6 +1294,10 @@ mod tests {
             sel!(isFlipped),
             sel!(hitTest:),
             sel!(keyDown:),
+            sel!(performKeyEquivalent:),
+            sel!(copy:),
+            sel!(paste:),
+            sel!(validateMenuItem:),
             sel!(insertText:replacementRange:),
             sel!(doCommandBySelector:),
             sel!(setMarkedText:selectedRange:replacementRange:),

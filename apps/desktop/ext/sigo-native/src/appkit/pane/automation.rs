@@ -1,11 +1,27 @@
 //! AppKit input injection for packaged automation tests.
 
 use dispatch2::DispatchQueue;
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType, NSResponder};
+use nsh_platform_macos::objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder,
+};
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
+
+/// Reads the held modifiers of a `test.window.keyDown` request.
+pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
+    [
+        ("command", NSEventModifierFlags::Command),
+        ("shift", NSEventModifierFlags::Shift),
+        ("option", NSEventModifierFlags::Option),
+        ("control", NSEventModifierFlags::Control),
+    ]
+    .into_iter()
+    .filter(|(name, _)| params.get(name).and_then(Value::as_bool) == Some(true))
+    .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
+}
 
 /// Sends a test keystroke through AppKit to the window's current responder.
 pub(crate) async fn send_window_key(
@@ -13,7 +29,9 @@ pub(crate) async fn send_window_key(
     text: String,
     key_code: u16,
     expected_pane: String,
+    modifiers: NSEventModifierFlags,
 ) -> Option<String> {
+    let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let result = (|| {
@@ -24,6 +42,8 @@ pub(crate) async fn send_window_key(
                     let responder: &NSResponder = view;
                     std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
                 })
+            }).or_else(|| {
+                crate::appkit::webview::contains_responder(first_responder).then(|| String::from("webview"))
             })?;
             if focused != expected_pane {
                 return None;
@@ -32,7 +52,7 @@ pub(crate) async fn send_window_key(
             let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                 NSEventType::KeyDown,
                 NSPoint::new(0.0, 0.0),
-                NSEventModifierFlags::empty(),
+                modifiers,
                 NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),
                 None,
@@ -41,7 +61,11 @@ pub(crate) async fn send_window_key(
                 false,
                 key_code,
             )?;
-            window.sendEvent(&event);
+            if command {
+                NSApplication::sharedApplication(crate::appkit::require_main_thread()).sendEvent(&event);
+            } else {
+                window.sendEvent(&event);
+            }
             Some(focused)
         })();
         let _ = tx.send(result);

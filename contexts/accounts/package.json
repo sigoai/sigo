@@ -36,8 +36,8 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@better-auth/electron": "1.7.27",
     "@better-auth/expo": "1.7.27",
+    "@sigo/design-tokens": "workspace:*",
     "@sigo/relay": "workspace:*",
     "@sigo/state": "workspace:*",
     "better-auth": "1.7.27",

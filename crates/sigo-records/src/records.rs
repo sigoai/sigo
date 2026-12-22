@@ -1,4 +1,4 @@
-//! Binary terminal records wire format (revision 7, ADR-0028).
+//! Binary terminal records wire format (revision 8, ADR-0028).
 //!
 //! Record wire layout: `[length: u32 LE][type: u8][fields...]`, where `length = 1 + fields.len()`.
 //! All integers are little-endian. Strings (`str16`) are `[byte_len: u16 LE][utf8...]`.
@@ -10,7 +10,10 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 /// Current terminal record-set revision announced in downstream `hello`.
-pub const TERMINAL_RECORDS_VERSION: u16 = 7;
+pub const TERMINAL_RECORDS_VERSION: u16 = 8;
+/// First revision whose Host daemon keeps a holder's control through a Control grace and accepts
+/// its guarded `take { resume: true }` without resizing (ADR-0095).
+pub const TERMINAL_RECORDS_CONTROL_GRACE_VERSION: u16 = 8;
 pub const TERMINAL_RECORDS_COLORS_VERSION: u16 = 7;
 pub const TERMINAL_RECORDS_INITIAL_GRID_VERSION: u16 = 6;
 pub const TERMINAL_RECORDS_RESUME_VERSION: u16 = 5;

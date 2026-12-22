@@ -7,6 +7,8 @@ date: 2026-12-09
 
 # 0100 Personal access tokens: its own Settings section on Desktop and Web, small dialogs for create, show-once and revoke, none on mobile
 
+> Revised by [0167](./0167-settings-window-on-s2.md) (2026-12-22): Personal access tokens is a page inside Account.
+
 > 2026-12-09 (SIGO-534): UI for [ADR-0050](../../adr/0050-personal-access-tokens-for-cli-and-automation.md). Board: `DeskAccessTokens` (`view` axis: empty, list, create, noExpiry, created, revoke, limit; `platform` desktop / web).
 
 ## Background

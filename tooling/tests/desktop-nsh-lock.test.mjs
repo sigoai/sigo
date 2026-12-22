@@ -56,7 +56,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
-describe("Desktop committed Cargo.lock (ADR-0096 section 1)", () => {
+describe("Desktop committed Cargo.lock (ADR-0097 section 1)", () => {
   test("the committed lock lives in apps/desktop", () => {
     assert.equal(COMMITTED_LOCK_PATH, join(REPO_ROOT, "apps/desktop/Cargo.lock"));
   });

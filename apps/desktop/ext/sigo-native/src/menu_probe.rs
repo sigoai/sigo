@@ -42,6 +42,12 @@ pub struct MenuProbeItem {
     #[serde(default)]
     pub has_icon: bool,
     #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub hint: Option<String>,
+    #[serde(default)]
+    pub status_dot: bool,
+    #[serde(default)]
     pub symbol: Option<String>,
     #[serde(default)]
     pub submenu: Vec<MenuProbeItem>,
@@ -229,6 +235,9 @@ mod tests {
             checked: None,
             destructive: false,
             has_icon: false,
+            icon: None,
+            hint: None,
+            status_dot: false,
             symbol: None,
             submenu: Vec::new(),
         }

@@ -10,6 +10,7 @@ use prost::Message as _;
 use sigo_rpc::{BidiReceiver, BidiSender, RpcCallOptions, RpcClient};
 
 use crate::EnvironmentClient;
+use crate::client::Replay;
 use crate::proto_edge::map_rpc_error;
 use crate::transport::{BoxFuture, RpcResponseStreamPort};
 use crate::types::EnvironmentClientError;
@@ -137,20 +138,14 @@ pub(crate) fn open_conversations_channel_on_rpc(
 
 impl EnvironmentClient {
     /// Opens a split bidirectional `ConversationsService/Channel` stream on the active
-    /// Environment connection, retrying once after silent reconnect on transport drop.
+    /// Environment connection, retrying once on the next generation if its Secure channel closed.
     pub async fn open_conversations_channel(
         &self,
     ) -> Result<ConversationsChannelStream, EnvironmentClientError> {
-        let conn = self.ensure_connected_port().await?;
-        match conn.open_conversations_channel() {
-            Ok(stream) => Ok(stream),
-            Err(err) => {
-                if let Some(fresh) = self.reconnect_after_disconnect(&err).await {
-                    return fresh.open_conversations_channel();
-                }
-                Err(err)
-            }
-        }
+        self.call(Replay::Safe, |conn, _options| {
+            Box::pin(async move { conn.open_conversations_channel() })
+        })
+        .await
     }
 
     /// Executes `InboxService/ReplyInbox` with raw protobuf request/response bytes.

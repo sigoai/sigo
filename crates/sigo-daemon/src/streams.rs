@@ -13,12 +13,12 @@ use sigo_platform::fd::InheritableFd;
 use sigo_protocol::terminals::v1::{
     ExecProgramRequest, ExecProgramResponse, SendInputRequest, SendInputResponse,
 };
-use sigo_records::records::ControlHolder;
 use sigo_rpc::RpcContext;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffCore;
 #[cfg(unix)]
 use sigo_terminal_streams::HandoffStream;
+use sigo_terminal_streams::RecordsCaller;
 use sigo_terminal_streams::{
     Config, CoreHostPort, CoreStreamEvent, LatencyTracer, PowerSignal, TerminalStreams,
 };
@@ -235,19 +235,11 @@ impl TerminalStreamManager {
     pub async fn handle_records_stream_scoped_with_control(
         &self,
         stream: Arc<MuxStream>,
-        holder: ControlHolder,
-        resume_scope: String,
+        caller: RecordsCaller,
         ctx: RpcContext,
-        allow_control: bool,
     ) {
         self.inner
-            .handle_records_stream_scoped_with_control(
-                stream,
-                holder,
-                resume_scope,
-                ctx,
-                allow_control,
-            )
+            .handle_records_stream_scoped_with_control(stream, caller, ctx)
             .await;
     }
 }

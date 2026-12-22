@@ -24,6 +24,7 @@ import {
   guardedPasteOutcomeSchema,
   paneImeSnapshotSchema,
   paneMetricsSchema,
+  openAsPaneOutcomeSchema,
   scratchSnapshotSchema,
   settingsWindowSnapshotSchema,
   shellSnapshotSchema,
@@ -31,6 +32,7 @@ import {
   updateHandoffSchema,
   updaterSnapshotSchema,
   webSurfaceSnapshotSchema,
+  windowLifecycleSnapshotSchema,
   windowPlacementSnapshotSchema,
   windowScreenshotResultSchema,
   windowSizeSnapshotSchema,
@@ -42,6 +44,7 @@ import {
   type GuardedPasteOutcome,
   type PaneImeSnapshot,
   type PaneMetrics,
+  type OpenAsPaneOutcome,
   type ScratchSnapshot,
   type SettingsWindowSnapshot,
   type ShellSnapshot,
@@ -49,6 +52,7 @@ import {
   type UpdateHandoff,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
+  type WindowLifecycleSnapshot,
   type WindowPlacementSnapshot,
   type WindowScreenshotResult,
   type WindowSizeSnapshot,
@@ -322,26 +326,15 @@ export class NativeDesktopClient {
     await this.call("test.externalUrls.clear");
   }
 
-  async injectDeepLink(url: string): Promise<ShellSnapshot> {
-    const res = z
-      .object({ ok: z.literal(true), snapshot: shellSnapshotSchema })
-      .parse(await this.call("test.deepLink.inject", { url }));
-    return res.snapshot;
-  }
-
   async injectWorkbenchDeepLink(url: string): Promise<{
-    readonly accountHandled: boolean;
     readonly workbenchHandled: boolean;
     readonly workbenchTarget: Record<string, unknown> | null;
-    readonly snapshot: ShellSnapshot;
   }> {
     return z
       .object({
         ok: z.literal(true),
-        accountHandled: z.boolean(),
         workbenchHandled: z.boolean(),
         workbenchTarget: z.record(z.string(), z.unknown()).nullable(),
-        snapshot: shellSnapshotSchema,
       })
       .parse(await this.call("test.deepLink.inject", { url }));
   }
@@ -350,10 +343,8 @@ export class NativeDesktopClient {
     return accountSnapshotSchema.parse(await this.call("account.snapshot"));
   }
 
-  async accountSignIn(provider?: string): Promise<AccountSnapshot> {
-    return accountSnapshotSchema.parse(
-      await this.call("account.signIn", provider ? { provider } : {}),
-    );
+  async accountSignIn(): Promise<AccountSnapshot> {
+    return accountSnapshotSchema.parse(await this.call("account.signIn"));
   }
 
   async accountOpenBrowserAgain(): Promise<AccountSnapshot> {
@@ -422,12 +413,58 @@ export class NativeDesktopClient {
     return scratchSnapshotSchema.parse(await this.call("scratch.toggle"));
   }
 
+  async scratchToggleNow(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.toggleNow"));
+  }
+
   async scratchOpen(): Promise<ScratchSnapshot> {
     return scratchSnapshotSchema.parse(await this.call("scratch.open"));
   }
 
+  async scratchOpenNow(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.openNow"));
+  }
+
   async scratchClose(): Promise<ScratchSnapshot> {
     return scratchSnapshotSchema.parse(await this.call("scratch.close"));
+  }
+
+  async scratchRetry(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.retry"));
+  }
+
+  async scratchOpenForSpace(spaceId: string): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.openForSpace", { spaceId }));
+  }
+
+  async scratchCancelSpacePicker(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.cancelSpacePicker"));
+  }
+
+  async scratchDismissError(): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.dismissError"));
+  }
+
+  async scratchOpenAsPane(): Promise<OpenAsPaneOutcome> {
+    return openAsPaneOutcomeSchema.parse(await this.call("scratch.openAsPane"));
+  }
+
+  async scratchSetZoomed(zoomed: boolean): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setZoomed", { zoomed }));
+  }
+
+  async scratchSetStageGeometry(width: number, height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(
+      await this.call("scratch.setStageGeometry", { width, height }),
+    );
+  }
+
+  async scratchSetSheetHeight(height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setSheetHeight", { height }));
+  }
+
+  async scratchSetSheetSize(width: number, height: number): Promise<ScratchSnapshot> {
+    return scratchSnapshotSchema.parse(await this.call("scratch.setSheetSize", { width, height }));
   }
 
   async scratchSetFocus(target: string): Promise<ScratchSnapshot> {
@@ -470,6 +507,18 @@ export class NativeDesktopClient {
 
   async windowActivate(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.activate"));
+  }
+
+  async windowLifecycle(): Promise<WindowLifecycleSnapshot> {
+    return windowLifecycleSnapshotSchema.parse(await this.call("window.lifecycle"));
+  }
+
+  async windowMinimize(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.minimize"));
+  }
+
+  async windowRestore(): Promise<WindowPlacementSnapshot> {
+    return windowPlacementSnapshotSchema.parse(await this.call("window.restore"));
   }
 
   async windowSetSize(options?: {
@@ -644,6 +693,14 @@ export class NativeDesktopClient {
       .object({ attempts: z.number() })
       .parse(await this.call("updater.installAttempts"));
     return res.attempts;
+  }
+
+  /** Process id of this app's own WebKit content process; null while there is none. */
+  async webviewProcessId(): Promise<number | null> {
+    const result = z
+      .object({ pid: z.number().int().positive().nullable() })
+      .parse(await this.call("webview.processId"));
+    return result.pid;
   }
 
   async webviewState(): Promise<WebSurfaceSnapshot> {

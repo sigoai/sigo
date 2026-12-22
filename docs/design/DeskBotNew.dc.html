@@ -84,7 +84,7 @@ body{margin:0}
         </div>
         <!-- Footer: Create only; Esc and the close button cancel. Importing SOUL.md / MEMORY.md / AGENTS.md moves to Bot settings (or drop the files onto this dialog); the agent row only appears when several agents are detected or none is -->
         <footer style="display: flex; align-items: center; justify-content: flex-end; padding: 4px 22px 18px">
-          <button type="button" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 12px; font-weight: 600">Create<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; opacity: .75">⌘⏎</kbd></button>
+          <button type="button" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 600">Create<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; opacity: .75">⌘⏎</kbd></button>
         </footer>
       </section>
     </div>
@@ -92,8 +92,8 @@ body{margin:0}
 
   <sc-if value="{{isFirst}}" hint-placeholder-val="{{ false }}">
     <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-    <main aria-label="Nova session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
-      <header style="height: 52px; flex: none; display: flex; align-items: center; justify-content: center">
+    <main aria-label="Nova session" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); overflow: hidden;">
+      <header style="height: 44px; flex: none; display: flex; align-items: center; justify-content: center">
         <button type="button" aria-expanded="false" style="height: 34px; display: flex; align-items: center; gap: 8px; padding: 0 14px 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); font: inherit; font-size: 14px; color: var(--fg)">
           <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-5)"></path></svg>
           <span style="font-weight: 600">Nova</span>
@@ -138,7 +138,7 @@ body{margin:0}
               </span>
             </div>
             <div style="display: flex; justify-content: flex-end">
-              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">Open model settings</button>
+              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; font-weight: 600">Open model settings</button>
             </div>
           </section>
         </sc-if>

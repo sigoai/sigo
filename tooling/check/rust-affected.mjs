@@ -27,7 +27,7 @@ const EXTERNAL_INPUTS = [
     crates: ["sigo-conversations", "sigo-daemon"],
   },
   { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"] },
-  // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0096 sections 1 and 2).
+  // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0097 sections 1 and 2).
   { pattern: /^apps\/desktop\/(?:Cargo\.lock|nsh\.json)$/, crates: ["sigo-native"] },
 ];
 
@@ -165,7 +165,7 @@ const RUST_CHECK_GLOBAL_INPUT_PATTERNS = [
   /^deny\.toml$/,
   /^\.config\/nextest\.toml$/,
   /^tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.mjs$/,
-  // The invariants tool checks the whole workspace (ADR-0096 section 4).
+  // The invariants tool checks the whole workspace (ADR-0097 section 4).
   /^tooling\/xtask\//,
 ];
 
@@ -232,7 +232,7 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     affectsCliBinary: true,
   },
   {
-    // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0096 sections 1 and 2).
+    // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0097 sections 1 and 2).
     pattern: /^apps\/desktop\/(?:Cargo\.lock|nsh\.json)$/,
     crates: ["sigo-native"],
     affectsCliBinary: false,

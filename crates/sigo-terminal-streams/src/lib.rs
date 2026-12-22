@@ -8,7 +8,6 @@ mod commands;
 mod config;
 mod connection_pool;
 mod control;
-mod control_state;
 mod cursor;
 mod error;
 mod events;
@@ -20,7 +19,6 @@ mod records;
 mod resume_ring;
 mod service;
 mod stream;
-mod take;
 mod terminal_images;
 mod tracer;
 mod util;
@@ -30,18 +28,18 @@ pub use config::{
     Config, CoreHostPort, PowerSignal, TerminalApprovalPort, TerminalOwnerCall,
     resolve_local_environment_id,
 };
-pub use control_state::{
-    ControlLease, ControlOp, ControlOutcome, ControlState, ControlViewer, TakeRequest,
-};
+pub use control::ControllerId;
 pub use error::TerminalStreamError;
 pub use events::CoreStreamEvent;
 pub use handoff::{
-    ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HANDOFF_STATE_FILE, HandoffCore, HandoffCredit,
-    HandoffEnvelope, HandoffGridError, HandoffGrids, HandoffSizeEvent, HandoffStream,
+    ENV_HANDOFF_PATH, HANDOFF_FORMAT_VERSION, HANDOFF_STATE_FILE, HandoffControl,
+    HandoffController, HandoffCore, HandoffCredit, HandoffDevice, HandoffEnvelope,
+    HandoffGridError, HandoffGrids, HandoffLocal, HandoffSizeEvent, HandoffStream,
     take_handoff_file, write_handoff_file,
 };
 pub use image_format::{terminal_image_path_argument, valid_terminal_image};
 pub use manager::{DeviceObserveCallback, TerminalStreams};
+pub use records::RecordsCaller;
 pub use resume_ring::{
     MAX_RING_READ_CHUNK, RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent,
 };

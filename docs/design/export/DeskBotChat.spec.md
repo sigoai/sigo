@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:a32757017ff36cdd`
+- Source hash: `sha256:1b5b965bfd37ef8f`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -117,7 +117,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-pane`, `--surface-terminal`
 
 ## Structure
 
@@ -125,8 +125,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - if `{{showConversation}}`
-  - button aria-label=“{{rightRailToggleLabel}}” aria-pressed=“{{panelOpen}}” type=“button” title=“Bot home ⌥⌘B”
-    - svg
   - main aria-label=“Iris session”
     - header
       - button aria-expanded=“{{panelOpen}}” type=“button”
@@ -135,6 +133,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{pillNote}}”
         - if `{{notReady}}`
           - span role=“status” “{{readinessLabel}}”
+      - button aria-label=“{{rightRailToggleLabel}}” aria-pressed=“{{panelOpen}}” type=“button” title=“Bot home ⌥⌘B”
+        - svg
     - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
     - p
       - “Got it, created task”
@@ -312,9 +312,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Bot home ⌥⌘B”
 - “Iris session”
 - “Iris”
+- “Bot home ⌥⌘B”
 - “Linear ENG-212: the pay button in Safari does nothing when clicked; please fix.”
 - “Got it, created task”
 - “ZIO-41”

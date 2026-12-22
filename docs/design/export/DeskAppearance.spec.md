@@ -3,8 +3,8 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:a4cc5a6b55600cce`
-- Page title: Sigo appearance settings
+- Source hash: `sha256:3289dde5d14d05aa`
+- Page title: Desktop · Appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,113 +17,136 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
+| `view` | enum | default / colors | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | implemented | 1 |
-| platform=web | web | implemented | 1 |
+| platform=desktop, view=default | desktop | partial | 0 |
+| platform=desktop, view=colors | desktop | partial | 0 |
+| platform=web, view=default | web | partial | 0 |
+| platform=web, view=colors | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/export/DeskAppearance/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop | dark | `DeskAppearance/platform-desktop.dark.png` |
-| platform=desktop | light | `DeskAppearance/platform-desktop.light.png` |
-| platform=web | dark | `DeskAppearance/platform-web.dark.png` |
-| platform=web | light | `DeskAppearance/platform-web.light.png` |
+| platform=desktop, view=default | dark | `DeskAppearance/platform-desktop__view-default.dark.png` |
+| platform=desktop, view=default | light | `DeskAppearance/platform-desktop__view-default.light.png` |
+| platform=desktop, view=colors | dark | `DeskAppearance/platform-desktop__view-colors.dark.png` |
+| platform=desktop, view=colors | light | `DeskAppearance/platform-desktop__view-colors.light.png` |
+| platform=web, view=default | dark | `DeskAppearance/platform-web__view-default.dark.png` |
+| platform=web, view=default | light | `DeskAppearance/platform-web__view-default.light.png` |
+| platform=web, view=colors | dark | `DeskAppearance/platform-web__view-colors.dark.png` |
+| platform=web, view=colors | light | `DeskAppearance/platform-web__view-colors.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}})
+- **DeskShell** (theme={{theme}}, platform={{platform}})
 - **DeskSettingsNav** (theme={{theme}}, page=appearance, platform={{platform}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Appearance”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Appearance”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Settings” type=“button”
+        - svg
   - main
-    - section
-      - h2 “Theme”
-      - div role=“radiogroup” aria-label=“Theme”
-        - each `{{themes}}` as `t`
-          - button role=“radio” aria-checked=“{{t.on}}” type=“button” “{{t.name}}”
+    - div role=“radiogroup” aria-label=“Theme”
+      - each `{{themes}}` as `t`
+        - button role=“radio” aria-checked=“{{t.on}}” type=“button”
+          - each `{{t.faces}}` as `f`
+          - “{{t.name}}”
     - section
       - h2 “Terminal”
+      - div role=“img” aria-label=“Terminal preview”
+        - “➜”
+        - “sigo”
+        - “git:(”
+        - “main”
+        - “)”
+        - “pnpm check”
+        - “●”
+        - “312 passed”
+        - “?”
+        - “Merge this branch”
+      - “Colors”
+      - button aria-expanded=“{{colorsOpen}}” type=“button”
+        - “Follow theme”
+        - svg
+      - if `{{colors}}`
+        - div role=“menu”
+          - each `{{schemes}}` as `c`
+            - button role=“menuitemradio” aria-checked=“{{c.on}}” type=“button”
+              - “{{c.name}}”
+              - if `{{c.isOn}}`
+                - svg
       - “Font”
-      - “CJK characters take two columns”
       - button type=“button”
         - “JetBrains Mono”
         - svg
-      - label “Font size”
-      - “While observing, only your view scales, not the terminal on the computer”
+      - label “Size”
+      - “14”
       - input type=“range”
-      - “14 px”
-      - “Color scheme”
-      - div role=“radiogroup”
-        - each `{{schemes}}` as `c`
-          - button role=“radio” aria-checked=“{{c.on}}” type=“button”
-            - “●”
-            - “pnpm check”
-            - “?”
-            - “move to done?”
-            - “2 Wait for CI”
-            - “{{c.name}}”
     - section
-      - h2 “Layout”
-      - “Density”
-      - “Compact makes sidebar rows and tabs shorter”
-      - div role=“radiogroup”
-        - button role=“radio” aria-checked=“true” type=“button” “Comfortable”
-        - button role=“radio” aria-checked=“false” type=“button” “Compact”
+      - label “Compact sidebar and tabs”
+      - button role=“switch” aria-checked=“false” type=“button”
 
 ## Copy
 
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Appearance”
-- “Close settings”
 - “Theme”
 - “Terminal”
-- “Font”
-- “CJK characters take two columns”
-- “JetBrains Mono”
-- “Font size”
-- “While observing, only your view scales, not the terminal on the computer”
-- “14 px”
-- “Color scheme”
-- “●”
+- “Terminal preview”
+- “➜”
+- “sigo”
+- “git:(”
+- “main”
+- “)”
 - “pnpm check”
+- “●”
+- “312 passed”
 - “?”
-- “move to done?”
-- “2 Wait for CI”
-- “Layout”
-- “Density”
-- “Compact makes sidebar rows and tabs shorter”
-- “Comfortable”
-- “Compact”
+- “Merge this branch”
+- “Colors”
+- “Follow theme”
+- “Font”
+- “JetBrains Mono”
+- “Size”
+- “14”
+- “Compact sidebar and tabs”
 
 ### Script (default data and state-switched copy)
 
-- “Follow system”
-- “Dark”
+- “System”
 - “Light”
+- “Dark”
+- “Follow theme”
 - “Sigo”
 - “High contrast”
 - “Paper”
-- “Follow theme”

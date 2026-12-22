@@ -3,7 +3,7 @@
 # Web · Join a Workspace (WebWorkspaceJoin)
 
 - Source: [WebWorkspaceJoin.dc.html](../WebWorkspaceJoin.dc.html)
-- Source hash: `sha256:36990866d11517de`
+- Source hash: `sha256:b92610a4c3635082`
 - Page title: Join a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -79,7 +79,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-active-dim`, `--status-done`, `--surface-card`, `--surface-ground`, `--tile-1`
+`--accent`, `--accent-dim`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-active-dim`, `--status-done`, `--surface-card`, `--surface-ground`, `--tile-1`
 
 ## Structure
 

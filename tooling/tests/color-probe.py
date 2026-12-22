@@ -2,7 +2,7 @@
 
 Enables mode 2031 (color-scheme change reports), asks for the default background (OSC 11), and asks again after every
 `CSI ? 997 ; 1|2 n` push. Prints `color-bg=<rgb>` per answer and `color-push=<1 dark|2 light>` per push as they arrive, and
-exits after the second background answer or when the window ends. Core answers both from the holder's reported colors.
+exits when the window ends. Core answers both from the holder's reported colors.
 
 Usage: color-probe.py [seconds]
 """
@@ -21,12 +21,11 @@ def main():
     fd = sys.stdin.fileno()
     saved = termios.tcgetattr(fd)
     tty.setraw(fd)
-    answers = 0
     pending = b""
     try:
         os.write(1, b"\x1b[?2031h\x1b]11;?\x07")
         deadline = time.monotonic() + window
-        while answers < 2:
+        while True:
             left = deadline - time.monotonic()
             if left <= 0:
                 break
@@ -38,7 +37,6 @@ def main():
             for match in re.finditer(rb"\x1b\]11;(rgb:[0-9a-f/]+)(?:\x07|\x1b\\)|\x1b\[\?997;(\d)n", pending):
                 end = match.end()
                 if match.group(1):
-                    answers += 1
                     os.write(1, b"color-bg=" + match.group(1) + b"\r\n")
                 else:
                     os.write(1, b"color-push=" + match.group(2) + b"\r\n\x1b]11;?\x07")

@@ -10,7 +10,12 @@ export const hostDaemonConfigSchema = z.object({
 export type HostDaemonConfig = z.infer<typeof hostDaemonConfigSchema>;
 
 export const hostDaemonReportSchema = z.discriminatedUnion("kind", [
-  z.object({ kind: z.literal("ready"), socket: z.string() }),
+  z.object({
+    kind: z.literal("ready"),
+    socket: z.string(),
+    pid: z.number().int().positive(),
+    version: z.string().min(1),
+  }),
   z.object({ kind: z.literal("already_running"), detail: z.string() }),
 ]);
 

@@ -376,13 +376,26 @@
     },
     {
       "name": "focus_web_surface",
-      "wireHex": "520d0a097765622d7461622d311001",
-      "wireBase64": "Ug0KCXdlYi10YWItMRAB",
+      "wireHex": "52220a097765622d7461622d311001180922112f3f776f726b7370616365733d77732d31",
+      "wireBase64": "UiIKCXdlYi10YWItMRABGAkiES8/d29ya3NwYWNlcz13cy0x",
       "expected": {
         "requestId": "",
         "payloadCase": "focusWebSurface",
         "tabId": "web-tab-1",
-        "restoreCaret": true
+        "restoreCaret": true,
+        "generation": 9,
+        "route": "/?workspaces=ws-1"
+      }
+    },
+    {
+      "name": "web_focus_state",
+      "wireHex": "8a01021008",
+      "wireBase64": "igECEAg=",
+      "expected": {
+        "requestId": "",
+        "payloadCase": "webFocusState",
+        "pageFocused": false,
+        "generation": 8
       }
     },
     {

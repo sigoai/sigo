@@ -335,6 +335,7 @@ impl LayoutClient {
         version: Option<u64>,
         before_dispatch: impl FnOnce() -> bool,
     ) -> Result<LayoutEditResult, LayoutClientError> {
+        let focus_revision = self.focus_revision();
         let _serial;
         let preview = if matches!(intent, LayoutIntent::CollapseFinishedShell { .. }) {
             let Some(preview) = self.preview_close(intent.clone()) else {
@@ -352,7 +353,16 @@ impl LayoutClient {
         if self.version_for_edit(preview_key).is_none() || !before_dispatch() {
             return Ok(self.obsolete_edit());
         }
-        self.edit_locked(intent, version, preview_key).await
+        self.edit_locked(intent, version, preview_key, Some(focus_revision))
+            .await
+    }
+
+    fn focus_revision(&self) -> u64 {
+        self.inner
+            .state
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .focus_revision
     }
 
     async fn edit_locked(
@@ -360,6 +370,7 @@ impl LayoutClient {
         intent: LayoutIntent,
         version: Option<u64>,
         preview_key: Option<&str>,
+        focus_revision: Option<u64>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
         if self.inner.shutdown.is_cancelled() {
             return Err(LayoutClientError::Closed);
@@ -413,7 +424,9 @@ impl LayoutClient {
                     });
                     let selection_changed = settled
                         .as_ref()
-                        .is_some_and(|edit| edit.focus_revision != guard.focus_revision);
+                        .map(|edit| edit.focus_revision)
+                        .or(focus_revision)
+                        .is_some_and(|revision| revision != guard.focus_revision);
                     let split_settled = settled.is_some_and(|edit| {
                         matches!(
                             edit.intent,
@@ -424,17 +437,30 @@ impl LayoutClient {
                         guard.machine.apply_document(document.clone());
                     }
                     if obsolete
-                        || matches!(intent, LayoutIntent::CollapseFinishedShell { .. })
+                        || is_close(&intent)
+                        || matches!(intent, LayoutIntent::CloseTab { .. })
                         || selection_changed
                     {
                         let _ = self.publish_locked(&guard);
                         return Ok(outcome);
                     }
                     if let Some(restored_loc) = restored {
+                        let target = match &intent {
+                            LayoutIntent::RestoreClosed { entry } => {
+                                entry.focused_pane_id.as_deref().filter(|id| {
+                                    guard
+                                        .machine
+                                        .model()
+                                        .tab(&restored_loc.space_id, &restored_loc.tab_id)
+                                        .and_then(|tab| tab.root.find_pane(id))
+                                        .is_some()
+                                })
+                            }
+                            _ => None,
+                        };
                         let _ = guard
                             .machine
-                            .select_tab(&restored_loc.space_id, &restored_loc.tab_id);
-                        let _ = guard.machine.focus_pane(&restored_loc.pane_id);
+                            .focus_pane(target.unwrap_or(&restored_loc.pane_id));
                     } else if let Some(pane_id) =
                         focused_pane_id.as_deref().or(created_pane_id.as_deref())
                     {
@@ -629,7 +655,7 @@ impl LayoutClient {
             }
             *terminal = source.map(str::to_owned);
         }
-        let outcome = match self.edit_locked(intent, None, Some(&preview.1)).await {
+        let outcome = match self.edit_locked(intent, None, Some(&preview.1), None).await {
             Err(error) if is_unconfirmed_edit(&error) => {
                 // Keep this separate from a write receipt: pending input still requires
                 // the normal confirmation path.
@@ -731,7 +757,9 @@ impl LayoutClient {
             (intent, preview)
         };
         _serial = self.inner.edit_lock.lock().await;
-        let outcome = self.edit_locked(intent, None, Some(&preview.1)).await?;
+        let outcome = self
+            .edit_locked(intent, None, Some(&preview.1), None)
+            .await?;
         if matches!(outcome, LayoutEditResult::Settled { obsolete: true, .. }) {
             return Err(split_target_changed());
         }
@@ -770,6 +798,7 @@ impl LayoutClient {
                 intent,
                 None,
                 preview.as_ref().map(|preview| preview.1.as_str()),
+                None,
             )
             .await?;
         if let LayoutEditResult::Settled {
@@ -789,17 +818,23 @@ impl LayoutClient {
         tab_id: String,
         disposition: CloseDisposition,
     ) -> Result<LayoutEditResult, LayoutClientError> {
+        let _serial = self.inner.edit_lock.lock().await;
         let captured = if disposition == CloseDisposition::Keep {
             self.capture_entry(&space_id, &tab_id, None)
         } else {
             None
         };
         let outcome = self
-            .edit_cas(LayoutIntent::CloseTab {
-                space_id,
-                tab_id,
-                disposition,
-            })
+            .edit_locked(
+                LayoutIntent::CloseTab {
+                    space_id,
+                    tab_id,
+                    disposition,
+                },
+                None,
+                None,
+                None,
+            )
             .await?;
         if let LayoutEditResult::Settled {
             obsolete: false, ..
@@ -863,43 +898,42 @@ impl LayoutClient {
         Ok(writes)
     }
 
-    /// Single-step Reopen Closed (`⇧⌘T`, `DP-060`).
+    /// Reopens the latest close (`⇧⌘T`, `DP-060`).
     pub async fn reopen_closed(&self) -> Result<Option<LayoutEditResult>, LayoutClientError> {
-        let entry = {
-            let mut guard = self
-                .inner
-                .state
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let popped = guard.machine.pop_closed();
-            if popped.is_some() {
-                let snapshot_entries = guard.machine.closed_history().to_vec();
-                drop(guard);
-                self.inner.history_store.save(&snapshot_entries);
-            }
-            popped
-        };
+        let focus_revision = self.focus_revision();
+        let _serial = self.inner.edit_lock.lock().await;
+        let entry = self
+            .inner
+            .state
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .machine
+            .closed_history()
+            .last()
+            .cloned();
         let Some(entry) = entry else {
             return Ok(None);
         };
 
         let outcome = self
-            .edit_cas(LayoutIntent::RestoreClosed {
-                entry: entry.clone(),
-            })
+            .edit_locked(
+                LayoutIntent::RestoreClosed {
+                    entry: entry.clone(),
+                },
+                None,
+                None,
+                Some(focus_revision),
+            )
             .await?;
 
-        let mut guard = self
-            .inner
-            .state
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let LayoutEditResult::Settled {
             obsolete,
             ref restored,
             ..
         } = outcome
         {
+            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let _ = guard.machine.pop_closed();
             if obsolete || restored.is_none() {
                 guard
                     .machine
@@ -910,6 +944,9 @@ impl LayoutClient {
                     .record_restore_outcome(&entry, true, loc.moved, loc.exited);
             }
             let _ = self.publish_locked(&guard);
+            let entries = guard.machine.closed_history().to_vec();
+            drop(guard);
+            self.inner.history_store.save(&entries);
         }
         Ok(Some(outcome))
     }
@@ -1178,6 +1215,7 @@ impl LayoutClient {
             id: detach_uuid,
             closed_space_json: closed_space.to_string(),
             pane_id: None,
+            focused_pane_id: None,
             space_index,
             tab_index,
             shared_terminals: vec![terminal_id.clone()],
@@ -1546,7 +1584,12 @@ impl LayoutClient {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         let raw = guard.machine.document().raw.as_ref()?;
-        capture_closed_entry(raw, Uuid::new_v4().to_string(), space_id, tab_id, pane_id)
+        let mut entry =
+            capture_closed_entry(raw, Uuid::new_v4().to_string(), space_id, tab_id, pane_id)?;
+        if entry.is_tab {
+            entry.focused_pane_id = guard.machine.focused_pane_in_tab(tab_id).map(str::to_owned);
+        }
+        Some(entry)
     }
 
     fn record_closed_entry(&self, entry: ClosedEntry) {
@@ -2742,6 +2785,46 @@ mod tests {
         assert_eq!(confirmed.closed_history_len, 1);
         assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
         assert!(server.snapshot().model.locate_pane("p-left").is_none());
+    }
+
+    #[tokio::test]
+    async fn reopen_waits_for_the_close_and_focuses_the_tabs_last_pane() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_transport(
+            String::from("core-1"),
+            server.clone(),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        client.focus_pane("p-right");
+        let (entered, confirm) = server.pause_next_edit();
+        let closing_client = client.clone();
+        let closing = tokio::spawn(async move {
+            closing_client
+                .close_tab(
+                    String::from("sp-1"),
+                    String::from("tb-1"),
+                    CloseDisposition::Keep,
+                )
+                .await
+        });
+        entered.await.unwrap();
+        let reopening = client.reopen_closed();
+        tokio::pin!(reopening);
+        tokio::select! {
+            biased;
+            _ = &mut reopening => panic!("reopen must wait for the in-flight close"),
+            () = std::future::ready(()) => {}
+        }
+        confirm.send(()).unwrap();
+        closing.await.unwrap().unwrap();
+        assert!(reopening.await.unwrap().is_some());
+        assert_eq!(
+            client.snapshot().focused_pane_id.as_deref(),
+            Some("p-right")
+        );
+        assert_eq!(client.snapshot().closed_history_len, 0);
     }
 
     #[tokio::test]

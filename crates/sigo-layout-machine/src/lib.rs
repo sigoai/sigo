@@ -4,7 +4,7 @@
 //! Zero async runtime, zero I/O crates, zero `herdr-client`, and no `unsafe`.
 
 // Sans-IO by construction: import from `core` and `alloc`; I/O, threads and clocks belong to the
-// client crate that drives this machine (ADR-0087 section 10, ADR-0096 section 8).
+// client crate that drives this machine (ADR-0087 section 10, ADR-0097 section 8).
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;

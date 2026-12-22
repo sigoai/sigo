@@ -41,4 +41,42 @@ describe("desktop-nsh CLI parser", () => {
     expect(() => parseCliArgs(["--max-load", "0"])).toThrow(/--max-load/);
     expect(() => parseCliArgs(["--samples", "-5"])).toThrow(/--samples/);
   });
+
+  it("parses Gate 10 idle/recovery options and candidate binding flags", () => {
+    const commit = "a".repeat(40);
+    const digest = "b".repeat(64);
+    const parsed = parseCliArgs([
+      "--gates",
+      "gate10",
+      "--steady-duration",
+      "120",
+      "--steady-warmup",
+      "5",
+      "--scenarios",
+      "foreground-idle-terminal,menu-only-desktop",
+      "--candidate-commit",
+      commit,
+      "--package-digest",
+      digest,
+      "--package-version",
+      "0.1.27",
+    ]);
+    expect(expandGateSelection("gate10")).toEqual(["gate10-idle-recovery"]);
+    expect(ALL_GATES).toContain("gate10-idle-recovery");
+    expect(parsed.gates).toEqual(["gate10-idle-recovery"]);
+    expect(parsed.steadyDurationSec).toBe(120);
+    expect(parsed.steadyWarmupSec).toBe(5);
+    expect(parsed.scenarios).toEqual(["foreground-idle-terminal", "menu-only-desktop"]);
+    expect(parsed.candidateCommit).toBe(commit);
+    expect(parsed.packageDigest).toBe(digest);
+    expect(parsed.packageVersion).toBe("0.1.27");
+    expect(usageText()).toContain("--steady-duration");
+    expect(usageText()).toContain("gate10");
+    expect(() => parseCliArgs(["--gates", "gate10", "--scenarios", "nope"])).toThrow(
+      /Unknown scenario/,
+    );
+    expect(() => parseCliArgs(["--steady-duration", "0"])).toThrow(/--steady-duration/);
+    expect(() => parseCliArgs(["--candidate-commit", "abc"])).toThrow(/--candidate-commit/);
+    expect(() => parseCliArgs(["--package-digest", "xyz"])).toThrow(/--package-digest/);
+  });
 });

@@ -1,21 +1,33 @@
-import type { DesktopCommandId } from "@sigo/keymap";
-import { type Accessor, effect, keymap } from "nsh";
-import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
+import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
+import { type Accessor, computed, effect, keymap, untracked } from "nsh";
+import { focusedWindow, Menu } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
-  type NativeMenuItemVm,
+  type ScratchSnapshot,
   type ShortcutsSnapshot,
+  SigoInbox,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
   SigoShell,
+  type TerminalCommandQueue,
 } from "sigo-native";
 
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
-import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
+import {
+  scratchMenuStateFromSnapshot,
+  scratchOwnsFocus,
+} from "../workbench/scratch/scratch-sheet-model.ts";
+import { buildApplicationMenuTree } from "./application-menu.ts";
+import { runComponentCommand } from "./command-handlers.ts";
+import {
+  routeTerminalCreationCommand,
+  type UnsupportedDesktopCommandId,
+} from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
+  buildTerminalEditBindings,
   buildTerminalPassKeystrokes,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
@@ -25,6 +37,16 @@ import {
 export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  readonly scratch?: Accessor<ScratchSnapshot>;
+  /** Workbench commands pressed while a native terminal owned the keyboard. */
+  readonly terminalCommands?: Accessor<TerminalCommandQueue>;
+}
+
+function dispatchToPane(paneId: string, intent: Record<string, unknown>): void {
+  if (!paneId) return;
+  void SigoShell.dispatch(JSON.stringify({ ...intent, paneId })).catch(() => {
+    // The pane can unmount between the press and the dispatch.
+  });
 }
 
 /**
@@ -34,12 +56,18 @@ export interface DesktopShortcutsBootstrapProps {
 export function runDesktopCommand(
   action: DesktopCommandId,
   layoutSnap: LayoutShellSnapshot | undefined,
+  scratchSnap?: ScratchSnapshot,
 ): void {
+  if (action === "copy" || action === "paste") {
+    // The focused view (terminal, text field or Web surface) owns its clipboard behavior.
+    Menu.perform(action);
+    return;
+  }
   const focused = focusedWindow();
   if (focused?.id === SETTINGS_WINDOW_ID) {
     if (action === "close-pane" || action === "close-window") focused.close();
     else if (action === "settings") openSettings();
-    else if (action === "keyboard-settings") openSettings("shortcuts");
+    else if (action === "keyboard-settings") openSettings("keyboard");
     return;
   }
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
@@ -54,7 +82,7 @@ export function runDesktopCommand(
       void SigoShortcuts.openPalette("spaces", focusedPaneId);
       return;
     case "keyboard-settings":
-      openSettings("shortcuts");
+      openSettings("keyboard");
       return;
     case "settings":
       openSettings();
@@ -91,6 +119,12 @@ export function runDesktopCommand(
       void SigoLayout.dispatch(JSON.stringify({ type: "createSplit", direction: "up" }));
       return;
     case "toggle-pane-zoom":
+      if (scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)) {
+        void SigoScratch.toggleZoom().catch(() => {
+          // Non-fatal when Scratch is unavailable in standalone fixtures.
+        });
+        return;
+      }
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
       return;
     case "close-pane":
@@ -138,81 +172,61 @@ export function runDesktopCommand(
     case "font-reset":
       void SigoShell.dispatch(JSON.stringify({ type: "stepTerminalFontSize", direction: 0 }));
       return;
-    default: {
-      if (action === "select-last-tab" || action.startsWith("select-tab-")) {
-        const tabs = layoutSnap?.tabs ?? [];
-        const target =
-          action === "select-last-tab"
-            ? tabs.at(-1)
-            : tabs[Number.parseInt(action.slice("select-tab-".length), 10) - 1];
-        if (target) {
-          void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: target.id }));
-        }
+    case "terminal-search":
+      dispatchToPane(focusedPaneId, { type: "setPaneSearchOpen", open: true });
+      return;
+    case "redraw-terminal":
+      dispatchToPane(focusedPaneId, { type: "redrawPane" });
+      return;
+    case "scroll-page-up":
+      dispatchToPane(focusedPaneId, { type: "scrollPane", target: "pageUp" });
+      return;
+    case "scroll-page-down":
+      dispatchToPane(focusedPaneId, { type: "scrollPane", target: "pageDown" });
+      return;
+    case "scroll-top":
+      dispatchToPane(focusedPaneId, { type: "scrollPane", target: "top" });
+      return;
+    case "scroll-bottom":
+      dispatchToPane(focusedPaneId, { type: "scrollPane", target: "bottom" });
+      return;
+    case "close-window":
+      focused?.close();
+      return;
+    case "next-attention":
+      void SigoInbox.nextNeedsYou().catch(() => {
+        // Nothing needs attention, or the local core is disconnected.
+      });
+      return;
+    case "toggle-files":
+    case "toggle-right-panel":
+    case "rename-pane":
+    case "rename-tab":
+      runComponentCommand(action);
+      return;
+    case "select-tab-1":
+    case "select-tab-2":
+    case "select-tab-3":
+    case "select-tab-4":
+    case "select-tab-5":
+    case "select-tab-6":
+    case "select-tab-7":
+    case "select-tab-8":
+    case "select-last-tab": {
+      const tabs = layoutSnap?.tabs ?? [];
+      const target =
+        action === "select-last-tab"
+          ? tabs.at(-1)
+          : tabs[Number.parseInt(action.slice("select-tab-".length), 10) - 1];
+      if (target) {
+        void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: target.id }));
       }
+      return;
     }
+    default:
+      // Every catalog Command is handled above or declared unsupported.
+      action satisfies UnsupportedDesktopCommandId;
   }
-}
-
-function buildApplicationMenuTree(
-  items: readonly NativeMenuItemVm[],
-  onInvoke: (action: DesktopCommandId) => void,
-): MenuItem[] {
-  const byMenu = (section: string): MenuItem[] =>
-    items
-      .filter((item) => item.menu === section)
-      .map((item) => ({
-        label: item.displayLabel,
-        disabled: !item.enabled,
-        onSelect: () => {
-          onInvoke(item.id as DesktopCommandId);
-        },
-      }));
-
-  const navigationItems = byMenu("navigation");
-  return [
-    {
-      label: "Sigo",
-      submenu: [
-        { role: "about" },
-        { type: "separator" },
-        ...byMenu("app"),
-        { type: "separator" },
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "showAll" },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
-    {
-      label: "Edit",
-      submenu: [
-        { role: "undo" },
-        { role: "redo" },
-        { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
-      ],
-    },
-    {
-      label: "View",
-      submenu: [...byMenu("view"), { type: "separator" }, { role: "toggleFullScreen" }],
-    },
-    {
-      label: "Terminal",
-      submenu: [
-        ...byMenu("terminal"),
-        { type: "separator" },
-        { label: "Navigation", submenu: navigationItems },
-      ],
-    },
-    {
-      label: "Window",
-      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
-    },
-  ];
 }
 
 /**
@@ -223,15 +237,63 @@ function buildApplicationMenuTree(
  */
 export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps) {
   let lastSyncKey = "";
+  let lastTerminalCommand = 0;
+
+  effect(() => {
+    const pending = (props.terminalCommands?.().requests ?? []).filter(
+      (request) => request.sequence > lastTerminalCommand,
+    );
+    const last = pending.at(-1);
+    if (!last) return;
+    lastTerminalCommand = last.sequence;
+    SigoShortcuts.ackTerminalCommands(last.sequence);
+    for (const request of pending) {
+      const action = DESKTOP_COMMAND_IDS.find((id) => id === request.action);
+      if (action) untracked(() => runDesktopCommand(action, props.layout?.(), props.scratch?.()));
+    }
+  });
+
+  const preferencesJson = computed(() => props.shortcuts().preferencesJson);
+  const effective = computed(() =>
+    resolveDesktopBindings(parseDesktopKeyboardPreferences(preferencesJson())),
+  );
+  const specs = computed(() => buildNshKeymapSpecs(effective()));
+
+  const recording = computed(() => props.shortcuts().diagnosticFocused);
+
+  // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
+  // later, so rebinding on every layout update would drop the presses in between.
+  effect(() => {
+    const disposers: Array<() => void> = [];
+    // A bound key never reaches the focused view, so nothing is bound while Settings records one.
+    for (const spec of recording() ? [] : specs()) {
+      try {
+        const unbind = keymap.bind(
+          spec.keystroke,
+          () => {
+            const currentShortcuts = props.shortcuts();
+            if (currentShortcuts.diagnosticFocused) return;
+            runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
+          },
+          { when: spec.when, repeat: spec.repeat, overFocused: spec.when === "always" },
+        );
+        disposers.push(unbind);
+      } catch {
+        // Guard against any unsupported or platform-reserved keystroke at runtime.
+      }
+    }
+    return () => {
+      for (const unbind of disposers) {
+        unbind();
+      }
+    };
+  });
 
   effect(() => {
     const snap = props.shortcuts();
     const layoutSnap = props.layout?.();
-    const preferences = parseDesktopKeyboardPreferences(snap.preferencesJson);
-    const effective = resolveDesktopBindings(preferences);
-    const specs = buildNshKeymapSpecs(effective);
-    const terminalPasses = buildTerminalPassKeystrokes(effective);
-    const menuItems = buildDesktopMenuItems(effective, {
+    const scratchSnap = props.scratch?.();
+    const menuItems = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: layoutSnap?.sidebarCollapsed ?? false,
       paletteOpen: snap.paletteOpen,
       hasActiveSpace: Boolean(layoutSnap?.activeSpaceId),
@@ -242,33 +304,14 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
         ) ?? false,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
+      ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),
     });
-
-    // Register every effective shortcut via NSH `keymap.bind` with `repeat: false` and strict
-    // editor-key `when: "notEditing"` safety; dispose all previous handles when effect re-runs.
-    const disposers: Array<() => void> = [];
-    for (const spec of specs) {
-      try {
-        const unbind = keymap.bind(
-          spec.keystroke,
-          () => {
-            const currentShortcuts = props.shortcuts();
-            if (currentShortcuts.diagnosticFocused) return;
-            runDesktopCommand(spec.action, props.layout?.());
-          },
-          { when: spec.when, repeat: false },
-        );
-        disposers.push(unbind);
-      } catch {
-        // Guard against any unsupported or platform-reserved keystroke at runtime.
-      }
-    }
 
     // Update native macOS application menu immediately.
     try {
       Menu.setApplicationMenu(
         buildApplicationMenuTree(menuItems, (action) => {
-          runDesktopCommand(action, props.layout?.());
+          runDesktopCommand(action, props.layout?.(), props.scratch?.());
         }),
       );
     } catch {
@@ -277,8 +320,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
 
     const syncPayload = {
       menuItems,
-      registeredBindings: specs.map(toRegisteredBindingVm),
-      terminalPassChords: terminalPasses,
+      registeredBindings: [
+        ...specs().map(toRegisteredBindingVm),
+        ...buildTerminalEditBindings(effective()),
+      ],
+      terminalPassChords: buildTerminalPassKeystrokes(effective()),
       targetSpaceId: layoutSnap?.activeSpaceId ?? "",
       targetPaneId: layoutSnap?.focusedPaneId ?? "",
     };
@@ -287,12 +333,6 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       lastSyncKey = nextKey;
       void SigoShortcuts.syncRuntimeBindings(nextKey);
     }
-
-    return () => {
-      for (const unbind of disposers) {
-        unbind();
-      }
-    };
   });
 
   return null;

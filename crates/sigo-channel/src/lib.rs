@@ -1,4 +1,4 @@
-// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0096
+// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0097
 // section 5). Unit tests run with overflow checks, so an overflow there already fails the test.
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 

@@ -1,4 +1,4 @@
-//! `Cargo.lock` files: the root lock and the committed Desktop lock (ADR-0096 section 1).
+//! `Cargo.lock` files: the root lock and the committed Desktop lock (ADR-0097 section 1).
 
 use std::path::Path;
 

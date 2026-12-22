@@ -1,231 +1,219 @@
-import { type Accessor, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { type Accessor, type JSX, signal, Text, View } from "nsh";
 import { type AccountSnapshot, SigoAccount } from "sigo-native";
 
+import { Icon, SettingsButton, SettingsField, SettingsInput } from "../ui/index.ts";
 import {
+  formatAccountSource,
   formatCliLinkedNotice,
   formatFailureDescription,
-  formatServerDescription,
 } from "./account-format.ts";
 
 export interface AccountPanelProps {
   readonly account: Accessor<AccountSnapshot>;
-  readonly theme?: "dark" | "light" | Accessor<"dark" | "light">;
+}
+
+/** Rust projects what went wrong onto the snapshot, so a rejected call has nothing to add. */
+function send(intent: Promise<unknown>) {
+  intent.catch(() => {});
 }
 
 /**
- * Native Desktop Account status, sign-in, and inline self-hosted server switch surface aligned
- * with `DeskDevices` (`signedOut`, `signingIn`, `failed`, `cliLinked`, `signedIn`, `DP-040`,
- * `DP-047`, `DP-048`).
- *
- * Strictly renders acyclic snapshots from `SigoAccount` and dispatches typed intents back to Rust;
- * never holds credentials or decides domain state.
+ * Who you are, or how to sign in (`DeskAccount.dc.html`, Decision 0167). This is the only place to
+ * sign in. It renders `SigoAccount` snapshots and never holds a credential.
  */
 export function AccountPanel(props: AccountPanelProps) {
   const editingServer = signal(false);
   const serverAddress = signal("");
 
-  async function submitServerSwitch() {
+  async function continueWithServer() {
     try {
       await SigoAccount.switchServiceOrigin(serverAddress());
       editingServer.set(false);
-      serverAddress.set("");
     } catch {
-      // Inline alert text is projected onto `account().serviceSwitchError` by Rust.
+      // `serviceSwitchError` on the snapshot says why, under the field.
     }
   }
 
+  function editServer() {
+    const { official, serviceOrigin } = props.account();
+    serverAddress.set(official ? "" : serviceOrigin);
+    send(SigoAccount.clearServiceSwitchError());
+    editingServer.set(true);
+  }
+
+  function useOfficialServer() {
+    editingServer.set(false);
+    send(
+      props.account().official
+        ? SigoAccount.clearServiceSwitchError()
+        : SigoAccount.restoreOfficialServer(),
+    );
+  }
+
   return (
-    <View
-      testID="desktop-account-panel"
-      class="flex flex-col gap-3 rounded-lg border border-line-hair bg-surface-card p-4"
-    >
-      <Text testID="desktop-account-heading" class="font-semibold text-fg">
-        {() => (props.account().phase === "signedIn" ? "Account" : "Not Signed In")}
-      </Text>
-
+    <View testID="desktop-account-panel" class="flex-col gap-[26px]">
       {() => {
-        const snap = props.account();
-        if (snap.phase === "signedIn") {
+        const account = props.account();
+        if (account.phase === "signedIn") {
           return (
-            <View testID="desktop-account-signed-in" class="flex flex-col gap-2">
-              <Text testID="desktop-account-name" class="font-semibold text-fg">
-                {snap.accountName}
-              </Text>
-              <Text testID="desktop-account-email" class="text-fg-muted">
-                {snap.accountEmail}
-              </Text>
-              <Text testID="desktop-account-server" class="text-fg-muted">
-                {formatServerDescription(snap.official, snap.serverHost)}
-              </Text>
-              {snap.canManagePersonalAccessTokens ? (
-                <Text testID="desktop-account-pat-link" class="text-fg-muted">
-                  Personal access tokens
+            <Who
+              testID="desktop-account-signed-in"
+              face={
+                <Text class="text-[17px] font-semibold text-fg select-none">
+                  {account.accountName.trim().slice(0, 1).toUpperCase()}
                 </Text>
-              ) : null}
-              <View
-                testID="desktop-account-sign-out"
-                role="button"
-                class="rounded-md bg-fill-regular px-3 py-2"
-                onPress={() => {
-                  void SigoAccount.signOut();
-                }}
-              >
-                <Text class="text-fg">Sign out</Text>
-              </View>
-            </View>
-          );
-        }
-
-        if (snap.phase === "signingIn") {
-          return (
-            <View testID="desktop-account-signing-in" class="flex flex-col gap-2">
-              <Text testID="desktop-account-signing-in-title" class="text-fg">
-                Finish signing in in your browser
-              </Text>
-              <View class="flex flex-row gap-2">
-                <View
-                  testID="desktop-account-cancel-sign-in"
-                  role="button"
-                  class="rounded-md bg-fill-regular px-3 py-2"
-                  onPress={() => {
-                    void SigoAccount.cancelSignIn();
-                  }}
-                >
-                  <Text class="text-fg">Cancel</Text>
-                </View>
-                <View
-                  testID="desktop-account-open-browser-again"
-                  role="button"
-                  class="rounded-md bg-fill-selected px-3 py-2"
-                  onPress={() => {
-                    void SigoAccount.openBrowserAgain();
-                  }}
-                >
-                  <Text class="text-fg">Open browser again</Text>
-                </View>
-              </View>
-            </View>
-          );
-        }
-
-        const isFailed = snap.phase === "failed";
-        const hasLinkedNotice =
-          snap.linkedNoticeServer.length > 0 || snap.linkedNoticeAccount.length > 0;
-
-        return (
-          <View testID="desktop-account-signed-out" class="flex flex-col gap-2">
-            <Text testID="desktop-account-state-title" class="text-fg">
-              {isFailed ? "Sign-in did not finish" : "Get started"}
-            </Text>
-            <Text testID="desktop-account-state-body" class="text-fg-muted">
-              {isFailed
-                ? formatFailureDescription(snap.failureCode)
-                : "Sign in to access your computers and devices."}
-            </Text>
-            {hasLinkedNotice ? (
-              <Text testID="desktop-account-cli-linked-notice" class="text-fg-muted">
-                {formatCliLinkedNotice(snap.linkedNoticeAccount)}
-              </Text>
-            ) : null}
-            <View
-              testID="desktop-account-sign-in"
-              role="button"
-              class="rounded-md bg-fill-selected px-3 py-2"
-              onPress={() => {
-                void SigoAccount.signIn("");
-              }}
+              }
+              name={account.accountName}
+              detail={formatAccountSource(account)}
             >
-              <Text class="text-fg">{isFailed ? "Try again" : "Sign in"}</Text>
-            </View>
-            <Text testID="desktop-account-server-label" class="text-fg">
-              Server
-            </Text>
-            <Text testID="desktop-account-server" class="text-fg-muted">
-              {formatServerDescription(snap.official, snap.serverHost)}
-            </Text>
-
-            {!editingServer() ? (
-              <View
-                testID="desktop-account-switch-server-trigger"
-                role="button"
-                class="rounded-md bg-fill-regular px-2 py-1"
-                onPress={() => {
-                  serverAddress.set(snap.official ? "" : snap.serviceOrigin);
-                  void SigoAccount.clearServiceSwitchError();
-                  editingServer.set(true);
-                }}
-              >
-                <Text class="text-fg">
-                  {snap.official ? "Use self-hosted server" : "Change server"}
-                </Text>
-              </View>
-            ) : (
-              <View testID="desktop-account-server-form" class="flex flex-col gap-2">
-                <Text testID="desktop-account-server-input-label" class="text-fg">
-                  Server address
-                </Text>
-                <View testID="desktop-account-server-input-wrap">
-                  <Input
-                    value={serverAddress()}
-                    placeholder="https://sigo.example.com"
-                    autoFocus
-                    submitBehavior="submit"
-                    class="px-2 py-1"
-                    onChange={({ value }: { value: string }) => {
-                      serverAddress.set(value);
-                    }}
-                    onSubmit={() => {
-                      void submitServerSwitch();
-                    }}
+              <SettingsButton
+                testID="desktop-account-sign-out"
+                label="Sign out"
+                onPress={() => send(SigoAccount.signOut())}
+              />
+            </Who>
+          );
+        }
+        if (account.phase === "signingIn") {
+          return (
+            <>
+              <Who
+                testID="desktop-account-signing-in"
+                name="Finish in your browser"
+                detail={
+                  account.failureCode
+                    ? formatFailureDescription(account.failureCode)
+                    : "Come back here when you're done"
+                }
+                failed={account.failureCode !== ""}
+              />
+              <View class="flex-row gap-2.5 ml-[58px]">
+                <View class="-ml-[9px]">
+                  <SettingsButton
+                    inset
+                    testID="desktop-account-open-browser-again"
+                    label="Open the browser again"
+                    onPress={() => send(SigoAccount.openBrowserAgain())}
                   />
                 </View>
-                {snap.serviceSwitchError.length > 0 ? (
-                  <Text testID="desktop-account-server-error" role="alert" class="text-danger">
-                    {snap.serviceSwitchError}
-                  </Text>
-                ) : null}
-                <View class="flex flex-row gap-2">
-                  <View
-                    testID="desktop-account-server-continue"
-                    role="button"
-                    class="rounded-md bg-fill-selected px-3 py-1"
-                    onPress={() => {
-                      void submitServerSwitch();
-                    }}
-                  >
-                    <Text class="text-fg">Continue</Text>
-                  </View>
-                  <View
-                    testID="desktop-account-server-cancel"
-                    role="button"
-                    class="rounded-md bg-fill-regular px-3 py-1"
-                    onPress={() => {
-                      editingServer.set(false);
-                      void SigoAccount.clearServiceSwitchError();
-                    }}
-                  >
-                    <Text class="text-fg">Cancel</Text>
-                  </View>
-                  {!snap.official ? (
-                    <View
-                      testID="desktop-account-use-official"
-                      role="button"
-                      class="rounded-md bg-fill-regular px-3 py-1"
-                      onPress={() => {
-                        editingServer.set(false);
-                        void SigoAccount.restoreOfficialServer();
-                      }}
-                    >
-                      <Text class="text-fg">Use the official server</Text>
-                    </View>
-                  ) : null}
-                </View>
+                <SettingsButton
+                  inset
+                  testID="desktop-account-cancel-sign-in"
+                  label="Cancel"
+                  onPress={() => send(SigoAccount.cancelSignIn())}
+                />
               </View>
-            )}
-          </View>
+            </>
+          );
+        }
+
+        const failed = account.phase === "failed";
+        const linked = account.linkedNoticeServer !== "" || account.linkedNoticeAccount !== "";
+        return (
+          <>
+            <Who
+              testID="desktop-account-signed-out"
+              name="Not signed in"
+              detail={
+                failed
+                  ? formatFailureDescription(account.failureCode)
+                  : linked
+                    ? formatCliLinkedNotice(account.linkedNoticeAccount)
+                    : "Sign in to use Bots and reach your computers from anywhere"
+              }
+              failed={failed}
+            />
+            {() =>
+              editingServer() ? (
+                serverForm(account.serviceSwitchError)
+              ) : (
+                <View class="flex-row gap-2.5 ml-[58px]">
+                  <SettingsButton
+                    testID="desktop-account-sign-in"
+                    variant="primary"
+                    label={failed ? "Try again" : "Sign in"}
+                    onPress={() => send(SigoAccount.signIn())}
+                  />
+                  <SettingsButton
+                    inset
+                    testID="desktop-account-switch-server-trigger"
+                    label={account.official ? "Use your own server" : account.serverHost}
+                    accessibilityLabel={
+                      account.official
+                        ? "Use your own server"
+                        : `Server ${account.serverHost}. Change it`
+                    }
+                    onPress={editServer}
+                  />
+                </View>
+              )
+            }
+          </>
         );
       }}
+    </View>
+  );
+
+  function serverForm(error: string) {
+    return (
+      <>
+        <SettingsField
+          label="Server address"
+          helper="Starts with https:// and has no path"
+          error={error || undefined}
+          errorTestID="desktop-account-server-error"
+        >
+          <SettingsInput
+            testID="desktop-account-server-input"
+            autoFocus
+            submitBehavior="submit"
+            value={serverAddress()}
+            placeholder="https://sigo.example.com"
+            accessibilityLabel="Server address"
+            onChange={({ value }) => serverAddress.set(value)}
+            onSubmit={() => void continueWithServer()}
+          />
+        </SettingsField>
+        <View class="flex-row gap-2.5">
+          <SettingsButton
+            testID="desktop-account-server-continue"
+            variant="primary"
+            label="Continue"
+            onPress={() => void continueWithServer()}
+          />
+          <SettingsButton
+            inset
+            testID="desktop-account-use-official"
+            label="Use the official server"
+            onPress={useOfficialServer}
+          />
+        </View>
+      </>
+    );
+  }
+}
+
+/** A face, a name, and one line about them. */
+function Who(props: {
+  readonly testID: string;
+  readonly face?: JSX.Element;
+  readonly name: string;
+  readonly detail: string;
+  readonly failed?: boolean;
+  readonly children?: JSX.Element;
+}) {
+  return (
+    <View testID={props.testID} class="flex-row items-center gap-3.5 pt-1 pb-0.5">
+      <View class="w-11 h-11 shrink-0 items-center justify-center rounded-(--radius-capsule) bg-fill-strong">
+        {props.face ?? <Icon name="user" size="lg" />}
+      </View>
+      <View class="flex-1 min-w-0 flex-col gap-0.5" role={props.failed ? "alert" : "status"}>
+        <Text class="text-[15px] leading-[20px] font-semibold text-fg">{props.name}</Text>
+        <Text class={`text-(--text-body) ${props.failed ? "text-danger" : "text-fg-subtle"}`}>
+          {props.detail}
+        </Text>
+      </View>
+      {props.children}
     </View>
   );
 }

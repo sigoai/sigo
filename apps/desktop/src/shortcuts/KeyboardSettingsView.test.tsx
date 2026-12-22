@@ -1,29 +1,49 @@
 import { expect, open, test } from "nsh/test";
 
-test("renders Keyboard Settings, inline binding editor, diagnostic toggle, and restore defaults dialog", async () => {
-  const app = await open("./KeyboardSettingsView.fixture.tsx");
-  await app.waitFor("Actions");
-  expect(app.shows("Search by action, key, or scope")).toBe(true);
-  await app.scroll("id:keyboard-fixture-scroll", 10000);
-  expect(app.shows("Backup and restore")).toBe(true);
-  expect(app.shows("Test shortcut")).toBe(true);
-  expect(app.shows("id:keyboard-row-next-attention")).toBe(true);
+const MACOS = { platform: "macos", width: 760, height: 900 } as const;
 
-  await app.press("Test shortcut");
-  await app.waitFor("Preview context");
-  expect(app.shows("Close test")).toBe(true);
-
-  await app.press("Close test");
-  await app.waitFor("Test shortcut");
-
-  await app.press("Restore defaults...");
-  await app.waitFor("Restore all defaults?");
-  expect(
-    app.shows(
-      "Default shortcuts come back for this device and host, copy on select turns off, and the Option key goes back to native. Your calibrated exit key Shift+Escape stays.",
-    ),
-  ).toBe(true);
-
+// A headless run does not send key presses to a plain view, so recording itself is checked on the
+// macOS host.
+test("pressing a shortcut edits it on its row, and every change can be taken back", async () => {
+  const app = await open("./KeyboardSettingsView.fixture.tsx", MACOS);
+  const row = "id:keyboard-row-command-palette";
+  await app.press(row);
+  await app.waitFor("id:keyboard-editor-command-palette");
+  expect(app.shows("Press the new keys…")).toBe(true);
+  expect(app.enabled("id:keyboard-save-command-palette")).toBe(false);
   await app.press("Cancel");
-  await app.waitFor("Restore defaults...");
+  await app.waitFor(row);
+  expect(app.shows("⌘K")).toBe(true);
+
+  await app.press(row);
+  await app.press("id:keyboard-editor-options");
+  await app.press("No key");
+  await app.waitFor(row);
+  await app.waitUntil(() => !app.shows("⌘K"));
+
+  await app.press(row);
+  await app.press("id:keyboard-editor-options");
+  await app.press("Default");
+  await app.waitFor("⌘K");
+});
+
+test("search finds a shortcut by its name", async () => {
+  const app = await open("./KeyboardSettingsView.fixture.tsx", MACOS);
+  await app.type("id:keyboard-search", "no such shortcut");
+  await app.waitFor("No shortcut matches");
+});
+
+test("rare things wait behind the dots", async () => {
+  const app = await open("./KeyboardSettingsView.fixture.tsx", MACOS);
+  await app.press("id:keyboard-more");
+  await app.chooseMenuItem("Test a shortcut…");
+  await app.waitFor("id:shortcut-test-dialog");
+  await app.press("Done");
+  await app.waitUntil(() => !app.shows("id:shortcut-test-dialog"));
+
+  await app.press("id:keyboard-more");
+  await app.chooseMenuItem("Restore defaults…");
+  await app.waitFor("Restore default shortcuts?");
+  await app.press("Cancel");
+  await app.waitUntil(() => !app.shows("id:keyboard-restore-dialog"));
 });

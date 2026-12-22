@@ -1,5 +1,5 @@
 # Clippy reads only the nearest clippy.toml: this file repeats every root clippy.toml entry
-# (checked by `cargo xtask invariants`, ADR-0096 section 8) and adds the machine-only bans.
+# (checked by `cargo xtask invariants`, ADR-0097 section 8) and adds the machine-only bans.
 
 # Covers `#[test]` functions and `#[cfg(test)]` modules only; helpers in `tests/` need the relaxed
 # test pass in tooling/check/rust-check.mjs (rust-lang/rust-clippy#13981, ADR-0080).

@@ -3,7 +3,7 @@
 # Desktop · Workspace · No access (DeskWorkspaceNoAccess)
 
 - Source: [DeskWorkspaceNoAccess.dc.html](../DeskWorkspaceNoAccess.dc.html)
-- Source hash: `sha256:eabe34c78aac08b5`
+- Source hash: `sha256:8a30be9c4ba7bd40`
 - Page title: Desktop · Workspace · No access
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -51,7 +51,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceNoAccess` into `docs/des
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-regular`, `--font-sans`, `--line-hair`, `--line-input`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`
+`--accent`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--line-input`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--surface-card`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 

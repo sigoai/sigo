@@ -87,7 +87,17 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     expect(
       scanFileContent("apps/server/test/mobile-sign-in.test.ts", "no origin here", used),
     ).toEqual([]);
-    expect([...used].map(String)).toEqual([String(/^crates\/sigo-relay-initiator\//)]);
+    expect(
+      scanFileContent(
+        "apps/server/test/account-login-cutover.test.ts",
+        '"/api/auth/electron/token"',
+        used,
+      ),
+    ).toEqual([]);
+    expect([...used].map(String)).toEqual([
+      String(/^crates\/sigo-relay-initiator\//),
+      String(/^apps\/server\/test\/account-login-cutover\.test\.ts$/),
+    ]);
 
     const stale = staleAllowlistViolations(used);
     expect(stale.map((v) => v.ruleId)).toEqual(["stale-allowlist-entry", "stale-allowlist-entry"]);
@@ -97,7 +107,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
     ).toEqual([]);
   });
 
-  test("allows Relay peer pool origin and Better Auth desktop token endpoint per ADR-0087", () => {
+  test("allows the Relay peer pool origin and rejects the retired Account exchange", () => {
     expect(
       scanFileContent(
         "crates/sigo-relay-initiator/src/noise.rs",
@@ -109,7 +119,7 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
         "crates/sigo-service-client/src/account.rs",
         'const PATH: &str = "/api/auth/electron/token";',
       ),
-    ).toEqual([]);
+    ).toEqual([expect.objectContaining({ ruleId: "no-electron-account-exchange" })]);
     expect(
       scanFileContent(
         "docs/adr/0087-native-desktop-workbench-on-nsh.md",

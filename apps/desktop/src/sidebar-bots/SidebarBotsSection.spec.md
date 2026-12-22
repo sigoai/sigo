@@ -33,41 +33,45 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
+- `tucked`: true / false
 
 `SidebarBotsSection` renders the `bots` axis (`signedOut`, `empty`, `populated`, `localOffline`, `quotaExhausted`) for `platform=desktop`. Other `DeskShell` board states are hosted in their respective Stage 4 slots.
 
 ## Props mapping
 
-| Board              | Code                                  | Notes                                                         |
-| ------------------ | ------------------------------------- | ------------------------------------------------------------- |
-| `bots`             | `SidebarBotsSectionProps.slice`       | Driven by `SigoProjection.sidebarBots()`                      |
-| `botSelected`      | `SidebarBotsSectionProps.activeRoute` | Highlights matching `/?bots=<id>` row when Web surface active |
-| `botAdd`           | Board-only helper                     | Demo helper on board only                                     |
-| `platform`         | Native macOS NSH target               | Always `desktop` in `apps/desktop`                            |
-| `fullScreen`       | Hosted by `DeskShell`                 | Managed by `DeskTitleBar` (`SIGO-1104`)                       |
-| `sidebarCollapsed` | Hosted by `DeskShell`                 | Managed by `DeskSidebarDrawer` (`SIGO-1104`)                  |
-| `workspaces`       | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                    |
-| `workspacesActive` | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                    |
-| `explainerEntry`   | Hosted by `SidebarExplainersEntry`    | Rendered in `sidebar.explainers` (`SIGO-1106`)                |
-| `computerNotice`   | Hosted by `SidebarFooter`             | Rendered on Settings button (`SIGO-1106`)                     |
-| `focus`            | Hosted by `SplitTree` / `PaneChrome`  | Owned by `SIGO-1118`                                          |
-| `claudeView`       | Hosted by `ChatThread`                | Owned by `SIGO-1108`                                          |
-| `requestMode`      | Hosted by `ChatThread`                | Owned by `SIGO-1108`                                          |
-| `tabCreateOpen`    | Hosted by `TabBar`                    | Owned by `SIGO-1107`                                          |
-| `scratchRunning`   | Hosted by `TabBar` / `ScratchSheet`   | Owned by `SIGO-1107` / `SIGO-1111`                            |
-| `panes`            | Hosted by `SplitTree`                 | Owned by `SIGO-1117`                                          |
-| `viewer`           | Hosted by `DeskTitleBar`              | Owned by `SIGO-1107`                                          |
-| `filesToggle`      | Hosted by `DeskTitleBar`              | Owned by `SIGO-1112`                                          |
-| `offlineMachine`   | Hosted by `sidebar.spaces`            | Owned by `SIGO-1105`                                          |
-| `offlineFor`       | Hosted by `sidebar.spaces`            | Owned by `SIGO-1105`                                          |
-| `dimMain`          | Hosted by `DeskMainStage`             | Owned by `SIGO-1104`                                          |
-| `workEmpty`        | Hosted by `DeskStateEmptyWorkView`    | Owned by `SIGO-1104`                                          |
-| `workNotice`       | Hosted by `DeskStateCoreLostView`     | Owned by `SIGO-1104`                                          |
-| `grid`             | Board-only helper                     | Overview grid helper on board only                            |
-| `diffStats`        | Hosted by `PaneChrome`                | Owned by `SIGO-1118`                                          |
-| `inbox`            | Hosted by `sidebar.inbox`             | Owned by `SIGO-1105`                                          |
-| `paneProps`        | Board-only helper                     | Demo helper on board only                                     |
-| `toast`            | Hosted by `overlays.toasts`           | Owned by `SIGO-1111`                                          |
+| Board              | Code                                  | Notes                                                          |
+| ------------------ | ------------------------------------- | -------------------------------------------------------------- |
+| `bots`             | `SidebarBotsSectionProps.slice`       | Driven by `SigoProjection.sidebarBots()`                       |
+| `botSelected`      | `SidebarBotsSectionProps.activeRoute` | Highlights matching `/?bots=<id>` row when Web surface active  |
+| `botAdd`           | Board-only helper                     | Demo helper on board only                                      |
+| `platform`         | Native macOS NSH target               | Always `desktop` in `apps/desktop`                             |
+| `fullScreen`       | Hosted by `DeskShell`                 | Managed by `DeskTitleBar` (`SIGO-1104`)                        |
+| `sidebarCollapsed` | Hosted by `DeskShell`                 | Managed by `DeskSidebarDrawer` (`SIGO-1104`)                   |
+| `workspaces`       | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                     |
+| `workspacesActive` | Hosted by `SidebarFooter`             | Rendered in `sidebar.footer` (`SIGO-1106`)                     |
+| `explainerEntry`   | Hosted by `SidebarExplainersEntry`    | Rendered in `sidebar.explainers` (`SIGO-1106`)                 |
+| `computerNotice`   | Hosted by `SidebarFooter`             | Rendered on Settings button (`SIGO-1106`)                      |
+| `focus`            | Hosted by `SplitTree` / `PaneChrome`  | Owned by `SIGO-1118`                                           |
+| `claudeView`       | Hosted by `ChatThread`                | Owned by `SIGO-1108`                                           |
+| `requestMode`      | Hosted by `ChatThread`                | Owned by `SIGO-1108`                                           |
+| `tabCreateOpen`    | Hosted by `TabBar`                    | Owned by `SIGO-1107`                                           |
+| `scratchRunning`   | Hosted by `TabBar` / `ScratchSheet`   | Owned by `SIGO-1107` / `SIGO-1111`                             |
+| `panes`            | Hosted by `SplitTree`                 | Owned by `SIGO-1117`                                           |
+| `viewer`           | Hosted by `DeskTitleBar`              | Owned by `SIGO-1107`                                           |
+| `filesToggle`      | Hosted by `DeskTitleBar`              | Owned by `SIGO-1112`                                           |
+| `headerEnd`        | Hosted by the top bar                 | None yet (Decision 0168)                                       |
+| `offlineMachine`   | Hosted by `sidebar.spaces`            | Owned by `SIGO-1105`                                           |
+| `offlineFor`       | Hosted by `sidebar.spaces`            | Owned by `SIGO-1105`                                           |
+| `dimMain`          | Hosted by `DeskMainStage`             | Owned by `SIGO-1104`                                           |
+| `workEmpty`        | Hosted by `DeskStateEmptyWorkView`    | Owned by `SIGO-1104`                                           |
+| `workNotice`       | Hosted by `DeskStateCoreLostView`     | Owned by `SIGO-1104`                                           |
+| `grid`             | Board-only helper                     | Overview grid helper on board only                             |
+| `diffStats`        | Hosted by `PaneChrome`                | Owned by `SIGO-1118`                                           |
+| `inbox`            | Hosted by `sidebar.inbox`             | Owned by `SIGO-1105`                                           |
+| `paneProps`        | Board-only helper                     | Demo helper on board only                                      |
+| `toast`            | Hosted by `overlays.toasts`           | Owned by `SIGO-1111`                                           |
+| `tucked`           | None yet (Decision 0168)              | `Only this one`: the other panes become names in the title row |
+| `home`             | None yet (Decision 0169)              | Home is in front, so its row is the selected one               |
 
 ## Tokens
 

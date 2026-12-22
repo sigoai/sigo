@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:eb280b2660ffd288`
+- Source hash: `sha256:2664644ff9612b4e`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -16,7 +16,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `requestMode` | enum | options / terminal | "options" |
+| `requestMode` | enum | options / question / terminal | "options" |
+| `next` | enum | none / next / home | "none" |
 | `status` | enum | open / sent / loading / notStarted / unavailable / error | "open" |
 | `loadingOlder` | boolean | true / false | false |
 | `jumpToLatest` | boolean | true / false | false |
@@ -41,6 +42,8 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=none, plan=done | desktop | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | partial | 0 |
 | status=open, activity=agents, plan=done | desktop | partial | 0 |
+| next=none / next / home | desktop | not-started | 0 |
+| requestMode=question | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/ChatThread/`, 2×, not committed):
 
@@ -84,14 +87,23 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | status=open, activity=collapsed, plan=none | light | `ChatThread/status-open__activity-collapsed__plan-none.light.png` |
 | status=open, activity=agents, plan=done | dark | `ChatThread/status-open__activity-agents__plan-done.dark.png` |
 | status=open, activity=agents, plan=done | light | `ChatThread/status-open__activity-agents__plan-done.light.png` |
+| next=none | dark | `ChatThread/next-none.dark.png` |
+| next=none | light | `ChatThread/next-none.light.png` |
+| next=next | dark | `ChatThread/next-next.dark.png` |
+| next=next | light | `ChatThread/next-next.light.png` |
+| next=home | dark | `ChatThread/next-home.dark.png` |
+| next=home | light | `ChatThread/next-home.light.png` |
+| requestMode=question | dark | `ChatThread/requestMode-question.dark.png` |
+| requestMode=question | light | `ChatThread/requestMode-question.light.png` |
 
 ## Shared components
 
+- **RequestCard** (platform=desk, theme={{theme}}, request-mode=options, on-terminal={{toTerminal}})
 - **RequestCard** (platform=desk, theme={{theme}}, request-mode={{requestMode}}, on-terminal={{toTerminal}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-card`, `--surface-float`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`
 
 ## Structure
 
@@ -235,6 +247,16 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{bgSummary}}”
       - svg
       - svg
+- if `{{hasNext}}`
+  - div role=“group” aria-label=“Next step”
+    - if `{{askShort}}`
+      - component **RequestCard**
+    - each `{{nextSteps}}` as `n`
+      - button type=“button”
+        - if `{{n.dot}}`
+          - span role=“img” aria-label=“Needs you”
+        - “{{n.label}}”
+        - “{{n.key}}”
 - if `{{hasComposer}}`
   - if `{{showRequest}}`
     - component **RequestCard**
@@ -305,6 +327,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Background work”
 - “Dismiss {{b.name}}”
 - “Dismiss”
+- “Next step”
+- “Needs you”
 - “Add image or file”
 - “Message Claude Code”
 - “Send”
@@ -360,6 +384,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Started”
 - “, running”
 - “added,”
+- “Next: Computer slowdown check”
+- “⇧⌘J”
+- “Back to Home”
+- “⌘N”
+- “Open a pull request”
+- “Explain it to me”
 - “Answer in the terminal to continue”
 - “Pick an option to continue”
 - “Message Claude Code”

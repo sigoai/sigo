@@ -3,7 +3,7 @@
 # Component · ModelNeededCard model needed card (ModelNeededCard)
 
 - Source: [ModelNeededCard.dc.html](../ModelNeededCard.dc.html)
-- Source hash: `sha256:3c963b099a7ad5c3`
+- Source hash: `sha256:783d548514f8ff42`
 - Page title: Component · ModelNeededCard
 - Group: Shared components
 - Preview size: 640 × 900
@@ -46,7 +46,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`
 
 ## Structure
 

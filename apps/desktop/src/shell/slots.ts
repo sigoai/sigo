@@ -20,7 +20,7 @@ import type { RightRailPresentation, SidebarPresentation } from "./narrow-window
  * | `rightRail.content` (`DeskFiles`, `FilePeek`)     | `SIGO-1112`  |
  */
 
-export type MainStageMode = "workbench" | "emptyWork" | "coreLost" | "webSurface";
+export type MainStageMode = "workbench" | "emptyWork" | "coreLost" | "recovery" | "webSurface";
 
 export interface DeskShellChromeContext {
   readonly fullScreen: Accessor<boolean>;
@@ -65,8 +65,11 @@ export interface DeskShellMainStageSlots {
   readonly emptyWork?: () => JSX.Element;
   /** Disconnected local core / transport banner (`DeskStateCoreLost`). */
   readonly coreLost?: () => JSX.Element;
-  /** Resident pre-warmed Web surface (`sigo.webview`). Hidden, never unmounted. */
-  readonly webSurface?: (props: { readonly active: Accessor<boolean> }) => JSX.Element;
+  /** Resident Web surface (`sigo.webview`). Hidden, never unmounted. */
+  readonly webSurface?: (props: {
+    readonly active: Accessor<boolean>;
+    readonly headerInset: Accessor<number>;
+  }) => JSX.Element;
 }
 
 export interface DeskShellRightRailSlot {

@@ -2,8 +2,16 @@
 // Resolves the `nsh` executable from NSH_BIN, the versioned per-user cache, or PATH, and supports
 // staging an automation-enabled test build without touching the release `apps/desktop/nsh.json`.
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -64,7 +72,7 @@ function repoTscPath() {
   return existsSync(localTsc) ? localTsc : undefined;
 }
 
-// Every NSH command runs on the committed Desktop Cargo.lock (ADR-0096 section 1).
+// Every NSH command runs on the committed Desktop Cargo.lock (ADR-0097 section 1).
 function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   const bin = resolveNshBin(env);
   return runWithCommittedLock({ appDir: cwd, ci: Boolean(env.CI) }, () => {
@@ -76,6 +84,34 @@ function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
     if (result.error) throw result.error;
     return result.status ?? 1;
   });
+}
+
+/**
+ * Environment for `nsh test`: a throwaway state directory and no inherited core, credentials or
+ * daemon management, so tests never reach the developer's Host daemon, account or Keychain.
+ */
+export function testEnvironment(stateRoot, env = process.env) {
+  const { HC_SOCKET: _core, SIGO_TOKEN: _token, SIGO_DEV_KEYCHAIN: _keychain, ...inherited } = env;
+  return {
+    ...inherited,
+    SIGO_STATE_DIR: join(stateRoot, "state"),
+    SIGO_TEST_DATA_DIR: join(stateRoot, "data"),
+    SIGO_MANAGE_HOST_DAEMON: "0",
+  };
+}
+
+function runTests(args) {
+  if (args.includes("--release")) {
+    throw new Error(
+      "nsh test --release would use the login Keychain: only debug builds isolate it. Run without --release.",
+    );
+  }
+  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
+  try {
+    return runNsh(["test", ".", ...args], { env: testEnvironment(stateRoot) });
+  } finally {
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
 }
 
 function stageAutomationApp(stageDir) {
@@ -92,7 +128,7 @@ function stageAutomationApp(stageDir) {
   writeFileSync(join(stageDir, "nsh.json"), `${JSON.stringify(automationConfig, null, 2)}\n`);
 }
 
-// The release `nsh.json` declares sigo-native under `"rust"` (the app's own crate, ADR-0096), but
+// The release `nsh.json` declares sigo-native under `"rust"` (the app's own crate, ADR-0097), but
 // NSH 0.10.1 takes Cargo features only on `"dependencies"` entries and rejects a crate listed in
 // both. The automation build therefore moves the crate to a `"dependencies"` entry that turns on
 // its test-only `automation` feature (ADR-0087 section 7); the generated crate graph is otherwise
@@ -187,7 +223,7 @@ function main(argv) {
     case "build":
       return runNsh(["build", ".", ...rest]);
     case "test":
-      return runNsh(["test", ".", ...rest]);
+      return runTests(rest);
     case "package": {
       const outDir = resolve(APP_DIR, ".nsh/out/release");
       const status = runNsh([

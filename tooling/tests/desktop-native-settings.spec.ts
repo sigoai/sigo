@@ -78,7 +78,7 @@ test("native Settings opens over the workbench, reuses its window and remembers 
       maximizable: false,
       movable: true,
     });
-    expect(first?.contentBounds).toMatchObject({ width: 740, height: 570 });
+    expect(first?.contentBounds).toMatchObject({ width: 760, height: 560 });
     expect(first?.contentBounds).toEqual(first?.bounds);
     await expectSettingsCenteredOverWorkbench(client);
     expect(settingsState.parse(await client.call("shortcuts.snapshot")).settingsSection).toBe(
@@ -86,16 +86,16 @@ test("native Settings opens over the workbench, reuses its window and remembers 
     );
     expect((await client.windowPlacement()).visible).toBe(true);
 
-    // Shortcuts scrolls within the same window and keeps the frame stable.
-    await client.call("shortcuts.setSettingsState", { open: true, section: "shortcuts" });
+    // Keyboard scrolls within the same window and keeps the frame stable.
+    await client.call("shortcuts.setSettingsState", { open: true, section: "keyboard" });
     expect(settingsState.parse(await client.call("shortcuts.snapshot")).settingsSection).toBe(
-      "shortcuts",
+      "keyboard",
     );
     const shortcuts = await client.settingsWindowSnapshot();
     expect(shortcuts?.windowNumber).toBe(first?.windowNumber);
     expect(shortcuts?.bounds).toEqual(first?.bounds);
 
-    for (const section of ["computer", "updates"] as const) {
+    for (const section of ["general", "models"] as const) {
       await client.call("shortcuts.setSettingsState", { open: true, section });
       await expect
         .poll(
@@ -106,12 +106,12 @@ test("native Settings opens over the workbench, reuses its window and remembers 
     }
 
     await client.windowSetSize({ width: 1020, height: 720 });
-    await client.call("shortcuts.setSettingsState", { open: true, section: "terminal" });
+    await client.call("shortcuts.setSettingsState", { open: true, section: "appearance" });
     await expect
       .poll(
         async () => settingsState.parse(await client.call("shortcuts.snapshot")).settingsSection,
       )
-      .toBe("terminal");
+      .toBe("appearance");
     const reopenedEntry = await client.settingsWindowSnapshot();
     expect(reopenedEntry?.windowNumber).toBe(first?.windowNumber);
     expect(reopenedEntry?.bounds).toEqual(first?.bounds);
@@ -129,7 +129,7 @@ test("native Settings opens over the workbench, reuses its window and remembers 
     await expect.poll(async () => (await client.settingsWindowSnapshot())?.visible).toBe(true);
     await expectSettingsCenteredOverWorkbench(client);
     expect(settingsState.parse(await client.call("shortcuts.snapshot")).settingsSection).toBe(
-      "terminal",
+      "appearance",
     );
     expect((await client.windowPlacement()).visible).toBe(true);
   } finally {

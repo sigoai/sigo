@@ -1,4 +1,4 @@
-//! `cargo xtask`: Rust workspace invariants (ADR-0096 section 4).
+//! `cargo xtask`: Rust workspace invariants (ADR-0097 section 4).
 //!
 //! - `cargo xtask invariants` checks every rule and prints each violation as `path:line: message`.
 //! - `cargo xtask macos-crates` prints the macOS-specific workspace crates, one per line.
@@ -24,7 +24,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             let mut lines =
-                vec!["Rust invariants failed (ADR-0080, ADR-0082, ADR-0087, ADR-0096):".to_owned()];
+                vec!["Rust invariants failed (ADR-0080, ADR-0082, ADR-0087, ADR-0097):".to_owned()];
             lines.extend(violations.iter().map(ToString::to_string));
             Err(lines)
         }

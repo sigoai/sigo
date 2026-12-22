@@ -4,6 +4,7 @@
 //! miniaturization / occlusion state so hidden or minimized panes perform 0 GPU renders.
 //! Reserves the live-resize `CATransaction` extension point for `SIGO-1053` (`pane/resize_tx.rs`).
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -23,10 +24,15 @@ use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
 
 use crate::appkit::pane::render_thread::PaneRenderShared;
 use crate::appkit::pane::resize_tx;
+use crate::appkit::pane::vsync::ScrollVsync;
 use crate::numeric::{narrow_f32, saturating_u32};
 
 pub(crate) struct SurfaceIvars {
     shared: Arc<PaneRenderShared>,
+    /// Scroll display link for the window this view is in; replaced when it moves windows.
+    vsync: RefCell<Option<ScrollVsync>>,
+    /// Highest refresh rate of the screen the window is on, in Hz.
+    max_hz: Cell<f32>,
 }
 
 define_class!(
@@ -78,6 +84,7 @@ define_class!(
         #[unsafe(method(viewWillMoveToWindow:))]
         fn will_move_to_window(&self, new_window: Option<&NSWindow>) {
             self.unregister_window_observers();
+            self.stop_scroll_vsync();
             // SAFETY: Invokes `NSView`'s superclass `viewWillMoveToWindow:`.
             let _: () = unsafe { msg_send![super(self), viewWillMoveToWindow: new_window] };
         }
@@ -95,7 +102,7 @@ define_class!(
 
         #[unsafe(method(viewDidUnhide))]
         fn did_unhide(&self) {
-            self.sync_geometry_inner(false);
+            self.sync_geometry_inner(true);
         }
 
         #[unsafe(method(sigoWindowVisibilityChanged:))]
@@ -123,11 +130,32 @@ define_class!(
 
 impl SigoPaneSurfaceView {
     pub(crate) fn new(mtm: MainThreadMarker, shared: Arc<PaneRenderShared>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(SurfaceIvars { shared });
+        let this = Self::alloc(mtm).set_ivars(SurfaceIvars {
+            shared,
+            vsync: RefCell::new(None),
+            max_hz: Cell::new(60.0),
+        });
         // SAFETY: `NSView`'s designated initializer `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.setWantsLayer(true);
         this
+    }
+
+    /// Paces frames to the display while a wheel or trackpad scroll runs. The link is created
+    /// lazily for the current window and pauses itself once frames stop.
+    pub(crate) fn start_scroll_vsync(&self) {
+        if self.window().is_none() {
+            return;
+        }
+        let ivars = self.ivars();
+        let mut vsync = ivars.vsync.borrow_mut();
+        vsync
+            .get_or_insert_with(|| ScrollVsync::new(self.mtm(), self, Arc::clone(&ivars.shared)))
+            .start(ivars.max_hz.get());
+    }
+
+    pub(crate) fn stop_scroll_vsync(&self) {
+        self.ivars().vsync.borrow_mut().take();
     }
 
     pub(crate) fn metal_layer(&self) -> Option<Retained<CAMetalLayer>> {
@@ -231,9 +259,10 @@ impl SigoPaneSurfaceView {
                 let scale = window.backingScaleFactor();
                 let miniaturized = window.isMiniaturized();
                 let occluded = check_occlusion
-                    && !window
-                        .occlusionState()
-                        .contains(NSWindowOcclusionState::Visible);
+                    && (!window.isVisible()
+                        || !window
+                            .occlusionState()
+                            .contains(NSWindowOcclusionState::Visible));
                 // SAFETY: `NSWindow.screen` and `NSScreen.maximumFramesPerSecond` are standard
                 // AppKit properties available on macOS 12+.
                 let screen: Option<Retained<AnyObject>> = unsafe { msg_send![&*window, screen] };
@@ -253,6 +282,9 @@ impl SigoPaneSurfaceView {
         let height = saturating_u32((bounds.size.height * scale).round());
         // `hz` is at least 30, so the period always fits; 60 Hz is the fallback.
         let period_us = u32::try_from(1_000_000 / hz).unwrap_or(16_666);
+        self.ivars()
+            .max_hz
+            .set(u16::try_from(hz).map_or(60.0, f32::from));
         shared.set_window_visible(win_visible);
         shared.set_geometry(width, height, narrow_f32(scale), period_us);
     }

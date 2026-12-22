@@ -23,8 +23,10 @@ export interface CloudUsageSummaryData {
 }
 
 export const NEAR_LIMIT = 0.8;
-export const LOCAL_FREE_COPY =
-  "Local environments are free forever: Bots, terminals and Inbox on this computer don't count toward usage time.";
+
+export function formatPlanName(plan: string): string {
+  return plan === "max" ? "Max" : plan === "pro" ? "Pro" : "Free";
+}
 
 export function createLoadCounter() {
   let current = 0;
@@ -43,36 +45,17 @@ function asString(value: unknown, fallback = ""): string {
   return typeof value === "string" ? value : fallback;
 }
 
+/** Hours to one decimal, without the unit. */
 export function formatCloudHours(seconds: number): string {
-  const safe = Math.max(0, seconds);
-  const hours = safe / 3600;
-  if (hours === 0) return "0 hr";
-  if (hours < 0.1) return "<0.1 hr";
-  const rounded = Math.round(hours * 10) / 10;
-  return Number.isInteger(rounded) ? `${rounded} hr` : `${rounded.toFixed(1)} hr`;
+  const hours = Math.max(0, seconds) / 3600;
+  if (hours > 0 && hours < 0.1) return "<0.1";
+  return String(Math.round(hours * 10) / 10);
 }
 
 export function formatResetTime(iso: string): string {
   const parsed = new Date(iso);
-  if (Number.isNaN(parsed.getTime())) return iso || "midnight";
-  const hours = parsed.getHours();
-  const minutes = String(parsed.getMinutes()).padStart(2, "0");
-  return `${hours}:${minutes}`;
-}
-
-export function formatCloudStateLabel(
-  state: CloudEnvironmentUsageItem["state"],
-  locked: boolean,
-): string {
-  if (locked) return "Paused";
-  switch (state) {
-    case "running":
-      return "Running";
-    case "waking":
-      return "Waking";
-    default:
-      return "Hibernated";
-  }
+  if (Number.isNaN(parsed.getTime())) return "midnight";
+  return parsed.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 }
 
 export function parseCloudUsageJson(raw: string): CloudUsageSummaryData {

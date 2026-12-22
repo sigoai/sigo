@@ -1,10 +1,10 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Desktop · Account and devices (DeskDevices)
+# Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:e86985feb879ba08`
-- Page title: Sigo · Account and devices
+- Source hash: `sha256:eef69a6ea05f1b00`
+- Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,25 +17,22 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `account` | enum | signedIn / signedOut / signingIn / failed / cliLinked | "signedIn" |
-| `selfHost` | boolean | true / false | false |
+| `view` | enum | devices / menu / linkComputer / revoked | "devices" |
 | `requireApproval` | boolean | true / false | false |
-| `removal` | enum | none / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
-| `link` | enum | linked / environmentTaken / keyChanged | "linked" |
+| `removal` | enum | none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true | desktop | implemented | 1 |
-| platform=desktop, requireApproval=false | desktop | implemented | 1 |
-| platform=web, requireApproval=true | web | implemented | 1 |
-| platform=web, requireApproval=false | web | implemented | 1 |
-| platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 0 |
-| platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
-| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |
-| platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | implemented | 0 |
-| platform=desktop, removal=revokeDevice | desktop | implemented | 0 |
+| platform=desktop, requireApproval=true / false | desktop | partial | 1 |
+| platform=desktop, view=devices / revoked / linkComputer | desktop | partial | 0 |
+| platform=desktop, view=menu | desktop | partial | 0 |
+| platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
+| platform=desktop, removal=menu | desktop | partial | 0 |
+| platform=desktop, removal=revokeDevice | desktop | partial | 1 |
+| platform=web, requireApproval=true / false | web | partial | 0 |
+| platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -45,18 +42,14 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, requireApproval=true | light | `DeskDevices/platform-desktop__requireApproval-true.light.png` |
 | platform=desktop, requireApproval=false | dark | `DeskDevices/platform-desktop__requireApproval-false.dark.png` |
 | platform=desktop, requireApproval=false | light | `DeskDevices/platform-desktop__requireApproval-false.light.png` |
-| platform=web, requireApproval=true | dark | `DeskDevices/platform-web__requireApproval-true.dark.png` |
-| platform=web, requireApproval=true | light | `DeskDevices/platform-web__requireApproval-true.light.png` |
-| platform=web, requireApproval=false | dark | `DeskDevices/platform-web__requireApproval-false.dark.png` |
-| platform=web, requireApproval=false | light | `DeskDevices/platform-web__requireApproval-false.light.png` |
-| platform=desktop, account=signedOut | dark | `DeskDevices/platform-desktop__account-signedOut.dark.png` |
-| platform=desktop, account=signedOut | light | `DeskDevices/platform-desktop__account-signedOut.light.png` |
-| platform=desktop, account=signingIn | dark | `DeskDevices/platform-desktop__account-signingIn.dark.png` |
-| platform=desktop, account=signingIn | light | `DeskDevices/platform-desktop__account-signingIn.light.png` |
-| platform=desktop, account=failed | dark | `DeskDevices/platform-desktop__account-failed.dark.png` |
-| platform=desktop, account=failed | light | `DeskDevices/platform-desktop__account-failed.light.png` |
-| platform=desktop, account=cliLinked | dark | `DeskDevices/platform-desktop__account-cliLinked.dark.png` |
-| platform=desktop, account=cliLinked | light | `DeskDevices/platform-desktop__account-cliLinked.light.png` |
+| platform=desktop, view=devices | dark | `DeskDevices/platform-desktop__view-devices.dark.png` |
+| platform=desktop, view=devices | light | `DeskDevices/platform-desktop__view-devices.light.png` |
+| platform=desktop, view=revoked | dark | `DeskDevices/platform-desktop__view-revoked.dark.png` |
+| platform=desktop, view=revoked | light | `DeskDevices/platform-desktop__view-revoked.light.png` |
+| platform=desktop, view=linkComputer | dark | `DeskDevices/platform-desktop__view-linkComputer.dark.png` |
+| platform=desktop, view=linkComputer | light | `DeskDevices/platform-desktop__view-linkComputer.light.png` |
+| platform=desktop, view=menu | dark | `DeskDevices/platform-desktop__view-menu.dark.png` |
+| platform=desktop, view=menu | light | `DeskDevices/platform-desktop__view-menu.light.png` |
 | platform=desktop, removal=none | dark | `DeskDevices/platform-desktop__removal-none.dark.png` |
 | platform=desktop, removal=none | light | `DeskDevices/platform-desktop__removal-none.light.png` |
 | platform=desktop, removal=confirm | dark | `DeskDevices/platform-desktop__removal-confirm.dark.png` |
@@ -69,238 +62,187 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=desktop, removal=linkChanged | light | `DeskDevices/platform-desktop__removal-linkChanged.light.png` |
 | platform=desktop, removal=pending | dark | `DeskDevices/platform-desktop__removal-pending.dark.png` |
 | platform=desktop, removal=pending | light | `DeskDevices/platform-desktop__removal-pending.light.png` |
-| platform=desktop, link=linked | dark | `DeskDevices/platform-desktop__link-linked.dark.png` |
-| platform=desktop, link=linked | light | `DeskDevices/platform-desktop__link-linked.light.png` |
-| platform=desktop, link=environmentTaken | dark | `DeskDevices/platform-desktop__link-environmentTaken.dark.png` |
-| platform=desktop, link=environmentTaken | light | `DeskDevices/platform-desktop__link-environmentTaken.light.png` |
-| platform=desktop, link=keyChanged | dark | `DeskDevices/platform-desktop__link-keyChanged.dark.png` |
-| platform=desktop, link=keyChanged | light | `DeskDevices/platform-desktop__link-keyChanged.light.png` |
-| platform=desktop, account=signedOut, selfHost=true | dark | `DeskDevices/platform-desktop__account-signedOut__selfHost-true.dark.png` |
-| platform=desktop, account=signedOut, selfHost=true | light | `DeskDevices/platform-desktop__account-signedOut__selfHost-true.light.png` |
-| platform=desktop, account=signedOut, selfHost=false | dark | `DeskDevices/platform-desktop__account-signedOut__selfHost-false.dark.png` |
-| platform=desktop, account=signedOut, selfHost=false | light | `DeskDevices/platform-desktop__account-signedOut__selfHost-false.light.png` |
-| platform=desktop, account=signedIn, selfHost=true | dark | `DeskDevices/platform-desktop__account-signedIn__selfHost-true.dark.png` |
-| platform=desktop, account=signedIn, selfHost=true | light | `DeskDevices/platform-desktop__account-signedIn__selfHost-true.light.png` |
-| platform=desktop, account=signedIn, selfHost=false | dark | `DeskDevices/platform-desktop__account-signedIn__selfHost-false.dark.png` |
-| platform=desktop, account=signedIn, selfHost=false | light | `DeskDevices/platform-desktop__account-signedIn__selfHost-false.light.png` |
+| platform=desktop, removal=menu | dark | `DeskDevices/platform-desktop__removal-menu.dark.png` |
+| platform=desktop, removal=menu | light | `DeskDevices/platform-desktop__removal-menu.light.png` |
 | platform=desktop, removal=revokeDevice | dark | `DeskDevices/platform-desktop__removal-revokeDevice.dark.png` |
 | platform=desktop, removal=revokeDevice | light | `DeskDevices/platform-desktop__removal-revokeDevice.light.png` |
+| platform=web, requireApproval=true | dark | `DeskDevices/platform-web__requireApproval-true.dark.png` |
+| platform=web, requireApproval=true | light | `DeskDevices/platform-web__requireApproval-true.light.png` |
+| platform=web, requireApproval=false | dark | `DeskDevices/platform-web__requireApproval-false.dark.png` |
+| platform=web, requireApproval=false | light | `DeskDevices/platform-web__requireApproval-false.light.png` |
+| platform=web, view=menu | dark | `DeskDevices/platform-web__view-menu.dark.png` |
+| platform=web, view=menu | light | `DeskDevices/platform-web__view-menu.light.png` |
+| platform=web, view=linkComputer | dark | `DeskDevices/platform-web__view-linkComputer.dark.png` |
+| platform=web, view=linkComputer | light | `DeskDevices/platform-web__view-linkComputer.light.png` |
+| platform=web, view=revoked | dark | `DeskDevices/platform-web__view-revoked.dark.png` |
+| platform=web, view=revoked | light | `DeskDevices/platform-web__view-revoked.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, bots={{shellBots}})
-- **DeskSettingsNav** (theme={{theme}}, page=account, signed-in={{signedIn}}, platform={{platform}})
+- **DeskShell** (theme={{theme}}, platform={{platform}})
+- **DeskSettingsNav** (theme={{theme}}, page=account, platform={{platform}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Account and devices”
-    - button aria-label=“Close settings” type=“button”
+    - button aria-label=“Back to {{backTo}}” type=“button”
       - svg
+    - h1 “{{title}}”
+    - if `{{onDevices}}`
+      - a → DeskAddPhone
+        - svg
+        - “Add phone”
+      - button aria-label=“More” type=“button”
+        - svg
+      - if `{{pageMenu}}`
+        - div role=“menu” aria-label=“More”
+          - button role=“menuitem” type=“button” “Link a computer with a code…”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Settings” type=“button”
+        - svg
   - main
-    - if `{{signedIn}}`
+    - if `{{onRevoked}}`
+      - section aria-label=“Revoked”
+        - “old-phone-01”
+        - “Oct 14”
+        - button type=“button” “Restore”
+    - if `{{onDevices}}`
+      - if `{{request}}`
+        - div role=“status”
+          - “Pixel 8 wants to connect”
+          - “Its screen should show”
+          - “K7QM-2XFD”
+          - button type=“button” “Deny”
+          - button type=“button” “Approve”
       - section
-        - h2 “Account”
-        - “Z”
-        - “zio-314”
-        - “GitHub · official server · end-to-end encrypted”
-        - button type=“button” “Sign out”
-      - if `{{showLinkAlert}}`
-        - div role=“alert”
+        - h2
+          - “Computers”
+          - “3 of 3”
+        - each `{{computers}}` as `d`
           - svg
-          - “{{linkAlert}}”
-    - if `{{signedOut}}`
-      - section aria-label=“Not signed in”
-        - svg
-        - h2 “Not signed in”
-      - section
-        - h2 “Account”
-        - “{{stateTitle}}”
-        - “{{stateBody}}”
-        - if `{{cliLinked}}`
-          - “Already linked to zio-314 with”
-          - code “sigo computer link”
-          - “. Sign in to manage it here”
-        - if `{{showSignIn}}`
-          - button type=“button” “{{signInLabel}}”
-        - if `{{signingIn}}`
-          - button type=“button” “Cancel”
-          - button type=“button” “Open browser again”
-        - “Server”
-        - “Official · Sigo runs your account and relay”
-        - if `{{showSelfHostLink}}`
-          - button type=“button” “Use self-hosted server”
-        - if `{{selfHost}}`
-          - label
-            - “Server address”
-            - “https://sigo.example.com”
-            - “Starts with https:// and has no path”
-          - button type=“button” “Use the official server”
-          - button type=“button” “Continue”
-    - if `{{signedIn}}`
-      - section
-        - h2 “Devices that can access this computer”
-        - a → DeskAddPhone
-          - svg
-          - “Add phone…”
-        - if `{{showNewBanner}}`
-          - div role=“status”
-            - svg
-            - “Pixel 8 just connected through your account”
-            - “If it wasn't you, revoke it now. It loses access right away”
-            - button type=“button” “That's me”
-            - button type=“button” “Not me, revoke”
-        - if `{{showRequest}}`
-          - div role=“status”
-            - svg
-            - “Pixel 8 requests access”
-            - “Check the code on the phone:”
-            - “K7QM-2XFD”
-            - “· expires in 9 min”
-            - button type=“button” “Deny”
-            - button type=“button” “Approve”
-        - each `{{devices}}` as `d`
-          - if `{{d.isPhone}}`
-            - svg
-          - if `{{d.isBrowser}}`
-            - svg
           - “{{d.name}}”
-          - “{{d.line}}”
-          - button aria-label=“Revoke {{d.name}}” type=“button” “Revoke…”
-        - label “Ask before a new device connects”
-        - “{{approvalSub}}”
-        - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
+          - “{{d.state}}”
+          - if `{{d.more}}`
+            - button aria-label=“More for {{d.name}}” type=“button”
+              - svg
       - section
-        - h2 “My computers”
-        - “{{machineCount}} of 3 · phones and browsers don't use a slot”
-        - each `{{machines}}` as `m`
+        - h2 “Phones and browsers”
+        - each `{{devices}}` as `d`
           - svg
-          - “{{m.name}}”
-          - if `{{m.isSelf}}` “This computer”
-          - “{{m.line}}”
-          - if `{{m.canRemove}}`
-            - button aria-label=“Remove {{m.name}}” type=“button” “Remove…”
-        - p
-          - “Add a computer by signing in on it. Without a screen, run”
-          - code “sigo computer link --device-code”
-- if `{{revokingDevice}}`
-  - div role=“alertdialog” aria-modal=“true”
-    - h2 “Revoke iPhone 17 Pro?”
-    - p “It disconnects now and can't open this computer again unless you restore it under Revoked.”
-    - button type=“button” “Cancel”
-    - button type=“button” “Revoke device”
-- if `{{removing}}`
-  - div role=“alertdialog” aria-modal=“true”
-    - h2 “Remove home-mini?”
-    - p “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
-    - if `{{removeError}}`
-      - p role=“alert”
-        - svg
-        - “{{removeError}}”
-    - button type=“button” “Cancel”
-    - button type=“button” “{{removeLabel}}”
+          - “{{d.name}}”
+          - “{{d.state}}”
+          - button aria-label=“More for {{d.name}}” type=“button”
+            - svg
+          - if `{{d.menu}}`
+            - div role=“menu” aria-label=“{{d.name}}”
+              - p “Added with a QR code, Nov 2”
+              - button role=“menuitem” type=“button” “Revoke…”
+        - if `{{hasRevoked}}`
+          - a
+            - “Revoked”
+            - “1”
+            - svg
+      - section
+        - label “Ask before a new device connects”
+        - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
+  - if `{{revoking}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Revoke iPhone 17 Pro?”
+      - p “It disconnects now and can't open this computer until you restore it from Revoked.”
+      - button type=“button” “Cancel”
+      - button type=“button” “Revoke”
+  - if `{{linking}}`
+    - div role=“dialog” aria-modal=“true”
+      - h2 “Link a computer with a code”
+      - p “For one without a browser. Run sigo computer link --device-code there.”
+      - label “Code”
+      - input placeholder=“ABCD-2345”
+      - button type=“button” “Cancel”
+      - button type=“button” “Deny”
+      - button type=“button” “Approve”
+  - if `{{removing}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Remove home-mini?”
+      - p “To add it back, sign in on that computer again.”
+      - if `{{removeError}}`
+        - p role=“alert” “{{removeError}}”
+      - button type=“button” “Cancel”
+      - button type=“button” “{{removeLabel}}”
 
 ## Copy
 
 ### Template
 
 - “Settings”
-- “Account and devices”
-- “Close settings”
-- “Account”
-- “Z”
-- “zio-314”
-- “GitHub · official server · end-to-end encrypted”
-- “Sign out”
-- “Not signed in”
-- “Already linked to zio-314 with”
-- “sigo computer link”
-- “. Sign in to manage it here”
-- “Cancel”
-- “Open browser again”
-- “Server”
-- “Official · Sigo runs your account and relay”
-- “Use self-hosted server”
-- “Server address”
-- “https://sigo.example.com”
-- “Starts with https:// and has no path”
-- “Use the official server”
-- “Continue”
-- “Devices that can access this computer”
-- “Add phone…”
-- “Pixel 8 just connected through your account”
-- “If it wasn't you, revoke it now. It loses access right away”
-- “That's me”
-- “Not me, revoke”
-- “Pixel 8 requests access”
-- “Check the code on the phone:”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
+- “Back to {{backTo}}”
+- “Add phone”
+- “More”
+- “Link a computer with a code…”
+- “Revoked”
+- “old-phone-01”
+- “Oct 14”
+- “Restore”
+- “Pixel 8 wants to connect”
+- “Its screen should show”
 - “K7QM-2XFD”
-- “· expires in 9 min”
 - “Deny”
 - “Approve”
-- “Revoke {{d.name}}”
+- “Computers”
+- “3 of 3”
+- “More for {{d.name}}”
+- “Phones and browsers”
+- “Added with a QR code, Nov 2”
 - “Revoke…”
+- “1”
 - “Ask before a new device connects”
-- “My computers”
-- “{{machineCount}} of 3 · phones and browsers don't use a slot”
-- “This computer”
-- “Remove {{m.name}}”
-- “Remove…”
-- “Add a computer by signing in on it. Without a screen, run”
-- “sigo computer link --device-code”
 - “Revoke iPhone 17 Pro?”
-- “It disconnects now and can't open this computer again unless you restore it under Revoked.”
-- “Revoke device”
+- “It disconnects now and can't open this computer until you restore it from Revoked.”
+- “Cancel”
+- “Revoke”
+- “Link a computer with a code”
+- “For one without a browser. Run sigo computer link --device-code there.”
+- “Code”
+- “ABCD-2345”
 - “Remove home-mini?”
-- “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
+- “To add it back, sign in on that computer again.”
 
 ### Script (default data and state-switched copy)
 
+- “M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20”
+- “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
+- “M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20”
 - “MacBook Pro”
-- “Linked Nov 2”
-- “Offline · linked Nov 2”
-- “Offline”
-- “Online · 14 terminals”
-- “Online”
-- “CLI sign-in · 1 core · 3 terminals”
-- “Online · 3 terminals”
-- “Last online Nov 21”
+- “This computer”
 - “Offline for 3 days”
-- “This computer is linked to ada-lab. Sign in as ada-lab, or remove it from that account’s My computers, then sign in again.”
-- “Your account still has an old record of this computer. Remove it from My computers below, and this computer links again.”
-- “Couldn't remove the computer. Check your network, then try again.”
-- “home-mini signed in again since this list loaded. Close this, check My computers, then try again.”
-- “Sigo is still disconnecting home-mini. Try again in a moment.”
 - “iPhone 17 Pro”
-- “QR code added · Nov 2”
 - “Observing dev:web”
-- “Observing dev:web · added with a QR code Nov 2”
 - “Pixel 8”
-- “Account sign-in · just now”
-- “Online · signed in just now”
-- “Chrome · work computer”
-- “Account sign-in · Oct 28”
-- “Last seen 3 days ago · signed in Oct 28”
-- “Get started”
-- “Finish signing in in your browser”
-- “Sign-in didn't finish”
-- “Use Bots and reach your computers from any device. Terminals here work without an account”
-- “Sigo opened your browser. Come back here when you're done”
-- “The browser didn't return to Sigo. Check your connection, then try again”
-- “Try again”
-- “Sign in”
+- “Chrome on work computer”
+- “Couldn't remove it. Check your network, then try again”
+- “home-mini signed in again just now. Close this and check the list”
+- “Sigo is still disconnecting home-mini. Try again in a moment”
+- “Revoked”
+- “Devices”
+- “Account”
 - “Removing…”
-- “Remove computer”
-- “A new device shows a code. It connects after you approve it here”
-- “Off: any device signed in to your account connects right away”
+- “Remove”

@@ -3,9 +3,8 @@ import { expect, test } from "vitest";
 import { devDesktopArguments, devDesktopEnvironment } from "./dev-desktop.ts";
 
 const options = {
-  webOrigin: "http://127.0.0.1:5173",
+  launch: { webOrigin: "http://127.0.0.1:5173", webData: "instance" as const },
   stateDirectory: "/tmp/sigo-state",
-  userData: "/tmp/sigo-desktop",
   coreSocket: "/tmp/sigo-core.sock",
 };
 
@@ -50,22 +49,28 @@ test("without agent mode an inherited SIGO_TOKEN never reaches Desktop", () => {
 });
 
 test("signed-out startup uses the isolated Keychain and drops inherited credentials", () => {
-  const env = { SIGO_DEV_NO_LOGIN: "1", SIGO_TOKEN: "inherited" };
+  const env = { SIGO_DEV_KEYCHAIN: "system", SIGO_TOKEN: "inherited" };
   const signedOut = devDesktopEnvironment({ ...options, signedOut: true }, env);
-  expect(signedOut["SIGO_DEV_NO_LOGIN"]).toBe("1");
+  expect(signedOut["SIGO_DEV_KEYCHAIN"]).toBeUndefined();
   expect(signedOut["SIGO_TOKEN"]).toBeUndefined();
-  expect(devDesktopEnvironment(options, env)["SIGO_DEV_NO_LOGIN"]).toBeUndefined();
+  expect(devDesktopEnvironment(options, {})["SIGO_DEV_KEYCHAIN"]).toBe("system");
 });
 
-test("agent mode launches NSH Desktop with --agent", () => {
-  expect(devDesktopArguments("/repo/apps/desktop/scripts/nsh-cli.mjs", { token: "t" })).toEqual([
-    "/repo/apps/desktop/scripts/nsh-cli.mjs",
+test("Desktop launch arguments put the signing identity before app arguments", () => {
+  const script = "/repo/apps/desktop/scripts/nsh-cli.mjs";
+  expect(devDesktopArguments(script, {})).toEqual([script, "run"]);
+  expect(devDesktopArguments(script, { agent: { token: "t" } })).toEqual([
+    script,
     "run",
     "--",
     "--agent",
   ]);
-  expect(devDesktopArguments("/repo/apps/desktop/scripts/nsh-cli.mjs", undefined)).toEqual([
-    "/repo/apps/desktop/scripts/nsh-cli.mjs",
+  expect(devDesktopArguments(script, { agent: { token: "t" }, signingIdentity: "ID" })).toEqual([
+    script,
     "run",
+    "--sign",
+    "ID",
+    "--",
+    "--agent",
   ]);
 });

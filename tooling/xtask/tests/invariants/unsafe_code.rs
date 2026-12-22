@@ -1,11 +1,11 @@
-//! `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
+//! `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0097 section 3).
 
 use crate::support::{Fixture, crate_manifest};
 use xtask::Rule;
 
 const RULES: &[Rule] = &[Rule::UnsafeAllowlist];
 const EXPECT: &str = "expect(unsafe_code, reason = \"quarantine\")";
-const FIX: &str = "move the unsafe code into crates/sigo-platform behind a safe function and call that; a new quarantine needs an ADR decision and an entry in ALLOWLIST in tooling/xtask/src/rules/unsafe_code.rs (ADR-0096 section 3)";
+const FIX: &str = "move the unsafe code into crates/sigo-platform behind a safe function and call that; a new quarantine needs an ADR decision and an entry in ALLOWLIST in tooling/xtask/src/rules/unsafe_code.rs (ADR-0097 section 3)";
 
 /// The quarantine as the repository declares it.
 fn quarantine(name: &str) -> Fixture {

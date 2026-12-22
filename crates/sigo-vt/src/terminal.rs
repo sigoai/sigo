@@ -234,6 +234,11 @@ impl TerminalModes {
     pub const fn alt_esc_prefix(self) -> bool {
         self.has_bit(20)
     }
+    /// DEC 1007: alternate scroll. On the alternate screen without mouse reporting, the wheel
+    /// sends cursor keys. Ghostty enables it by default.
+    pub const fn alternate_scroll(self) -> bool {
+        self.has_bit(21)
+    }
 
     /// Active mouse tracking mode decoded from DEC modes 9/1000/1002/1003.
     pub const fn mouse_tracking(self) -> MouseTracking {

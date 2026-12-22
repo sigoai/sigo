@@ -18,6 +18,7 @@ use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellSnapshot};
 use crate::runtime::ShellRuntime;
+use crate::window::WindowWorkGate;
 use crate::workbench::WorkbenchManager;
 
 /// Acyclic view-model snapshot of the Desktop Handoff controller state.
@@ -93,33 +94,53 @@ impl HandoffController {
     pub fn start_auto_watch(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
+        let demand = self.inner.workbench.window_demand();
         let mut layout_rx = self.inner.layout.subscribe();
         let mut core_rx = self.inner.workbench.subscribe_connected_core();
+        let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "handoff.watch");
 
         runtime.spawn_tracked(async move {
-            let mut last_connected = false;
-            loop {
-                tokio::select! {
-                    () = shutdown.cancelled() => break,
-                    changed = core_rx.changed() => {
-                        if changed.is_err() {
+            'outer: loop {
+                if !window_gate.enter().await {
+                    break 'outer;
+                }
+                let mut last_connected = false;
+                let connected_handle = core_rx.borrow_and_update().clone();
+                if connected_handle.is_some() {
+                    let _ = controller.report_initial_presence_and_focus().await;
+                    last_connected = true;
+                }
+                let snap = layout_rx.borrow_and_update().clone();
+                controller.sync_from_layout_snapshot(&snap).await;
+                loop {
+                    tokio::select! {
+                        () = shutdown.cancelled() => break 'outer,
+                        closed = window_gate.closed() => {
+                            if !closed {
+                                break 'outer;
+                            }
                             break;
                         }
-                        let connected_handle = core_rx.borrow_and_update().clone();
-                        let now_connected = connected_handle.is_some();
-                        if now_connected && !last_connected {
-                            // Announce Desktop is actively present (`away = false`) when connecting
-                            // to the local Host daemon, then re-report current focus if any.
-                            let () = controller.report_initial_presence_and_focus().await;
+                        changed = core_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                            let connected_handle = core_rx.borrow_and_update().clone();
+                            let now_connected = connected_handle.is_some();
+                            if now_connected && !last_connected {
+                                // Announce Desktop is actively present (`away = false`) when connecting
+                                // to the local Host daemon, then re-report current focus if any.
+                                let _ = controller.report_initial_presence_and_focus().await;
+                            }
+                            last_connected = now_connected;
                         }
-                        last_connected = now_connected;
-                    }
-                    changed = layout_rx.changed() => {
-                        if changed.is_err() {
-                            break;
+                        changed = layout_rx.changed() => {
+                            if changed.is_err() {
+                                break 'outer;
+                            }
+                            let snap = layout_rx.borrow_and_update().clone();
+                            controller.sync_from_layout_snapshot(&snap).await;
                         }
-                        let snap = layout_rx.borrow_and_update().clone();
-                        controller.sync_from_layout_snapshot(&snap).await;
                     }
                 }
             }

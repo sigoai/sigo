@@ -109,7 +109,7 @@ function manifestSection(name) {
   return body.slice(0, body.search(/^\[/m) === -1 ? undefined : body.search(/^\[/m));
 }
 
-test("local and CI builds share one dev profile with panic line numbers (ADR-0096 section 7)", () => {
+test("local and CI builds share one dev profile with panic line numbers (ADR-0097 section 7)", () => {
   assert.match(manifestSection("profile.dev"), /^debug = "line-tables-only"$/m);
   assert.match(manifestSection('profile.dev.package."*"'), /^debug = false$/m);
   assert.doesNotMatch(workflow, /CARGO_PROFILE_/);
@@ -127,7 +127,7 @@ test("the rust job gates its toolchain setup on the plan's single work output", 
   }
 });
 
-test("sccache picks read-write or read-only credentials in one place (ADR-0096 section 7)", () => {
+test("sccache picks read-write or read-only credentials in one place (ADR-0097 section 7)", () => {
   const action = readFileSync(
     new URL("../../.github/actions/setup-sccache/action.yml", import.meta.url),
     "utf8",

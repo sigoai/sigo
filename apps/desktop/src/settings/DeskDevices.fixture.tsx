@@ -1,0 +1,62 @@
+import { mount, signal, Text, View } from "nsh";
+import { Window } from "nsh/desktop";
+
+import { Button } from "../ui/index.ts";
+import { DevicesSettingsPage } from "./DevicesSettingsPage.tsx";
+import {
+  createDevicesFixture,
+  type DevicesFixtureOptions,
+  makeOtherComputersFixture,
+} from "./owner-devices-fixture-data.ts";
+import { readFixtureBoot, SettingsFixtureFrame } from "./settings-fixture-frame.tsx";
+
+export const FIXTURE_BOARD = "DeskDevices";
+export const FIXTURE_WINDOW_ID = "fixture";
+export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
+export const FIXTURE_THEMES = ["dark", "light"] as const;
+export const FIXTURE_STATES = [
+  { platform: "desktop", view: "devices", requireApproval: "false", removal: "none" },
+  { platform: "desktop", view: "devices", requireApproval: "true", removal: "none" },
+] as const;
+
+const REMOVALS = ["failed", "linkChanged", "pending", "removing"] as const;
+
+const { state, theme } = await readFixtureBoot();
+const removal = REMOVALS.find((name) => name === state["removal"]);
+const options: DevicesFixtureOptions = {
+  approval: state["requireApproval"] === "true",
+  unreachable: state["unreachable"] === "true",
+  ...(removal !== undefined && { removal }),
+  ...(state["computers"] === "other" && { computers: makeOtherComputersFixture() }),
+};
+const devices = createDevicesFixture(options);
+const opened = signal("");
+
+mount(() => (
+  <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskDevices Fixture">
+    {() => (
+      <>
+        <SettingsFixtureFrame
+          section="devices"
+          theme={theme}
+          signedIn
+          page={() => (
+            <DevicesSettingsPage
+              computers={devices.computers}
+              source={devices.source}
+              computerActions={devices.computerActions}
+              onNavigateSection={(section) => opened.set(section)}
+            />
+          )}
+        />
+        <View class="absolute left-4 bottom-4 flex-row items-center gap-2">
+          <Button size="sm" label="Refuse decisions" onPress={() => devices.accept(false)} />
+          <Button size="sm" label="Reconnect" onPress={devices.reconnect} />
+          <Text testID="fixture-calls" class="text-fg-subtle">
+            {() => `Calls: ${devices.calls().join(" ")} Opened: ${opened()}`}
+          </Text>
+        </View>
+      </>
+    )}
+  </Window>
+));

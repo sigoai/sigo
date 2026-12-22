@@ -5,7 +5,7 @@
 
 use sigo_environment_client::EnvironmentClientError;
 use sigo_records::records::{FileUploadStatus, PasteResult, TerminalReference, UnmountReason};
-use sigo_terminal_machine::{TakePolicy, ViewerPresence};
+use sigo_terminal_machine::{GridSize, TakePolicy, ViewerPresence};
 use sigo_vt::{KittyImageData, ScrollbackConfig, VtError};
 use thiserror::Error;
 
@@ -164,10 +164,11 @@ pub struct TerminalPaneConfig {
     pub pane_id: String,
     /// Target terminal address in the Host daemon.
     pub address: TerminalAddress,
-    /// Initial column count.
-    pub cols: u16,
-    /// Initial row count.
-    pub rows: u16,
+    /// Grid measured from the pane's viewport, or `None` when the layout has not measured it
+    /// yet. Control is never taken at a placeholder grid (ADR-0095): an opened pane without one
+    /// takes control once [`crate::TerminalPane::resize`] or
+    /// [`crate::TerminalPane::measure_viewport`] reports it.
+    pub grid: Option<GridSize>,
     /// Optional initial cell width in device pixels.
     pub cell_width_px: u16,
     /// Optional initial cell height in device pixels.
@@ -191,12 +192,15 @@ pub struct TerminalPaneConfig {
 impl TerminalPaneConfig {
     /// Creates a standard visible, focused pane config with default scrollback.
     #[must_use]
-    pub fn new(pane_id: impl Into<String>, address: TerminalAddress, cols: u16, rows: u16) -> Self {
+    pub fn new(
+        pane_id: impl Into<String>,
+        address: TerminalAddress,
+        grid: impl Into<Option<GridSize>>,
+    ) -> Self {
         Self {
             pane_id: pane_id.into(),
             address,
-            cols: cols.max(1),
-            rows: rows.max(1),
+            grid: grid.into(),
             cell_width_px: 0,
             cell_height_px: 0,
             visible: true,

@@ -12,6 +12,7 @@ mod client;
 mod diff_support;
 mod environment_store;
 pub mod explainer_sources;
+mod files_root;
 pub mod git_support;
 mod health;
 mod logging;
@@ -27,6 +28,7 @@ pub use environment_store::{
     StoredChannelKey, StoredChannelKeyPair, StoredRelayIdentity, normalize_environment_name,
     resolve_environment_name,
 };
+pub use files_root::{ResolvedFilesRootPath, resolve_local_root_path};
 pub use health::{
     DEFAULT_FIRST_RETRY_MS, DEFAULT_MAX_RETRY_MS, DaemonExitClass, RuntimeVersion,
     STARTUP_HEALTH_FILE, StartupHealth, read_startup_health, record_startup_failure,

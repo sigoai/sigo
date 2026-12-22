@@ -8,12 +8,14 @@ import { ciBaseRef, isDocsOnly } from "./ci-diff.mjs";
 import { plannedMatrices } from "./ci-shard-plan.mjs";
 
 const SIGO_BIN_LINUX_JOBS = ["cli-binary", "e2e"];
-const SIGO_BIN_MACOS_JOBS = ["cli-binary", "e2e-real-core", "desktop"];
+const SIGO_BIN_MACOS_INTEL_JOBS = ["cli-binary"];
+const SIGO_BIN_MACOS_ARM64_JOBS = ["e2e-real-core", "desktop"];
 
 export function plannedSigoBinPlatforms(jobs) {
   const platforms = [];
   if (SIGO_BIN_LINUX_JOBS.some((job) => jobs.includes(job))) platforms.push("ubuntu-24.04");
-  if (SIGO_BIN_MACOS_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15");
+  if (SIGO_BIN_MACOS_INTEL_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15-intel");
+  if (SIGO_BIN_MACOS_ARM64_JOBS.some((job) => jobs.includes(job))) platforms.push("macos-15");
   return platforms;
 }
 

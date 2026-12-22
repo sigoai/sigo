@@ -204,6 +204,8 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
     // SAFETY: `-[NSApplication windows]` returns `NSArray<NSWindow>`.
     let windows: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*app, windows] };
     let windows = windows?;
+    // AppKit can list a closed window for a while next to its reopened one, so a visible one wins.
+    let mut hidden = None;
     for window in &windows {
         // SAFETY: `level` is a standard `NSWindow` integer getter (`NSNormalWindowLevel == 0`).
         let level: isize = unsafe { msg_send![&*window, level] };
@@ -213,14 +215,28 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
         let can_become_key: Bool = unsafe { msg_send![&*window, canBecomeKeyWindow] };
         // SAFETY: `title` is a standard `NSWindow` getter returning a non-null `NSString`.
         let title: Retained<NSString> = unsafe { msg_send![&*window, title] };
-        let is_settings = title.to_string() == "Settings" && style_mask & (1 << 3) == 0;
+        // A Space or tab can also be named "Settings", but the workbench can always be minimized.
+        // SAFETY: `standardWindowButton:` is a standard `NSWindow` getter (1 is the minimize button).
+        let minimize: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*window, standardWindowButton: 1_usize] };
+        let can_minimize = minimize.is_some_and(|button| {
+            // SAFETY: `isEnabled` is a standard `NSControl` boolean getter.
+            let enabled: Bool = unsafe { msg_send![&*button, isEnabled] };
+            enabled.as_bool()
+        });
+        let is_settings = title.to_string() == "Settings" && !can_minimize;
         if is_primary_workbench_window(level, style_mask, can_become_key.as_bool())
             && is_settings == settings
         {
-            return Some(window);
+            // SAFETY: `isVisible` is a standard `NSWindow` boolean getter.
+            let visible: Bool = unsafe { msg_send![&*window, isVisible] };
+            if visible.as_bool() {
+                return Some(window);
+            }
+            hidden.get_or_insert(window);
         }
     }
-    None
+    hidden
 }
 
 /// Reads the real Settings NSWindow on the AppKit main thread.
@@ -385,35 +401,95 @@ pub(crate) async fn close_main_window() -> WindowPlacementSnapshot {
 /// and brings it to front (`DP-130`).
 #[cfg(feature = "automation")]
 pub(crate) async fn activate_and_center_main_window() -> WindowPlacementSnapshot {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        WINDOW_CLOSED_BY_USER.store(false, Ordering::Release);
-        // SAFETY: Executing on `DispatchQueue::main()`.
-        let snap = if let Some(applied) = unsafe { apply_center_on_main(true) } {
-            applied
-        } else {
+    WINDOW_CLOSED_BY_USER.store(false, Ordering::Release);
+    // A window closed through the controlled `<Window open>` signal is recreated asynchronously
+    // by NSH; wait briefly for the new main window before centering it.
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        let (tx, rx) = oneshot::channel();
+        DispatchQueue::main().exec_async(move || {
             // SAFETY: Executing on `DispatchQueue::main()`.
             let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
-            WindowPlacementSnapshot {
-                visible: false,
-                bounds: None,
-                cursor,
-                work_area,
-            }
-        };
-        let _ = tx.send(snap);
+            // SAFETY: Executing on `DispatchQueue::main()`.
+            let snap = unsafe {
+                if let Some(applied) = apply_center_on_main(true) {
+                    applied
+                } else {
+                    WindowPlacementSnapshot {
+                        visible: false,
+                        bounds: None,
+                        cursor,
+                        work_area,
+                    }
+                }
+            };
+            let _ = tx.send(snap);
+        });
+        let snap = rx.await.unwrap_or(WindowPlacementSnapshot {
+            visible: false,
+            bounds: None,
+            cursor: ScreenPoint { x: 0.0, y: 0.0 },
+            work_area: ScreenRect {
+                x: 0.0,
+                y: 0.0,
+                width: DEFAULT_MAX_WIDTH,
+                height: DEFAULT_MAX_HEIGHT,
+            },
+        });
+        if snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Minimizes the main workbench window (`SIGO-1146` occluded/minimized render gate verification).
+#[cfg(feature = "automation")]
+pub(crate) async fn minimize_main_window() -> WindowPlacementSnapshot {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        // SAFETY: Executing on `DispatchQueue::main()`.
+        if let Some(window) = unsafe { find_main_window_on_main() } {
+            // SAFETY: main queue; `miniaturize:` accepts a nil sender.
+            let _: () = unsafe { msg_send![&*window, miniaturize: std::ptr::null::<AnyObject>()] };
+        }
+        let _ = tx.send(());
     });
-    rx.await.unwrap_or(WindowPlacementSnapshot {
-        visible: false,
-        bounds: None,
-        cursor: ScreenPoint { x: 0.0, y: 0.0 },
-        work_area: ScreenRect {
-            x: 0.0,
-            y: 0.0,
-            width: DEFAULT_MAX_WIDTH,
-            height: DEFAULT_MAX_HEIGHT,
-        },
-    })
+    let _ = rx.await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let snap = placement_snapshot().await;
+        if !snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+}
+
+/// Restores the minimized main workbench window.
+#[cfg(feature = "automation")]
+pub(crate) async fn restore_main_window() -> WindowPlacementSnapshot {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        // SAFETY: Executing on `DispatchQueue::main()`.
+        unsafe {
+            if let Some(window) = find_main_window_on_main() {
+                let _: () = msg_send![&*window, deminiaturize: std::ptr::null::<AnyObject>()];
+                let _: () =
+                    msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
+            }
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(2);
+    loop {
+        let snap = placement_snapshot().await;
+        if snap.visible || tokio::time::Instant::now() >= deadline {
+            return snap;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
 }
 
 #[cfg(test)]

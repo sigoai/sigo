@@ -1,6 +1,7 @@
-import { execFileSync, spawn, type ChildProcess } from "node:child_process";
+import { execFile, execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, readdirSync, watch, type FSWatcher } from "node:fs";
 import { basename, join, relative } from "node:path";
+import { promisify } from "node:util";
 
 import { z } from "zod";
 
@@ -17,6 +18,43 @@ const STOP_TIMEOUT_MS = 5_000;
 const CARGO_BIN_NAME = process.platform === "win32" ? "sigo.exe" : "sigo";
 
 export type HostDaemonReady = Extract<HostDaemonReport, { kind: "ready" }>;
+
+const runFile = promisify(execFile);
+
+const binaryVersionJsonSchema = z.looseObject({
+  version: z.string().trim().min(1).optional(),
+});
+
+/** Parse `sigo version` human or `--json` output into a printable version string. */
+export function parseBinaryVersion(stdout: string): string | undefined {
+  const trimmed = stdout.trim();
+  if (!trimmed) return undefined;
+  if (trimmed.startsWith("{")) {
+    try {
+      const parsed: unknown = JSON.parse(trimmed);
+      const result = binaryVersionJsonSchema.safeParse(parsed);
+      if (result.success && result.data.version !== undefined) return result.data.version;
+    } catch {
+      // Not JSON despite a leading brace; fall back to the first line.
+    }
+  }
+  const line = trimmed
+    .split(/\r?\n/)
+    .map((entry) => entry.trim())
+    .find(Boolean);
+  return line && line.length <= 128 ? line : undefined;
+}
+
+/** Query the exact executable's version for diagnostics; never blocks daemon startup on failure. */
+export async function readBinaryVersion(binary: string, env: NodeJS.ProcessEnv): Promise<string> {
+  try {
+    const { stdout } = await runFile(binary, ["version"], { env, timeout: 5_000 });
+    return parseBinaryVersion(stdout) ?? "unknown";
+  } catch {
+    // Diagnostics still identify PID and socket when the version command is unavailable.
+    return "unknown";
+  }
+}
 
 const daemonReadySchema = z.object({
   type: z.literal("daemon_ready"),
@@ -104,6 +142,8 @@ export function resolveRustBinary(root: string, options: ResolveRustBinaryOption
 export interface DevHostDaemonOptions {
   /** Computer name shown in "My computers" (`--agent` names it after the worktree); hostname when omitted. */
   computerName?: string | undefined;
+  /** Called on every ready start/restart with the current PID, version, and socket for diagnostics. */
+  onReady?: ((ready: HostDaemonReady) => void | Promise<void>) | undefined;
 }
 
 export class DevHostDaemon {
@@ -167,7 +207,7 @@ export class DevHostDaemon {
     return this.#restarting;
   }
 
-  #spawn(rebuild: boolean): Promise<HostDaemonReady> {
+  async #spawn(rebuild: boolean): Promise<HostDaemonReady> {
     const binary = resolveRustBinary(repositoryRoot, { rebuild });
     const childEnv = {
       ...hostDaemonChildEnvironment(process.env, this.#options.computerName),
@@ -179,7 +219,7 @@ export class DevHostDaemon {
       stdio: ["ignore", "pipe", "inherit"],
     });
     this.#child = child;
-    return new Promise((resolve, reject) => {
+    const socket = await new Promise<string>((resolve, reject) => {
       let buffer = "";
       let settled = false;
       child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
@@ -199,10 +239,7 @@ export class DevHostDaemon {
           const ready = daemonReadySchema.safeParse(parsedJson);
           if (ready.success) {
             settled = true;
-            resolve({
-              kind: "ready",
-              socket: ready.data.socket,
-            });
+            resolve(ready.data.socket);
             return;
           }
           const err = daemonErrorSchema.safeParse(parsedJson);
@@ -231,6 +268,12 @@ export class DevHostDaemon {
           );
       });
     });
+    const pid = child.pid;
+    if (pid === undefined) throw new Error("Host daemon child process has no PID.");
+    const version = await readBinaryVersion(binary, childEnv);
+    const ready: HostDaemonReady = { kind: "ready", socket, pid, version };
+    await this.#options.onReady?.(ready);
+    return ready;
   }
 
   async #kill() {

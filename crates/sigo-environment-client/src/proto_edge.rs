@@ -122,6 +122,18 @@ pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
         } if status == StatusCode::PermissionDenied as i32 => {
             EnvironmentClientError::PermissionDenied(message)
         }
+        // The server answered on a healthy connection: a handler failure stays a call error.
+        // Only `Unavailable` (for example a daemon draining for restart) asks for a reconnect.
+        RpcError::Status {
+            status, message, ..
+        } if status != StatusCode::Unavailable as i32 => EnvironmentClientError::Domain {
+            code: format!("rpc_status_{status}"),
+            message: if message.is_empty() {
+                format!("status {status}")
+            } else {
+                message
+            },
+        },
         other => EnvironmentClientError::Transport(other.to_string()),
     }
 }
@@ -861,7 +873,30 @@ mod tests {
         ] {
             let error = map_rpc_error(error);
             assert!(matches!(error, EnvironmentClientError::DeadlineExceeded));
-            assert!(error.as_disconnect_reason().is_none());
+            assert!(!error.may_signal_channel_close());
+        }
+    }
+
+    #[test]
+    fn server_status_failures_do_not_signal_a_lost_connection() {
+        // A failing handler (for example a Bots store error) must not tear down the healthy
+        // Environment connection; reconnecting only repeats the call and loops.
+        for status in [
+            StatusCode::Internal,
+            StatusCode::Unimplemented,
+            StatusCode::NotFound,
+        ] {
+            let error = map_rpc_error(RpcError::Status {
+                status: status as i32,
+                domain_code: String::new(),
+                message: "SQLite error: no such column: stale_reason".to_owned(),
+                details: Default::default(),
+            });
+            assert!(
+                matches!(&error, EnvironmentClientError::Domain { .. }),
+                "{status:?} mapped to {error:?}"
+            );
+            assert!(!error.may_signal_channel_close(), "{status:?}");
         }
     }
 

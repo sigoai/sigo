@@ -114,6 +114,12 @@ export interface ProductPathStack {
 export async function startProductPathStack(options?: {
   readonly daemonBin?: string;
   readonly logDir?: string;
+  readonly env?: Record<string, string | undefined>;
+  readonly beforeDaemon?: (params: {
+    readonly root: string;
+    readonly stateDir: string;
+    readonly core: IsolatedCoreHandle;
+  }) => Promise<void>;
 }): Promise<ProductPathStack> {
   const root = mkdtempSync("/tmp/sigo-b-");
   chmodSync(root, 0o700);
@@ -127,12 +133,42 @@ export async function startProductPathStack(options?: {
 
   execHc(core, ["server", "start"]);
   const corePid = readCorePid(core);
+  if (options?.beforeDaemon) {
+    try {
+      await options.beforeDaemon({ root, stateDir, core });
+    } catch (error) {
+      try {
+        execHc(core, ["server", "stop"]);
+      } catch {
+        // Core may still be starting or already stopped.
+      }
+      rmSync(root, { recursive: true, force: true });
+      throw error;
+    }
+  }
 
   let daemonStdout = "";
   let daemonStderr = "";
+  const explicitEnv = Object.fromEntries(
+    Object.entries(options?.env ?? {}).filter(
+      (entry): entry is [string, string] => entry[1] !== undefined,
+    ),
+  );
+  const daemonEnv: Record<string, string> = {
+    ...core.env,
+    SIGO_PORT: "0",
+    SIGO_RELAY_ORIGIN: "https://127.0.0.1:1",
+    ...explicitEnv,
+  };
+  if (
+    explicitEnv.SIGO_SERVICE_ORIGIN !== undefined &&
+    explicitEnv.SIGO_RELAY_ORIGIN === undefined
+  ) {
+    delete daemonEnv.SIGO_RELAY_ORIGIN;
+  }
   const daemonChild = spawn(sigoBin, ["daemon", "run", "--json"], {
     cwd: root,
-    env: { ...core.env, SIGO_PORT: "0", SIGO_RELAY_ORIGIN: "https://127.0.0.1:1" },
+    env: daemonEnv,
     stdio: ["ignore", "pipe", "pipe"],
   });
   daemonChild.stdout?.on("data", (chunk: Buffer) => {

@@ -30,7 +30,7 @@ body{margin:0}
   </div>
 
   <!-- Workspace card (decision 0070): the Projects list -->
-  <main aria-label="Payments Projects" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+  <main aria-label="Payments Projects" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
 
     <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
       <!-- Empty state (decision 0123): one sentence on what a Project is and what Bots get from it -->
@@ -41,7 +41,7 @@ body{margin:0}
           <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Projects group Tasks toward one goal. Give a Project a brief and its repositories, and Bots start with both.</p>
         </div>
         <sc-if value="{{canCreate}}" hint-placeholder-val="{{ true }}">
-        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">
+        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
           New Project
         </button>

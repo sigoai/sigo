@@ -7,6 +7,8 @@ date: 2026-12-14
 
 # 0134 Quality pass: a three-level light palette, white grouped sections, one airy chat spec, Files | Changes tabs, and project-first Inbox rows
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): the project-first second line of Inbox rows is gone; the folder above the task says it.
+
 > 2026-12-14. Revises [Decision 0133](./0133-unified-flat-right-rail-and-bot-home.md) (Bot home sits flat on the ground; grouped sections on `fill-regular`), [Decision 0116](./0116-chat-quiet-by-default.md) (session chat body 14/22) and [Decision 0055](./0055-desktop-macos-native-style.md) (Bot chat body 15/23). Keeps [Decision 0038](./0038-changes-view.md).
 
 ## Background

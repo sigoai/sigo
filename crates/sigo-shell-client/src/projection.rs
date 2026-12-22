@@ -27,11 +27,12 @@ use crate::inbox::{
 };
 use crate::ports::{ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot};
 use crate::slices::{
-    ComputerGroupSlice, InboxEntrySlice, InboxGroupSlice, PaletteBotItem, PaletteComputerItem,
-    PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem,
-    PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice,
-    SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, WindowChromeSlice,
+    ComputerGroupSlice, Density, InboxEntrySlice, InboxGroupSlice, PaletteBotItem,
+    PaletteComputerItem, PaletteInboxItem, PaletteIndexSlice, PaletteSpaceItem,
+    PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
+    RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
+    SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarWorkspaceItemSlice,
+    TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -405,6 +406,9 @@ struct ProjectionState {
     reduced_motion: bool,
     signed_in: bool,
     computer_filter: String,
+    theme_preference: ThemePreference,
+    resolved_theme: ResolvedTheme,
+    density: Density,
     inbox_collapsed: bool,
     group_collapsed_overrides: BTreeMap<String, bool>,
     computers: BTreeMap<String, ComputerRecord>,
@@ -431,6 +435,9 @@ impl Default for ProjectionState {
             reduced_motion: false,
             signed_in: false,
             computer_filter: String::from("this"),
+            theme_preference: ThemePreference::System,
+            resolved_theme: ResolvedTheme::Dark,
+            density: Density::Comfortable,
             inbox_collapsed: false,
             group_collapsed_overrides: BTreeMap::new(),
             computers: BTreeMap::new(),
@@ -743,6 +750,24 @@ impl WorkbenchProjection {
             state.connection_state = connection_state.into();
             state.signed_in = signed_in;
             state.reduced_motion = reduced_motion;
+        }
+        self.recompute_all();
+    }
+
+    /// Updates shell appearance projected from the native appearance owner (no WebView needed).
+    ///
+    /// Invalid preference/density values keep the current value and invalid resolved themes fall
+    /// back to dark so malformed input never produces an illegal shell state.
+    pub fn set_appearance(&self, theme_preference: &str, resolved_theme: &str, density: &str) {
+        {
+            let mut state = self.lock_state();
+            if let Some(preference) = ThemePreference::parse(theme_preference) {
+                state.theme_preference = preference;
+            }
+            state.resolved_theme = ResolvedTheme::parse(resolved_theme).unwrap_or_default();
+            if let Some(next_density) = Density::parse(density) {
+                state.density = next_density;
+            }
         }
         self.recompute_all();
     }
@@ -1088,6 +1113,11 @@ impl WorkbenchProjection {
                     let is_remote = core.machine.is_some();
                     let machine_name = core.machine.as_ref().map(|m| m.name.clone());
                     for term in &core.terminals {
+                        // Scratch terminals never appear in the Command palette terminal list
+                        // (Decision 0113); only explicit `Open as pane` turns them into normal panes.
+                        if term.scratch.is_some() {
+                            continue;
+                        }
                         let space_info = grouped.terminal_space_by_id.get(&term.terminal_id);
                         let agent_state = agent_state_for_terminal(
                             &record.inbox_entries,
@@ -1246,6 +1276,9 @@ impl WorkbenchProjection {
             reduced_motion: state.reduced_motion,
             signed_in: state.signed_in,
             computer_filter: state.computer_filter.clone(),
+            theme_preference: state.theme_preference,
+            theme: state.resolved_theme,
+            density: state.density,
         };
 
         let palette_slice = PaletteIndexSlice {
@@ -2268,5 +2301,75 @@ mod bots_projection_tests {
         // Cloud bot is unaffected by local computer offline.
         assert_eq!(bots.active_bots[1].offline_computer_name, None);
         assert_eq!(bots.active_bots[1].offline_queue_count, 0);
+    }
+}
+
+#[cfg(test)]
+mod scratch_palette_projection_tests {
+    use super::*;
+    use sigo_environment_client::{
+        DirectoryFreshnessKind, EnvironmentDirectoryInfo, ProjectedCoreDirectoryInfo,
+        ProjectedTerminalInfo, ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo,
+    };
+
+    fn terminal(id: &str, scratch: Option<ProjectedTerminalScratchInfo>) -> ProjectedTerminalInfo {
+        ProjectedTerminalInfo {
+            terminal_id: id.into(),
+            name: Some(id.into()),
+            title: id.into(),
+            state: "live".into(),
+            cwd: Some("/repo".into()),
+            exit_code: None,
+            finished_at_ms: None,
+            program: Some(ProjectedTerminalProgramInfo {
+                key: "shell".into(),
+                name: "Shell".into(),
+                agent: false,
+            }),
+            chat_hook: false,
+            scratch,
+            shell_completion: None,
+        }
+    }
+
+    #[test]
+    fn palette_terminal_list_excludes_scratch_terminals() {
+        let proj = WorkbenchProjection::new();
+        proj.set_directory(
+            "env-local",
+            EnvironmentDirectoryInfo {
+                environment_id: "env-local".into(),
+                name: "Mac".into(),
+                freshness: DirectoryFreshnessKind::Fresh,
+                core_status: None,
+                cores: vec![ProjectedCoreDirectoryInfo {
+                    core_id: "core-1".into(),
+                    name: "core-1".into(),
+                    machine: None,
+                    freshness: DirectoryFreshnessKind::Fresh,
+                    terminals: vec![
+                        terminal("normal-term", None),
+                        terminal(
+                            "scratch-term",
+                            Some(ProjectedTerminalScratchInfo {
+                                root: "/repo".into(),
+                                foreground_busy: Some(true),
+                            }),
+                        ),
+                    ],
+                }],
+            },
+        );
+        let index = proj.palette_index();
+        let ids: Vec<&str> = index
+            .terminals
+            .iter()
+            .map(|t| t.terminal_id.as_str())
+            .collect();
+        assert_eq!(ids, vec!["normal-term"]);
+        // Normal terminal stays visible in directory projections; Scratch is excluded only from palette.
+        let snapshot = format!("{index:?}");
+        assert!(snapshot.contains("normal-term"));
+        assert!(!snapshot.contains("scratch-term"));
     }
 }

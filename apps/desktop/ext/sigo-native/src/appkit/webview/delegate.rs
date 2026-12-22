@@ -25,10 +25,13 @@ use nsh_platform_macos::objc2_foundation::{
 
 use crate::appkit::webview::bridge_script::BRIDGE_HANDLER_NAME;
 use crate::appkit::webview::policy::{self, NavigationDecision, WebOriginMode};
+use crate::web_host::WebHostFailure;
 
 pub(crate) struct DelegateIvars {
     cx: ComponentContext,
     origin_mode: RefCell<WebOriginMode>,
+    /// Web surface host generation this view was built for.
+    generation: u64,
     auto_dialog: bool,
 }
 
@@ -93,7 +96,11 @@ define_class!(
             if msg_name == BRIDGE_HANDLER_NAME
                 && let Ok((spawner, web_surface)) = crate::web_surface_handles()
             {
-                web_surface.handle_incoming_bridge_frame_b64(&spawner, body_str);
+                web_surface.handle_incoming_bridge_frame_b64(
+                    &spawner,
+                    self.ivars().generation,
+                    body_str,
+                );
             }
         }
 
@@ -187,15 +194,8 @@ define_class!(
         fn content_process_terminated(&self, _web: &AnyObject) {
             tracing::error!("WKWebView WebContent process terminated");
             if let Ok((_, web_surface)) = crate::web_surface_handles() {
-                web_surface.on_content_process_terminated();
+                web_surface.on_content_process_terminated(self.ivars().generation);
             }
-            self.ivars().cx.emit(
-                "error",
-                serde_json::json!({
-                    "code": "WEBVIEW_TERMINATED",
-                    "message": "The WebKit content process terminated",
-                }),
-            );
         }
 
         #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
@@ -351,6 +351,7 @@ impl SigoWebDelegate {
         mtm: MainThreadMarker,
         cx: ComponentContext,
         origin_mode: WebOriginMode,
+        generation: u64,
     ) -> Retained<Self> {
         let auto_dialog = {
             #[cfg(feature = "automation")]
@@ -365,6 +366,7 @@ impl SigoWebDelegate {
         let this = Self::alloc(mtm).set_ivars(DelegateIvars {
             cx,
             origin_mode: RefCell::new(origin_mode),
+            generation,
             auto_dialog,
         });
         // SAFETY: NSObject designated initializer.
@@ -386,14 +388,9 @@ impl SigoWebDelegate {
             return;
         }
         tracing::warn!(domain = %domain, code, message = %message, "WKWebView navigation failed");
-        self.ivars().cx.emit(
-            "error",
-            serde_json::json!({
-                "domain": domain,
-                "code": code.to_string(),
-                "message": message,
-            }),
-        );
+        if let Ok((_, web_surface)) = crate::web_surface_handles() {
+            web_surface.on_load_failed(self.ivars().generation, WebHostFailure::Unreachable);
+        }
     }
 }
 

@@ -4,7 +4,7 @@
 //! Tracks each pane's byte-exact [`TerminalResumeCursor`] and drives in-place stream reattachment
 //! on [`crate::TerminalSession`] without dropping `sigo-vt::Terminal` or `CAMetalLayer` views.
 
-use sigo_records::records::{MountMode, TerminalGrid, TerminalResumeCursor};
+use sigo_records::records::{MountMode, TerminalResumeCursor};
 
 /// Action the pane's VT must take when `DownstreamRecord::ResumeStarted` arrives.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,17 +43,12 @@ impl PaneResumeState {
         self.last_resume_was_snapshot
     }
 
-    /// Builds the [`MountMode`] to send on `UpstreamRecord::Mount`.
-    ///
-    /// Always uses `MountMode::Resume(cursor)` when `resumable` is enabled so the Host daemon
-    /// allocates a ring-buffer cursor from initial mount and replays exact delta bytes on reconnect.
+    /// Builds the [`MountMode`] to send on `UpstreamRecord::Mount`: always
+    /// `MountMode::Resume(cursor)`, so the Host daemon allocates a ring-buffer cursor from the
+    /// initial mount and replays exact delta bytes on reconnect.
     #[must_use]
-    pub fn mount_mode(&self, resumable: bool, initial_grid: TerminalGrid) -> MountMode {
-        if resumable {
-            MountMode::Resume(self.cursor.clone())
-        } else {
-            MountMode::InitialGrid(initial_grid)
-        }
+    pub fn mount_mode(&self) -> MountMode {
+        MountMode::Resume(self.cursor.clone())
     }
 
     /// Records `DownstreamRecord::ResumeStarted` from the Host daemon and reports whether the VT
@@ -98,14 +93,16 @@ mod tests {
         BoxFuture, EnvironmentClientError, RecordsStreamPort, TerminalStreamPriority,
     };
     use sigo_records::records::{
-        ControlOwner, DownstreamRecord, MountMode, RecordDecoder, TERMINAL_RECORDS_VERSION,
-        TakeResult, TerminalResumeCursor, UpstreamRecord, encode_downstream,
+        ControlHolder, ControlOwner, DownstreamRecord, MountMode, RecordDecoder,
+        TERMINAL_RECORDS_VERSION, TakeResult, TerminalResumeCursor, UpstreamRecord,
+        encode_downstream,
     };
     use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
     use super::*;
     use crate::session::TerminalSession;
     use crate::types::{TerminalAddress, TerminalPaneConfig};
+    use sigo_terminal_machine::GridSize;
 
     struct FakeStream {
         upstream_tx: mpsc::UnboundedSender<Vec<u8>>,
@@ -150,10 +147,7 @@ mod tests {
     #[test]
     fn resume_state_tracks_cursor_offsets_and_snapshot_fallback() {
         let mut state = PaneResumeState::default();
-        assert_eq!(
-            state.mount_mode(true, TerminalGrid { cols: 80, rows: 24 }),
-            MountMode::Resume(None)
-        );
+        assert_eq!(state.mount_mode(), MountMode::Resume(None));
 
         let d1 = state.on_resume_started(
             TerminalResumeCursor {
@@ -231,8 +225,7 @@ mod tests {
                         core_id: String::from("core-1"),
                         terminal_id: String::from("t7"),
                     },
-                    80,
-                    24,
+                    GridSize::new(80, 24),
                 ),
                 TerminalStreamPriority::Interactive,
             )
@@ -397,6 +390,205 @@ mod tests {
         pane.set_input_gated(false);
         assert!(Arc::ptr_eq(&pane, &session.pane("pane-0").unwrap()));
 
+        session.shutdown().await;
+    }
+
+    type Upstream = (
+        mpsc::UnboundedReceiver<Vec<u8>>,
+        RecordDecoder<UpstreamRecord>,
+    );
+
+    fn fake_stream() -> (Box<FakeStream>, mpsc::UnboundedSender<Vec<u8>>, Upstream) {
+        let (up_tx, up_rx) = mpsc::unbounded_channel();
+        let (down_tx, down_rx) = mpsc::unbounded_channel();
+        down_tx
+            .send(
+                encode_downstream(&DownstreamRecord::Hello {
+                    version: TERMINAL_RECORDS_VERSION,
+                    max_record_bytes: 65_536,
+                })
+                .unwrap(),
+            )
+            .unwrap();
+        let stream = Box::new(FakeStream {
+            upstream_tx: up_tx,
+            downstream_rx: AsyncMutex::new(down_rx),
+        });
+        (stream, down_tx, (up_rx, RecordDecoder::upstream()))
+    }
+
+    fn send_down(tx: &mpsc::UnboundedSender<Vec<u8>>, record: &DownstreamRecord) {
+        tx.send(encode_downstream(record).unwrap()).unwrap();
+    }
+
+    /// Every upstream record sent until the stream stays quiet for 200 ms.
+    async fn drain_upstream(upstream: &mut Upstream) -> Vec<UpstreamRecord> {
+        let (rx, decoder) = upstream;
+        let mut records = Vec::new();
+        while let Ok(Some(chunk)) =
+            tokio::time::timeout(Duration::from_millis(200), rx.recv()).await
+        {
+            records.extend(decoder.push(&chunk).unwrap());
+        }
+        records
+    }
+
+    /// Mounts one pane that holds control at 100x30, then replaces its records stream.
+    async fn controlled_pane_reconnects(
+        hide_before_reconnect: bool,
+    ) -> (
+        TerminalSession,
+        mpsc::UnboundedSender<Vec<u8>>,
+        Vec<UpstreamRecord>,
+        Upstream,
+    ) {
+        let (stream1, down1, mut up1) = fake_stream();
+        let session = TerminalSession::from_streams(stream1, None).await.unwrap();
+        let pane = session
+            .mount_pane(
+                TerminalPaneConfig::new(
+                    "pane-0",
+                    TerminalAddress {
+                        environment_id: String::from("env-1"),
+                        core_id: String::from("core-1"),
+                        terminal_id: String::from("t7"),
+                    },
+                    GridSize::new(100, 30),
+                ),
+                TerminalStreamPriority::Interactive,
+            )
+            .unwrap();
+        send_down(&down1, &DownstreamRecord::Mounted { mount_id: 1 });
+        send_down(
+            &down1,
+            &DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 2,
+                take_id: 1,
+                take: TakeResult::Taken,
+                owner: ControlOwner::SelfOwned,
+                viewers: vec![],
+            },
+        );
+        let first = drain_upstream(&mut up1).await;
+        assert!(
+            first.iter().any(|r| matches!(
+                r,
+                UpstreamRecord::Take {
+                    resume: false,
+                    cols: 100,
+                    rows: 30,
+                    ..
+                }
+            )),
+            "the opened pane takes control at its measured grid: {first:?}"
+        );
+        assert_eq!(pane.view_model().control_state, "Controlled");
+        if hide_before_reconnect {
+            pane.set_upstream_visible(false);
+        }
+
+        let (stream2, down2, mut up2) = fake_stream();
+        drop(down1);
+        session.reattach_streams(stream2, None).await.unwrap();
+        let remount = drain_upstream(&mut up2).await;
+        send_down(&down2, &DownstreamRecord::Mounted { mount_id: 1 });
+        send_down(
+            &down2,
+            &DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 2,
+                take_id: 0,
+                take: TakeResult::None,
+                owner: ControlOwner::None,
+                viewers: vec![],
+            },
+        );
+        let mut after_ack = remount;
+        after_ack.extend(drain_upstream(&mut up2).await);
+        (session, down2, after_ack, up2)
+    }
+
+    #[tokio::test]
+    async fn reconnect_inside_grace_resumes_control_with_zero_resize_and_zero_input() {
+        let (session, down2, records, mut up2) = controlled_pane_reconnects(false).await;
+        assert!(
+            matches!(
+                records.as_slice(),
+                [
+                    UpstreamRecord::Mount { visible: true, .. },
+                    UpstreamRecord::Take {
+                        resume: true,
+                        cols: 100,
+                        rows: 30,
+                        ..
+                    },
+                ]
+            ),
+            "a returning holder only remounts and resumes: {records:?}"
+        );
+        let UpstreamRecord::Take { take_id, .. } = records[1] else {
+            unreachable!()
+        };
+        send_down(
+            &down2,
+            &DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 3,
+                take_id,
+                take: TakeResult::Taken,
+                owner: ControlOwner::SelfOwned,
+                viewers: vec![],
+            },
+        );
+        let after_resume = drain_upstream(&mut up2).await;
+        assert!(
+            after_resume.is_empty(),
+            "resuming sends no resize, cell, or input: {after_resume:?}"
+        );
+        assert_eq!(
+            session.pane("pane-0").unwrap().view_model().control_state,
+            "Controlled"
+        );
+        session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn hidden_holder_remounts_hidden_and_does_not_take() {
+        let (session, _down2, records, _up2) = controlled_pane_reconnects(true).await;
+        assert!(
+            matches!(
+                records.as_slice(),
+                [UpstreamRecord::Mount { visible: false, .. }]
+            ),
+            "a hidden pane remounts hidden and stays Observing: {records:?}"
+        );
+        session.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn another_device_holding_control_keeps_it_across_reconnect() {
+        let (session, down2, records, mut up2) = controlled_pane_reconnects(false).await;
+        let Some(UpstreamRecord::Take { take_id, .. }) = records.get(1).cloned() else {
+            panic!("expected a resume take: {records:?}");
+        };
+        send_down(
+            &down2,
+            &DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 4,
+                take_id,
+                take: TakeResult::Conflict,
+                owner: ControlOwner::Other(ControlHolder::Device {
+                    name: Some(String::from("iPhone")),
+                }),
+                viewers: vec![],
+            },
+        );
+        assert!(drain_upstream(&mut up2).await.is_empty());
+        let vm = session.pane("pane-0").unwrap().view_model();
+        assert_eq!(vm.control_state, "Observing");
+        assert_eq!(vm.other_holder.as_deref(), Some("iPhone"));
         session.shutdown().await;
     }
 }

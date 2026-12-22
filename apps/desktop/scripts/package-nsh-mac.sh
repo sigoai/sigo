@@ -129,7 +129,7 @@ import { join, resolve } from "node:path";
 const [cliPath, appDir, dstPath, version, mode] = process.argv.slice(2);
 const { automationNshConfig } = await import(cliPath);
 const release = JSON.parse(readFileSync(join(appDir, "nsh.json"), "utf8"));
-// The release keeps sigo-native under "rust" (ADR-0096), as an absolute path because the staged
+// The release keeps sigo-native under "rust" (ADR-0097), as an absolute path because the staged
 // app lives elsewhere; only the automation build moves it to "dependencies" for its feature.
 const config =
   mode === "automation"
@@ -145,7 +145,7 @@ JS
 
 # 2. Run `nsh package --target macos --arch arm64` unsigned so the pipeline controls daemon
 #    injection, inside-out codesigning, notarization, stapling, and post-staple archiving. The
-#    wrapper seeds the staged workspace with the committed apps/desktop/Cargo.lock (ADR-0096).
+#    wrapper seeds the staged workspace with the committed apps/desktop/Cargo.lock (ADR-0097).
 rm -rf -- "$OUT_DIR/Sigo.app" "$OUT_DIR"/Sigo-*.tar.gz "$OUT_DIR"/Sigo-*.tar.gz.sha256 "$OUT_DIR"/Sigo-*.dmg "$OUT_DIR"/*.nshpkg
 SIGO_DESKTOP_RELEASE_VERSION="$VERSION" node "$SCRIPT_DIR/nsh-cli.mjs" in "$STAGE_APP" \
   package --target macos --arch arm64 --app-version "$VERSION" --out "$OUT_DIR" "$STAGE_APP"

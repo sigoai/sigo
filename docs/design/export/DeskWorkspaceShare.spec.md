@@ -3,7 +3,7 @@
 # Desktop · Workspace · Share popover (DeskWorkspaceShare)
 
 - Source: [DeskWorkspaceShare.dc.html](../DeskWorkspaceShare.dc.html)
-- Source hash: `sha256:d9acd635f34d4ad3`
+- Source hash: `sha256:3cfc63ceeeac0a4a`
 - Page title: Desktop · Workspace · Share popover
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -65,7 +65,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceShare` into `docs/design
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-chip`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line-control`, `--line-focus`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--surface-tooltip`, `--tile-1`
+`--accent`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tooltip`, `--fg-subtle`, `--fill-chip`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-tooltip`, `--tile-1`
 
 ## Structure
 

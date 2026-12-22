@@ -13,220 +13,143 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .warn{color:var(--status-attention)}
+.set-kit .bad{color:var(--danger)}
+.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{opacity:.45}
+.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
+.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+.set-dialog p{color:var(--fg-muted)}
+.set-mono{font-family:var(--font-mono);font-size:12px}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings overlays the workbench, same as DeskAppearance -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
+<!-- Plan, inside Account (decision 0167): what you have, then what is left as plain numbers. A tinted block comes first only when the plan is about to change. Guests never count, and models are not part of any plan (ADR-0052) -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: color-mix(in oklch, transparent, var(--fill-scrim) 55%)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 880px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-pane); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 0 16px; border-right: .5px solid var(--line-hair)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">Settings</h2>
-        <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="plan" platform="{{platform}}" plan-tag="{{navPlanTag}}" hint-size="100%,100%"></dc-import>
-        </div>
-      </aside>
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 20px 14px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">Plan and usage</h3>
-          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Pass 3 B: the plan is the one filled block on the page; usage is a two-column grid of meters, one line each;
-               what the plan lacks is a short group with Compare plans; the fine print closes the page. One primary action: the plan's main button -->
-          <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 32px">
-
-            <section aria-label="Current plan" style="display: flex; flex-direction: column; margin: 0 -18px; padding: 16px 18px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-              <div style="display: flex; align-items: center; gap: 16px">
-                <span style="{{text}} gap: 4px">
-                  <span style="display: flex; align-items: center; gap: 8px; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">{{planName}}<span style="{{planTagStyle}}">{{planTag}}</span></span>
-                  <span style="{{sub}}">{{planDesc}}</span>
-                </span>
-                <sc-if value="{{compareInPlan}}" hint-placeholder-val="{{ false }}">
-                  <a href="DeskPlans.dc.html" style="{{quietBtn}}">Compare plans</a>
-                </sc-if>
-                <button type="button" style="{{mainBtnStyle}}">{{mainBtn}}</button>
-              </div>
-              <sc-if value="{{showNote}}" hint-placeholder-val="{{ false }}">
-                <div style="display: flex; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: .5px solid var(--line-hair)">
-                  <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; align-self: flex-start; margin-top: 1px; color: var(--fg-subtle)"><circle cx="8" cy="8" r="6"></circle><path d="M8 4.8V8l2 1.6"></path></svg>
-                  <span style="{{sub}} flex: 1; color: var(--fg-muted)">{{noteText}}</span>
-                </div>
-              </sc-if>
-            </section>
-
-            <!-- Usage grid: name and count on one line, a full-width meter under it. Meters stay neutral; only use that grows on its own turns status-attention, from 80% -->
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Usage</h2></div>
-              <sc-if value="{{hasUnlimited}}" hint-placeholder-val="{{ true }}">
-                <p style="{{desc}}">No limit on {{planShort}}: {{unlimitedLine}}</p>
-              </sc-if>
-              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px">
-                <sc-for list="{{limits}}" as="l" hint-placeholder-count="7">
-                  <div style="display: flex; flex-direction: column; gap: 8px; padding: 12px 0 14px; border-top: .5px solid var(--line-hair)">
-                    <div style="display: flex; align-items: baseline; gap: 8px">
-                      <span style="flex: 1; min-width: 0; font-size: 13px; line-height: 18px; color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{l.name}}</span>
-                      <span style="{{l.valueStyle}}">{{l.value}}</span>
-                    </div>
-                    <span role="meter" aria-label="{{l.name}}" aria-valuemin="0" aria-valuemax="{{l.max}}" aria-valuenow="{{l.now}}" aria-valuetext="{{l.value}}" style="{{l.trackStyle}}"><span style="{{l.barStyle}}"></span></span>
-                  </div>
-                </sc-for>
-              </div>
-            </section>
-
-            <sc-if value="{{hasExcluded}}" hint-placeholder-val="{{ true }}">
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Not included on {{planShort}}</h2><a href="DeskPlans.dc.html" style="color: var(--accent); text-decoration: none; font-weight: 500; font-size: 12px; line-height: 16px">Compare plans</a></div>
-              <div style="{{group}}">
-                <sc-for list="{{excluded}}" as="x" hint-placeholder-count="1">
-                  <div style="{{rowFirst}}">
-                    <span style="{{text}}"><span style="{{title}}">{{x.name}}</span><span style="{{sub}}">{{x.sub}}</span></span>
-                    <span style="flex: none; font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap">{{x.where}}</span>
-                  </div>
-                </sc-for>
-              </div>
-            </section>
-            </sc-if>
-
-            <!-- Fine print closes the page: who never counts, and where models live (ADR-0052) -->
-            <div style="display: flex; flex-direction: column; gap: 4px; margin-top: -8px">
-              <p style="{{note}}">Guests never count toward a limit, and inviting people is free</p>
-              <p style="{{note}}">{{modelNote}} <a href="DeskModels.dc.html" style="color: var(--accent); text-decoration: none; font-weight: 500">Open Models</a></p>
-            </div>
-
-          </div>
-        </main>
-      </div>
-    </section>
-  </div>
+  <section class="set-window set-kit" role="dialog" aria-modal="{{modal}}" aria-label="Settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><div class="set-corner">Settings</div></sc-if>
+      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="account" platform="{{platform}}" hint-size="100%,100%"></dc-import></div>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <button type="button" class="set-back" aria-label="Back to Account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+        <h1>Plan</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+      <main class="set-page">
+        <sc-if value="{{note}}" hint-placeholder-val="{{ true }}">
+          <div class="set-note" role="status"><span class="set-text">{{note}}<span class="set-sub">{{noteSub}}</span></span><button type="button" class="set-btn main">{{noteAction}}</button></div>
+        </sc-if>
+        <section class="set-group" aria-label="Current plan">
+          <div class="set-row two"><span class="set-text">{{name}}<span class="set-sub">{{desc}}</span></span><sc-if value="{{action}}" hint-placeholder-val="{{ true }}">  <button type="button" class="set-btn {{tone}}">{{action}}</button></sc-if></div>
+          <a class="set-row go" href="DeskPlans.dc.html"><span class="set-text">Compare plans</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
+        </section>
+        <section class="set-group" aria-labelledby="usage-label">
+          <h2 class="set-label" id="usage-label">Usage</h2>
+          <sc-for list="{{usage}}" as="u" hint-placeholder-count="3">
+            <div class="set-row"><span class="set-text">{{u.name}}</span><span class="set-value {{u.tone}}">{{u.value}}</span></div>
+          </sc-for>
+        </section>
+      </main>
+    </div>
+  </section>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"plan":{"editor":"enum","options":["free","pro","proYearly","max","canceling","pastDue","appStore"],"default":"free"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
     const plan = this.props.plan ?? 'free';
-    const free = plan === 'free';
-
-    // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
-    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
-    // A row's second line is 12/16 fg-muted and only says what the title does not
-    const section = 'display: flex; flex-direction: column; gap: 10px;';
-    const head = 'display: flex; align-items: center; gap: 12px; min-height: 20px;';
-    const label = 'flex: 1; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
-    const desc = 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const group = 'display: flex; flex-direction: column;';
-    const rowAt = () => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
-    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
-    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
-    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
-    const note = 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
-    const field = 'display: flex; flex-direction: column; gap: 6px;';
-    const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
-    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const input = 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; color: var(--fg);';
-    // Focus: a 2px line-focus ring that follows the control's shape
-    const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
-    // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
-    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
-    const btn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
-    const ghostBtn = btn;
-    const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
-    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
-    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
-    // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
-    const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
-    const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
-    const secondaryBtn = btn;
-
-    // [name, what is counted, used, limit (null = no limit, 0 = not on this plan), unit, kind]
-    // kind: 'slot' = things you add one at a time (a full one only means the next needs an upgrade); 'use' = grows on its own and can stop work
-    const freeRows = [
-      ['Workspaces you own', 'Payments', 1, 1, '', 'slot'],
-      ['Workspaces you joined', 'Platform', 1, 1, '', 'slot'],
-      ['Active Tasks', 'In Workspaces you own', 212, 250, '', 'use'],
-      ['Bots', 'Iris', 1, 1, '', 'slot'],
-      ['Routines', 'None yet', 0, 5, '', 'slot'],
-      ['Custom MCP servers', 'None yet', 0, 1, '', 'slot'],
-      ['Storage', 'Docs, Designs and attachments', 0.3, 1, ' GB', 'use'],
-      ['Cloud computer', 'Keeps Bots working while this computer sleeps', 0, 0, '', 'use']
-    ];
-    const proRows = [
-      ['Workspaces you own', 'Ops, Payments, Side project and 4 more', 7, null, '', 'slot'],
-      ['Workspaces you joined', 'Platform, Design guild and Infra', 3, null, '', 'slot'],
-      ['Active Tasks', 'In Workspaces you own', 1284, null, '', 'use'],
-      ['Bots', 'Iris, PR acceptance, Sentry on-call', 3, 5, '', 'slot'],
-      ['Routines', 'Across your Bots', 18, 50, '', 'slot'],
-      ['Custom MCP servers', 'Linear, Postgres (staging)', 2, 10, '', 'slot'],
-      ['Storage', 'Docs, Designs and attachments', 6.4, 50, ' GB', 'use'],
-      ['Cloud computer time', 'Today · resets at 8:00', 0.4, 1, ' h', 'use']
-    ];
-    const maxRows = [
-      ['Workspaces you own', 'Ops, Payments, Platform and 9 more', 12, null, '', 'slot'],
-      ['Workspaces you joined', 'Design guild, Infra and 3 more', 5, null, '', 'slot'],
-      ['Active Tasks', 'In Workspaces you own', 3410, null, '', 'use'],
-      ['Bots', 'Iris, PR acceptance and 5 more', 7, 20, '', 'slot'],
-      ['Routines', 'Across your Bots', 164, 200, '', 'slot'],
-      ['Custom MCP servers', 'Linear, Postgres and 4 more', 6, 50, '', 'slot'],
-      ['Storage', 'Docs, Designs and attachments', 41, 250, ' GB', 'use'],
-      ['Cloud computer time', 'Today · resets at 8:00', 1.2, 4, ' h', 'use']
-    ];
-    const isMax = plan === 'max';
-    const rows = free ? freeRows : isMax ? maxRows : proRows;
-    const fmt = (n) => (n >= 1000 ? n.toLocaleString('en-US') : String(n));
-    const included = rows.filter((r) => r[3] !== 0);
-    // Cloud computer time: Pro 1 hour, Max 4 hours a day (GLOSSARY)
-    const excluded = rows.filter((r) => r[3] === 0).map(([name, sub]) => ({ name, sub, where: 'Pro 1 h a day, Max 4 h' }));
-    const unlimited = included.filter((r) => r[3] === null);
-    const unlimitedLine = unlimited.map(([name, , used]) => fmt(used) + ' ' + name.replace('Workspaces you joined', 'joined').replace('Active Tasks', 'active Tasks')).join(' · ');
-    const limits = included.filter((r) => r[3] !== null).map(([name, sub, used, limit, unit, kind]) => {
-      const ratio = Math.min(1, used / limit);
-      // Pass 3 rule: only 'use' warns, from 80% (the code's NEAR_LIMIT); a full 'slot' stays neutral
-      const warn = kind === 'use' && ratio >= 0.8;
-      return {
-        name, sub, value: fmt(used) + unit + ' of ' + fmt(limit) + unit, now: String(used), max: String(limit),
-        rowStyle: rowAt() + ' min-height: 44px; padding: 6px 0;',
-        valueStyle: 'flex: none; text-align: right; font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; white-space: nowrap; font-weight: ' + (warn ? '600; color: var(--status-attention);' : '400; color: var(--fg-muted);'),
-        trackStyle: 'display: block; width: 100%; height: 4px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden;',
-        barStyle: 'display: block; height: 100%; min-width: ' + (used > 0 ? '3px' : '0') + '; width: ' + Math.round(ratio * 100) + '%; border-radius: var(--radius-capsule); background: ' + (warn ? 'var(--status-attention);' : 'var(--fg-subtle);')
-      };
-    });
-
-    const card = 'Visa ending 4242';
-    const states = {
-      free: { name: 'Free', tag: '', desc: 'For one person getting started', btn: 'Upgrade to Pro', primary: true, note: '' },
-      pro: { name: 'Pro', tag: '', desc: '$10 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
-      proYearly: { name: 'Pro', tag: '', desc: '$96 per year · renews Dec 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
-      max: { name: 'Max', tag: '', desc: '$25 per month · renews Jan 9, 2027 · ' + card, btn: 'Manage billing', primary: false, note: '' },
-      canceling: { name: 'Pro', tag: 'Ends Jan 9', desc: '$10 per month · canceled, no further charges', btn: 'Keep Pro', primary: true,
-        note: 'Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over the Free limits is frozen, and you choose what stays active.' },
-      pastDue: { name: 'Pro', tag: 'Payment failed', desc: '$10 per month · ' + card + ' was declined on Dec 9', btn: 'Update payment', primary: true,
-        note: 'Pro stays on until Dec 16 while we retry. If payment still fails, this account moves to Free; nothing is deleted.' },
-      appStore: { name: 'Pro', tag: '', desc: 'Billed through the App Store · renews Jan 9, 2027', btn: 'Manage in App Store', primary: false,
-        note: 'You subscribed on iPhone, so change or cancel it in your Apple Account. Web billing stays off, so you’re never charged twice.' }
-    };
-    const data = states[plan] ?? states.free;
-
+    const tier = plan === 'free' ? 'free' : plan === 'max' ? 'max' : 'pro';
+    const name = { free: 'Free', pro: 'Pro', max: 'Max' }[tier];
+    const [desc, action, tone] = {
+      free: ['For one person getting started', 'Upgrade to Pro', 'main'],
+      pro: ['$10 per month, renews Jan 9', 'Manage billing', ''],
+      proYearly: ['$96 per year, renews Dec 9, 2027', 'Manage billing', ''],
+      max: ['$25 per month, renews Jan 9', 'Manage billing', ''],
+      canceling: ['Ends Jan 9, no further charges', 'Manage billing', ''],
+      pastDue: ['$10 per month', 'Manage billing', ''],
+      appStore: ['Billed by the App Store, renews Jan 9', 'Manage in App Store', '']
+    }[plan];
+    const [note, noteSub, noteAction] = {
+      canceling: ['Pro ends on Jan 9', 'Nothing is deleted. What is over the Free limits is frozen, and you choose what stays active', 'Keep Pro'],
+      pastDue: ['Visa 4242 was declined', 'Pro stays on until Jan 16 while we try again', 'Update payment']
+    }[plan] ?? ['', '', ''];
+    // Use that grows by itself turns amber from 80%. Slots you fill yourself (Bots, Routines) never do
+    const u = (name, value, warn) => ({ name, value, tone: warn ? 'warn' : '' });
+    const usage = {
+      free: [u('Workspaces you own', '1 of 1'), u('Workspaces you joined', '1 of 1'), u('Active Tasks', '212 of 250', true), u('Bots', '1 of 1'), u('Routines', '0 of 5'), u('Custom MCP servers', '0 of 1'), u('Storage', '0.3 of 1 GB'), u('Cloud computer', 'With Pro')],
+      pro: [u('Workspaces and Tasks', 'No limit'), u('Bots', '3 of 5'), u('Routines', '18 of 50'), u('Custom MCP servers', '2 of 10'), u('Storage', '6.4 of 50 GB'), u('Cloud computer today', '0.4 of 1 h')],
+      max: [u('Workspaces and Tasks', 'No limit'), u('Bots', '7 of 20'), u('Routines', '164 of 200'), u('Custom MCP servers', '6 of 50'), u('Storage', '41 of 250 GB'), u('Cloud computer today', '1.2 of 4 h')]
+    }[tier];
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform: this.props.platform ?? 'desktop',
-      section, head, label, desc, group, text, title, sub, note, quietBtn,
-      rowFirst: rowAt(true), rowNext: rowAt(false),
-      planName: data.name, planTag: data.tag, planDesc: data.desc,
-      planTagStyle: data.tag ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; background: var(--fill-strong); color: var(--status-attention);' : 'display: none;',
-      mainBtn: data.btn, mainBtnStyle: data.primary ? primaryBtn : secondaryBtn,
-      showNote: !!data.note, noteText: data.note,
-      navPlanTag: free ? 'Free' : isMax ? 'Max' : 'Pro',
-      limits, hasUnlimited: unlimited.length > 0, unlimitedLine, planShort: data.name,
-      excluded, hasExcluded: excluded.length > 0, compareInPlan: excluded.length === 0 && !data.primary,
-      modelNote: free ? "AI models aren't part of any plan. Bots use Sigo's free model; Routines need your own" : "AI models aren't part of any plan. Bots use your own Anthropic key"
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      name, desc, action, tone, note, noteSub, noteAction, usage
     };
   }
 }

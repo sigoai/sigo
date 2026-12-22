@@ -2,112 +2,111 @@ import type { PaletteItem } from "@sigo/commands";
 
 import type { IconName } from "../ui/index.ts";
 
-/**
- * Canonical ten-section Desktop Settings navigation model (Decision 0158).
- *
- * Sections 1..7 (`general`, `appearance`, `shortcuts`, `terminal`, `computer`, `updates`,
- * `account`) are implemented in `SIGO-1119`. Sections 8..10 (`plan`, `models`, `tokens`) expose
- * clean page slots for `SIGO-1120`.
- */
+/** Desktop Settings pages in window order (Decision 0167). Those after `account` open inside it. */
 export const DESKTOP_SETTINGS_SECTIONS = [
   "general",
   "appearance",
-  "shortcuts",
-  "terminal",
-  "computer",
-  "updates",
+  "keyboard",
+  "models",
   "account",
   "plan",
-  "models",
+  "devices",
+  "add-phone",
   "tokens",
 ] as const;
 
 export type DesktopSettingsSection = (typeof DESKTOP_SETTINGS_SECTIONS)[number];
 
+/** Old names that links and commands still use, and the page that holds those rows now. */
+const SECTION_ALIASES: Readonly<Record<string, DesktopSettingsSection>> = {
+  computer: "general",
+  updates: "general",
+  notifications: "general",
+  terminal: "appearance",
+  shortcuts: "keyboard",
+};
+
 export interface SettingsNavItemDescriptor {
-  readonly id: Exclude<DesktopSettingsSection, "account">;
+  readonly id: "general" | "appearance" | "keyboard" | "models";
   readonly label: string;
   readonly icon: IconName;
-  readonly requiresSignIn?: boolean;
 }
 
-/**
- * Ordered left-rail navigation items below the top Account card (`DeskSettingsNav.dc.html`,
- * Decision 0158). `Personal access tokens` is hidden while signed out.
- */
+/** What the app does, at the top of the sidebar. Your account sits at the bottom. */
 export const DESKTOP_SETTINGS_NAV_ITEMS: readonly SettingsNavItemDescriptor[] = [
   { id: "general", label: "General", icon: "sliders-horizontal" },
-  { id: "shortcuts", label: "Shortcuts", icon: "keyboard" },
-  { id: "terminal", label: "Terminal", icon: "terminal" },
-  { id: "computer", label: "This computer", icon: "laptop" },
-  { id: "updates", label: "Updates", icon: "refresh-cw" },
   { id: "appearance", label: "Appearance", icon: "sun" },
-  { id: "plan", label: "Plan and usage", icon: "sparkles" },
+  { id: "keyboard", label: "Keyboard", icon: "keyboard" },
   { id: "models", label: "Models", icon: "bot" },
-  { id: "tokens", label: "Personal access tokens", icon: "key", requiresSignIn: true },
 ];
 
 export const DESKTOP_SETTINGS_SECTION_TITLES: Readonly<Record<DesktopSettingsSection, string>> = {
   general: "General",
   appearance: "Appearance",
-  shortcuts: "Shortcuts",
-  terminal: "Terminal",
-  computer: "This computer",
-  updates: "Updates",
-  account: "Account and devices",
-  plan: "Plan and usage",
+  keyboard: "Keyboard",
   models: "Models",
+  account: "Account",
+  plan: "Plan",
+  devices: "Devices",
+  "add-phone": "Add phone",
   tokens: "Personal access tokens",
+};
+
+/** Words that find a page by what is on it. */
+const SECTION_SEARCH_TERMS: Partial<Record<DesktopSettingsSection, readonly string[]>> = {
+  general: ["This computer", "Updates", "Notifications"],
+  appearance: ["Theme", "Terminal", "Font"],
+  keyboard: ["Shortcuts", "Terminal"],
+  account: ["Sign in"],
+  devices: ["Computers", "Phones"],
 };
 
 /** Primary Command ID for Command palette Settings page entries (`SIGO-739`, `SIGO-1119`). */
 export const OPEN_SETTINGS_PAGE_COMMAND = "open-settings-page";
 
-/**
- * Normalizes a requested section id (including legacy `"keyboard"` from `@sigo/keymap`) into a
- * valid `DesktopSettingsSection`. Falls back to `"general"` when unknown or unavailable.
- */
+const PARENT_SECTIONS: Partial<Record<DesktopSettingsSection, DesktopSettingsSection>> = {
+  plan: "account",
+  devices: "account",
+  tokens: "account",
+  "add-phone": "devices",
+};
+
+/** The sidebar item that holds a page, however deep it is. */
+export function topSettingsSection(section: DesktopSettingsSection): DesktopSettingsSection {
+  const parent = PARENT_SECTIONS[section];
+  return parent ? topSettingsSection(parent) : section;
+}
+
+/** Add phone signs you in on its own page, so it is not one of these. */
+function needsSignIn(section: string): boolean {
+  return section === "devices" || section === "tokens";
+}
+
+/** Resolves a requested section id or alias. Unknown or unavailable ids open General. */
 export function normalizeDesktopSettingsSection(
   raw: string | undefined | null,
   signedIn = true,
 ): DesktopSettingsSection {
   const trimmed = (raw ?? "").trim().toLowerCase();
-  if (trimmed === "keyboard") return "shortcuts";
-  if (trimmed === "tokens" && !signedIn) return "account";
+  const alias = SECTION_ALIASES[trimmed];
+  if (alias) return alias;
+  if (needsSignIn(trimmed) && !signedIn) return "account";
   for (const section of DESKTOP_SETTINGS_SECTIONS) {
     if (section === trimmed) return section;
   }
   return "general";
 }
 
-/** Returns visible left-rail items for the current sign-in state. */
-export function visibleSettingsNavItems(signedIn: boolean): readonly SettingsNavItemDescriptor[] {
-  return DESKTOP_SETTINGS_NAV_ITEMS.filter((item) => signedIn || !item.requiresSignIn);
-}
-
-/**
- * Builds Command palette `settings-page` items (`open-settings-page`) pointing at the native
- * Desktop Settings dialog sections (`Decision 0158`).
- */
+/** Command palette entries (`open-settings-page`), one per available page. */
 export function buildDesktopSettingsPaletteItems(signedIn: boolean): readonly PaletteItem[] {
-  const sections: DesktopSettingsSection[] = [
-    "general",
-    "appearance",
-    "shortcuts",
-    "terminal",
-    "computer",
-    "updates",
-    "account",
-    "plan",
-    "models",
-    ...(signedIn ? (["tokens"] as const) : []),
-  ];
-  return sections.map((section) => ({
-    ref: { kind: "settings-page", pageId: section },
-    title: DESKTOP_SETTINGS_SECTION_TITLES[section],
-    subtitle: "Settings",
-    searchTerms: ["Settings", section],
-    primaryCommand: OPEN_SETTINGS_PAGE_COMMAND,
-    enterable: false,
-  }));
+  return DESKTOP_SETTINGS_SECTIONS.filter((section) => signedIn || !needsSignIn(section)).map(
+    (section) => ({
+      ref: { kind: "settings-page", pageId: section },
+      title: DESKTOP_SETTINGS_SECTION_TITLES[section],
+      subtitle: "Settings",
+      searchTerms: ["Settings", section, ...(SECTION_SEARCH_TERMS[section] ?? [])],
+      primaryCommand: OPEN_SETTINGS_PAGE_COMMAND,
+      enterable: false,
+    }),
+  );
 }

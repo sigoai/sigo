@@ -1,5 +1,5 @@
 //! Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out of their
-//! production code (ADR-0087 section 10, ADR-0096 section 8).
+//! production code (ADR-0087 section 10, ADR-0097 section 8).
 
 use syn::{Attribute, Meta};
 
@@ -21,7 +21,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                 format!("{}/src/lib.rs", krate.dir),
                 1,
                 format!(
-                    "machine crate '{}' must declare `{ATTRIBUTE}` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0096 section 8)",
+                    "machine crate '{}' must declare `{ATTRIBUTE}` and `extern crate alloc;` in src/lib.rs so the compiler keeps std I/O, threads and clocks out; import `alloc`/`core` items instead of `std` ones (ADR-0087 section 10, ADR-0097 section 8)",
                     krate.name
                 ),
             )

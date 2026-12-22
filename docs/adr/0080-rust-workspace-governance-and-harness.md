@@ -1,10 +1,10 @@
 ---
-status: accepted (sections 2 to 4 superseded by ADR-0096)
+status: accepted (sections 2 to 4 superseded by ADR-0097)
 ---
 
 # Rust Workspace Governance, Zero-Panic Clippy Policy, and Harness Guards
 
-> Sections 2 to 4 are superseded by [ADR-0096](./0096-rust-harness-v2.md): the lint set (including `indexing_slicing`, now enabled), the harness checks, and the invariant guards, which move from `tooling/check/rust-invariants.mjs` to compiler lints, clippy, `cargo-deny`, and a Rust `xtask`. Section 1 stays in force.
+> Sections 2 to 4 are superseded by [ADR-0097](./0097-rust-harness-v2.md): the lint set (including `indexing_slicing`, now enabled), the harness checks, and the invariant guards, which move from `tooling/check/rust-invariants.mjs` to compiler lints, clippy, `cargo-deny`, and a Rust `xtask`. Section 1 stays in force.
 
 Date: 2026-12-16. Decided in `SIGO-961` as part of the Rust workspace refactoring map (`SIGO-957`); extends [ADR-0072](./0072-rust-host-daemon-and-sigo-cli.md) and [ADR-0079](./0079-rust-layer0-platform-and-types.md).
 

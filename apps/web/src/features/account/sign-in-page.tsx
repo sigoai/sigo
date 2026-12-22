@@ -1,17 +1,11 @@
 import type { AccountProvider } from "@sigo/accounts/contract";
 import { clearServiceAccountQueries } from "@sigo/accounts/headless";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getRouteApi, useLocation, useNavigate } from "@tanstack/react-router";
+import { getRouteApi, useLocation } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { Alert, AlertDescription, Button, Skeleton } from "../../ui/index.ts";
-import {
-  AccountSessionExpired,
-  authorizeDesktop,
-  desktopSignInHref,
-  probeService,
-  signInHref,
-} from "./account-api.ts";
+import { AccountSessionExpired, probeService, signInHref } from "./account-api.ts";
 import { AccountAvatar, Brand, LaptopIcon, LockIcon } from "./account-chrome.tsx";
 import {
   readAccountNotice,
@@ -21,6 +15,7 @@ import {
 } from "./account-session.ts";
 import { MissingService } from "./account-states.tsx";
 import { AppleMark, GitHubMark, GoogleMark } from "./brand-icons.tsx";
+import { DesktopUpdatePage } from "./desktop-update-page.tsx";
 import { saveLastUsedProvider, useLastUsedProvider } from "./last-used-provider.ts";
 import { leaveApp } from "./page-location.ts";
 import { selectedService } from "./service-choice.ts";
@@ -38,14 +33,13 @@ export const PROVIDERS = {
   { label: string; icon: ReactNode; variant: "accent" | "secondary" }
 >;
 
-interface DesktopSignInParams {
-  readonly state: string;
-  readonly codeChallenge: string;
+type DesktopSignInApproval = {
+  readonly approve: (accountId: string) => Promise<void>;
   readonly computer?: string | undefined;
-}
+};
 
 function signInCopy(
-  desktopSignIn: DesktopSignInParams | undefined,
+  desktopSignIn: DesktopSignInApproval | undefined,
   isDesktopContinue: boolean,
 ): { heading: string; subtitle: string; secondNote: string } {
   if (!desktopSignIn) {
@@ -71,14 +65,13 @@ function signInCopy(
   }
   return {
     heading,
-    subtitle:
-      "Sign in once to connect this computer and keep your account signed in on this browser.",
+    subtitle: "Choose an account to continue. You can confirm the sign-in after signing in here.",
     secondNote:
       "Desktop and browser keep separate account sessions; signing out of one leaves the other signed in.",
   };
 }
 
-function SignInPage({
+export function SignInPage({
   service,
   notice,
   returnPath,
@@ -87,10 +80,9 @@ function SignInPage({
   service: URL;
   notice: AccountNotice | undefined;
   returnPath: string | undefined;
-  desktopSignIn: DesktopSignInParams | undefined;
+  desktopSignIn: DesktopSignInApproval | undefined;
 }) {
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
   const [useAnotherAccount, setUseAnotherAccount] = useState(false);
   const [continueError, setContinueError] = useState<"expired" | "failed" | undefined>(undefined);
 
@@ -103,19 +95,14 @@ function SignInPage({
 
   // Security invariant (decision 0104): Desktop authorization is only minted in response to an explicit click on Continue as.
   const authorize = useMutation({
-    mutationFn: () => {
-      if (!desktopSignIn) throw new Error("Missing desktop sign-in parameters.");
-      return authorizeDesktop(service, desktopSignIn.state, desktopSignIn.codeChallenge);
+    mutationFn: async () => {
+      if (!desktopSignIn || !signedInSession) {
+        throw new AccountSessionExpired("Account session required.");
+      }
+      await desktopSignIn.approve(signedInSession.user.id);
     },
     onMutate: () => {
       setContinueError(undefined);
-    },
-    onSuccess: async (token) => {
-      await navigate({
-        to: "/desktop/connected",
-        state: { desktopConnected: { token } },
-        replace: true,
-      });
     },
     onError: async (error) => {
       if (error instanceof AccountSessionExpired) {
@@ -136,14 +123,6 @@ function SignInPage({
   const isDesktopContinue = Boolean(signedInSession);
   const { heading, subtitle, secondNote } = signInCopy(desktopSignIn, isDesktopContinue);
   const lastUsedProvider = useLastUsedProvider(service);
-  const availableProviders = probe?.ok
-    ? desktopSignIn
-      ? (() => {
-          const desktopOnly = probe.metadata.providers.filter((provider) => provider !== "apple");
-          return desktopOnly.length > 0 ? desktopOnly : probe.metadata.providers;
-        })()
-      : probe.metadata.providers
-    : [];
   return (
     <div className="flex min-h-dvh flex-col bg-surface-ground font-sans text-body text-fg antialiased">
       <header data-layout="plain">
@@ -248,7 +227,7 @@ function SignInPage({
             <div className="flex flex-col gap-2">
               {metadata.isPending && <Skeleton className="h-10 w-full rounded-capsule" />}
               {probe?.ok &&
-                availableProviders.map((provider) => {
+                probe.metadata.providers.map((provider) => {
                   const { label, icon, variant } = PROVIDERS[provider];
                   return (
                     <Button
@@ -264,17 +243,6 @@ function SignInPage({
                       }
                       onClick={() => {
                         saveLastUsedProvider(service, provider);
-                        if (desktopSignIn) {
-                          leaveApp(
-                            desktopSignInHref(
-                              service,
-                              provider,
-                              desktopSignIn.state,
-                              desktopSignIn.codeChallenge,
-                            ),
-                          );
-                          return;
-                        }
                         // OAuth leaves this origin and returns to Web home; save returnPath so guards restore it.
                         saveReturnPath(service, returnPath);
                         leaveApp(signInHref(service, provider));
@@ -323,22 +291,17 @@ export function LoginPage() {
   const notice = useLocation({
     select: (location) => readAccountNotice(location.state.accountNotice),
   });
+  if (search.desktop_state !== undefined || search.code_challenge !== undefined) {
+    return <DesktopUpdatePage />;
+  }
   if (!service) return <MissingService />;
-  const desktopSignIn =
-    search.desktop_state && search.code_challenge
-      ? {
-          state: search.desktop_state,
-          codeChallenge: search.code_challenge,
-          ...(search.computer && { computer: search.computer }),
-        }
-      : undefined;
   return (
     <SignInPage
       key={service.origin}
       service={service}
       notice={notice}
       returnPath={search.redirect}
-      desktopSignIn={desktopSignIn}
+      desktopSignIn={undefined}
     />
   );
 }

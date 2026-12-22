@@ -1,4 +1,4 @@
-//! Property tests for the revision 7 terminal record codec (ADR-0085 section 2, P0 item 1).
+//! Property tests for the revision 8 terminal record codec (ADR-0085 section 2, P0 item 1).
 
 use std::fmt::Debug;
 

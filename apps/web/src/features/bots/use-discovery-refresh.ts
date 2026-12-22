@@ -1,6 +1,10 @@
 import { claimDiscoveryRefresh } from "@sigo/model-access/headless";
 import { useEffect } from "react";
 
+import {
+  DESKTOP_SURFACE_VISIBILITY_EVENT,
+  isDesktopSurfaceVisible,
+} from "../desktop-host/surface-visibility.ts";
 import { computerClient, environmentKey } from "../environment/environment-api.ts";
 import { useEnvironmentContext } from "../environment/environment-context.ts";
 import { useModelAccessMutations } from "./model-access-api.ts";
@@ -35,13 +39,15 @@ export function useDiscoveryRefreshOnFocus(environmentId: string, enabled: boole
       if (claimDiscoveryRefresh(key)) mutate();
     };
     const onVisibility = () => {
-      if (document.visibilityState === "visible") refresh();
+      if (isDesktopSurfaceVisible()) refresh();
     };
     window.addEventListener("focus", refresh);
     document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener(DESKTOP_SURFACE_VISIBILITY_EVENT, onVisibility);
     return () => {
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener(DESKTOP_SURFACE_VISIBILITY_EVENT, onVisibility);
     };
   }, [enabled, key, mutate]);
 }

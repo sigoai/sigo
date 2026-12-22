@@ -3,7 +3,7 @@
 # Desktop · Explainer entry (DeskExplainerEntry)
 
 - Source: [DeskExplainerEntry.dc.html](../DeskExplainerEntry.dc.html)
-- Source hash: `sha256:9cbf8cff54a72e97`
+- Source hash: `sha256:f508ed1feb57c4d5`
 - Page title: Desktop / Web - Explainer requests and search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -49,7 +49,7 @@ State screenshots (run `pnpm design:render DeskExplainerEntry` into `docs/design
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
@@ -79,7 +79,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.”
 - “Keep on this Mac”
 - “Keep on Sigo”
-- “Confirm”
 - “Claude wants to share this with Payments”
 - “Its 5 people could read v5 and comment. Your follow-ups stay private.”
 - “Decline”
@@ -87,9 +86,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude wants to make v5 public”
 - “You see exactly what readers get before anything goes out.”
 - “Review…”
-- “Public”
 - “Claude wants to delete this Explainer”
 - “You can restore it for 30 days.”
 - “Delete”
 - “Waiting for you to confirm the first Explainer from this Mac”
-- “How a terminal reaches your phone”

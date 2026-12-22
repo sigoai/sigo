@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nsh_core::JsonValue;
-use sigo_terminal_client::{TerminalPane, WakeSink};
+use sigo_terminal_client::{DefaultColors, TerminalPane, WakeSink};
 use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::gpu::GpuRenderer;
 use sigo_terminal_renderer::gpu_kitty::ImageStamp;
@@ -33,13 +33,19 @@ use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
-use crate::numeric::{f32_from_u32, f32_from_u64};
+use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u16, saturating_u32};
 use crate::workbench::PaneRenderMetrics;
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
 const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
 const GLYPH_BATCH_MAX_WAIT: Duration = Duration::from_millis(32);
+
+fn fitting_cells(extent: u32, inset: u32, cell: f32, minimum: u16) -> u16 {
+    // The renderer rounds grid edges after multiplying by the cell index.
+    let available = extent.saturating_sub(inset.saturating_mul(2));
+    saturating_u16((f32_from_u32(available) / cell.max(1.0)).floor()).max(minimum)
+}
 
 static PACE_EPOCH: LazyLock<Instant> = LazyLock::new(Instant::now);
 
@@ -67,6 +73,7 @@ pub(crate) struct CursorMetricsSnapshot {
     pub(crate) rows: u16,
     pub(crate) cell_width_pt: f32,
     pub(crate) cell_height_pt: f32,
+    pub(crate) padding_pt: f32,
 }
 
 impl Default for CursorMetricsSnapshot {
@@ -78,6 +85,7 @@ impl Default for CursorMetricsSnapshot {
             rows: 24,
             cell_width_pt: 8.0,
             cell_height_pt: 17.0,
+            padding_pt: 0.0,
         }
     }
 }
@@ -93,12 +101,17 @@ pub(crate) struct PaneRenderShared {
     height: AtomicU32,
     scale_bits: AtomicU32,
     period_us: AtomicU32,
+    /// A scroll display link is ticking: frames wait for the next display refresh.
+    vsync_active: AtomicBool,
+    /// Display refreshes ticked by the scroll display link.
+    vsync_seq: AtomicU64,
     /// Incremented after each submitted frame for `CATransaction` live-resize handshakes (`SIGO-1053`).
     pub(crate) presented_seq: AtomicU64,
     pub(crate) viewport_generation: AtomicU64,
     pub(crate) rendered_viewport_generation: AtomicU64,
     cell_width_css_bits: AtomicU32,
     cell_height_css_bits: AtomicU32,
+    padding_pt: AtomicU32,
     glyphs_ready: Arc<AtomicBool>,
     glyphs_pending: Arc<AtomicU64>,
     theme: Mutex<Theme>,
@@ -119,11 +132,14 @@ impl PaneRenderShared {
             height: AtomicU32::new(0),
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
             period_us: AtomicU32::new(8_333),
+            vsync_active: AtomicBool::new(false),
+            vsync_seq: AtomicU64::new(0),
             presented_seq: AtomicU64::new(0),
             viewport_generation: AtomicU64::new(0),
             rendered_viewport_generation: AtomicU64::new(0),
             cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
+            padding_pt: AtomicU32::new(0),
             glyphs_ready: Arc::new(AtomicBool::new(false)),
             glyphs_pending: Arc::new(AtomicU64::new(0)),
             theme: Mutex::new(Theme::default()),
@@ -144,6 +160,13 @@ impl PaneRenderShared {
         CellMetricsCss {
             width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
             height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
+            padding: f32_from_u32(self.padding_pt.load(Ordering::Acquire)),
+        }
+    }
+
+    pub(crate) fn set_padding(&self, points: u32) {
+        if self.padding_pt.swap(points, Ordering::AcqRel) != points {
+            self.request_viewport_frame();
         }
     }
 
@@ -219,16 +242,68 @@ impl PaneRenderShared {
         self.cv.notify_one();
     }
 
+    /// Waits on the wake condition until `done` holds or `deadline` passes, without clearing the
+    /// wake flag. Returns `true` when the deadline passed first.
+    fn wait_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
+        let mut wake = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if done() {
+                return false;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return true;
+            }
+            wake = self
+                .cv
+                .wait_timeout(wake, deadline - now)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+    }
+
+    fn clear_wake(&self) {
+        *self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
+    }
+
+    /// One display refresh from the scroll display link (main thread).
+    pub(crate) fn vsync_tick(&self) {
+        self.vsync_seq.fetch_add(1, Ordering::AcqRel);
+        self.signal();
+    }
+
+    pub(crate) fn set_vsync_active(&self, active: bool) {
+        if self.vsync_active.swap(active, Ordering::AcqRel) != active {
+            self.signal();
+        }
+    }
+
+    fn vsync_active(&self) -> bool {
+        self.vsync_active.load(Ordering::Acquire)
+    }
+
+    fn vsync_seq(&self) -> u64 {
+        self.vsync_seq.load(Ordering::Acquire)
+    }
+
     pub(crate) fn set_prop_visible(&self, visible: bool) {
         let prev = self.prop_visible.swap(visible, Ordering::AcqRel);
-        if visible && !prev {
+        if visible != prev {
+            // Visible transitions wake a parked render loop; hidden transitions wake any pacing
+            // wait so hidden panes park immediately with zero further frame submissions.
             self.signal();
         }
     }
 
     pub(crate) fn set_window_visible(&self, visible: bool) {
         let prev = self.window_visible.swap(visible, Ordering::AcqRel);
-        if visible && !prev {
+        if visible != prev {
             self.signal();
         }
     }
@@ -266,14 +341,27 @@ impl PaneRenderShared {
     }
 }
 
-fn terminal_theme(palette: &JsonValue) -> Option<Theme> {
-    fn rgb(value: &JsonValue) -> Option<Rgb> {
-        let hex = value.as_str()?.strip_prefix('#')?;
-        if hex.len() != 6 {
-            return None;
-        }
-        u32::from_str_radix(hex, 16).ok().map(Rgb::from_u32)
+/// Parses an opaque `#RRGGBB` color.
+fn hex_color(value: &JsonValue) -> Option<u32> {
+    let hex = value.as_str()?.strip_prefix('#')?;
+    if hex.len() != 6 {
+        return None;
     }
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// Parses the `defaultColors` prop; the cursor is drawn in the foreground color.
+pub(crate) fn parse_default_colors(value: &JsonValue) -> Option<DefaultColors> {
+    let foreground = hex_color(value.get("foreground")?)?;
+    Some(DefaultColors {
+        foreground,
+        background: hex_color(value.get("background")?)?,
+        cursor: foreground,
+    })
+}
+
+fn terminal_theme(palette: &JsonValue) -> Option<Theme> {
+    let rgb = |value: &JsonValue| hex_color(value).map(Rgb::from_u32);
 
     let foreground = rgb(palette.get("foreground")?)?;
     let background = rgb(palette.get("background")?)?;
@@ -466,6 +554,7 @@ fn render_loop(
     let mut kitty_frame = 0_u32;
     let mut configured = (0_u32, 0_u32);
     let mut last_grid_sent = (0_u16, 0_u16, 0_u16, 0_u16);
+    let mut last_grid_measured = (0_u16, 0_u16, 0_u16, 0_u16);
     let mut last_metrics: Option<Metrics> = None;
     let mut last_present: Option<Instant> = None;
     let mut last_rendered_gen = 0_u64;
@@ -526,22 +615,41 @@ fn render_loop(
         let has_key = pane.has_pending_key_echo()
             || shared.preedit_generation() != last_preedit_gen
             || batch_ready;
-        if !was_hidden
+        if !was_hidden && !shared.viewport_frame_pending() && !has_key && shared.vsync_active() {
+            // Scrolling: draw on the next display refresh after this frame became due, focused or
+            // not, so every scrolled frame lands on the same display phase.
+            let due_tick = shared.vsync_seq();
+            let timed_out = shared.wait_until(Instant::now() + period * 2, || {
+                shared.vsync_seq() != due_tick
+                    || !shared.vsync_active()
+                    || shared.viewport_frame_pending()
+                    || shared.quit.load(Ordering::Acquire)
+                    || !shared.effective_visible(&pane)
+                    || pane.has_pending_key_echo()
+            });
+            shared.clear_wake();
+            if timed_out {
+                // The link stopped ticking without pausing (window covered, screen asleep).
+                shared.set_vsync_active(false);
+            }
+            if shared.quit.load(Ordering::Acquire) {
+                break;
+            }
+            if !shared.effective_visible(&pane) {
+                was_hidden = true;
+                continue;
+            }
+        } else if !was_hidden
             && !shared.viewport_frame_pending()
             && let Some(last) = last_present
             && let Some(deadline) =
                 aligned_pacing_deadline(Instant::now(), last, period, epoch, focused, has_key)
         {
-            let mut wake = shared
-                .wake
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            loop {
-                let now = Instant::now();
+            let _ = shared.wait_until(deadline, || {
                 let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
                     && shared.glyphs_pending.load(Ordering::Acquire) == 0;
-                if now >= deadline
-                    || shared.viewport_frame_pending()
+                shared.viewport_frame_pending()
+                    || shared.vsync_active()
                     || shared.quit.load(Ordering::Acquire)
                     || !shared.effective_visible(pane)
                     || (!focused && pane.is_focused())
@@ -549,20 +657,8 @@ fn render_loop(
                         && (pane.has_pending_key_echo()
                             || shared.preedit_generation() != last_preedit_gen
                             || ready_now))
-                {
-                    break;
-                }
-                let (guard, timeout) = shared
-                    .cv
-                    .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                wake = guard;
-                if timeout.timed_out() {
-                    break;
-                }
-            }
-            *wake = false;
-            drop(wake);
+            });
+            shared.clear_wake();
             if shared.quit.load(Ordering::Acquire) {
                 break;
             }
@@ -599,15 +695,26 @@ fn render_loop(
             cell_w_px,
             row_h_px: cell_h_px,
         });
-        let target_cols =
-            u16::try_from((width / u32::from(cell_w_px.max(1))).max(2)).unwrap_or(u16::MAX);
-        let target_rows =
-            u16::try_from((height / u32::from(cell_h_px.max(1))).max(1)).unwrap_or(u16::MAX);
-        let fit_locked = crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked())
-            || pane.view_model().control_state == "Observing";
-        if !fit_locked && (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
+        let (cell_width, cell_height) = cell_metrics.device_cell();
+        let padding_pt = f32_from_u32(shared.padding_pt.load(Ordering::Acquire));
+        let inset = saturating_u32(f64::from((padding_pt * dpr).round()));
+        let target_cols = fitting_cells(width, inset, cell_width, 2);
+        let target_rows = fitting_cells(height, inset, cell_height, 1);
+        let divider_locked =
+            crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked());
+        let observing = pane.view_model().control_state == "Observing";
+        let target = (target_cols, target_rows, cell_w_px, cell_h_px);
+        if divider_locked {
+            // A divider preview owns the viewport until it commits.
+        } else if observing {
+            // The local VT keeps the holder's size; the measured grid only presizes a take.
+            if target != last_grid_measured {
+                pane.measure_viewport(target_cols, target_rows, cell_w_px, cell_h_px);
+                last_grid_measured = target;
+            }
+        } else if target != last_grid_sent {
             pane.resize(target_cols, target_rows, cell_w_px, cell_h_px);
-            last_grid_sent = (target_cols, target_rows, cell_w_px, cell_h_px);
+            last_grid_sent = target;
         }
 
         // Wait for our previous submitted frame before mutating shared uniform/instance buffers.
@@ -617,27 +724,10 @@ fn render_loop(
         // still finishing under heavy host load, allow a brief bounded wait until the batch clears
         // so each missing glyph shows a placeholder for at most one frame (ADR-0087 section 4).
         if shared.glyphs_pending.load(Ordering::Acquire) > 0 {
-            let deadline = Instant::now() + GLYPH_BATCH_MAX_WAIT;
-            let mut wake = shared
-                .wake
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            while !shared.quit.load(Ordering::Acquire)
-                && shared.glyphs_pending.load(Ordering::Acquire) > 0
-            {
-                let now = Instant::now();
-                if now >= deadline {
-                    break;
-                }
-                let (guard, timeout) = shared
-                    .cv
-                    .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                wake = guard;
-                if timeout.timed_out() {
-                    break;
-                }
-            }
+            let _ = shared.wait_until(Instant::now() + GLYPH_BATCH_MAX_WAIT, || {
+                shared.quit.load(Ordering::Acquire)
+                    || shared.glyphs_pending.load(Ordering::Acquire) == 0
+            });
         }
 
         let theme = shared.theme();
@@ -645,6 +735,7 @@ fn render_loop(
         let force_full = was_hidden || metrics_changed;
         let captured_gen = pane.dirty_generation();
         let mut sync_active = false;
+        let mut alternate_screen = false;
         let mut captured_cursor = (0_u16, 0_u16, grid.cols(), grid.rows());
         let mut captured_kitty_placements: Vec<u32> = Vec::new();
         let mut captured_kitty_uploads = Vec::new();
@@ -655,6 +746,7 @@ fn render_loop(
         let prev_overlay = overlay.clone();
         let capture_ok = pane.with_render_frame(force_full, |state, extras| {
             sync_active = state.modes.synchronized_output();
+            alternate_screen = state.screen.is_alternate();
             captured_cursor = (state.cursor.x, state.cursor.y, state.cols, state.rows);
             captured_password_input = extras.password_input;
             let visibility = state.cursor.visibility;
@@ -721,6 +813,7 @@ fn render_loop(
                     .collect(),
                 extras.active_search_match,
             );
+            let origin_pt = f32_from_u32(inset) / dpr;
             let viewport_w_css = f32_from_u32(width) / dpr;
             let viewport_h_css = f32_from_u32(height) / dpr;
             let total = extras.scrollback.total_rows;
@@ -736,10 +829,10 @@ fn render_loop(
                 .clamp(0.0, 1.0);
                 let thumb_top = track_top + progress * (track_height - thumb_height);
                 Some(Scrollbar {
-                    left: (viewport_w_css - 10.0).max(0.0),
-                    track_top,
+                    left: (viewport_w_css - 10.0).max(0.0) - origin_pt,
+                    track_top: track_top - origin_pt,
                     track_height,
-                    thumb_top,
+                    thumb_top: thumb_top - origin_pt,
                     thumb_height,
                     opacity: if extras.scrollback.at_bottom {
                         0.35
@@ -757,7 +850,7 @@ fn render_loop(
             overlay.set_native_above_row(
                 state.cols,
                 decoded_above,
-                extras.scrollback.sub_row_px,
+                extras.scrollback.sub_row * cell_metrics.cell_height,
                 cell_metrics.cell_height,
             );
             captured_sub_row_px = overlay.scroll();
@@ -786,6 +879,7 @@ fn render_loop(
             rows: captured_cursor.3.max(1),
             cell_width_pt: cell_metrics.cell_width,
             cell_height_pt: cell_metrics.cell_height,
+            padding_pt,
         });
 
         let preedit_gen = shared.preedit_generation();
@@ -941,12 +1035,17 @@ fn render_loop(
         }
 
         let clip = [0, 0, tw, th];
+        let backdrop = if alternate_screen {
+            theme.alternate_screen_background(&grid)
+        } else {
+            theme.background
+        };
         let _ = renderer.prepare_draw(
             clip,
-            [0.0, 0.0],
+            [inset as f32; 2],
             [0.0; 4],
             [1.0, 1.0],
-            theme.background,
+            backdrop,
             &cell_metrics,
         );
 
@@ -982,6 +1081,11 @@ fn render_loop(
             renderer.record_pane(&mut pass, clip);
         }
 
+        if !shared.effective_visible(&pane) {
+            was_hidden = true;
+            shared.signal();
+            continue;
+        }
         let job = SubmitJob {
             cmd: encoder.finish(),
             frame,
@@ -1017,6 +1121,25 @@ mod tests {
     use sigo_terminal_renderer::grid::{Cell, Color};
 
     #[test]
+    fn fractional_cells_fill_the_viewport_between_the_insets() {
+        for dpr in [1, 2] {
+            let metrics = Metrics {
+                cell_width: 8.4,
+                dpr: dpr as f32,
+                ..Metrics::default()
+            };
+            let width = 1086 * dpr;
+            let inset = 8 * dpr;
+            let (cell_width, _) = metrics.device_cell();
+            let cols = fitting_cells(width, inset, cell_width, 2);
+            let right = width as i32 - inset as i32 - metrics.column_edge(usize::from(cols));
+            assert_eq!(cols, 127);
+            assert!((inset as i32..(inset as f32 + cell_width).ceil() as i32).contains(&right));
+        }
+        assert_eq!(fitting_cells(8, 8, 8.4, 2), 2);
+    }
+
+    #[test]
     fn light_palette_wakes_an_idle_pane_and_colors_default_and_ansi_cells() {
         let shared = PaneRenderShared::new();
         let mut palette = serde_json::json!({
@@ -1050,5 +1173,48 @@ mod tests {
         shared.set_palette(&palette);
         assert_eq!(shared.theme(), light);
         assert!(!*shared.wake.lock().unwrap());
+    }
+
+    #[test]
+    fn default_colors_parse_opaque_hex_and_reject_malformed_values() {
+        assert_eq!(
+            parse_default_colors(
+                &serde_json::json!({ "foreground": "#27272A", "background": "#ffffff" })
+            ),
+            Some(DefaultColors {
+                foreground: 0x0027_272a,
+                background: 0x00ff_ffff,
+                cursor: 0x0027_272a,
+            })
+        );
+        for background in ["#ffffffff", "ffffff", "#fff"] {
+            assert_eq!(
+                parse_default_colors(
+                    &serde_json::json!({ "foreground": "#27272A", "background": background })
+                ),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn visibility_transitions_wake_the_render_loop_in_both_directions() {
+        let shared = PaneRenderShared::new();
+        *shared.wake.lock().unwrap() = false;
+
+        shared.set_window_visible(false);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_window_visible(false);
+        assert!(!*shared.wake.lock().unwrap());
+
+        shared.set_window_visible(true);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_prop_visible(false);
+        assert!(*shared.wake.lock().unwrap());
+        *shared.wake.lock().unwrap() = false;
+        shared.set_prop_visible(true);
+        assert!(*shared.wake.lock().unwrap());
     }
 }

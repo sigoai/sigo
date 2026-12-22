@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import type {
   BuildColumns,
   ColumnBuilderBase,
@@ -6,6 +7,7 @@ import type {
   NotNull,
 } from "drizzle-orm";
 import {
+  check,
   index,
   integer,
   sqliteTable,
@@ -263,3 +265,50 @@ export const personalAccessTokens: Table<
   },
   (table) => [index("personal_access_tokens_account_id_idx").on(table.accountId)],
 );
+
+type DesktopSignInRequestColumns = {
+  id: Id;
+  serviceOrigin: NotNull<Text<"service_origin">>;
+  challenge: NotNull<Text<"challenge">>;
+  computer: Text<"computer">;
+  expiresAt: NotNull<Timestamp<"expires_at">>;
+  state: HasDefault<NotNull<Text<"state">>>;
+  accountId: Text<"account_id">;
+  pendingToken: Text<"pending_token">;
+  completedAt: Timestamp<"completed_at">;
+};
+
+export const desktopSignInRequests: Table<"desktop_sign_in_requests", DesktopSignInRequestColumns> =
+  sqliteTable(
+    "desktop_sign_in_requests",
+    {
+      id: text("id").primaryKey(),
+      serviceOrigin: text("service_origin").notNull(),
+      challenge: text("challenge").notNull(),
+      computer: text("computer"),
+      expiresAt: timestamp("expires_at").notNull(),
+      state: text("state").notNull().default("waiting"),
+      accountId: text("account_id").references(() => accounts.id, { onDelete: "cascade" }),
+      pendingToken: text("pending_token").unique(),
+      completedAt: timestamp("completed_at"),
+    },
+    (table) => [
+      index("desktop_sign_in_requests_expiry_idx").on(table.expiresAt),
+      check(
+        "desktop_sign_in_requests_state",
+        sql`${table.state} IN ('waiting', 'approved', 'complete', 'canceled')`,
+      ),
+      check(
+        "desktop_sign_in_requests_completion",
+        sql`(${table.state} = 'complete') = (${table.completedAt} IS NOT NULL)`,
+      ),
+      check(
+        "desktop_sign_in_requests_account",
+        sql`(${table.state} IN ('approved', 'complete')) = (${table.accountId} IS NOT NULL)`,
+      ),
+      check(
+        "desktop_sign_in_requests_pending_token",
+        sql`${table.pendingToken} IS NULL OR ${table.state} = 'approved'`,
+      ),
+    ],
+  );

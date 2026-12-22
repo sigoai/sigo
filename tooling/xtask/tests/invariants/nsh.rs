@@ -1,4 +1,4 @@
-//! One NSH version across `nsh.json`, the workspace pins and both locks (ADR-0096 section 2).
+//! One NSH version across `nsh.json`, the workspace pins and both locks (ADR-0097 section 2).
 
 use crate::support::{Fixture, lock};
 use xtask::Rule;
@@ -48,7 +48,7 @@ fn an_open_range_in_nsh_json_fails() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "apps/desktop/nsh.json:3: \"nsh\" must pin an exact version like \"=0.10.1\", got \"^0.10\": set the exact version CI installs (ADR-0096 section 2)"
+            "apps/desktop/nsh.json:3: \"nsh\" must pin an exact version like \"=0.10.1\", got \"^0.10\": set the exact version CI installs (ADR-0097 section 2)"
         ]
     );
 }
@@ -62,8 +62,8 @@ fn a_workspace_pin_that_differs_fails_at_its_line() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "Cargo.toml:14: workspace dependency 'nsh-core' requires \"=0.10.1\" but apps/desktop/nsh.json pins NSH \"=0.10.2\": set it to \"=0.10.2\" (ADR-0096 section 2)",
-            "Cargo.toml:15: workspace dependency 'nsh-platform-macos' requires \"=0.10.1\" but apps/desktop/nsh.json pins NSH \"=0.10.2\": set it to \"=0.10.2\" (ADR-0096 section 2)",
+            "Cargo.toml:14: workspace dependency 'nsh-core' requires \"=0.10.1\" but apps/desktop/nsh.json pins NSH \"=0.10.2\": set it to \"=0.10.2\" (ADR-0097 section 2)",
+            "Cargo.toml:15: workspace dependency 'nsh-platform-macos' requires \"=0.10.1\" but apps/desktop/nsh.json pins NSH \"=0.10.2\": set it to \"=0.10.2\" (ADR-0097 section 2)",
         ]
     );
 }
@@ -80,8 +80,8 @@ fn a_locked_nsh_crate_that_differs_fails_in_either_lock() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "Cargo.lock:3: locks 'nsh-core' 0.10.0 but apps/desktop/nsh.json pins NSH \"=0.10.1\": run `cargo update -p nsh-core --precise 0.10.1` (ADR-0096 section 2)",
-            "apps/desktop/Cargo.lock:8: locks 'nsh-js' 0.9.0 but apps/desktop/nsh.json pins NSH \"=0.10.1\": run `cargo update --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml -p nsh-js --precise 0.10.1` and copy that lock to apps/desktop/Cargo.lock (ADR-0096 section 2)",
+            "Cargo.lock:3: locks 'nsh-core' 0.10.0 but apps/desktop/nsh.json pins NSH \"=0.10.1\": run `cargo update -p nsh-core --precise 0.10.1` (ADR-0097 section 2)",
+            "apps/desktop/Cargo.lock:8: locks 'nsh-js' 0.9.0 but apps/desktop/nsh.json pins NSH \"=0.10.1\": run `cargo update --manifest-path apps/desktop/.nsh/rust-describe/Cargo.toml -p nsh-js --precise 0.10.1` and copy that lock to apps/desktop/Cargo.lock (ADR-0097 section 2)",
         ]
     );
 }
@@ -93,7 +93,7 @@ fn pins_without_nsh_json_fail() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "apps/desktop/nsh.json:1: cannot read apps/desktop/nsh.json, the single source of the NSH version, while Cargo.toml pins NSH crates: restore it with \"nsh\": \"=X.Y.Z\" (ADR-0096 section 2)"
+            "apps/desktop/nsh.json:1: cannot read apps/desktop/nsh.json, the single source of the NSH version, while Cargo.toml pins NSH crates: restore it with \"nsh\": \"=X.Y.Z\" (ADR-0097 section 2)"
         ]
     );
 }

@@ -252,6 +252,23 @@ impl Outbox {
         })
     }
 
+    /// Earliest `offered_at` among approved, unfinished queued entries for `scope`.
+    ///
+    /// Returns `None` when there is no approved work, so the runner parks without a timer.
+    pub(crate) fn next_due_ms(&self, scope: &Scope) -> Result<Option<i64>, StoreError> {
+        let scope = scope.key()?;
+        self.0.read(|conn| {
+            let next = conn.query_row(
+                "SELECT MIN(q.offered_at) FROM queued_publications q
+                 JOIN publication_consent c USING (scope)
+                 WHERE q.scope = ?1 AND c.approved = 1 AND q.stage < 2",
+                [scope],
+                |row| row.get::<_, Option<i64>>(0),
+            )?;
+            Ok(next)
+        })
+    }
+
     pub(crate) fn seal(&self, scope: &Scope, id: &str, html: &str) -> Result<bool, StoreError> {
         let scope = scope.key()?;
         let id = id.to_owned();
@@ -391,6 +408,50 @@ mod tests {
         store.complete(&scope, &first, &receipt).unwrap();
         assert_eq!(store.next(&scope, 150).unwrap().unwrap().id, second);
         drop(store);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn next_due_ms_tracks_only_approved_unfinished_entries() {
+        let dir = std::env::temp_dir().join(format!("sigo-outbox-due-{}", Uuid::new_v4()));
+        let scope = Scope {
+            service: "https://service.example".into(),
+            account: "account-1".into(),
+            environment: "computer-1".into(),
+        };
+        let input = Publication {
+            html: "<p>Due fixture</p>".into(),
+            title: "Due".into(),
+            source_note: "Fixture.".into(),
+            ..Default::default()
+        };
+        let store = Outbox::open(&dir).unwrap();
+        assert_eq!(store.next_due_ms(&scope).unwrap(), None);
+        let first = Uuid::new_v4().to_string();
+        let second = Uuid::new_v4().to_string();
+        assert_eq!(
+            store.submit(&scope, &first, &input).unwrap(),
+            SubmitOutcome::WaitingForOwner
+        );
+        // Waiting for owner consent: no timer until the owner decides.
+        assert_eq!(store.next_due_ms(&scope).unwrap(), None);
+        let request = store.pending(&scope).unwrap().unwrap();
+        assert!(store.decide(&scope, &request.id, true).unwrap());
+        assert_eq!(store.next_due_ms(&scope).unwrap(), Some(0));
+        store.defer(&scope, &first, 900).unwrap();
+        assert_eq!(store.next_due_ms(&scope).unwrap(), Some(900));
+        assert_eq!(
+            store.submit(&scope, &second, &input).unwrap(),
+            SubmitOutcome::Queued
+        );
+        store.defer(&scope, &second, 400).unwrap();
+        assert_eq!(store.next_due_ms(&scope).unwrap(), Some(400));
+        // Failed entries are terminal and must not arm a timer.
+        store.fail(&scope, &second).unwrap();
+        assert_eq!(store.next_due_ms(&scope).unwrap(), Some(900));
+        store.remove(&scope, &first).unwrap();
+        assert_eq!(store.next_due_ms(&scope).unwrap(), None);
+        store.close();
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

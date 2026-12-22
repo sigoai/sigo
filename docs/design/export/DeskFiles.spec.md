@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:b0d7a21638b3f87a`
+- Source hash: `sha256:ee67fd8b1e9c828b`
 - Page title: Sigo Workbench · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -61,11 +61,11 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{railClosed}})
+- **DeskShell** (theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, header-end={{headerEnd}})
 
 ## Token
 
-`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-float`, `--surface-ground`, `--surface-popover`
+`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -83,16 +83,6 @@ Only semantic elements, control flow (if / each) and component references are ke
           - svg
           - “Changes”
           - “5”
-    - button aria-label=“Hide files” aria-pressed=“true” type=“button” title=“Files ⌘⇧E”
-      - svg
-    - if `{{isWindows}}`
-      - div role=“group” aria-label=“Window controls”
-        - button aria-label=“Minimize” type=“button”
-          - svg
-        - button aria-label=“Maximize” type=“button”
-          - svg
-        - button aria-label=“Close” type=“button”
-          - svg
     - “{{root.name}}”
     - “{{root.detail}}”
     - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
@@ -138,6 +128,14 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{c.dir}}”
             - “{{c.added}}”
             - “{{c.removed}}”
+- if `{{isWindows}}`
+  - div role=“group” aria-label=“Window controls”
+    - button aria-label=“Minimize” type=“button”
+      - svg
+    - button aria-label=“Maximize” type=“button”
+      - svg
+    - button aria-label=“Close” type=“button”
+      - svg
 - if `{{hasMenu}}`
   - div role=“menu” aria-label=“pane-frame.tsx actions”
     - each `{{menu}}` as `m`
@@ -161,12 +159,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes: uncommitted, relative to HEAD”
 - “Changes”
 - “5”
-- “Hide files”
-- “Files ⌘⇧E”
-- “Window controls”
-- “Minimize”
-- “Maximize”
-- “Close”
 - “Filter files”
 - “Filter files /”
 - “Keep this folder”
@@ -177,6 +169,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “+46”
 - “−12”
 - “Changed files”
+- “Window controls”
+- “Minimize”
+- “Maximize”
+- “Close”
 - “pane-frame.tsx actions”
 - “pane-frame.tsx”
 

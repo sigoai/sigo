@@ -65,7 +65,6 @@ const shellSnap = signal<ShellSnapshot>({
   revision: 1,
   reducedMotion: true,
   openAtLogin: false,
-  lastDeepLink: "",
   lastExternalUrl: "",
   runtimeReady: true,
   automationActive: false,
@@ -75,7 +74,10 @@ const shellSnap = signal<ShellSnapshot>({
   terminalFontFamily: "JetBrains Mono",
   terminalFontSizePx: 13,
   terminalOptionAsAlt: "false",
+  terminalColorScheme: "theme",
+  terminalCopyOnSelect: false,
   secureKeyboardEntry: false,
+  secureKeyboardEntryManual: false,
   filePeekOpen: false,
   filePeekPath: "",
   filePeekCanOpenExternally: false,
@@ -124,6 +126,9 @@ const windowChrome = signal<WindowChromeSliceVm>({
   reducedMotion: true,
   signedIn: false,
   computerFilter: "this",
+  themePreference: "system",
+  theme: "dark",
+  density: "comfortable",
 });
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({

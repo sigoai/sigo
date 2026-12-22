@@ -334,8 +334,8 @@ test.describe("native NSH desktop terminal IME & async CJK glyph cache @desktop-
       length: 3,
     });
     expect(rect0.actualRange).toEqual([0, 2]);
-    expect(rect0.firstRectLocal.x).toBeCloseTo(rect0.cursorCol * rect0.cellWidthPt, 1);
-    expect(rect0.firstRectLocal.y).toBeCloseTo(rect0.cursorRow * rect0.cellHeightPt, 1);
+    expect(rect0.firstRectLocal.x).toBeCloseTo(8 + rect0.cursorCol * rect0.cellWidthPt, 1);
+    expect(rect0.firstRectLocal.y).toBeCloseTo(8 + rect0.cursorRow * rect0.cellHeightPt, 1);
     expect(rect0.firstRectScreen.width).toBeCloseTo(rect0.cellWidthPt, 1);
     expect(rect0.firstRectScreen.height).toBeCloseTo(rect0.cellHeightPt, 1);
     if (rect0.windowFrame) {

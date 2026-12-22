@@ -11,6 +11,7 @@ import {
   SensitiveActionErrorCode,
   ThemePreference,
   type DesktopBridgeFocusEvent,
+  type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePreferences,
@@ -259,12 +260,14 @@ describe("createDesktopBridgeClient", () => {
     const syncedPrefs: DesktopBridgePreferences[] = [];
     const syncedShortcuts: DesktopBridgeShortcutsSyncEvent[] = [];
     const focused: DesktopBridgeFocusEvent[] = [];
+    const focusStates: DesktopBridgeFocusStateEvent[] = [];
 
     client.onNavigate((e) => navigated.push(e));
     client.onCloseTab((id) => closed.push(id));
     client.onSyncPreferences((p) => syncedPrefs.push(p));
     client.onSyncShortcuts((s) => syncedShortcuts.push(s));
     client.onFocusSurface((f) => focused.push(f));
+    client.onFocusState((s) => focusStates.push(s));
 
     client.openExternalUrl("https://sigo.sh/docs");
     client.openTerminalPane({
@@ -315,7 +318,17 @@ describe("createDesktopBridgeClient", () => {
     });
     deliver({
       requestId: "",
-      payload: { case: "focusWebSurface", value: { tabId: "tab-1", restoreCaret: true } },
+      payload: {
+        case: "focusWebSurface",
+        value: { tabId: "tab-1", restoreCaret: true, generation: 4n, route: "/?workspaces=ws-1" },
+      },
+    });
+    deliver({
+      requestId: "",
+      payload: {
+        case: "webFocusState",
+        value: { pageFocused: false, generation: 3n },
+      },
     });
 
     expect(navigated).toEqual([
@@ -326,7 +339,15 @@ describe("createDesktopBridgeClient", () => {
     expect(syncedShortcuts).toEqual([
       { preferencesJson: '{"version":3}', globalKeystrokes: ["cmd+k", "cmd+w"] },
     ]);
-    expect(focused).toEqual([{ tabId: "tab-1", restoreCaret: true }]);
+    expect(focused).toEqual([
+      {
+        tabId: "tab-1",
+        restoreCaret: true,
+        generation: 4,
+        route: "/?workspaces=ws-1",
+      },
+    ]);
+    expect(focusStates).toEqual([{ pageFocused: false, generation: 3 }]);
 
     client.dispose();
   });

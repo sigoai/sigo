@@ -1,5 +1,5 @@
 //! CLI output contract: command results, progress and failures go through [`OutputWriter`]; the free
-//! functions below are the only places outside it that write to the process streams (ADR-0096
+//! functions below are the only places outside it that write to the process streams (ADR-0097
 //! section 5).
 #![expect(
     clippy::print_stderr,

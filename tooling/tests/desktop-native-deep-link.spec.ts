@@ -22,7 +22,7 @@ function resolveSigoBin(): string | undefined {
   }
 }
 
-test("native Desktop handles sigo://open, Space, and Terminal workbench deep links @desktop-native", async () => {
+test("native Desktop opens workbench deep links and brings selected Spaces forward @desktop-native", async () => {
   const sigoBin = resolveSigoBin();
   test.skip(process.platform !== "darwin", "Native NSH Desktop is macOS-only.");
   test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated herdr-core.");
@@ -100,13 +100,14 @@ test("native Desktop handles sigo://open, Space, and Terminal workbench deep lin
       route: "/workspaces",
       title: "Workspaces",
     });
-    expect(webBefore.visible).toBe(true);
+    expect(webBefore.presentation.kind).toBe("page");
 
     const opened = await session.client.injectWorkbenchDeepLink("sigo://open");
-    expect(opened.accountHandled).toBe(false);
     expect(opened.workbenchHandled).toBe(true);
     expect(opened.workbenchTarget).toMatchObject({ kind: "open" });
-    await expect.poll(async () => (await session!.client.webviewState()).visible).toBe(false);
+    await expect
+      .poll(async () => (await session!.client.webviewState()).presentation.kind)
+      .toBe("workbench");
 
     // Switch to sp-beta via `sigo://workbench/computers/<env>?core=<core>&space=<space>`.
     const spaceRes = await session.client.injectWorkbenchDeepLink(
@@ -136,6 +137,83 @@ test("native Desktop handles sigo://open, Space, and Terminal workbench deep lin
     await expect
       .poll(async () => (await session!.client.layoutSnapshot()).focusedPaneId)
       .toBe("p-alpha");
+
+    const workspaces = await session.client.webviewSelectTab(webBefore.activeTabId);
+    expect(workspaces.presentation.kind).toBe("page");
+
+    const missing = await session.client.layoutDispatchIntent({
+      type: "selectSpace",
+      spaceId: "missing-space",
+    });
+    expect(missing.activeSpaceId).toBe("sp-alpha");
+    expect((await session.client.webviewState()).presentation.kind).toBe("page");
+
+    for (const target of [
+      { spaceId: "sp-alpha", tabId: "tb-alpha", paneId: "p-alpha" },
+      { spaceId: "sp-beta", tabId: "tb-beta", paneId: "p-beta" },
+    ]) {
+      const selected = await session.client.layoutDispatchIntent({
+        type: "selectSpace",
+        spaceId: target.spaceId,
+      });
+      expect(selected).toMatchObject({
+        activeSpaceId: target.spaceId,
+        activeTabId: target.tabId,
+        focusedPaneId: target.paneId,
+      });
+      expect(await session.client.webviewState()).toMatchObject({
+        presentation: { kind: "workbench" },
+        openTabs: workspaces.openTabs,
+      });
+      expect((await session.client.webviewSelectTab(webBefore.activeTabId)).presentation.kind).toBe(
+        "page",
+      );
+    }
+
+    const focused = await session.client.layoutDispatchIntent({
+      type: "focusTerminal",
+      terminalId: "t7",
+    });
+    expect(focused).toMatchObject({
+      activeSpaceId: "sp-alpha",
+      activeTabId: "tb-alpha",
+      focusedPaneId: "p-alpha",
+    });
+    expect((await session.client.webviewState()).presentation.kind).toBe("workbench");
+
+    await session.client.webviewSelectTab(webBefore.activeTabId);
+    const explainer = await session.client.webviewOpenTab({
+      route: "/?explainers",
+      title: "Explainers",
+    });
+    const close = { type: "closePane", disposition: "keep" };
+    await session.client.layoutDispatchIntent(close);
+    expect(await session.client.webviewState()).toMatchObject({
+      presentation: { kind: "page" },
+      activeTabId: webBefore.activeTabId,
+    });
+    expect(
+      (await session.client.webviewState()).openTabs.some(
+        (tab) => tab.tabId === explainer.activeTabId,
+      ),
+    ).toBe(false);
+    await session.client.layoutDispatchIntent(close);
+    expect((await session.client.webviewState()).presentation.kind).toBe("workbench");
+    expect(await session.client.layoutSnapshot()).toMatchObject({
+      activeSpaceId: "sp-alpha",
+      activeTabId: "tb-alpha",
+      focusedPaneId: "p-alpha",
+    });
+    await expect
+      .poll(async () =>
+        session!.client.call("test.window.keyDown", {
+          windowPaneId: "p-alpha",
+          expectedPaneId: "p-alpha",
+          text: "z",
+          keyCode: 6,
+        }),
+      )
+      .toEqual({ firstResponderPaneId: "p-alpha" });
   } finally {
     await session?.close();
     await core.stop();

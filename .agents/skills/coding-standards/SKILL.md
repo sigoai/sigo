@@ -1,6 +1,6 @@
 ---
 name: coding-standards
-description: Sigo's strict TypeScript, React, repository layout, and cross-package architecture standards. Read before writing or modifying `.ts`/`.tsx` files - especially when placing code across `apps/`/`contexts/`/`packages/`/`tooling/`, creating or splitting components, extracting hooks, writing `useEffect`/`useState`, using React Query or Zod validation, adding package entrypoints, using `/contract`/`/server`/`/client`/`/headless`, enforcing layer boundaries, handling errors, or adding tests. Pure doc/config edits may skip; pure styling edits only need the "Design-First UI" section.
+description: Sigo's strict TypeScript, React, repository layout, and cross-package architecture standards. Read before writing or modifying `.ts`/`.tsx` files - especially when placing code across `apps/`/`contexts/`/`packages/`/`tooling/`, creating or splitting components, extracting hooks, writing `useEffect`/`useState`, using React Query or Zod validation, adding package entrypoints, using `/contract`/`/server`/`/client`/`/headless`, writing Desktop NSH TSX or `sigo-native` code, enforcing layer boundaries, handling errors, or adding tests. Pure doc/config edits may skip; pure styling edits only need the "Design-First UI" section.
 ---
 
 # Sigo Coding Standards
@@ -12,7 +12,7 @@ Read [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and [
 Run at least the following before finishing code changes:
 
 ```sh
-pnpm format         # oxfmt in-place formatting
+pnpm format         # oxfmt and cargo fmt in-place formatting
 pnpm lint
 pnpm types:check
 pnpm check:affected # fast iterative gate for affected packages
@@ -62,7 +62,7 @@ Four top-level zones. This list is the single owner of the repository layout; `C
 
 - Keep context `domain/`, `application/`, and `infrastructure/` layers and all `packages/` React-free: no imports from `react`, `react-dom`, `react-native`, `@types/react*`, or `@tanstack/react-query`, and no JSX or hooks (`sigo/boundaries` enforces this).
 - Put I/O in `infrastructure/`, domain rules in `domain/`, and cross-object orchestration in `application/`.
-- Keep React rendering inside Web and Mobile client shells (`apps/web/src`, `apps/mobile/src`). Desktop (`apps/desktop`) is a native macOS NSH + Rust (`sigo-native`) application (ADR-0087): it does not use Electron or React, uses NSH fine-grained reactivity (`signal`, `<Each>`, no prop destructuring, no signals inside virtualized `<List>` rows), consumes generated `apps/desktop/theme.json`, and builds features from `apps/desktop/src/ui/`.
+- Keep React rendering inside Web and Mobile client shells (`apps/web/src`, `apps/mobile/src`). Desktop (`apps/desktop`) is a native macOS NSH + Rust (`sigo-native`) application with no Electron or React; follow "Desktop on NSH" below.
 - Web three-layer structure ([ADR-0011](../../../docs/adr/0011-web-on-tanstack-start-spa.md)): `src/routes/` holds route definitions only; domain views and logic live under `src/features/<domain>/`; `src/ui/` is the shared UI component library. Navigate via TanStack Router (`Link`, `navigate`, `redirect`); avoid direct `window.location`/`history` access outside `features/account/page-location.ts`. Talk to the Desktop host only through `@sigo/desktop-bridge` (see `apps/web/src/features/desktop-host/`), not module-level `window`.
 - Hooks shared by multiple clients go in `contexts/<name>/src/headless/` and must be declared in `package.json` `exports`. Single-client hooks stay in that app shell.
 - React-free modules must not import from `src/headless/`.
@@ -110,6 +110,18 @@ Follow [ADR-0010](../../../docs/adr/0010-motion-system.md):
 - Use React Query (`useQuery`/`useMutation`) for server state with environment/core/view keys; keep `useState` for local UI drafts and toggles. When forwarding a query's loading gate to a child view, pass its error and retry state alongside loading so fetch failures never trap the screen in an infinite skeleton.
 - Never auto-replay ambiguous-outcome writes (terminal input, layout edits); surface unconfirmed state so the user can inspect and decide.
 - Ensure keyboard and screen-reader accessibility: explicit labels, `aria-*`, `type="button"` on non-submit buttons, focus management, and preserving CJK IME composition state without triggering unintended takeover.
+
+## Desktop on NSH
+
+Desktop (`apps/desktop`, `apps/desktop/ext/sigo-native`) is built on NSH ([ADR-0087](../../../docs/adr/0087-native-desktop-workbench-on-nsh.md)). Load the vendored `nsh` skill ([.agents/skills/nsh/SKILL.md](../nsh/SKILL.md)) for NSH APIs, reactivity, elements, nshm crates and `nsh test`. It is upstream `longbridge/nsh` at the pinned `NSH_VERSION`; never edit it (`pnpm skills:sync-nsh` re-vendors it after an NSH bump). Where it and this section disagree, this section and ADR-0087 win:
+
+- **API truth is the pinned version**: check `apps/desktop/types/nsh/*.d.ts` and the NSH 0.10.x crate sources from `cargo metadata`. `nsh.dev` follows the latest release and is a pointer, not the contract.
+- **QuickJS draws the shell only**: tab bar, sidebar, pane chrome, Chat view, Settings, dialogs, Command palette and Web surface placement. Terminal bytes, the daemon protocol and domain state stay in the Rust client crates (`crates/`), exposed through `sigo-native`; TSX imports only the pure `@sigo/keymap`, `@sigo/commands` and `@sigo/design-tokens` packages.
+- **No per-frame JS and no notification noise**: never use `global::<T>()` or `Signal::update` for view models, even where the `nsh` skill shows them. Publish `PartialEq` slices from `sigo-shell-client` through `signal.set`, `computed` or `Memo`, omit always-changing fields, and coalesce terminal-derived values in Rust. Divider drags, resizes and transitions run natively.
+- **Sigo native components replace NSH ones**: terminals are `sigo.pane` (not `gpuView`), split handles are `sigo.divider`, Web content is `sigo.webview` (not NSH `<WebView>`). A platform need becomes a component in `sigo-native`.
+- **Design comes from Sigo boards**: ignore the `nsh` skill's `nsh-design-guides`, `DESIGN.md` and motion-inventory steps. Use "Design-First UI" above, `apps/desktop/theme.json` from `@sigo/design-tokens`, and the `apps/desktop/src/ui/` layer and rules in [apps/desktop/src/ui/README.md](../../../apps/desktop/src/ui/README.md).
+- **NSH defects go upstream**: reproduce without Sigo code, then report or contribute to `longbridge/nsh`; never patch NSH locally.
+- **Verify** with `pnpm --filter @sigo/desktop test:nsh`, `cargo test -p sigo-native`, and `verify-desktop` for native behavior.
 
 ## Client State
 

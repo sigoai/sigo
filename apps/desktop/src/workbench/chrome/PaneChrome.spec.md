@@ -29,7 +29,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 - `focused`: true / false
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
-- `requestMode`: options / terminal
+- `requestMode`: options / question / terminal
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -47,7 +47,6 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `meta`          | `formatPaneSubtitle(slice)`                                                | Priority-truncated `agent · cwd · machine` or `<Device> just typed`          |
 | `agent`         | `PaneChromeSliceVm.programKey` / `programName` / `isAgent`                 | Routed through `AgentMark`                                                   |
 | `lines`         | Native `sigo.pane` Metal surface                                           | Rendered directly by Rust `sigo-terminal-renderer`                           |
-| `footer`        | `PaneBottomBar` (`Waiting for reply`)                                      | Shown when `agentState === "Needs you"`                                      |
 | `note`          | `PaneChromeSliceVm.viewerPresence`                                         | Viewer presence metadata                                                     |
 | `ptySize`       | `PaneChromeSliceVm.cols` / `rows`                                          | Kept accessible without cluttering visual header (Decision 0115 / SIGO-529)  |
 | `notice`        | `PaneObservingBar` / `PaneOtherInputBar`                                   | Shown for `Observing` takeover or `<Device> just typed`                      |
@@ -55,7 +54,6 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `exit`          | `PaneBottomBar` (`exited` / `exitCode`)                                    | Renders `Rerun` and `Close pane` actions                                     |
 | `offline`       | `PaneChromeProps.offline`                                                  | Renders hollow status circle and offline `Retry` bar                         |
 | `summary`       | Out of scope (SIGO-1101)                                                   | Narrow summary view remains `not-started`                                    |
-| `footerMore`    | `PaneChromeProps.needsYouCount`                                            | Renders `+N more` beside `Waiting for reply` and `Next`                      |
 | `diffStat`      | Out of scope (SIGO-1101)                                                   | Inline diff summary belongs to `view=changes`                                |
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
@@ -70,6 +68,18 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `dragLabel`     | `PaneDragGhost` (`title`, `agentKey`, `isAgent`)                           | 28px follow-the-pointer capsule (`bg-surface-popover`, `SIGO-1110`)          |
 | `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`                               | Focuses pane and `sigo.pane` first responder                                 |
 | `onView`        | `SigoChat.setViewMode(...)`                                                | Switches between `terminal` and `chat` without unmounting `sigo.pane`        |
+| `place`         | None yet (Decision 0168)                                                   | Space, and the computer when it is not this one, after the name              |
+| `viewer`        | None yet (Decision 0168)                                                   | A phone observes: phone icon at the right of the title row                   |
+| `siblings`      | None yet (Decision 0168)                                                   | Agents and terminals of the Space, first in the title menu                   |
+| `tucked`        | None yet (Decision 0168)                                                   | Names of the panes hidden by `Only this one`                                 |
+| `canZoom`       | None yet (Decision 0168)                                                   | Shows `Only this one` in a split                                             |
+| `files`         | None yet (Decision 0168)                                                   | Files button of the focused pane                                             |
+| `branch`        | None yet (Decision 0168)                                                   | Branch and `+N −M` in the title menu                                         |
+| `lead`          | None yet (Decision 0168)                                                   | Room for the window controls when the sidebar is hidden                      |
+| `tail`          | None yet (Decision 0168)                                                   | Room for the Windows controls                                                |
+| `chat`          | None yet (Decision 0169)                                                   | State of the chat inside: plan and what comes next                           |
+
+Not in code yet ([Decision 0168](../../../../../docs/design/decisions/0168-main-window-one-tree-one-sheet.md)): the 44px title row whose name is the grip and opens the menu, one button for Terminal and Chat, `Only this one`, and no bottom bar (`Waiting for reply`, `+N more`, `Next`).
 
 ## Tokens
 

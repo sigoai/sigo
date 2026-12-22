@@ -9,9 +9,9 @@ use sigo_protocol::desktop_bridge::v1::{
     DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
     PaletteSearchItemKind, PaletteSearchRequest, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebToNative, native_to_web,
-    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
-    sensitive_account_action_response, web_to_native,
+    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebFocusState, WebToNative,
+    native_to_web, owner_access_action_request, owner_access_action_response,
+    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
@@ -30,6 +30,7 @@ use crate::sensitive::{SensitiveAction, SensitiveActionResult};
 pub(crate) async fn dispatch_bridge_frame(
     client: &AccountClient,
     frame: &[u8],
+    on_sign_in_started: impl FnOnce(String),
 ) -> Result<Vec<u8>, BridgeDecodeError> {
     let incoming = WebToNative::decode(frame)
         .map_err(|err| BridgeDecodeError::InvalidFrame(err.to_string()))?;
@@ -77,7 +78,7 @@ pub(crate) async fn dispatch_bridge_frame(
                     account_id: jwt.account_id,
                 })
             } else if client.view_model().phase == crate::AccountPhase::SigningIn {
-                // Never overwrite an active PKCE sign-in flow with a duplicate browser launch.
+                // Never overwrite an active Desktop sign-in request with a duplicate browser launch.
                 native_to_web::Payload::AccountToken(AccountTokenResponse {
                     status: AccountTokenStatus::SignedOut as i32,
                     service_origin: active_origin,
@@ -86,14 +87,19 @@ pub(crate) async fn dispatch_bridge_frame(
                     account_id: String::new(),
                 })
             } else {
-                match client.begin_sign_in(None, None).await {
-                    Ok(_) => native_to_web::Payload::AccountToken(AccountTokenResponse {
-                        status: AccountTokenStatus::SignedOut as i32,
-                        service_origin: active_origin,
-                        token: String::new(),
-                        expires_at_ms: 0,
-                        account_id: String::new(),
-                    }),
+                match client.begin_desktop_sign_in_request().await {
+                    Ok(request_id) => {
+                        if let Some(request_id) = request_id {
+                            on_sign_in_started(request_id);
+                        }
+                        native_to_web::Payload::AccountToken(AccountTokenResponse {
+                            status: AccountTokenStatus::SignedOut as i32,
+                            service_origin: active_origin,
+                            token: String::new(),
+                            expires_at_ms: 0,
+                            account_id: String::new(),
+                        })
+                    }
                     Err(err) => native_to_web::Payload::Error(BridgeError {
                         code: "sign_in_failed".into(),
                         message: err.to_string(),
@@ -714,11 +720,25 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             request_id,
             tab_id,
             restore_caret,
+            generation,
+            route,
         } => NativeToWeb {
             request_id: request_id.clone(),
             payload: Some(native_to_web::Payload::FocusWebSurface(FocusWebSurface {
                 tab_id: tab_id.clone(),
                 restore_caret: *restore_caret,
+                generation: *generation,
+                route: route.clone(),
+            })),
+        },
+        BridgeOutgoing::WebFocusState {
+            page_focused,
+            generation,
+        } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::WebFocusState(WebFocusState {
+                page_focused: *page_focused,
+                generation: *generation,
             })),
         },
         BridgeOutgoing::SessionCleared {
@@ -942,12 +962,27 @@ mod tests {
             request_id: String::new(),
             tab_id: "tab-1".into(),
             restore_caret: true,
+            generation: 7,
+            route: "/?workspaces=ws-1&task=task-1".into(),
         });
         let decoded_focus = NativeToWeb::decode(focus_bytes.as_slice()).unwrap();
         assert!(matches!(
             decoded_focus.payload,
             Some(native_to_web::Payload::FocusWebSurface(f))
-                if f.tab_id == "tab-1" && f.restore_caret
+                if f.tab_id == "tab-1"
+                    && f.restore_caret
+                    && f.generation == 7
+                    && f.route == "/?workspaces=ws-1&task=task-1"
+        ));
+        let state_bytes = encode_bridge_outgoing(&BridgeOutgoing::WebFocusState {
+            page_focused: false,
+            generation: 8,
+        });
+        let decoded_state = NativeToWeb::decode(state_bytes.as_slice()).unwrap();
+        assert!(matches!(
+            decoded_state.payload,
+            Some(native_to_web::Payload::WebFocusState(s))
+                if !s.page_focused && s.generation == 8
         ));
     }
 

@@ -6,45 +6,44 @@ ticket: SIGO-1120
 
 # AccessTokensSettingsPage (Native Desktop)
 
-Native Settings `Personal access tokens` section (`DeskAccessTokens.dc.html`, Decisions 0100 & 0158, `DU-015`).
+Personal access tokens, a page inside Account (`DeskAccessTokens.dc.html`, Decisions 0100 and 0167).
 
 ## Structure
 
-- Renders inside the scrollable right column of the Settings window with zero `sigo.webview` usage.
-- Lists token metadata (name, `displayPrefix`, created date, last used, expiry status/warning, `Revoke` / `Delete`).
-- All secondary flows expand inline in the right column (no stacked modals):
-  - `create` / `noExpiry` / `limit`: Name field (1..=64), Expiration radiogroup (`7 days`, `30 days`, `90 days`, `1 year`, `No expiry`), no-expiry warning note, password-like security note, 50-token limit alert, and `Create token` (routed through native confirmation broker, SESSION_ONLY).
-  - `created`: One-time display of the newly created plaintext token with `Copy`, CLI snippet copy, and `Done` (wiping the secret immediately).
-  - `revoke`: Inline `alertdialog` confirmation for active tokens; instant delete for expired tokens.
+- `SettingsPageFrame` with a way back to Account. `Create token` sits in the header once there is a token.
+- One row per token: its name, one word about it (`Used today`, `Never used`, `Expires in 3 days`, `Expired`) and a dots button. The native menu shows the prefix and the dates, then `Revoke…`, or `Delete` for an expired token.
+- `create`, `created` and `revoke` are small dialogs over the page (`AccessTokensInlineViews.tsx`).
 
 ## Variants
 
-- Signed-out guidance card routing to `Account and devices`.
-- Interactive-session-required notice when signed in via a Personal access token.
-- Loading, Error, Empty (with CLI/API usage snippets), List, Create, No expiry, Created, Revoke, and Limit states.
+- Signed out: one sentence and `Sign in`.
+- Signed in with a token: says that a token can't manage other tokens.
+- Loading, error with `Try again`, empty with `Create token`, list.
 
 ## States
 
 - `platform`: desktop / web
-- `view`: empty / list / create / noExpiry / created / revoke / limit / loading / error
+- `view`: empty / list / menu / create / noExpiry / created / revoke / limit / loading / error
+
+`menu` is a native `NSMenu`, so a fixture picture does not show it.
 
 ## Props mapping
 
-| Board prop | Component prop                                                                              | Notes                                        |
-| ---------- | ------------------------------------------------------------------------------------------- | -------------------------------------------- |
-| `platform` | native desktop                                                                              | Rendered natively inside the Settings window |
-| `view`     | `initialTokens`, `initialInlineView`, `initialExpiryDays`, `initialLoading`, `initialError` | Drives all 9 board views deterministically   |
+| Board prop | Component prop                                                                              | Notes                        |
+| ---------- | ------------------------------------------------------------------------------------------- | ---------------------------- |
+| `platform` | native desktop                                                                              | Drawn in the Settings window |
+| `view`     | `initialTokens`, `initialInlineView`, `initialExpiryDays`, `initialLoading`, `initialError` | Fixtures only                |
 
 ## Tokens
 
-- `surface-card`, `fill-regular`, `fill-strong`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-hair`, `status-attention`, `radius-card`, `radius-row`, `radius-capsule`, `text-body-lg`, `text-body`, `text-label`, `text-caption`, `font-mono`.
+- `surface-pane`, `surface-popover`, `fill-faint`, `fill-hover`, `fill-primary`, `fg-on-primary`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `status-attention`, `radius-panel`, `radius-row`, `radius-inner`, `text-body`, `text-label`, `font-mono`.
 
 ## Accessibility
 
-- Expiration selector uses `role="radiogroup"`; revoke confirmation uses `role="alertdialog"`; loading uses `role="status"`; errors use `role="alert"`.
-- Every button and input exposes explicit `accessibilityLabel`.
+- Revoke is an `alertdialog`. Loading uses `role="status"`, errors use `role="alert"`.
+- The dots button names its token.
 
 ## Do not
 
-- Do not allow creating tokens with an Account JWT or Personal access token; enforce `SESSION_ONLY` + native confirmation.
-- Do not persist or expose created token plaintext in any view-model slice, snapshot, or log; wipe immediately on `Done` or unmount.
+- Do not create tokens with an Account JWT or a personal access token. Creation is `SESSION_ONLY` with a native confirmation.
+- Do not keep a new token's plaintext in a view model, snapshot or log. It is wiped on `Done` or unmount, so only `Done` closes that dialog.

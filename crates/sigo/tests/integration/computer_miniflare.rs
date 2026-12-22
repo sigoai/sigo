@@ -228,6 +228,39 @@ async fn run_device_code_command(
 
 #[tokio::test]
 #[ignore = "requires built apps/server and apps/relay Worker bundles"]
+async fn blackbox_device_code_link_and_unlink_without_a_cli_session() {
+    let worker = RunningWorker::start().await;
+    let service = worker.fixture.service_origin.as_str();
+    let session = worker.fixture.session_token.as_str();
+    let state = temp_dir("sigo-bb-device-code");
+
+    let (code, linked) = run_device_code_command(
+        &state,
+        service,
+        session,
+        &[],
+        &["computer", "link", "--device-code"],
+    )
+    .await;
+    assert_eq!(code, 0, "device-code link failed: {linked}");
+    assert_eq!(linked["type"], "computer_link");
+
+    let (code, unlinked) =
+        run_device_code_command(&state, service, session, &[], &["unlink", "--yes"]).await;
+    assert_eq!(code, 0, "device-code unlink failed: {unlinked}");
+    assert_eq!(unlinked["type"], "unlink");
+
+    let (code, _, _) = run_sigo_json(&state, service, &[], &["whoami"]);
+    assert_eq!(
+        code, 3,
+        "Device code authorization must not store a CLI session"
+    );
+    worker.stop().await;
+    fs::remove_dir_all(state).expect("remove temporary Sigo state dir");
+}
+
+#[tokio::test]
+#[ignore = "requires built apps/server and apps/relay Worker bundles"]
 async fn blackbox_device_code_link_daemon_rename_unlink_doctor_and_completion() {
     let worker = RunningWorker::start().await;
     let service = worker.fixture.service_origin.as_str();

@@ -994,3 +994,115 @@ async fn timed_out_channel_rpc_keeps_session_open_and_closes_orphan_channel_on_l
     session.close("done");
     let _ = std::fs::remove_file(&sock);
 }
+
+#[tokio::test]
+async fn event_stream_heartbeat_suppresses_duplicate_active_probe_until_heartbeats_stop() {
+    let sock = temp_socket_path("evhb");
+    let listener = UnixListener::bind(&sock).unwrap();
+    let probes = Arc::new(AtomicUsize::new(0));
+    let probes_server = Arc::clone(&probes);
+
+    let server = tokio::spawn(async move {
+        // Initial session connection.
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut buf = Vec::new();
+        let hello = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(hello["method"], "hello");
+        stream
+            .write_all(hello_reply(1, "core-hb", false, &[]).as_bytes())
+            .await
+            .unwrap();
+        let sub = read_ndjson_line(&mut stream, &mut buf).await.unwrap();
+        assert_eq!(sub["method"], "events.subscribe");
+        let sub_id = sub["id"].as_u64().unwrap();
+        stream
+            .write_all(
+                format!(
+                    "{}\n",
+                    json!({"jsonrpc":"2.0","id":sub_id,"result":{"seq":1,"terminals":[]}})
+                )
+                .as_bytes(),
+            )
+            .await
+            .unwrap();
+
+        // Emit core event-stream heartbeats every 20 ms for 800 ms. With a 60 ms idle
+        // heartbeat interval, the active hello probe must stay suppressed by inbound liveness.
+        for _ in 0..40 {
+            let notif = json!({"jsonrpc":"2.0","method":"heartbeat"});
+            stream
+                .write_all(format!("{notif}\n").as_bytes())
+                .await
+                .unwrap();
+            if let Ok(Ok((mut probe_stream, _))) =
+                tokio::time::timeout(Duration::from_millis(20), listener.accept()).await
+            {
+                probes_server.fetch_add(1, Ordering::SeqCst);
+                let mut probe_buf = Vec::new();
+                let _ = read_ndjson_line(&mut probe_stream, &mut probe_buf).await;
+                let _ = probe_stream
+                    .write_all(hello_reply(1, "core-hb", false, &[]).as_bytes())
+                    .await;
+            }
+        }
+
+        // Once heartbeats stop, the active probe must resume and detect liveness on the next
+        // short-lived connection.
+        let (mut probe_stream, _) = listener.accept().await.unwrap();
+        probes_server.fetch_add(1, Ordering::SeqCst);
+        let mut probe_buf = Vec::new();
+        let _ = read_ndjson_line(&mut probe_stream, &mut probe_buf).await;
+        let _ = probe_stream
+            .write_all(hello_reply(1, "core-hb", false, &[]).as_bytes())
+            .await;
+        drop(probe_stream);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        drop(stream);
+    });
+
+    let session = CoreSession::connect(
+        &sock,
+        CoreSessionOptions {
+            framed: false,
+            idle_heartbeat: Some(Duration::from_millis(60)),
+            probe_timeout: Duration::from_secs(1),
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let mut sub = session
+        .subscribe_events(EventsSubscribeParams::default(), None)
+        .await
+        .unwrap();
+    // Wait long enough for several idle intervals while event heartbeats flow.
+    let heartbeat = tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            if matches!(
+                sub.next_event().await,
+                Some(Ok(CoreEventNotification::Heartbeat))
+            ) {
+                break;
+            }
+        }
+    })
+    .await;
+    assert!(heartbeat.is_ok());
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        probes.load(Ordering::SeqCst),
+        0,
+        "event heartbeat must suppress duplicate active hello probes"
+    );
+
+    // After event heartbeats stop, the idle active probe detects the still-healthy core.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while probes.load(Ordering::SeqCst) == 0 && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(probes.load(Ordering::SeqCst), 1);
+    assert!(session.is_open());
+    let _ = server.await;
+    session.close("done");
+    let _ = std::fs::remove_file(&sock);
+}

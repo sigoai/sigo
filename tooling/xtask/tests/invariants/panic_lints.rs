@@ -1,5 +1,5 @@
 //! No crate-level or module-level exemption from the zero-panic lints or `indexing_slicing`
-//! (ADR-0080, ADR-0096 section 5).
+//! (ADR-0080, ADR-0097 section 5).
 
 use crate::support::Fixture;
 use xtask::Rule;
@@ -28,7 +28,7 @@ fn a_crate_level_allow_fails_with_its_line_and_fix() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-store/src/lib.rs:2: production code must not declare #![allow(...)] for clippy::expect_used, clippy::panic: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0096 section 5)"
+            "crates/sigo-store/src/lib.rs:2: production code must not declare #![allow(...)] for clippy::expect_used, clippy::panic: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0097 section 5)"
         ]
     );
 }
@@ -83,9 +83,9 @@ fn module_level_inner_and_outer_exemptions_fail() {
     assert_eq!(
         fixture.violations(RULES),
         [
-            "crates/sigo-store/src/db.rs:1: production code must not declare #![expect(...)] for clippy::expect_used: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0096 section 5)",
-            "crates/sigo-store/src/lib.rs:3: production code must not declare #[expect(...)] on a module for clippy::indexing_slicing: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0096 section 5)",
-            "crates/sigo-store/src/lib.rs:6: production code must not declare #![allow(...)] for clippy::unwrap_used: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0096 section 5)",
+            "crates/sigo-store/src/db.rs:1: production code must not declare #![expect(...)] for clippy::expect_used: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0097 section 5)",
+            "crates/sigo-store/src/lib.rs:3: production code must not declare #[expect(...)] on a module for clippy::indexing_slicing: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0097 section 5)",
+            "crates/sigo-store/src/lib.rs:6: production code must not declare #![allow(...)] for clippy::unwrap_used: put a #[expect(<lint>, reason = \"<proof>\")] on the single item that needs it, or remove the panic (ADR-0080, ADR-0097 section 5)",
         ]
     );
 }

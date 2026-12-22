@@ -1,6 +1,6 @@
 [package]
 name = "xtask"
-description = "Repository invariants for the Rust workspace, run as `cargo xtask` (ADR-0096 section 4). Outside the crate layer DAG."
+description = "Repository invariants for the Rust workspace, run as `cargo xtask` (ADR-0097 section 4). Outside the crate layer DAG."
 version.workspace = true
 edition.workspace = true
 license.workspace = true

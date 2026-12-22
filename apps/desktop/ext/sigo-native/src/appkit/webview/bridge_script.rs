@@ -12,9 +12,11 @@ pub(crate) const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
 /// Generates the document-start `WKUserScript` that installs:
 /// 1. Frozen `window.sigoDesktopBridge` (`host: "desktop"`, `serviceOrigin`, `send`, `subscribe`),
 /// 2. Hidden `window.__sigoDesktopBridgeDeliver(b64)` delivery hook invoked from Rust,
-/// 3. Selection / caret keeper (`window.__sigoRestoreCaret()`) so TipTap / `contenteditable`
+/// 3. Surface visibility hook (`window.__sigoSetSurfaceVisible(bool)`) pausing hidden
+///    presentation/animations and notifying visibility-dependent SPA work,
+/// 4. Selection / caret keeper (`window.__sigoRestoreCaret()`) so TipTap / `contenteditable`
 ///    editors restore their exact caret across hidden -> visible and `makeFirstResponder` handoffs,
-/// 4. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
+/// 5. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
 #[must_use]
 pub(crate) fn build_bridge_user_script(
     service_origin: Option<&str>,
@@ -93,6 +95,32 @@ pub(crate) fn build_bridge_user_script(
     configurable: false,
     writable: false,
   }});
+  let surfaceVisible = true;
+  const applySurfaceVisibility = (visible) => {{
+    surfaceVisible = Boolean(visible);
+    const root = document.documentElement;
+    if (root) root.dataset.sigoSurfaceVisible = surfaceVisible ? "true" : "false";
+    try {{
+      document.dispatchEvent(new CustomEvent("sigo-surface-visibility", {{ detail: {{ visible: surfaceVisible }} }}));
+    }} catch {{}}
+  }};
+  Object.defineProperty(window, "__sigoSetSurfaceVisible", {{
+    value: applySurfaceVisibility,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
+  Object.defineProperty(window, "__sigoSurfaceVisible", {{
+    get() {{ return surfaceVisible; }},
+    enumerable: false,
+    configurable: false,
+  }});
+  if (document.documentElement) {{
+    document.documentElement.dataset.sigoSurfaceVisible = "true";
+    const pauseStyle = document.createElement("style");
+    pauseStyle.textContent = 'html[data-sigo-surface-visible="false"] *, html[data-sigo-surface-visible="false"] *::before, html[data-sigo-surface-visible="false"] *::after {{ animation-play-state: paused !important; }}';
+    document.documentElement.appendChild(pauseStyle);
+  }}
   Object.defineProperty(window, "sigoDesktopBridge", {{
     value: Object.freeze({{
       host: "desktop",
@@ -116,7 +144,9 @@ pub(crate) fn build_bridge_user_script(
   let savedRange = null;
   let savedActiveElement = null;
   let savedTextSelection = null;
+  let focusSuspended = false;
   const captureSelection = () => {{
+    if (focusSuspended) return;
     const active = document.activeElement;
     if (active && active !== document.body && active !== document.documentElement) {{
       savedActiveElement = active;
@@ -139,8 +169,53 @@ pub(crate) fn build_bridge_user_script(
     if (!document.hasFocus()) return;
     captureSelection();
   }});
-  window.addEventListener("blur", captureSelection);
+  window.addEventListener("blur", () => {{
+    if (!focusSuspended) captureSelection();
+  }});
+  Object.defineProperty(window, "__sigoSetFocusSuspended", {{
+    value: (value) => {{
+      const next = Boolean(value);
+      if (next && !focusSuspended) {{
+        captureSelection();
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          typeof active.blur === "function"
+        ) {{
+          try {{ active.blur(); }} catch {{}}
+        }}
+      }}
+      focusSuspended = next;
+    }},
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
+  const suspendedInputEvents = [
+    "keydown",
+    "keypress",
+    "beforeinput",
+    "input",
+    "paste",
+    "compositionstart",
+    "compositionupdate",
+    "compositionend",
+  ];
+  for (const type of suspendedInputEvents) {{
+    window.addEventListener(
+      type,
+      (event) => {{
+        if (!focusSuspended) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }},
+      {{ capture: true, passive: false }},
+    );
+  }}
   const restoreCaret = () => {{
+    if (focusSuspended) return false;
     if (savedActiveElement && savedActiveElement.isConnected && typeof savedActiveElement.focus === "function") {{
       try {{ savedActiveElement.focus({{ preventScroll: true }}); }} catch {{}}
     }}
@@ -171,8 +246,37 @@ pub(crate) fn build_bridge_user_script(
     writable: false,
   }});
   window.addEventListener("focus", () => {{
-    setTimeout(() => {{ restoreCaret(); }}, 0);
+    setTimeout(() => {{ if (!focusSuspended) restoreCaret(); }}, 0);
   }});
 }})();"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_script_suspends_web_editing_and_blocks_input_until_resumed() {
+        let script = build_bridge_user_script(Some("https://api.sigo.test"), false);
+        assert!(script.contains("__sigoSetFocusSuspended"));
+        assert!(script.contains("active.blur()"));
+        assert!(script.contains("focusSuspended"));
+        for event in [
+            "\"keydown\"",
+            "\"keypress\"",
+            "\"beforeinput\"",
+            "\"input\"",
+            "\"paste\"",
+            "\"compositionstart\"",
+            "\"compositionupdate\"",
+            "\"compositionend\"",
+        ] {
+            assert!(script.contains(event), "missing guarded event {event}");
+        }
+        assert!(script.contains("stopImmediatePropagation()"));
+        assert!(script.contains("preventDefault()"));
+        // Resume/restore remains gated by the focus flag so stale focus cannot steal the editor.
+        assert!(script.contains("if (!focusSuspended) restoreCaret()"));
+    }
 }

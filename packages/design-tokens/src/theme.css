@@ -134,7 +134,7 @@
 .dark {
   color-scheme: dark;
   --surface-canvas: #0B0B0D;
-  --surface-ground: #050507;
+  --surface-ground: #0B0B0E;
   --fg: #EDEDEF;
   --surface-card: #1D1D23;
   --surface-card-dim: #1A1A20;
@@ -142,13 +142,13 @@
   --surface-pane-dim: #15151A;
   --surface-pane-solo: var(--surface-pane-dim);
   --fg-on-card: var(--fg);
-  --surface-popover: #17171C;
+  --surface-popover: #26262D;
   --fg-on-popover: var(--fg);
   --surface-modal: #1B1B20;
   --surface-sidebar: #0F0F12;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
   --fg-muted: #A1A1AA;
-  --fg-subtle: #8B8B95;
+  --fg-subtle: #92929C;
   --line-hair: rgba(255,255,255,0.07);
   --line: rgba(255,255,255,0.11);
   --line-input: var(--line);

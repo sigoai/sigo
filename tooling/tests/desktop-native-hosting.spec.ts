@@ -6,7 +6,6 @@ import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { followDesktopSignIn } from "../../apps/server/test/desktop.ts";
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import type { TestService } from "../../apps/server/test/service.ts";
 import {
@@ -28,6 +27,7 @@ import {
   launchNativeDesktop,
   type NativeDesktopSession,
 } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 
 // Native NSH Desktop built-in `sigo-app://web/` origin, CSP, WKContentRuleList, and Web bundle
 // packaging E2E verification (ADR-0087 §5 & §7, SIGO-1061).
@@ -62,22 +62,6 @@ function listeningTcpPorts(pid: number): string[] {
     throw new Error(`lsof failed: ${result.stderr}`);
   }
   return result.stdout.split("\n").filter((line) => line.startsWith("n"));
-}
-
-async function signInNativeDesktop(
-  session: NativeDesktopSession,
-  service: TestService,
-  github: ReturnType<typeof fakeGitHub>,
-) {
-  await session.client.accountSignIn();
-  const authUrl = (await session.client.externalUrls()).at(-1);
-  expect(authUrl).toBeDefined();
-  const { deepLink } = await followDesktopSignIn(service, github, authUrl!);
-  await session.client.injectDeepLink(deepLink);
-  await expect
-    .poll(async () => (await session.client.accountSnapshot()).phase, { timeout: 15_000 })
-    .toBe("signedIn");
-  return session.client.accountSnapshot();
 }
 
 async function serviceMutate(
@@ -197,7 +181,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     expect(assetFiles.some((f) => f.endsWith(".js"))).toBe(true);
     expect(assetFiles.some((f) => f.endsWith(".css"))).toBe(true);
 
-    // 2. Launch packaged Sigo.app completely offline without SIGO_WEB_DEV_ORIGIN or loopback server.
+    // 2. Launch packaged Sigo.app completely offline without SIGO_DEV_LAUNCH or loopback server.
     root = mkdtempSync("/tmp/sigo-n1061-dp119-");
     chmodSync(root, 0o700);
     session = await launchNativeDesktop(root, {
@@ -206,12 +190,14 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -448,7 +434,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const githubUser = { ...DEFAULT_GITHUB_USER };
     const github = fakeGitHub(githubUser);
     // Start ONLY the local Miniflare sigo-server (ZERO loopback Web asset server!).
-    // `webOrigin` is the non-listening public login redirect URL required by Service PKCE chooser;
+    // `webOrigin` is the non-listening public login redirect URL used by the Service Web OAuth handoff;
     // the Desktop Web surface loads strictly from bundled `sigo-app://web/` (admitted by Service CORS/WS).
     const started = await startLocalService({
       webOrigin: "https://web.sigo.test",
@@ -464,12 +450,14 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -487,7 +475,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -626,7 +614,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const moveResult = z
       .object({
         operationId: z.string(),
-        tasks: z.array(z.object({ id: z.string(), sortKey: z.string().nullable() })),
+        tasks: z.array(z.object({ id: z.string(), subTaskOrderKey: z.string().nullable() })),
       })
       .parse(
         await serviceMutate(service, jwt.token, workspace.id, MOVE_TASK_MUTATION, {
@@ -742,12 +730,15 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
+    await session.client.webviewOpenTab({ route: "/" });
 
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
+    await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -841,8 +832,8 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const subTasks = tasksCollection
       .filter((t) => t["parentTaskId"] === moveParentId && t["deletedAt"] === null)
       .sort((a, b) => {
-        const ka = String(a["sortKey"] ?? "");
-        const kb = String(b["sortKey"] ?? "");
+        const ka = String(a["subTaskOrderKey"] ?? "");
+        const kb = String(b["subTaskOrderKey"] ?? "");
         return ka < kb ? -1 : ka > kb ? 1 : 0;
       })
       .map((t) => String(t["title"] ?? ""));

@@ -1,5 +1,5 @@
 //! Every workspace member's Rust source parsed with `syn`, and the production view the source
-//! rules read (ADR-0096 section 4).
+//! rules read (ADR-0097 section 4).
 //!
 //! A file is production code when it sits under `src/` and is not loaded only through
 //! `#[cfg(test)] mod name;` declarations; inside it, items under a test-only `cfg` are removed.
@@ -108,7 +108,7 @@ fn parse(path: &Path, relative: &str) -> Result<syn::File, Violation> {
             relative,
             line(error.span()),
             format!(
-                "cannot parse {relative}: {error}; fix the syntax so the source rules can check it (ADR-0096 section 4)"
+                "cannot parse {relative}: {error}; fix the syntax so the source rules can check it (ADR-0097 section 4)"
             ),
         )
     })

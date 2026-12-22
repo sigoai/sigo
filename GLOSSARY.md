@@ -54,8 +54,12 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web surface**:
-One Web view (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
+One Web page (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: Workspaces webview, embedded web, web tab
+
+**Web surface host**:
+The one container per Desktop window that carries every Web surface. Loading, failure and recovery belong to the host, never to a single Web surface. The term never appears in UI copy.
+_Avoid_: webview, Web surface (for the container)
 
 **Host daemon**:
 The one long-running Rust Sigo service on an environment (plus its on-demand Runtime process), supervised by the operating system under `sh.sigo.host.*`, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
@@ -143,7 +147,7 @@ The single contextual side panel slot on the right edge of the desktop and web w
 _Avoid_: Right drawer, side card, secondary sidebar, inspector panel (in UI copy)
 
 **Scratch terminal**:
-The single kept-alive shell of a Files root that is summoned over the workbench and hidden again without changing the layout, shared by every trusted device of its environment. It is not a pane and stays out of Inbox and terminal lists until opened as a pane, when it becomes an ordinary terminal. User-facing UI calls it **Scratch**.
+The single kept-alive shell of a Files root, shared by every trusted device of its environment. It appears as **Scratch** in a desktop overlay and stays out of Inbox and terminal lists until **Open as pane** places it in the layout as an ordinary terminal.
 _Avoid_: Quick terminal, Terminal panel, Popup terminal, Temp terminal
 
 **Space repository**:
@@ -161,6 +165,10 @@ _Avoid_: Read-only, read-only mode
 
 **Take control**:
 The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again. Reconnecting is passive too: a device that held control when its Secure channel dropped gets it back on return, without resizing, only if no other device took control meanwhile ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+
+**Control grace**:
+The short window after a holder's Secure channel drops in which its control waits for that same app instance to return, keeping the program's size and input path untouched. The holder gets control back on return only if the terminal is still the same program and no other device took control meanwhile; another device taking control ends the window at once, and so does the holder closing the terminal pane itself. A daemon restart is the same situation: control that was held before the restart waits the same way for its holder ([ADR-0095](./docs/adr/0095-control-survives-channel-reconnect.md)).
+_Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
 The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).
@@ -234,6 +242,10 @@ _Avoid_: Usage, quota, rate limit, credits, AI usage
 **Inbox**:
 The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `In progress`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
+
+**Home**:
+The first page of the desktop app: what waits for me as one stack of cards, a message field to hand something off, and my computers with what runs on them. `Inbox` stays the name of that list on mobile ([Design Decision 0169](./docs/design/decisions/0169-one-main-line-and-home.md)).
+_Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
 
 **Done**:
 An agent that finished its current turn and has not yet been viewed by the user. Viewing that turn on any client moves the agent to `Idle`.
@@ -575,7 +587,7 @@ An individual agent session executing work for a Task - a terminal and its agent
 _Avoid_: Worker, execution record
 
 **Decision card**:
-A structured prompt in a bot conversation (also surfaced in `Inbox` and queue mode) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt in a bot conversation (also surfaced on `Home` and in `Inbox`) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
 
 **Settings card**:

@@ -1,6 +1,6 @@
 //! The crates that parse untrusted input deny `clippy::arithmetic_side_effects` at their crate root
 //! and never lower it for a file or module, so an oversized length field cannot wrap or abort the
-//! process silently (ADR-0096 section 5). A proven exception is a local `expect` on the one item.
+//! process silently (ADR-0097 section 5). A proven exception is a local `expect` on the one item.
 
 use syn::visit::{self, Visit};
 use syn::{AttrStyle, Attribute};
@@ -33,7 +33,7 @@ pub(crate) fn check(sources: &Sources) -> Vec<Violation> {
                 format!("{}/src/lib.rs", krate.dir),
                 1,
                 format!(
-                    "untrusted-input crate '{}' must declare `{ATTRIBUTE}` in src/lib.rs and use checked_*, saturating_* or wrapping_* arithmetic with typed errors (ADR-0096 section 5)",
+                    "untrusted-input crate '{}' must declare `{ATTRIBUTE}` in src/lib.rs and use checked_*, saturating_* or wrapping_* arithmetic with typed errors (ADR-0097 section 5)",
                     krate.name
                 ),
             ));
@@ -81,7 +81,7 @@ impl Lowering<'_> {
             self.violations.push(Violation::new(
                 self.path,
                 line(attr.pound_token.span),
-                "untrusted-input crates must not lower clippy::arithmetic_side_effects for a file or module: put a #[expect(clippy::arithmetic_side_effects, reason = \"<proof>\")] on the single item that needs it (ADR-0096 section 5)",
+                "untrusted-input crates must not lower clippy::arithmetic_side_effects for a file or module: put a #[expect(clippy::arithmetic_side_effects, reason = \"<proof>\")] on the single item that needs it (ADR-0097 section 5)",
             ));
         }
     }

@@ -7,9 +7,13 @@ date: 2026-12-20
 
 # 0164 Settings: an open list on one surface, larger headings, light buttons, and plain copy that describes the computer, not its internals
 
+> Partly superseded by [0167](./0167-settings-window-on-s2.md) (2026-12-22): the window, headings, row lines and buttons. The rule that copy describes the computer, never its internals, stays.
+
 > Parts revised the same day by [Decision 0165](./0165-settings-rows-say-one-thing.md): row anatomy, usage bar color, two filled blocks, and copy on eight boards.
 
 > 2026-12-20. The owner compared two Settings variants on General (S1 lighter groups, S2 open list) next to light palette A ([Decision 0162](./0162-lighter-neutral-light-palette.md)) and sidebar P2 ([Decision 0163](./0163-calmer-sidebar-spaces.md)), and chose S2. The owner then asked for the copy of every Settings row to be made clearer. Changes the look of [Decision 0143](./0143-settings-forms-clarity.md) and the status copy of [Decision 0152](./0152-this-computer-explains-itself.md). Everything else those decisions settled stays.
+
+> Updated 2026-12-22 by [Decision 0170](./0170-one-primary-button-color.md): on Desktop and Web the primary button is filled with `fill-primary`, not `accent`.
 
 ## Background
 
