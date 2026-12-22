@@ -301,7 +301,7 @@ fn create_stream(
         (symbols.stream_create)(
             ptr::null(),
             on_events,
-            &stream_context,
+            &raw const stream_context,
             roots.as_ptr(),
             EVENT_ID_SINCE_NOW,
             LATENCY_SECONDS,

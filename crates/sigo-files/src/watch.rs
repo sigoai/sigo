@@ -695,7 +695,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert!(event.overflow && event.changes_changed);
-        assert!(event.files.is_empty());
+        assert_eq!(event.files, Vec::<FilesWatchFileChange>::new());
 
         drop(sub);
         let released = async {

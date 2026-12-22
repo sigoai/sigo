@@ -158,8 +158,8 @@ fn update_replaces_whole_list_sections() {
         ..Default::default()
     };
     let next = apply_runtime_state_update(&first, &update);
-    assert!(next.bots.is_empty());
-    assert!(next.push_alerts.is_empty());
+    assert_eq!(next.bots, Vec::<RuntimeBot>::new());
+    assert_eq!(next.push_alerts, Vec::<RuntimeBotPushAlert>::new());
     assert_eq!(next.revision, 3);
     assert_eq!(
         next.demand,

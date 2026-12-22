@@ -46,7 +46,7 @@ pub const HEARTBEAT_DEAD_TIMEOUT: Duration = Duration::from_secs(30);
 pub const MAX_RECORDS_PER_KEY: usize = 4096;
 
 /// Maximum key age before outbound rotation when at least one record was sent.
-pub const REKEY_INTERVAL: Duration = Duration::from_secs(60 * 60);
+pub const REKEY_INTERVAL: Duration = Duration::from_hours(1);
 
 /// Maximum Noise transport sequence counter (exclusive, matching JS Number.MAX_SAFE_INTEGER + 1).
 pub const MAX_NOISE_SEQUENCE: u64 = 1u64 << 53;

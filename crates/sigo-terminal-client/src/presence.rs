@@ -122,7 +122,7 @@ mod tests {
 
         tracker.clear();
         assert_eq!(tracker.label(), None);
-        assert!(tracker.active_viewers().is_empty());
+        assert_eq!(tracker.active_viewers(), Vec::<ViewerPresence>::new());
     }
 
     #[tokio::test]

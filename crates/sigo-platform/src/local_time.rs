@@ -34,7 +34,7 @@ pub fn next_local_midnight(time: UnixMs) -> Option<UnixMs> {
     // The next day may have a different UTC offset.
     local.tm_isdst = -1;
     // SAFETY: `local` is an initialized `tm`; `mktime` normalizes a day past the end of the month.
-    let seconds = unsafe { libc::mktime(&mut local) };
+    let seconds = unsafe { libc::mktime(&raw mut local) };
     let midnight = UnixMs::from_secs(seconds);
     // `mktime` reports failure as -1.
     (midnight > time).then_some(midnight)
@@ -44,7 +44,7 @@ fn local_fields(time: UnixMs) -> Option<libc::tm> {
     let seconds = time.as_secs();
     let mut local = MaybeUninit::<libc::tm>::zeroed();
     // SAFETY: `seconds` is readable and `local` is writable.
-    let result = unsafe { libc::localtime_r(&seconds, local.as_mut_ptr()) };
+    let result = unsafe { libc::localtime_r(&raw const seconds, local.as_mut_ptr()) };
     if result.is_null() {
         return None;
     }

@@ -69,7 +69,9 @@ pub(crate) fn update_projected_dividers(
                 continue;
             };
             // SAFETY: The registered divider and its parent are accessed on the AppKit main thread.
-            if (unsafe { slot.superview() }).is_some_and(|parent| std::ptr::eq(&*parent, stage)) {
+            if (unsafe { slot.superview() })
+                .is_some_and(|parent| std::ptr::eq(&raw const *parent, stage))
+            {
                 slot.setHidden(geometry.divider(split_id, *index).is_none());
             }
         }

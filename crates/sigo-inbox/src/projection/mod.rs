@@ -303,7 +303,7 @@ impl AgentProjectionManager {
             } else {
                 2
             };
-            let empty = if c.terminals.is_empty() { 1 } else { 0 };
+            let empty = i32::from(c.terminals.is_empty());
             conn + empty
         };
         let mut chosen: HashMap<String, MachineCandidate> = HashMap::new();

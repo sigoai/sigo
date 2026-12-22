@@ -186,16 +186,8 @@ struct RawDirEntry {
 }
 
 fn compare_raw_entries(left: &RawDirEntry, right: &RawDirEntry) -> std::cmp::Ordering {
-    let left_dir = if left.kind == FilesEntryKind::Dir {
-        0u8
-    } else {
-        1u8
-    };
-    let right_dir = if right.kind == FilesEntryKind::Dir {
-        0u8
-    } else {
-        1u8
-    };
+    let left_dir = u8::from(left.kind != FilesEntryKind::Dir);
+    let right_dir = u8::from(right.kind != FilesEntryKind::Dir);
     left_dir
         .cmp(&right_dir)
         .then_with(|| left.name.to_lowercase().cmp(&right.name.to_lowercase()))

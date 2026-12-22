@@ -90,12 +90,11 @@ impl RpcCallStream {
     pub async fn recv_response_bytes(&mut self) -> Result<Option<Vec<u8>>, RpcError> {
         loop {
             let next = if let Some(deadline) = self.deadline {
-                match tokio::time::timeout_at(deadline, self.stream.recv()).await {
-                    Ok(res) => res,
-                    Err(_) => {
-                        self.stream.reset();
-                        return Err(RpcError::DeadlineExceeded);
-                    }
+                if let Ok(res) = tokio::time::timeout_at(deadline, self.stream.recv()).await {
+                    res
+                } else {
+                    self.stream.reset();
+                    return Err(RpcError::DeadlineExceeded);
                 }
             } else {
                 self.stream.recv().await

@@ -405,17 +405,17 @@ where
     let mut caught_up_once = false;
     let mut snapshot: Option<ActiveSnapshot> = None;
     let outcome = loop {
-        let next_res = if !caught_up_once {
+        let next_res = if caught_up_once {
+            tokio::select! {
+                res = stream.next_event() => res,
+                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
+            }
+        } else {
             tokio::select! {
                 res = tokio::time::timeout_at(deadline, stream.next_event()) => match res {
                     Ok(inner) => inner,
                     Err(_) => break StreamOutcome::Closed,
                 },
-                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
-            }
-        } else {
-            tokio::select! {
-                res = stream.next_event() => res,
                 _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
             }
         };

@@ -892,7 +892,12 @@ impl TerminalPane {
                     core.captured.screen = tuple.1;
                     tuple
                 } else {
-                    (Default::default(), core.captured.screen, false, 0)
+                    (
+                        sigo_vt::MouseModes::default(),
+                        core.captured.screen,
+                        false,
+                        0,
+                    )
                 }
             };
             let alt_screen = screen.is_alternate();

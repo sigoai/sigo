@@ -488,14 +488,14 @@ impl CarrierSender for Wire {
         65_536
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         self.0.push_back(frame);
         Box::pin(async { Ok(()) })
     }
 }
 
 impl CarrierReceiver for Wire {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         let next = self.0.pop_front().ok_or_else(wire_empty);
         Box::pin(async { next })
     }

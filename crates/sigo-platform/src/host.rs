@@ -45,7 +45,7 @@ pub fn current_user() -> io::Result<Option<UserRecord>> {
                 record.as_mut_ptr(),
                 buffer.as_mut_ptr(),
                 buffer.len(),
-                &mut found,
+                &raw mut found,
             )
         };
         match status {

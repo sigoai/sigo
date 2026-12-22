@@ -38,9 +38,7 @@ pub(crate) async fn dispatch_bridge_frame(
 
     let payload = match incoming.payload {
         Some(web_to_native::Payload::RequestAccountToken(req)) => {
-            if !origin_matches(&req.service_origin, &active_origin) {
-                origin_mismatch_payload(&req.service_origin, &active_origin)
-            } else {
+            if origin_matches(&req.service_origin, &active_origin) {
                 match client.account_jwt(req.force_refresh).await {
                     Ok(jwt) => native_to_web::Payload::AccountToken(AccountTokenResponse {
                         status: AccountTokenStatus::Authenticated as i32,
@@ -63,6 +61,8 @@ pub(crate) async fn dispatch_bridge_frame(
                         message: err.to_string(),
                     }),
                 }
+            } else {
+                origin_mismatch_payload(&req.service_origin, &active_origin)
             }
         }
         Some(web_to_native::Payload::RequestNativeSignIn(req)) => {
@@ -102,9 +102,7 @@ pub(crate) async fn dispatch_bridge_frame(
             }
         }
         Some(web_to_native::Payload::RequestSignOut(req)) => {
-            if !origin_matches(&req.service_origin, &active_origin) {
-                origin_mismatch_payload(&req.service_origin, &active_origin)
-            } else {
+            if origin_matches(&req.service_origin, &active_origin) {
                 match client.sign_out("web_request").await {
                     Ok(()) => native_to_web::Payload::SessionCleared(SessionCleared {
                         service_origin: active_origin,
@@ -115,16 +113,18 @@ pub(crate) async fn dispatch_bridge_frame(
                         message: err.to_string(),
                     }),
                 }
+            } else {
+                origin_mismatch_payload(&req.service_origin, &active_origin)
             }
         }
         Some(web_to_native::Payload::SensitiveAccountAction(req)) => {
-            if !origin_matches(&req.service_origin, &active_origin) {
-                origin_mismatch_payload(&req.service_origin, &active_origin)
-            } else {
+            if origin_matches(&req.service_origin, &active_origin) {
                 let outcome = handle_sensitive_request(client, req.action).await;
                 native_to_web::Payload::SensitiveAccountAction(SensitiveAccountActionResponse {
                     outcome: Some(outcome),
                 })
+            } else {
+                origin_mismatch_payload(&req.service_origin, &active_origin)
             }
         }
         Some(

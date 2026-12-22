@@ -434,10 +434,10 @@ pub fn matching_workspace_projects<'a>(
         .copied()
         .filter(|p| p.deleted_at.is_none())
         .collect();
-    if !active.is_empty() {
-        active
-    } else {
+    if active.is_empty() {
         matching_names
+    } else {
+        active
     }
 }
 

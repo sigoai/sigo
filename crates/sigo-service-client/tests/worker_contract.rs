@@ -375,9 +375,14 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
             assert!(seq >= 1);
             assert_eq!(workspace_key, "CTR");
             assert_eq!(role, WorkspaceRole::Owner);
-            assert!(!collections.is_empty());
+            assert_ne!(
+                collections,
+                Vec::<sigo_service_client::workspaces::WorkspaceSnapshotCollection>::new()
+            );
         }
-        other => panic!("expected snapshot pull for sinceSeq=0, got {other:?}"),
+        other @ WorkspacePullOutput::Delta { .. } => {
+            panic!("expected snapshot pull for sinceSeq=0, got {other:?}")
+        }
     }
 
     let doc2_id = Uuid::new_v4().to_string();
@@ -506,7 +511,10 @@ async fn verifies_service_and_relay_contracts_against_real_local_worker() {
         SaveDocumentEditResult::Conflict { conflicts } => conflicts,
         other => panic!("expected document conflict, got {other:?}"),
     };
-    assert!(!conflicts.is_empty());
+    assert_ne!(
+        conflicts,
+        Vec::<sigo_service_client::documents::DocumentBlockConflict>::new()
+    );
 
     let resolved = client
         .save_document_edit(

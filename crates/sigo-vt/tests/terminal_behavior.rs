@@ -20,7 +20,7 @@ fn feeds_utf8_cjk_graphemes_and_tracks_dirty_rows() {
     // Capturing again with no input reports zero dirty rows.
     let clean = term.capture(false).expect("clean capture");
     assert!(!clean.full);
-    assert!(clean.dirty_rows.is_empty());
+    assert_eq!(clean.dirty_rows, Vec::<u16>::new());
 
     // Updating only row 1 marks only row 1 dirty.
     term.feed(b"!");
@@ -180,7 +180,7 @@ fn handles_kitty_graphics_placements_rgba_readback_and_query_answers() {
     let answers = term.take_answers();
     assert_eq!(answers.len(), 1);
     assert_eq!(answers[0], b"\x1b_Gi=42;OK\x1b\\");
-    assert!(term.take_answers().is_empty());
+    assert_eq!(term.take_answers(), Vec::<Vec<u8>>::new());
 
     let cap = term.capture(true).expect("capture kitty placement");
     assert_eq!(cap.placements.len(), 1);
@@ -206,7 +206,7 @@ fn collects_bell_title_and_osc52_clipboard_events() {
         ev,
         TerminalEvent::ClipboardWrite { data, .. } if data == b"hello"
     )));
-    assert!(term.take_events().is_empty());
+    assert_eq!(term.take_events(), Vec::<TerminalEvent>::new());
 }
 
 #[test]
@@ -282,5 +282,5 @@ fn mouse_encoder_emits_sgr_x10_and_wheel_sequences() {
             rows: 24,
         },
     );
-    assert!(disabled.is_empty());
+    assert_eq!(disabled, Vec::<u8>::new());
 }

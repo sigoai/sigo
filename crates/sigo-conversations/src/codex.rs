@@ -323,10 +323,7 @@ impl ChatAdapter for CodexAdapter {
         })
     }
 
-    fn read<'a>(
-        &'a self,
-        request: ReadFeedRequest,
-    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
         Box::pin(async move {
             let Ok(resolved) = request.resolved.metadata.downcast::<CodexResolved>() else {
                 return Err(UnavailableReason::UnreadableTranscript);

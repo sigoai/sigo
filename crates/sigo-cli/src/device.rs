@@ -333,7 +333,12 @@ async fn device_list_async(
         lines.extend(format_table(&rows));
     }
 
-    if !devices.is_empty() {
+    if devices.is_empty() {
+        lines.push(
+            "No devices can access this computer yet. Devices signed in to the same account will appear here after opening this computer."
+                .to_owned(),
+        );
+    } else {
         lines.push(format!(
             "Devices that can access this computer ({}):",
             devices.len()
@@ -370,11 +375,6 @@ async fn device_list_async(
             })
             .collect();
         lines.extend(format_table(&rows));
-    } else {
-        lines.push(
-            "No devices can access this computer yet. Devices signed in to the same account will appear here after opening this computer."
-                .to_owned(),
-        );
     }
 
     if !revoked.is_empty() {

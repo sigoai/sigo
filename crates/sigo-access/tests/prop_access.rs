@@ -226,8 +226,7 @@ fn model_redeem_grant(conn: &Connection, device: &str, jti: &str, now: i64) -> G
             [],
             |row| row.get::<_, String>(0),
         )
-        .ok()
-        .is_some_and(|policy| policy == "approve");
+        .is_ok_and(|policy| policy == "approve");
     if !already_trusted && approve {
         let expires_at = now + 10 * 60 * 1000;
         conn.execute(
@@ -349,7 +348,7 @@ proptest! {
             now += i64::from(action) * 2_000;
             match action % 14 {
                 0 | 1 => {
-                    let code = format!("code{:0>39}", next_code);
+                    let code = format!("code{next_code:0>39}");
                     next_code += 1;
                     model_issue_code(&conn, &code, now);
                     codes.push(code);

@@ -1,7 +1,7 @@
 //! Durable SQLite WAL state-machine store for Bot turns, write-ahead tool idempotency,
 //! CAS-versioned Decision cards, compaction checkpoints, CLI session cursors, and startup
 //! crash recovery (see `docs/bot-durable-turn-state-machine.md`).
-use super::types::*;
+use super::types::{DecisionCardView, ToolExecutionResult, ToolIdempotencyRecord, TurnRecord};
 use crate::store::{map_item_row, query_bot_by_id};
 use crate::tasks::store::sync_bot_task_counts_tx;
 use crate::turns::compaction::{CompactionMirrorRecord, ConstraintLedgerEntry};

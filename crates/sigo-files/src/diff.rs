@@ -861,7 +861,7 @@ index 111..222 100644
 
         let bin = parse_unified_diff("Binary files a/img.png and b/img.png differ\n");
         assert!(bin.binary);
-        assert!(bin.hunks.is_empty());
+        assert_eq!(bin.hunks, Vec::<FilesDiffHunk>::new());
     }
 
     #[test]

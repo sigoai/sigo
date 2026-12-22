@@ -641,12 +641,11 @@ async fn run_transfer_worker(
             }
             res = LocalCoreFileTransfer::open(&route, &file_name, total) => res,
         };
-        match opened {
-            Ok(t) => local_transfer = Some(t),
-            Err(_) => {
-                reply_fail(&callbacks);
-                return;
-            }
+        if let Ok(t) = opened {
+            local_transfer = Some(t);
+        } else {
+            reply_fail(&callbacks);
+            return;
         }
     }
 
@@ -668,14 +667,11 @@ async fn run_transfer_worker(
                 }
                 return;
             }
-            maybe = rx.recv() => match maybe {
-                Some(m) => m,
-                None => {
-                    if let Some(mut t) = local_transfer.take() {
-                        t.close().await;
-                    }
-                    return;
+            maybe = rx.recv() => if let Some(m) = maybe { m } else {
+                if let Some(mut t) = local_transfer.take() {
+                    t.close().await;
                 }
+                return;
             },
         };
 

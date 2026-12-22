@@ -260,7 +260,7 @@ mod tests {
         );
         assert!(input.reconcile_binding("split", Some(("env", "core", "original"))));
         input.commit("split", " second", None, false);
-        assert!(input.recovery_ids().is_empty());
+        assert_eq!(input.recovery_ids(), Vec::<String>::new());
 
         assert!(!input.reconcile_binding("split", Some(("env", "core", "replacement"))));
         input.commit("split", "later", None, false);

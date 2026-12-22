@@ -262,7 +262,7 @@ fn resize_pane_slot_chain(
         view.setFrame(NSRect::new(f.origin, NSSize::new(next_w, next_h)));
 
         let subviews = parent.subviews();
-        for sub in subviews.iter() {
+        for sub in &subviews {
             let sub_ptr = Retained::as_ptr(&sub) as usize;
             if chain_ptrs.contains(&sub_ptr) {
                 continue;

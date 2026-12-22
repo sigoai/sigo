@@ -285,7 +285,7 @@ mod tests {
         let cut = [b"text ".as_slice(), &[0xe4, 0xb8]].concat();
         assert!(!is_binary_sample(&cut));
         assert!(!is_binary_sample(&[0xfe, 0xff]));
-        assert!(byte_prefix(&[], 4).is_empty());
+        assert_eq!(byte_prefix(&[], 4), Vec::<u8>::new());
         assert_eq!(byte_prefix(&[1, 2], 4), &[1, 2]);
         assert_eq!(byte_prefix(&[1, 2, 3], 2), &[1, 2]);
     }

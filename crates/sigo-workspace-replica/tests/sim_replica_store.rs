@@ -750,7 +750,7 @@ fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
             assert_eq!(actual.created_at, expected.created_at);
             assert_eq!(actual.updated_at, expected.updated_at);
             if expected.sort_key.is_empty() {
-                assert!(!actual.sort_key.is_empty());
+                assert_ne!(actual.sort_key, "");
             }
         }
         for doc_id in DOC_IDS {

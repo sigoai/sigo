@@ -233,10 +233,10 @@ async fn load_agents(
                         .map_err(map_daemon_connect_error);
                     client.close();
                     resp.and_then(|r| {
-                        if !r.error_code.is_empty() {
-                            Err(agent_failure(&r.error_code))
-                        } else {
+                        if r.error_code.is_empty() {
                             Ok(r.entries)
+                        } else {
+                            Err(agent_failure(&r.error_code))
                         }
                     })
                 }
@@ -245,23 +245,23 @@ async fn load_agents(
         } else {
             match (workbench.account.as_ref(), comp.entry.as_ref()) {
                 (Some(acct), Some(entry)) => {
-                    if !entry.computer.online {
+                    if entry.computer.online {
+                        list_remote_agents(state_dir, acct, entry, AGENT_REQUEST_TIMEOUT)
+                            .await
+                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)
+                            .and_then(|r| {
+                                if r.error_code.is_empty() {
+                                    Ok(r.entries)
+                                } else {
+                                    Err(agent_failure(&r.error_code))
+                                }
+                            })
+                    } else {
                         Err(CliError::new(
                             ErrorCode::ComputerOffline,
                             "The selected Computer is offline.",
                             "sigo computer list",
                         ))
-                    } else {
-                        list_remote_agents(state_dir, acct, entry, AGENT_REQUEST_TIMEOUT)
-                            .await
-                            .map_err(super::remote_computer::RemoteConnectError::into_cli_error)
-                            .and_then(|r| {
-                                if !r.error_code.is_empty() {
-                                    Err(agent_failure(&r.error_code))
-                                } else {
-                                    Ok(r.entries)
-                                }
-                            })
                     }
                 }
                 _ => Err(CliError::new(

@@ -96,7 +96,7 @@ impl CarrierSender for GatedSender {
         64 * 1024
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             self.gate.acquire().await.unwrap().forget();
             self.audit.lock().unwrap().record(self.side, &frame);
@@ -112,7 +112,7 @@ struct GatedReceiver {
 }
 
 impl CarrierReceiver for GatedReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             let closed = || MuxError::SessionClosed("carrier closed".into());
             let frame = self.rx.recv().await.ok_or_else(closed)?;

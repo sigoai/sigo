@@ -253,7 +253,16 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 let probe = output.degraded_probe();
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || probe(&probe_state_dir));
-                if !json_mode {
+                if json_mode {
+                    let diag = daemon.probe_core().await;
+                    let report = format_core_report_json(&daemon.core_config, &diag);
+                    let record = ForegroundReadyRecord {
+                        record_type: "daemon_ready",
+                        socket: daemon.socket_path.to_string_lossy().into_owned(),
+                        core: report,
+                    };
+                    output.record_ready(&record);
+                } else {
                     output.write_stdout_line(&format!(
                         "Listening on {}",
                         daemon.socket_path.display()
@@ -266,15 +275,6 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     } else {
                         output.write_stdout_line(&core_line);
                     }
-                } else {
-                    let diag = daemon.probe_core().await;
-                    let report = format_core_report_json(&daemon.core_config, &diag);
-                    let record = ForegroundReadyRecord {
-                        record_type: "daemon_ready",
-                        socket: daemon.socket_path.to_string_lossy().into_owned(),
-                        core: report,
-                    };
-                    output.record_ready(&record);
                 }
 
                 #[cfg(unix)]

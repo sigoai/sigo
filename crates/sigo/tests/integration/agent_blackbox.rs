@@ -908,7 +908,7 @@ async fn newer_core_unknown_enums_and_fields_pass_cli_agent_and_terminal_attach(
     let _ = fs::remove_dir_all(&root);
 }
 
-const REAL_HC_AGENT_PROBE: &str = r#"
+const REAL_HC_AGENT_PROBE: &str = r"
 import base64, os, sys, tty
 def encoded(value): return base64.b64encode(value.encode()).decode()
 def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
@@ -934,7 +934,7 @@ while True:
     elif message:
         with open(receipt, 'a') as file: file.write(message + '\n')
         report('state=done:app=claude-code:title=' + encoded(title))
-"#;
+";
 
 fn find_hc_binary() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")

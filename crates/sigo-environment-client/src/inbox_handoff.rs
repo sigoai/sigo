@@ -920,7 +920,9 @@ mod tests {
                 assert_eq!(snapshot.entries[0].progress, Some(50));
                 assert_eq!(snapshot.entries[0].state, "In progress");
             }
-            other => panic!("expected Snapshot, got {other:?}"),
+            other @ InboxDisplayStreamEvent::Resumed { .. } => {
+                panic!("expected Snapshot, got {other:?}")
+            }
         }
     }
 }

@@ -410,10 +410,10 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
         .filter(|s| !s.is_empty())
         .unwrap_or("imported-skill");
     let slug_from_folder = normalize_skill_slug(folder_name);
-    let slug = if !slug_from_folder.is_empty() {
-        slug_from_folder
-    } else {
+    let slug = if slug_from_folder.is_empty() {
         normalize_skill_slug(parsed.name.as_deref().unwrap_or("imported-skill"))
+    } else {
+        slug_from_folder
     };
     assert_safe_slug(&slug)?;
 

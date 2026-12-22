@@ -54,7 +54,7 @@ fn is_private_dir(meta: &Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {

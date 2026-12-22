@@ -478,12 +478,11 @@ impl DaemonRouter {
             } else {
                 self.admission.try_admit()
             };
-            match admitted {
-                Some(guard) => Some(guard),
-                None => {
-                    reject_draining(&stream).await;
-                    return;
-                }
+            if let Some(guard) = admitted {
+                Some(guard)
+            } else {
+                reject_draining(&stream).await;
+                return;
             }
         };
         if let Ok(hdr) = decode_open_header(&stream.options().metadata)

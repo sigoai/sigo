@@ -24,7 +24,7 @@ pub fn send_descriptors(socket: impl AsFd, descriptors: &[BorrowedFd<'_>]) -> io
     // its data are inside it. `BorrowedFd` has the layout of a raw descriptor, and the source and
     // the buffer do not overlap.
     unsafe {
-        let control = libc::CMSG_FIRSTHDR(&header);
+        let control = libc::CMSG_FIRSTHDR(&raw const header);
         if control.is_null() {
             return Err(io::Error::other("control buffer is too small"));
         }
@@ -46,7 +46,7 @@ pub fn send_descriptors(socket: impl AsFd, descriptors: &[BorrowedFd<'_>]) -> io
         );
     }
     // SAFETY: `header` points into `message`, which outlives the call.
-    if unsafe { libc::sendmsg(socket.as_fd().as_raw_fd(), &header, 0) } < 0 {
+    if unsafe { libc::sendmsg(socket.as_fd().as_raw_fd(), &raw const header, 0) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
@@ -61,7 +61,7 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
     let mut message = Message::new(max)?;
     let mut header = message.header();
     // SAFETY: `header` points to the writable buffers of `message`, which outlives the call.
-    if unsafe { libc::recvmsg(socket.as_fd().as_raw_fd(), &mut header, RECEIVE_FLAGS) } < 0 {
+    if unsafe { libc::recvmsg(socket.as_fd().as_raw_fd(), &raw mut header, RECEIVE_FLAGS) } < 0 {
         return Err(io::Error::last_os_error());
     }
 
@@ -69,7 +69,7 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
     // SAFETY: the kernel filled the control buffer and `msg_controllen`, so the `CMSG` macros stay
     // inside it. Each descriptor in an `SCM_RIGHTS` message is open and owned by the receiver.
     unsafe {
-        let mut control = libc::CMSG_FIRSTHDR(&header);
+        let mut control = libc::CMSG_FIRSTHDR(&raw const header);
         while let Some(current) = control.as_ref() {
             if current.cmsg_level == libc::SOL_SOCKET && current.cmsg_type == libc::SCM_RIGHTS {
                 // `cmsg_len` is `usize` on Linux glibc and `u32` on macOS and Linux musl.
@@ -87,7 +87,7 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
                     received.push(OwnedFd::from_raw_fd(data.add(index).read_unaligned()));
                 }
             }
-            control = libc::CMSG_NXTHDR(&header, control);
+            control = libc::CMSG_NXTHDR(&raw const header, control);
         }
     }
     for descriptor in &received {
@@ -132,7 +132,7 @@ impl Message {
         self.part.iov_base = self.byte.as_mut_ptr().cast();
         // SAFETY: `msghdr` holds only integers and pointers, for which zero is a valid value.
         let mut header: libc::msghdr = unsafe { MaybeUninit::zeroed().assume_init() };
-        header.msg_iov = &mut self.part;
+        header.msg_iov = &raw mut self.part;
         header.msg_iovlen = 1;
         header.msg_control = self.control.as_mut_ptr().cast();
         // glibc types the field as `size_t`; macOS and musl use the 32-bit `socklen_t`.

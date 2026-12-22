@@ -863,8 +863,14 @@ mod tests {
     /// (SIGO-1173).
     #[test]
     fn truncated_git_records_parse_to_nothing() {
-        assert!(parse_porcelain_v2_status(b"").is_empty());
-        assert!(parse_porcelain_v2_status(b"\0\0").is_empty());
+        assert_eq!(
+            parse_porcelain_v2_status(b""),
+            Vec::<ParsedStatusEntry>::new()
+        );
+        assert_eq!(
+            parse_porcelain_v2_status(b"\0\0"),
+            Vec::<ParsedStatusEntry>::new()
+        );
         for record in ["1 ", "1 .M", "2 R. N... 100644", "u UU", "? "] {
             let raw = format!("{record}\0");
             assert!(

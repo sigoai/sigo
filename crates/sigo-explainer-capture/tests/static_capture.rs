@@ -20,8 +20,8 @@ impl ResourceSource for Fixture {
             ),
             "/font.css" => (
                 "text/css",
-                br#"@font-face { font-family: Demo; src: url(cjk.woff2); unicode-range: U+4E00-9FFF; }
-                    @font-face { font-family: Demo; src: url(emoji.woff2); unicode-range: U+1F600-1F64F; }"#,
+                br"@font-face { font-family: Demo; src: url(cjk.woff2); unicode-range: U+4E00-9FFF; }
+                    @font-face { font-family: Demo; src: url(emoji.woff2); unicode-range: U+1F600-1F64F; }",
             ),
             "/cjk.woff2" => ("font/woff2", b"wOF2fixture"),
             _ => panic!("Unexpected resource"),

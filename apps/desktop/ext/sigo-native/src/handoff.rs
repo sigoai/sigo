@@ -237,14 +237,14 @@ impl HandoffController {
     }
 
     async fn sync_from_layout_snapshot(&self, snap: &LayoutShellSnapshot) {
-        let core_id = if !snap.core_id.is_empty() {
-            snap.core_id.clone()
-        } else {
+        let core_id = if snap.core_id.is_empty() {
             self.inner
                 .workbench
                 .connected_core()
                 .map(|c| c.core_id)
                 .unwrap_or_default()
+        } else {
+            snap.core_id.clone()
         };
         if core_id.is_empty() {
             return;

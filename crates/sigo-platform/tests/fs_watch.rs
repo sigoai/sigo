@@ -137,5 +137,5 @@ fn fake_delivers_events_until_the_watch_is_dropped() {
 
     drop(watch);
     assert!(!fake.emit(&root, FsEvent::Overflow));
-    assert!(fake.active_scopes().is_empty());
+    assert_eq!(fake.active_scopes(), Vec::<WatchScope>::new());
 }

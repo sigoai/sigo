@@ -856,7 +856,7 @@ mod tests {
                 status: StatusCode::DeadlineExceeded as i32,
                 domain_code: String::new(),
                 message: "Timed out".to_owned(),
-                details: Default::default(),
+                details: std::collections::HashMap::default(),
             },
         ] {
             let error = map_rpc_error(error);

@@ -317,10 +317,10 @@ impl DesktopHandoffTracker {
             .into_iter()
             .find(|t| t.address == target.address && t.state == TerminalState::Live)?;
         let title = term.name.filter(|s| !s.is_empty()).unwrap_or({
-            if !term.title.is_empty() {
-                term.title
-            } else {
+            if term.title.is_empty() {
                 term.address
+            } else {
+                term.title
             }
         });
         Some(title)

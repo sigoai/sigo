@@ -1019,7 +1019,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(ignored[0].total_matches, 0);
-        assert!(ignored[0].entries.is_empty());
+        assert_eq!(ignored[0].entries, Vec::<FilesSearchEntry>::new());
 
         // Non-repo bounded walk finds nested file.
         let plain_real = fs::canonicalize(&plain).unwrap();

@@ -2542,7 +2542,7 @@ mod tests {
         assert_eq!(initial.window_title, "Sigo");
         assert_eq!(initial.counter, 0);
         assert_eq!(initial.revision, 0);
-        assert!(initial.panes.is_empty());
+        assert_eq!(initial.panes, Vec::<PaneSummarySnapshot>::new());
 
         let after_inc = store.dispatch(ShellIntent::IncrementCounter).unwrap();
         assert_eq!(after_inc.counter, 1);

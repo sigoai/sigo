@@ -122,7 +122,7 @@ pub(crate) fn builtin_tool_specs() -> Vec<BrainToolSpec> {
                     "slug": { "type": "string", "minLength": 1, "maxLength": 64 },
                     "name": { "type": "string", "minLength": 1, "maxLength": 120 },
                     "description": { "type": "string", "minLength": 1, "maxLength": 500 },
-                    "body": { "type": "string", "minLength": 1, "maxLength": 131072 },
+                    "body": { "type": "string", "minLength": 1, "maxLength": 131_072 },
                     "references": { "type": "array" },
                     "derivedFromSkillId": { "type": "string", "maxLength": 128 },
                     "derivedFromVersionId": { "type": "string", "maxLength": 128 }

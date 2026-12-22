@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    HashMap, Path, PathBuf, Serialize, UNIX_EPOCH, Value, canonicalize_path, checkout_worktree, fs,
+    git_behind_count, git_has_local_branch, git_location, git_short_head, git_symbolic_branch,
+    git_valid_branch, git_worktree_list, same_root_or_canonical, short_sha, space_places,
+};
 
 // ---------------------------------------------------------------------------
 // Public helpers shared with `layout.rs` (hardened repo projection & worktree creation)

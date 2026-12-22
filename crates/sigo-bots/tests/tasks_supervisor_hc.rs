@@ -25,7 +25,7 @@ use sigo_protocol::bots::v1::{
     GetBotRequest, ListBotTasksRequest, ReplyDecisionCardRequest, UpdateBotPolicyRequest,
     UpdateBotTaskRequest,
 };
-use sigo_rpc::{RpcClient, RpcRouter};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcRouter};
 use tokio::sync::watch;
 use uuid::Uuid;
 
@@ -156,10 +156,7 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
         eprintln!("skipping real-hc Bot Tasks test: hc binary not found");
         return;
     };
-    if std::env::var("HC_SOCKET")
-        .ok()
-        .is_some_and(|v| !v.trim().is_empty())
-    {
+    if std::env::var("HC_SOCKET").is_ok_and(|v| !v.trim().is_empty()) {
         eprintln!("skipping real-hc Bot Tasks test: outer HC_SOCKET overrides isolated core");
         return;
     }
@@ -221,7 +218,7 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
                 agent_driver: "claude-code".to_owned(),
                 imports: None,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -277,7 +274,7 @@ sys.exit(0)
                 command: format!("python3 -u '{}'", script.display()),
                 cwd: repo_dir.to_string_lossy().into_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -295,7 +292,10 @@ sys.exit(0)
         let bid = bot_id.clone();
         async move {
             let list = bots
-                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
+                .list_bot_tasks(
+                    &ListBotTasksRequest { bot_id: bid },
+                    RpcCallOptions::default(),
+                )
                 .await
                 .ok()?;
             let del_id = list.delegated_answers_json.first().and_then(|raw| {
@@ -323,7 +323,7 @@ sys.exit(0)
                 bot_id: bot_id.clone(),
                 protocol_version: 2,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -331,7 +331,7 @@ sys.exit(0)
     assert_eq!(fetched.delegated_answers_json.len(), 1);
 
     let inbox = bots
-        .get_bot_inbox(&GetBotInboxRequest {}, Default::default())
+        .get_bot_inbox(&GetBotInboxRequest {}, RpcCallOptions::default())
         .await
         .unwrap();
     assert_eq!(inbox.entries_json.len(), 1);
@@ -346,7 +346,7 @@ sys.exit(0)
                 delegated_answer_id: del_id,
                 correction: "Use workspace vitest".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -361,7 +361,7 @@ sys.exit(0)
                 operation_id: "op_reply_1".to_owned(),
                 device_label: "Mac".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -381,7 +381,7 @@ sys.exit(0)
                 .to_string(),
                 device_label: "Mac".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -394,7 +394,10 @@ sys.exit(0)
         let bid = bot_id.clone();
         async move {
             let list = bots
-                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
+                .list_bot_tasks(
+                    &ListBotTasksRequest { bot_id: bid },
+                    RpcCallOptions::default(),
+                )
                 .await
                 .ok()?;
             list.decision_cards_json.iter().find_map(|raw| {
@@ -436,7 +439,7 @@ sys.exit(0)
                 answer_json: serde_json::json!({ "decision": "approve" }).to_string(),
                 device_label: "iPhone".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -448,7 +451,10 @@ sys.exit(0)
         let bid = bot_id.clone();
         async move {
             let list = bots2
-                .list_bot_tasks(&ListBotTasksRequest { bot_id: bid }, Default::default())
+                .list_bot_tasks(
+                    &ListBotTasksRequest { bot_id: bid },
+                    RpcCallOptions::default(),
+                )
                 .await
                 .ok()?;
             let t: Value = serde_json::from_str(list.tasks_json.first()?).ok()?;
@@ -481,7 +487,7 @@ sys.exit(0)
                 has_criteria: false,
                 criteria_json: vec![],
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -496,7 +502,7 @@ sys.exit(0)
                 has_guardrails: false,
                 guardrails: vec![],
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();

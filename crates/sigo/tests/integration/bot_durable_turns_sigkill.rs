@@ -777,7 +777,7 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
         })
     })
     .await;
-    assert!(finished.active_turn_json.is_empty());
+    assert_eq!(finished.active_turn_json, "");
     let mem_final = fs::read_to_string(&mem_path).unwrap();
     assert!(mem_final.contains("First tainted note"));
     assert!(!mem_final.contains("Second tainted note"));

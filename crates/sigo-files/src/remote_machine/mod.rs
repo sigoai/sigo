@@ -862,16 +862,8 @@ pub(crate) async fn list_remote_dir(
         })
         .collect();
     raw.sort_by(|a, b| {
-        let a_dir = if a.kind == FilesEntryKind::Dir {
-            0u8
-        } else {
-            1u8
-        };
-        let b_dir = if b.kind == FilesEntryKind::Dir {
-            0u8
-        } else {
-            1u8
-        };
+        let a_dir = u8::from(a.kind != FilesEntryKind::Dir);
+        let b_dir = u8::from(b.kind != FilesEntryKind::Dir);
         a_dir
             .cmp(&b_dir)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
@@ -883,7 +875,9 @@ pub(crate) async fn list_remote_dir(
         raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
     }
 
-    let checked_ignored: HashSet<String> = if !raw.is_empty() {
+    let checked_ignored: HashSet<String> = if raw.is_empty() {
+        HashSet::new()
+    } else {
         let mut stdin = Vec::new();
         for item in &raw {
             stdin.extend_from_slice(item.rel_path.as_bytes());
@@ -903,8 +897,6 @@ pub(crate) async fn list_remote_dir(
         } else {
             HashSet::new()
         }
-    } else {
-        HashSet::new()
     };
 
     let mut entries = Vec::with_capacity(raw.len());

@@ -547,12 +547,11 @@ pub(crate) fn select_computer<'a>(
             3
         } else if entry.computer.name.to_lowercase() == lower {
             2
-        } else if entry.computer.id.to_lowercase().starts_with(&lower)
-            || entry.computer.name.to_lowercase().starts_with(&lower)
-        {
-            1
         } else {
-            0
+            u8::from(
+                entry.computer.id.to_lowercase().starts_with(&lower)
+                    || entry.computer.name.to_lowercase().starts_with(&lower),
+            )
         };
         if rank > best_rank {
             best_rank = rank;
@@ -566,35 +565,34 @@ pub(crate) fn select_computer<'a>(
     if let &[only] = best.as_slice() {
         return Ok(only);
     }
-    match best.len() {
-        0 => Err(CliError::new(
+    if best.is_empty() {
+        Err(CliError::new(
             ErrorCode::Usage,
             format!("No Computer matches {}.", serde_json::json!(value)),
             next,
-        )),
-        _ => {
-            best.sort_by(|a, b| a.computer.id.cmp(&b.computer.id));
-            let list = best
-                .iter()
-                .map(|entry| {
-                    let label = sanitize_computer_name(&entry.computer.name);
-                    if label.is_empty() {
-                        format!("  {}", entry.computer.id)
-                    } else {
-                        format!("  {} ({label})", entry.computer.id)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            Err(CliError::new(
-                ErrorCode::Usage,
-                format!(
-                    "Reference {} is ambiguous. Matching candidates:\n{list}",
-                    serde_json::json!(raw)
-                ),
-                format!("Use a more specific reference. {next}"),
-            ))
-        }
+        ))
+    } else {
+        best.sort_by(|a, b| a.computer.id.cmp(&b.computer.id));
+        let list = best
+            .iter()
+            .map(|entry| {
+                let label = sanitize_computer_name(&entry.computer.name);
+                if label.is_empty() {
+                    format!("  {}", entry.computer.id)
+                } else {
+                    format!("  {} ({label})", entry.computer.id)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        Err(CliError::new(
+            ErrorCode::Usage,
+            format!(
+                "Reference {} is ambiguous. Matching candidates:\n{list}",
+                serde_json::json!(raw)
+            ),
+            format!("Use a more specific reference. {next}"),
+        ))
     }
 }
 
@@ -1679,7 +1677,9 @@ async fn device_list_async(
     let is_remote = if let Some(ref_str) = computer_ref {
         let catalog = load_computer_catalog(&state_dir).await?;
         let selected = select_computer(&catalog, Some(ref_str), "sigo device list")?;
-        if !selected.computer.local {
+        if selected.computer.local {
+            false
+        } else {
             if catalog.link.is_none() {
                 return Err(CliError::new(
                     ErrorCode::AccountMismatch,
@@ -1688,8 +1688,6 @@ async fn device_list_async(
                 ));
             }
             true
-        } else {
-            false
         }
     } else {
         false

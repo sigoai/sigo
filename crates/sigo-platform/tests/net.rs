@@ -11,7 +11,7 @@ fn system_snapshot_is_sorted_distinct_and_without_loopback() {
     let addresses = SystemNetworkMonitor.active_addresses().unwrap();
     assert!(addresses.is_sorted_by(|a, b| a < b), "{addresses:?}");
     for entry in &addresses {
-        assert!(!entry.interface.is_empty());
+        assert_ne!(entry.interface, "");
         assert!(!entry.address.is_loopback(), "{entry:?}");
     }
 }

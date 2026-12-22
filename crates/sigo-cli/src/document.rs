@@ -483,25 +483,24 @@ async fn create_async(
     let parent_id = match opts.parent.as_deref() {
         None => None,
         Some(parent_selector) => {
-            let list = match existing.as_ref() {
-                Some(cached) => cached.documents.as_slice(),
-                None => {
-                    let fetched = list_documents(&state_dir, &workspace.id).await?;
-                    return create_with_parent_id(
-                        &state_dir,
-                        workspace,
-                        &title,
-                        &opts,
-                        Some(
-                            choose_document(&fetched.documents, parent_selector)?
-                                .id
-                                .clone(),
-                        ),
-                        &fetched.documents,
-                        output,
-                    )
-                    .await;
-                }
+            let list = if let Some(cached) = existing.as_ref() {
+                cached.documents.as_slice()
+            } else {
+                let fetched = list_documents(&state_dir, &workspace.id).await?;
+                return create_with_parent_id(
+                    &state_dir,
+                    workspace,
+                    &title,
+                    &opts,
+                    Some(
+                        choose_document(&fetched.documents, parent_selector)?
+                            .id
+                            .clone(),
+                    ),
+                    &fetched.documents,
+                    output,
+                )
+                .await;
             };
             Some(choose_document(list, parent_selector)?.id.clone())
         }

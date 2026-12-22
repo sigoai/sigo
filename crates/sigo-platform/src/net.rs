@@ -38,7 +38,7 @@ impl InterfaceList {
     fn read() -> io::Result<Self> {
         let mut head = ptr::null_mut();
         // SAFETY: `head` is writable; on success it receives a list that `Drop` frees.
-        if unsafe { libc::getifaddrs(&mut head) } != 0 {
+        if unsafe { libc::getifaddrs(&raw mut head) } != 0 {
             return Err(io::Error::last_os_error());
         }
         Ok(Self(head))

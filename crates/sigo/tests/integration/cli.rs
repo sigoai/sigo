@@ -16,7 +16,7 @@ fn help_and_json_help_follow_contract() {
     assert!(stdout.contains("version"));
     assert!(stdout.contains("status"));
     assert!(stdout.contains("--json"));
-    assert!(human.stderr.is_empty());
+    assert_eq!(human.stderr, Vec::<u8>::new());
 
     let alias = sigo_bin().arg("help").output().unwrap();
     assert_eq!(alias.status.code(), Some(0));
@@ -24,7 +24,7 @@ fn help_and_json_help_follow_contract() {
 
     let json = sigo_bin().args(["--help", "--json"]).output().unwrap();
     assert_eq!(json.status.code(), Some(0));
-    assert!(json.stderr.is_empty());
+    assert_eq!(json.stderr, Vec::<u8>::new());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(value["schemaVersion"], 1);
     assert_eq!(value["type"], "help");
@@ -35,13 +35,13 @@ fn help_and_json_help_follow_contract() {
 fn version_command_supports_human_and_json_output() {
     let human = sigo_bin().arg("version").output().unwrap();
     assert_eq!(human.status.code(), Some(0));
-    assert!(human.stderr.is_empty());
+    assert_eq!(human.stderr, Vec::<u8>::new());
     let expected = format!("{}\n", env!("CARGO_PKG_VERSION"));
     assert_eq!(String::from_utf8(human.stdout).unwrap(), expected);
 
     let json = sigo_bin().args(["version", "--json"]).output().unwrap();
     assert_eq!(json.status.code(), Some(0));
-    assert!(json.stderr.is_empty());
+    assert_eq!(json.stderr, Vec::<u8>::new());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(
         value,
@@ -59,7 +59,7 @@ fn completion_scripts_support_bash_zsh_fish_and_json() {
     for shell in ["bash", "zsh", "fish"] {
         let script = sigo_bin().args(["completion", shell]).output().unwrap();
         assert_eq!(script.status.code(), Some(0));
-        assert!(script.stderr.is_empty());
+        assert_eq!(script.stderr, Vec::<u8>::new());
         let text = String::from_utf8(script.stdout).unwrap();
         assert!(text.contains(&format!("__complete {shell}")));
 
@@ -68,7 +68,7 @@ fn completion_scripts_support_bash_zsh_fish_and_json() {
             .output()
             .unwrap();
         assert_eq!(json.status.code(), Some(0));
-        assert!(json.stderr.is_empty());
+        assert_eq!(json.stderr, Vec::<u8>::new());
         let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
         assert_eq!(
             value,
@@ -86,7 +86,7 @@ fn completion_scripts_support_bash_zsh_fish_and_json() {
 fn unknown_command_reports_usage_error_and_typo_suggestion() {
     let human = sigo_bin().arg("stats").output().unwrap();
     assert_eq!(human.status.code(), Some(2));
-    assert!(human.stdout.is_empty());
+    assert_eq!(human.stdout, Vec::<u8>::new());
     let stderr = String::from_utf8(human.stderr).unwrap();
     assert!(
         stderr.contains("Did you mean status"),
@@ -96,7 +96,7 @@ fn unknown_command_reports_usage_error_and_typo_suggestion() {
 
     let json = sigo_bin().args(["stats", "--json"]).output().unwrap();
     assert_eq!(json.status.code(), Some(2));
-    assert!(json.stderr.is_empty());
+    assert_eq!(json.stderr, Vec::<u8>::new());
     let value: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
     assert_eq!(value["schemaVersion"], 1);
     assert_eq!(value["type"], "error");
@@ -305,7 +305,7 @@ fn explainer_publish_help_and_missing_source_note_follow_cli_contract() {
         .output()
         .unwrap();
     assert_eq!(missing.status.code(), Some(2));
-    assert!(missing.stderr.is_empty());
+    assert_eq!(missing.stderr, Vec::<u8>::new());
     let error: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
     assert_eq!(error["schemaVersion"], 1);
     assert_eq!(error["type"], "error");

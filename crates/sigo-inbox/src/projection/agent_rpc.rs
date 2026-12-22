@@ -307,15 +307,15 @@ impl AgentProjectionManager {
                             }
                             Some(entry) => {
                                 let signature = (entry.state, entry.turn, entry.since);
-                                if previous.as_ref() != Some(&signature) {
+                                if previous.as_ref() == Some(&signature) {
+                                    None
+                                } else {
                                     previous = Some(signature);
                                     Some(WaitAgentResponse {
                                         kind: WaitAgentEventKind::Agent as i32,
                                         entry: Some(entry_to_proto(entry)),
                                         error_code: String::new(),
                                     })
-                                } else {
-                                    None
                                 }
                             }
                         }

@@ -307,8 +307,8 @@ mod tests {
             "waitingReason": "approval",
             "inboxGroup": "needs_you",
             "unread": true,
-            "since": 1700000000000_i64,
-            "updatedAt": 1700000005000_i64
+            "since": 1_700_000_000_000_i64,
+            "updatedAt": 1_700_000_005_000_i64
         })
         .to_string();
 

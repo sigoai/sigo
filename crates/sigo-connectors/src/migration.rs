@@ -116,7 +116,7 @@ pub(crate) fn import_bot_grants(
 
         // Never migrate tokens/credentials across environments: create/reuse a reauth_required
         // placeholder and bind level='off' until owner re-authorizes on this computer.
-        let placeholder_id = match conn
+        let placeholder_id = if let Some(id) = conn
             .query_row(
                 "SELECT id FROM conn_connections
                  WHERE environment_id = ?1 AND connector_id = ?2 AND external_account_id = ?3 AND kind = ?4
@@ -129,50 +129,46 @@ pub(crate) fn import_bot_grants(
                 ],
                 |r| r.get::<_, String>(0),
             )
-            .optional()?
-        {
-            Some(id) => id,
-            None => {
-                let id = format!("conn_{}", short_hex_12());
-                let api_base_url = if record.kind == "mcp" {
-                    record.external_account_id.as_str()
-                } else {
-                    "https://api.invalid"
-                };
-                let mcp_url = (record.kind == "mcp").then_some(record.external_account_id.as_str());
-                let display_name = if record.external_account_label.is_empty() {
-                    record.connector_id.clone()
-                } else {
-                    record.external_account_label.clone()
-                };
-                conn.execute(
-                    "INSERT INTO conn_connections (
-                        id, environment_id, connector_id, kind, display_name,
-                        external_account_id, external_account_label, api_base_url,
-                        scopes_json, status, last_error, mcp_server_url,
-                        authorized_at, created_at, updated_at
-                     ) VALUES (
-                        ?1, ?2, ?3, ?4, ?5,
-                        ?6, ?7, ?8,
-                        '[]', 'reauth_required',
-                        'Re-authorize this service on this computer to resume access.',
-                        ?9, NULL, ?10, ?10
-                     )",
-                    params![
-                        id,
-                        env_id,
-                        record.connector_id,
-                        record.kind,
-                        display_name,
-                        record.external_account_id,
-                        record.external_account_label,
-                        api_base_url,
-                        mcp_url,
-                        timestamp,
-                    ],
-                )?;
-                id
-            }
+            .optional()? { id } else {
+            let id = format!("conn_{}", short_hex_12());
+            let api_base_url = if record.kind == "mcp" {
+                record.external_account_id.as_str()
+            } else {
+                "https://api.invalid"
+            };
+            let mcp_url = (record.kind == "mcp").then_some(record.external_account_id.as_str());
+            let display_name = if record.external_account_label.is_empty() {
+                record.connector_id.clone()
+            } else {
+                record.external_account_label.clone()
+            };
+            conn.execute(
+                "INSERT INTO conn_connections (
+                    id, environment_id, connector_id, kind, display_name,
+                    external_account_id, external_account_label, api_base_url,
+                    scopes_json, status, last_error, mcp_server_url,
+                    authorized_at, created_at, updated_at
+                 ) VALUES (
+                    ?1, ?2, ?3, ?4, ?5,
+                    ?6, ?7, ?8,
+                    '[]', 'reauth_required',
+                    'Re-authorize this service on this computer to resume access.',
+                    ?9, NULL, ?10, ?10
+                 )",
+                params![
+                    id,
+                    env_id,
+                    record.connector_id,
+                    record.kind,
+                    display_name,
+                    record.external_account_id,
+                    record.external_account_label,
+                    api_base_url,
+                    mcp_url,
+                    timestamp,
+                ],
+            )?;
+            id
         };
 
         conn.execute(

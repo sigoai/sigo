@@ -89,7 +89,7 @@ fn group_signal_reaches_every_member() {
     // The background `sleep` also holds this pipe, so EOF proves that it died too.
     let mut rest = Vec::new();
     stdout.read_to_end(&mut rest).unwrap();
-    assert!(rest.is_empty());
+    assert_eq!(rest, Vec::<u8>::new());
 }
 
 #[test]

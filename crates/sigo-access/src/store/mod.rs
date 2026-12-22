@@ -221,7 +221,7 @@ fn touch_device_on_conn(
     enrollment: Option<Option<UnixMs>>,
     now: UnixMs,
 ) {
-    let any_enrollment: i64 = if enrollment.is_none() { 1 } else { 0 };
+    let any_enrollment: i64 = i64::from(enrollment.is_none());
     let expected_added_at: Option<i64> = enrollment.flatten().map(|time| time.0);
     let _ = conn.execute(
         "UPDATE devices SET last_active_at = ?1

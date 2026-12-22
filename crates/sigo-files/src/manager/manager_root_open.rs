@@ -432,17 +432,16 @@ impl FilesManager {
                 if term.state != TerminalState::Live {
                     continue;
                 }
-                let local_addr = match &remote_prefix {
-                    Some(prefix) => match term.address.strip_prefix(prefix) {
+                let local_addr = if let Some(prefix) = &remote_prefix {
+                    match term.address.strip_prefix(prefix) {
                         Some(stripped) => stripped.to_owned(),
                         None => continue,
-                    },
-                    None => {
-                        if term.address.contains('/') {
-                            continue;
-                        }
-                        term.address.clone()
                     }
+                } else {
+                    if term.address.contains('/') {
+                        continue;
+                    }
+                    term.address.clone()
                 };
                 if let Some(cwd) = terminal_effective_cwd(&term) {
                     cwds.entry(local_addr).or_insert(cwd);

@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    AffectedRevocationJson, AffectedRevocationSkill, CascadeRevocationPreview,
+    CascadeRevocationResult, Connection, HashMap, HashSet, SkillStore, SkillVersionRecord,
+    StoreError, VecDeque, get_skill_by_id_conn, get_version_by_id_conn, params, row_to_version,
+    short_id_12,
+};
 
 impl SkillStore {
     pub(crate) fn preview_cascade_revocation(
@@ -176,10 +181,10 @@ fn compute_revocation_plan(
             .iter()
             .filter(|v| v.tainted && !v.has_revoked_at)
             .collect();
-        let targets: Vec<&SkillVersionRecord> = if !tainted_root.is_empty() {
-            tainted_root
-        } else {
+        let targets: Vec<&SkillVersionRecord> = if tainted_root.is_empty() {
             root_versions.iter().filter(|v| !v.has_revoked_at).collect()
+        } else {
+            tainted_root
         };
         for v in targets {
             if revoked_version_ids.insert(v.id.clone()) {

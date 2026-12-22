@@ -255,7 +255,7 @@ impl CarrierSender for RelayCarrierSender {
         RELAY_V2_MAX_FRAME
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -275,7 +275,7 @@ struct RelayCarrierReceiver {
 }
 
 impl CarrierReceiver for RelayCarrierReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -505,13 +505,12 @@ pub(crate) async fn accept_relay_channel_with_token(
     let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
         let watch = rpc_state.access.watch_device(&device_id);
         let enrollment = rpc_state.access.device_enrollment(&device_id);
-        match (watch.is_revoked(), enrollment) {
-            (false, Some(added_at)) => Some((watch, added_at)),
-            _ => {
-                session_token.cancel();
-                session.close("device revoked");
-                return;
-            }
+        if let (false, Some(added_at)) = (watch.is_revoked(), enrollment) {
+            Some((watch, added_at))
+        } else {
+            session_token.cancel();
+            session.close("device revoked");
+            return;
         }
     } else {
         None
@@ -805,7 +804,7 @@ mod tests {
         HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
         environment_service,
     };
-    use sigo_rpc::RpcClient;
+    use sigo_rpc::{RpcCallOptions, RpcClient};
     use sigo_types::error::codes;
     use uuid::Uuid;
 
@@ -945,7 +944,7 @@ mod tests {
             .unary(
                 environment_service::methods::PING,
                 &PingRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -970,7 +969,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     features: vec!["diagnostics".to_owned()],
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -981,7 +980,7 @@ mod tests {
             .unary::<StatusRequest, StatusResponse>(
                 environment_service::methods::STATUS,
                 &StatusRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1118,7 +1117,7 @@ mod tests {
             .unary(
                 device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1133,7 +1132,7 @@ mod tests {
             >(
                 owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1259,7 +1258,7 @@ mod tests {
             .unary(
                 owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1271,7 +1270,7 @@ mod tests {
                 &sigo_protocol::access::v1::SetOwnerPolicyRequest {
                     policy: "approve".to_owned(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1284,7 +1283,7 @@ mod tests {
             >(
                 device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1340,7 +1339,7 @@ mod tests {
         .encode_to_vec();
         assert_eq!(decode_early_inbox_request(&zero_seq), Some(None));
         // Legacy JSON payload is rejected.
-        assert_eq!(decode_early_inbox_request(br#"{}"#), None);
+        assert_eq!(decode_early_inbox_request(br"{}"), None);
         assert_eq!(
             decode_early_inbox_request(br#"{"cursor":{"generation":"gen-1","seq":7}}"#),
             None

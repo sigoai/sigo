@@ -1125,12 +1125,12 @@ mod tests {
             ("/drop-wildcard.woff2", "font/woff2", b"w3"),
             ("/drop-multi.woff2", "font/woff2", b"w4"),
         ]);
-        let css = r#"
+        let css = r"
             @font-face { src: url(https://cdn.example/keep-wildcard.woff2); unicode-range: U+4E??; }
             @font-face { src: url(https://cdn.example/keep-multi.woff2); unicode-range: U+0030-0039, U+3040-309F, U+0041; }
             @font-face { src: url(https://cdn.example/drop-wildcard.woff2); unicode-range: U+5F??; }
             @font-face { src: url(https://cdn.example/drop-multi.woff2); unicode-range: U+0030-0039, U+1F600-1F64F; }
-        "#;
+        ";
         let out = run_rewrite(css, None, "\u{4E00}A", &source).await.unwrap();
         assert!(!out.contains("drop-wildcard"));
         assert!(!out.contains("drop-multi"));
@@ -1244,7 +1244,7 @@ mod tests {
         let source = MapSource::new(&[(
             "/evil.css",
             "text/css",
-            br#"body { color: red; } /* </StYlE><script>alert(1)</script> */"#,
+            br"body { color: red; } /* </StYlE><script>alert(1)</script> */",
         )]);
         let linked = capture(
             r#"<link rel="stylesheet" href="https://cdn.example/evil.css">"#,

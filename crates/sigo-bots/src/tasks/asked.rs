@@ -851,7 +851,7 @@ mod tests {
             }),
         ];
         let (_, multi_asked) = build_run_asked_from_questions_json(&multi, true).unwrap();
-        assert!(multi_asked.options.is_empty());
+        assert_eq!(multi_asked.options, Vec::<QuestionDecisionOption>::new());
         assert_eq!(multi_asked.questions.as_ref().unwrap().len(), 2);
         assert_eq!(multi_asked.next, Some(vec!["tab".to_owned()]));
         assert_eq!(multi_asked.submit, Some(vec!["1".to_owned()]));

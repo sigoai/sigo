@@ -25,7 +25,12 @@ use crate::crypto::RoutineVault;
 
 mod rows;
 mod webhooks;
-use rows::*;
+use rows::{
+    attach_condition_state_if_needed, decrypt_webhook_row, encode_trigger_json,
+    invalidate_proposals_tx, map_delivery_row, map_output_row, map_raw_webhook_row,
+    map_routine_row, query_condition_state, query_routine_by_id, query_webhook_endpoint,
+    trigger_kind_str, upsert_webhook_tx,
+};
 
 /// Non-suppressed Routine output retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -517,17 +522,14 @@ impl RoutineStore {
 
             let next_name = input.name.unwrap_or(current.name);
             let next_instructions = input.instructions.unwrap_or(current.instructions);
-            let (next_kind, next_trigger_json) = match encoded_trigger {
-                Some(pair) => pair,
-                None => {
-                    let cur_trig = current.trigger.as_ref().ok_or_else(|| {
-                        StoreError::Io(std::io::Error::other("stored routine missing trigger"))
-                    })?;
-                    (
-                        trigger_kind_str(cur_trig).to_owned(),
-                        encode_trigger_json(cur_trig)?,
-                    )
-                }
+            let (next_kind, next_trigger_json) = if let Some(pair) = encoded_trigger { pair } else {
+                let cur_trig = current.trigger.as_ref().ok_or_else(|| {
+                    StoreError::Io(std::io::Error::other("stored routine missing trigger"))
+                })?;
+                (
+                    trigger_kind_str(cur_trig).to_owned(),
+                    encode_trigger_json(cur_trig)?,
+                )
             };
             let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
             let next_enabled = input.enabled.unwrap_or(current.enabled);

@@ -88,7 +88,7 @@ async fn find_assignment(
         return Ok(None);
     };
     let created = pane.created_at.ok_or_else(permission_denied)?;
-    if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
+    if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope) {
         return Err(permission_denied());
     }
     let attempt = ledger::for_pane(

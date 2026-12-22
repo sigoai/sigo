@@ -140,10 +140,7 @@ impl ChatAdapter for ClaudeAdapter {
         })
     }
 
-    fn read<'a>(
-        &'a self,
-        request: ReadFeedRequest,
-    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
         let claude_home = self.claude_home(&request.paths);
         Box::pin(async move {
             let Ok(conv) = request.resolved.metadata.downcast::<ClaudeConversation>() else {

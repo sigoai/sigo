@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn bracketed_paste_wraps_cjk_multiline_and_sanitizes_breakout_marker() {
-        assert!(encode_text_paste("", true).is_empty());
+        assert_eq!(encode_text_paste("", true), Vec::<u8>::new());
 
         let plain = encode_text_paste("hello\r\nworld\n你好", false);
         assert_eq!(plain, "hello\rworld\r你好".as_bytes());

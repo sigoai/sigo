@@ -258,11 +258,7 @@ impl NotificationsStore {
         store_gateway_credentials: bool,
     ) -> Result<(), NotificationsStoreError> {
         let now = to_sql_u64(self.now_ms());
-        let done_only = if input.done_only_when_away {
-            1i64
-        } else {
-            0i64
-        };
+        let done_only = i64::from(input.done_only_when_away);
         self.with_rw(|conn| {
             conn.execute(
                 "INSERT INTO registrations

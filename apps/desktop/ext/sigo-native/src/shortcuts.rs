@@ -715,10 +715,10 @@ impl ShortcutsController {
     ) -> Result<MenuInvokeResult, ShortcutError> {
         let current = self.snapshot();
         let live_layout = layout.snapshot();
-        let current_space_id = if !live_layout.active_space_id.is_empty() {
-            live_layout.active_space_id.clone()
-        } else {
+        let current_space_id = if live_layout.active_space_id.is_empty() {
             current.menu_target_space_id.clone()
+        } else {
+            live_layout.active_space_id.clone()
         };
 
         // Stale menu handle guard: reject if generation OR target Space moved on (`DP-108`, `DP-110`, `DP-111`).
@@ -1786,10 +1786,10 @@ fn encode_and_send_terminal_key(
     if event.meta {
         mods = mods.union(KeyMods::SUPER);
     }
-    let code_str = if !event.code.is_empty() {
-        event.code.as_str()
-    } else {
+    let code_str = if event.code.is_empty() {
         event.key.as_str()
+    } else {
+        event.code.as_str()
     };
     let (key, unshifted) = key_from_dom_code_or_key(code_str, &event.key);
     let action = if event.repeat {
@@ -2033,7 +2033,7 @@ mod tests {
 
         let ignored = controller.set_new_terminal_dialog_state(true, "");
         assert!(!ignored.new_terminal_dialog_open);
-        assert!(ignored.new_terminal_target_space_id.is_empty());
+        assert_eq!(ignored.new_terminal_target_space_id, "");
 
         let opened = controller.set_new_terminal_dialog_state(true, "sp-1");
         assert!(opened.new_terminal_dialog_open);
@@ -2041,7 +2041,7 @@ mod tests {
 
         let closed = controller.close_new_terminal_dialog();
         assert!(!closed.new_terminal_dialog_open);
-        assert!(closed.new_terminal_target_space_id.is_empty());
+        assert_eq!(closed.new_terminal_target_space_id, "");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2235,7 +2235,7 @@ mod tests {
             last_action: String::new(),
             last_executable: false,
         });
-        assert!(controller.snapshot().diagnostic_last_chord.is_empty());
+        assert_eq!(controller.snapshot().diagnostic_last_chord, "");
 
         let zoomed = rt
             .block_on(controller.dispatch_key_event(

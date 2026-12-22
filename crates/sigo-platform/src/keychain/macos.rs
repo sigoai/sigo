@@ -160,7 +160,7 @@ pub(super) fn get(service: &str, name: &str) -> Result<Option<SecretString>, Key
 
     let mut result: CFTypeRef = ptr::null();
     // SAFETY: `query` is a live dictionary and `result` is writable.
-    let status = unsafe { (symbols.item_copy_matching)(query.as_ptr(), &mut result) };
+    let status = unsafe { (symbols.item_copy_matching)(query.as_ptr(), &raw mut result) };
     match status {
         ERR_SEC_SUCCESS => {}
         ERR_SEC_ITEM_NOT_FOUND => return Ok(None),

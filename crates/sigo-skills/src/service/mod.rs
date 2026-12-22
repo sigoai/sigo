@@ -248,4 +248,4 @@ mod rpc;
 mod tools;
 
 pub use rpc::SkillsRpc;
-use rpc::*;
+use rpc::to_stored_summary;

@@ -37,9 +37,10 @@ fn find_hc_binary() -> Option<PathBuf> {
             }
         }
     }
-    if std::env::var_os("CI").is_some() {
-        panic!("CI requires SIGO_TEST_HC or `hc` on PATH for real-hc contract tests.");
-    }
+    assert!(
+        std::env::var_os("CI").is_none(),
+        "CI requires SIGO_TEST_HC or `hc` on PATH for real-hc contract tests."
+    );
     eprintln!("skipping real-hc contract test: neither SIGO_TEST_HC nor `hc` on PATH is available");
     None
 }
@@ -199,7 +200,10 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
         .terminal_list(TerminalListParams::default())
         .await
         .expect("initial terminal.list");
-    assert!(initial_list.terminals.is_empty());
+    assert_eq!(
+        initial_list.terminals,
+        Vec::<herdr_client::types::Terminal>::new()
+    );
 
     // 2. Subscribe to terminal + herdr-app document events.
     let mut sub = session

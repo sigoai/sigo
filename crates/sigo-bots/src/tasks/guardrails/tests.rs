@@ -31,7 +31,7 @@ fn evaluates_e2e_spec_prompts_identically_to_ts() {
     match d2 {
         RunInterruptionDecision::Question { prompt, options } => {
             assert!(prompt.contains("Safari"));
-            assert!(options.is_empty());
+            assert_eq!(options, Vec::<QuestionDecisionOption>::new());
         }
         other => panic!("expected Question, got {other:?}"),
     }

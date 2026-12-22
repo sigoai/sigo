@@ -456,11 +456,11 @@ impl TurnSupervisorActor {
                 }
                 TurnCommand::CancelMigration { bot_id, reply } => {
                     let notify = self.sessions.get(&bot_id).and_then(|state| {
-                        if !state.finished {
+                        if state.finished {
+                            None
+                        } else {
                             state.cancel_tx.send_replace(true);
                             Some(Arc::clone(&state.done_notify))
-                        } else {
-                            None
                         }
                     });
                     let _ = reply.send(notify);

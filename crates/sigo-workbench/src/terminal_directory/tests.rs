@@ -1,3 +1,4 @@
+use super::layout_swap::replace_terminal_in_document;
 use super::*;
 use serde_json::json;
 

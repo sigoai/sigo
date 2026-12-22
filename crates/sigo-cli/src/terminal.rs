@@ -214,23 +214,22 @@ pub fn project_local_catalog(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.terminal_id) {
-                Some(sel) => sel.clone(),
-                None => {
-                    unplaced_panes.push(ReferencePane {
-                        id: term.terminal_id.clone(),
-                        name: Some(term.name.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    });
-                    reference_selector(&ReferenceLocation {
-                        computer_id: computer_id.clone(),
-                        target_id: Some(target.id.clone()),
-                        space_id: Some(unplaced_id.clone()),
-                        tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.terminal_id.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    })
-                }
+            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
+                sel.clone()
+            } else {
+                unplaced_panes.push(ReferencePane {
+                    id: term.terminal_id.clone(),
+                    name: Some(term.name.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                });
+                reference_selector(&ReferenceLocation {
+                    computer_id: computer_id.clone(),
+                    target_id: Some(target.id.clone()),
+                    space_id: Some(unplaced_id.clone()),
+                    tab_id: Some("terminals".to_owned()),
+                    pane_id: Some(term.terminal_id.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                })
             };
             terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),

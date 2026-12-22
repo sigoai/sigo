@@ -215,12 +215,11 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
                 index += 1;
                 continue;
             }
-            let value = match inline_value {
-                Some(val) => Some(val),
-                None => {
-                    index += 1;
-                    rest.get(index).map(String::as_str)
-                }
+            let value = if let Some(val) = inline_value {
+                Some(val)
+            } else {
+                index += 1;
+                rest.get(index).map(String::as_str)
             };
             if flag == "--computer" && value.is_none() && accepts_computer {
                 return Some(TargetRequest {
@@ -802,7 +801,7 @@ fn is_private_dir(meta: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {
@@ -816,7 +815,7 @@ fn is_private_file(meta: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {

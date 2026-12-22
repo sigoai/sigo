@@ -1014,7 +1014,9 @@ async fn read_raw_rejection(stream: &MuxStream) -> (StatusCode, String) {
         .expect("rejection trailer frame");
     match decode_response_frame(&raw).unwrap() {
         ResponseFrame::Trailer(trailer) => (trailer.status_code(), trailer.domain_code),
-        other => panic!("expected rejection trailer frame, got {other:?}"),
+        other @ ResponseFrame::Message(_) => {
+            panic!("expected rejection trailer frame, got {other:?}")
+        }
     }
 }
 
@@ -1467,7 +1469,7 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
     let (client, _session) = daemon.connect(Caller::UntrustedDevice).await;
 
     let methods = sigo_protocol::descriptor::DescriptorRegistry::load().methods();
-    assert!(!methods.is_empty());
+    assert_ne!(methods, []);
     for method in methods {
         let mut call_stream = client
             .open_call(&method.full_path, RpcCallOptions::default())

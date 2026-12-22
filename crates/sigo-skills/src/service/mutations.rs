@@ -1,5 +1,15 @@
-use super::rpc::*;
-use super::*;
+use super::rpc::{binding_map_for, to_checkout_summary, validate_references};
+use super::{
+    CascadeRevocationPreview, CascadeRevocationResult, CommitSkillVersionInput,
+    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
+    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
+    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, ImportSkillRequest,
+    ImportSkillResponse, ListSkillVersionsRequest, ListSkillVersionsResponse, MAX_SKILL_FILE_BYTES,
+    PreviewRevocationRequest, PreviewRevocationResponse, SkillBundle, SkillCatalogSnapshot,
+    SkillError, SkillReferenceFile, SkillsServiceState, build_skill_catalog, find_official_skill,
+    format_skill_markdown, get_official_skill, is_official_skill_slug, is_valid_skill_slug,
+    normalize_skill_slug, parse_skill_markdown,
+};
 
 impl SkillsServiceState {
     pub fn fork_official_skill(
@@ -128,23 +138,20 @@ impl SkillsServiceState {
                 ));
             }
             let parsed = parse_skill_markdown(raw_md);
-            let candidate_slug = match req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty())
-            {
-                Some(s) => {
+            let candidate_slug =
+                if let Some(s) = req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     if !is_valid_skill_slug(s) {
                         return Err(SkillError::InvalidRequest("Invalid skill slug.".to_owned()));
                     }
                     s.to_owned()
-                }
-                None => {
+                } else {
                     let seed = req
                         .name
                         .as_deref()
                         .or(parsed.name.as_deref())
                         .unwrap_or("imported-skill");
                     normalize_skill_slug(seed)
-                }
-            };
+                };
             if candidate_slug.is_empty() {
                 return Err(SkillError::InvalidSkill(
                     "Could not derive a valid skill slug.".to_owned(),
@@ -250,10 +257,10 @@ impl SkillsServiceState {
             "import:manual".to_owned()
         };
 
-        let references = if !req.references.is_empty() {
-            req.references
-        } else {
+        let references = if req.references.is_empty() {
             bundle.references
+        } else {
+            req.references
         };
 
         let mut bindings = Vec::new();

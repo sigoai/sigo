@@ -222,7 +222,9 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
                 assert_eq!(trailer.status_code(), StatusCode::PermissionDenied);
                 assert_eq!(trailer.domain_code, "owner_only");
             }
-            other => panic!("expected rejection trailer, got {other:?}"),
+            other @ ResponseFrame::Message(_) => {
+                panic!("expected rejection trailer, got {other:?}")
+            }
         }
         assert_eq!(stream.recv().await.unwrap(), None);
         stream.close();

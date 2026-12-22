@@ -606,7 +606,10 @@ mod tests {
             record_revision(&db, scope, &nonce, &receipt).unwrap();
             assert_eq!(revisions(&db, scope).unwrap(), vec![(attempt.claim, 2)]);
             revision_reported(&db, scope, &nonce).unwrap();
-            assert!(revisions(&db, scope).unwrap().is_empty());
+            assert_eq!(
+                revisions(&db, scope).unwrap(),
+                Vec::<(FollowUpClaim, u32)>::new()
+            );
         }
         fs::remove_dir_all(state).unwrap();
     }

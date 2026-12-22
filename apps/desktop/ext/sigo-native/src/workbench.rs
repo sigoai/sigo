@@ -1610,19 +1610,18 @@ impl WorkbenchManager {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            match existing {
-                Some(s) => s,
-                None => {
-                    let created = TerminalSession::connect(&env)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    *self
-                        .inner
-                        .session
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
-                    created
-                }
+            if let Some(s) = existing {
+                s
+            } else {
+                let created = TerminalSession::connect(&env)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                *self
+                    .inner
+                    .session
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
+                created
             }
         };
 

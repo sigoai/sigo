@@ -224,13 +224,13 @@ impl ModelAccessServiceState {
                 })
             }
             "byok_api" | "custom_https" => {
-                let cred = if !brain.credential_id.is_empty() {
-                    self.store.get_credential(&brain.credential_id)?
-                } else {
+                let cred = if brain.credential_id.is_empty() {
                     self.store
                         .list_credentials()?
                         .into_iter()
                         .find(|c| c.mode == brain.mode && c.provider == brain.provider)
+                } else {
+                    self.store.get_credential(&brain.credential_id)?
                 }
                 .ok_or(ModelTargetError::CredentialNotFound)?;
                 let api_key = match self.store.read_decrypted_secret(&cred.id)? {

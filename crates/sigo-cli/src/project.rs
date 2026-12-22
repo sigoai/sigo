@@ -124,28 +124,25 @@ async fn read_project(
     is_json: bool,
 ) -> Result<ProjectViewData, CliError> {
     let next = "sigo project list";
-    let reference = match selector {
-        Some(raw) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() || trimmed.chars().count() > 256 {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "Enter a Project name, ID, or short reference.",
-                    next,
-                ));
-            }
-            Some(trimmed.to_owned())
+    let reference = if let Some(raw) = selector {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.chars().count() > 256 {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "Enter a Project name, ID, or short reference.",
+                next,
+            ));
         }
-        None => {
-            if !can_choose_reference(is_json) {
-                return Err(CliError::new(
-                    ErrorCode::Usage,
-                    "Enter a Project name, ID, or short reference.",
-                    next,
-                ));
-            }
-            None
+        Some(trimmed.to_owned())
+    } else {
+        if !can_choose_reference(is_json) {
+            return Err(CliError::new(
+                ErrorCode::Usage,
+                "Enter a Project name, ID, or short reference.",
+                next,
+            ));
         }
+        None
     };
 
     let workspace = current_workspace(state_dir, workspace_flag, is_json).await?;

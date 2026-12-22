@@ -250,23 +250,22 @@ fn append_projected_computer(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.terminal_id) {
-                Some(sel) => sel.clone(),
-                None => {
-                    unplaced_panes.push(ReferencePane {
-                        id: term.terminal_id.clone(),
-                        name: Some(term.name.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    });
-                    reference_selector(&ReferenceLocation {
-                        computer_id: computer_id.clone(),
-                        target_id: Some(target.id.clone()),
-                        space_id: Some(unplaced_id.clone()),
-                        tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.terminal_id.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    })
-                }
+            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
+                sel.clone()
+            } else {
+                unplaced_panes.push(ReferencePane {
+                    id: term.terminal_id.clone(),
+                    name: Some(term.name.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                });
+                reference_selector(&ReferenceLocation {
+                    computer_id: computer_id.clone(),
+                    target_id: Some(target.id.clone()),
+                    space_id: Some(unplaced_id.clone()),
+                    tab_id: Some("terminals".to_owned()),
+                    pane_id: Some(term.terminal_id.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                })
             };
             projected.terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),
@@ -393,10 +392,10 @@ fn resolve_workbench_reference(
             let lines: Vec<String> = candidates
                 .iter()
                 .map(|c| {
-                    if !c.label.is_empty() {
-                        format!("  {} ({})", c.selector, c.label)
-                    } else {
+                    if c.label.is_empty() {
                         format!("  {}", c.selector)
+                    } else {
+                        format!("  {} ({})", c.selector, c.label)
                     }
                 })
                 .collect();
@@ -460,13 +459,14 @@ pub(crate) async fn read_workbench_catalog(
     };
     let raw_ref = computer_filter.or(selector);
     let parsed_parts = match (grammar, raw_ref) {
-        (Some(g), Some(r)) => match parse_reference(r, g) {
-            Some(parts) => Some(parts),
-            None => {
+        (Some(g), Some(r)) => {
+            if let Some(parts) = parse_reference(r, g) {
+                Some(parts)
+            } else {
                 validate_selector_syntax(Some(r), g, command)?;
                 None
             }
-        },
+        }
         _ => None,
     };
     let computer_part = parsed_parts.and_then(|p| p.computer);
@@ -614,32 +614,32 @@ pub(crate) async fn read_workbench_catalog(
 
         let remote_res: Result<EnvironmentCatalog, CliError> = match (&account_data, &comp.entry) {
             (Some(acct), Some(entry)) => {
-                if !entry.computer.online {
-                    Err(CliError::new(
-                        ErrorCode::ComputerOffline,
-                        "The selected Computer is offline.",
-                        "sigo computer list",
-                    ))
-                } else {
+                if entry.computer.online {
                     match get_remote_workbench_catalog(state_dir, acct, entry, CATALOG_TIMEOUT)
                         .await
                     {
                         Ok(mut snap) => {
-                            if snap.environment_id != comp.id {
+                            if snap.environment_id == comp.id {
+                                if !comp.name.is_empty() {
+                                    snap.name.clone_from(&comp.name);
+                                }
+                                Ok(snap)
+                            } else {
                                 Err(CliError::new(
                                     ErrorCode::Failed,
                                     "Unexpected Computer catalog reply.",
                                     "sigo terminal list",
                                 ))
-                            } else {
-                                if !comp.name.is_empty() {
-                                    snap.name.clone_from(&comp.name);
-                                }
-                                Ok(snap)
                             }
                         }
                         Err(err) => Err(err.into_cli_error()),
                     }
+                } else {
+                    Err(CliError::new(
+                        ErrorCode::ComputerOffline,
+                        "The selected Computer is offline.",
+                        "sigo computer list",
+                    ))
                 }
             }
             _ => Err(CliError::new(

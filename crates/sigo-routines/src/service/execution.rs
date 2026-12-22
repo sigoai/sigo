@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    Arc, BotId, CheckConditionsRequest, IntoDomainError, RoutineOutputRecord, RoutineSummary,
+    RoutineTrigger, RoutineTriggerInput, RoutinesServiceState, RunRoutineNowResponse, SecretString,
+    Trailer, TriggerInputOneof, TriggerOneof, UnixMs, UpsertWebhookEndpoint, Uuid, WebhookTrigger,
+    build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
+    format_rfc3339_millis, format_trigger_summary, generate_webhook_crypto_material, internal_err,
+    invalid_request, short_hex_12, validate_and_normalize_condition, validate_schedule_trigger,
+    validate_webhook_input,
+};
 
 impl RoutinesServiceState {
     /// Executes one scheduled wake pass: due schedules, due condition checks, and queued webhook
@@ -225,10 +233,10 @@ impl RoutinesServiceState {
             Some(TriggerInputOneof::Webhook(wh)) => {
                 validate_webhook_input(&wh)?;
                 let route_id = Uuid::new_v4().to_string();
-                let url_origin = if !wh.url_origin.is_empty() {
-                    wh.url_origin.clone()
-                } else {
+                let url_origin = if wh.url_origin.is_empty() {
                     self.relay.default_hooks_origin()
+                } else {
+                    wh.url_origin.clone()
                 };
                 let crypto = generate_webhook_crypto_material()
                     .map_err(|err| Trailer::from(err.into_domain_error()))?;
@@ -342,15 +350,15 @@ impl RoutinesServiceState {
                     self.relay.default_hooks_origin()
                 };
 
-                let hmac_secret = if !wh.hmac_secret.is_empty() {
-                    Some(SecretString::new(wh.hmac_secret.clone()))
-                } else {
+                let hmac_secret = if wh.hmac_secret.is_empty() {
                     prev.as_ref().and_then(|p| p.hmac_secret.clone())
-                };
-                let hmac_header = if !wh.hmac_header.trim().is_empty() {
-                    Some(wh.hmac_header.trim().to_owned())
                 } else {
+                    Some(SecretString::new(wh.hmac_secret.clone()))
+                };
+                let hmac_header = if wh.hmac_header.trim().is_empty() {
                     prev.as_ref().and_then(|p| p.hmac_header.clone())
+                } else {
+                    Some(wh.hmac_header.trim().to_owned())
                 };
 
                 if let Some(prev) = prev.filter(|_| !rotate_token) {

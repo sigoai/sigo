@@ -755,7 +755,7 @@ mod tests {
             .await;
         assert_eq!(res, Err(OperationAdmissionError::CallerIdentityUnavailable));
         assert_eq!(ran.load(Ordering::SeqCst), 0);
-        assert!(approvals.snapshot().is_empty());
+        assert_eq!(approvals.snapshot(), Vec::<OperationApproval>::new());
     }
 
     #[tokio::test]

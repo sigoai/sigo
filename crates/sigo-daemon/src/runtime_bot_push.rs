@@ -180,7 +180,7 @@ mod tests {
     fn missing_snapshot_returns_empty_and_never_creates_file() {
         let dir = temp_dir("sigo-bot-push-empty");
         let source = RuntimeStateBotPushSource::from_state_dir(dir.clone());
-        assert!(source.list_alerts().is_empty());
+        assert_eq!(source.list_alerts(), Vec::<BotPushAlert>::new());
         assert_eq!(source.live_activity(), BotLiveActivitySummary::default());
         assert!(!dir.join("runtime-state.pb").exists());
         let _ = fs::remove_dir_all(&dir);

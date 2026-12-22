@@ -587,10 +587,7 @@ pub trait ChatAdapter: Send + Sync + 'static {
     ) -> BoxFuture<'a, ResolvedConversation>;
 
     /// Opens and starts tailing the resolved conversation's transcript and hook/request feeds.
-    fn read<'a>(
-        &'a self,
-        request: ReadFeedRequest,
-    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>>;
+    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>>;
 
     /// Updates the tracked pending transcript question from newly opened or appended entries.
     fn detect_open_question(
@@ -821,10 +818,10 @@ mod tests {
             })
         }
 
-        fn read<'a>(
-            &'a self,
+        fn read(
+            &self,
             request: ReadFeedRequest,
-        ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+        ) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
             Box::pin(async move {
                 Ok(OpenFeed::from_history(
                     request.resolved.conversation_id,

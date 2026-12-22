@@ -169,7 +169,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                         .ok()
                         .flatten()
                         .filter(|link| link.unlinked_at.is_none());
-                    if !linked.is_some_and(|link| link.account_id == request.account_id) {
+                    if linked.is_none_or(|link| link.account_id != request.account_id) {
                         return Err(FilesError::new(
                             ErrorKind::PermissionDenied,
                             codes::PERMISSION_DENIED,
@@ -430,8 +430,7 @@ fn validate_authorization_request(request: &AuthorizeFollowUpRequest) -> Result<
     let valid_digest = request.intent_digest.len() == 43
         && URL_SAFE_NO_PAD
             .decode(&request.intent_digest)
-            .ok()
-            .is_some_and(|bytes| bytes.len() == 32);
+            .is_ok_and(|bytes| bytes.len() == 32);
     if request.account_id.is_empty()
         || request.account_id.len() > 256
         || request.account_id.chars().any(char::is_control)
@@ -632,7 +631,7 @@ mod tests {
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::files::v1::source_comparison_service;
     use sigo_rpc::RpcClient;
-    use sigo_rpc::RpcError;
+    use sigo_rpc::{RpcCallOptions, RpcError};
     use sigo_types::error::codes;
     use tokio::net::UnixStream;
 
@@ -744,7 +743,7 @@ mod tests {
             .unary::<_, AuthorizeFollowUpResponse>(
                 source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -808,7 +807,7 @@ mod tests {
             .unary::<_, AuthorizeFollowUpResponse>(
                 source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -825,7 +824,7 @@ mod tests {
             .unary::<_, AuthorizeFollowUpResponse>(
                 source_comparison_service::methods::AUTHORIZE_FOLLOW_UP,
                 &request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();

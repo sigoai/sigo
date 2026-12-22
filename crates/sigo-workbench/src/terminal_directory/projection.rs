@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    BUILT_IN_INTERPRETERS, BUILT_IN_PROGRAMS, BUILT_IN_SHELLS, BuiltInProgramSpec,
+    CHAT_BRIDGE_LABEL, CODEX_CHAT_LABEL, CoreTerminal, HashMap, MAX_PREVIEW_CHARS, MachineView,
+    PROGRAM_TEXT_MAX, ProjectedMachineTarget, ProjectedTerminal, ProjectedTerminalProgram,
+    ProjectedTerminalScratch, SCRATCH_LABEL, TerminalPreviewDelta, TerminalState,
+};
 
 // --- Terminal projection helpers (program resolution, title spinner stripping, preview trim) ---
 

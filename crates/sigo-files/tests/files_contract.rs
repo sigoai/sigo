@@ -657,11 +657,9 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
     assert_eq!(writes[0].expires_at, 1000 + 4_000);
 
     clock.advance(Duration::from_millis(4_001));
-    assert!(
-        manager
-            .agent_write_tracker()
-            .get_active_writes(&canonical)
-            .is_empty()
+    assert_eq!(
+        manager.agent_write_tracker().get_active_writes(&canonical),
+        Vec::<sigo_protocol::files::v1::FilesAgentWrite>::new()
     );
 
     drop(_watch_sub);

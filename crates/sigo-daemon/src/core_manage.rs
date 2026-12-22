@@ -1196,7 +1196,7 @@ mod tests {
         use sigo_protocol::environment::v1::{
             CoreManagementServiceClient, core_management_service::methods as core_methods,
         };
-        use sigo_rpc::RpcClient;
+        use sigo_rpc::{RpcCallOptions, RpcClient};
         use sigo_types::error::codes;
         use tokio::net::UnixStream;
 
@@ -1367,7 +1367,7 @@ mod tests {
             let rpc = RpcClient::new(client_session.clone());
             for (method, payload) in all_methods {
                 let err = rpc
-                    .unary_bytes(*method, payload.clone(), Default::default())
+                    .unary_bytes(*method, payload.clone(), RpcCallOptions::default())
                     .await
                     .unwrap_err();
                 match err {
@@ -1424,13 +1424,13 @@ mod tests {
             let core_client =
                 CoreManagementServiceClient::new(RpcClient::new(client_session.clone()));
             let env_resp = core_client
-                .get_local_environment(&GetLocalEnvironmentRequest {}, Default::default())
+                .get_local_environment(&GetLocalEnvironmentRequest {}, RpcCallOptions::default())
                 .await
                 .unwrap();
-            assert!(!env_resp.id.is_empty());
+            assert_ne!(env_resp.id, "");
 
             let status_resp = core_client
-                .get_host_daemon_status(&GetHostDaemonStatusRequest {}, Default::default())
+                .get_host_daemon_status(&GetHostDaemonStatusRequest {}, RpcCallOptions::default())
                 .await
                 .unwrap();
             assert_eq!(status_resp.pid, 4242);

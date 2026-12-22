@@ -193,7 +193,7 @@ fn hidden_scrollbar_draws_nothing() {
         }),
         ..Overlay::default()
     };
-    assert!(layer(&render(&mut grid, &overlay)).is_empty());
+    assert_eq!(layer(&render(&mut grid, &overlay)), Vec::<Instance>::new());
 }
 
 #[test]
@@ -207,7 +207,7 @@ fn blink_off_hides_only_the_cursor() {
         ..Overlay::default()
     };
     let hidden = render(&mut grid, &overlay);
-    assert!(cursor(&hidden).is_empty());
+    assert_eq!(cursor(&hidden), Vec::<Instance>::new());
     assert_eq!(hidden.instances()[..6], shown.instances()[..6]);
 }
 
@@ -223,14 +223,14 @@ fn history_rows_push_the_screen_down_and_hide_the_cursor() {
             1,
             3,
             &[
-                0xff0000,
-                0x000000,
+                0x00ff_0000,
+                0x0000_0000,
                 meta(1, 1),
-                0xff0000,
-                0x000000,
+                0x00ff_0000,
+                0x0000_0000,
                 meta(1, 1),
-                0xff0000,
-                0x000000,
+                0x00ff_0000,
+                0x0000_0000,
                 meta(1, 0),
             ],
             "xy",
@@ -249,7 +249,7 @@ fn history_rows_push_the_screen_down_and_hide_the_cursor() {
         .map(|glyph| glyph.rect[1] >= 20.0)
         .collect();
     assert_eq!(rows_of_glyphs, [false, false, true, true, true]);
-    assert!(cursor(&scene).is_empty());
+    assert_eq!(cursor(&scene), Vec::<Instance>::new());
 }
 
 #[test]
@@ -408,7 +408,7 @@ fn predicted_echo_draws_text_with_a_thin_underline_and_moves_the_cursor() {
     assert_eq!(glyphs[0].color, pack(Rgb(0xf0, 0xf0, 0xf0), 255));
     // Cursor draws at the predicted cursor (solid block, hollow box when unfocused; check only top-left here).
     let cursor = cursor(&scene);
-    assert!(!cursor.is_empty());
+    assert_ne!(cursor, Vec::<Instance>::new());
     assert_eq!(cursor[0].rect[..2], [20.0, 20.0]);
     // Rendered viewport text includes predicted characters.
     assert_eq!(overlay.viewport_text(&grid), "abc\n x");
@@ -432,14 +432,14 @@ fn predicted_echo_is_not_drawn_while_reading_history_and_clears() {
         )
         .unwrap();
     let scene = render(&mut grid, &overlay);
-    assert!(layer(&scene).is_empty());
-    assert!(scene.overlay_glyphs().is_empty());
+    assert_eq!(layer(&scene), Vec::<Instance>::new());
+    assert_eq!(scene.overlay_glyphs(), []);
 
     let mut grid = self::grid();
     overlay.set_prediction(&mut grid, &[], "", None).unwrap();
     overlay.set_history(&mut grid, 0, 0, &[], "").unwrap();
     let scene = render(&mut grid, &overlay);
-    assert!(layer(&scene).is_empty());
+    assert_eq!(layer(&scene), Vec::<Instance>::new());
     assert_eq!(
         cursor(&scene)[0].rect[..2],
         [10.0, 20.0],
@@ -476,10 +476,10 @@ fn history_line(text: &str) -> (Vec<u32>, String) {
     let mut words = Vec::new();
     for c in text.chars().take(3) {
         let _ = c;
-        words.extend([0xff0000, 0, meta(1)]);
+        words.extend([0x00ff_0000, 0, meta(1)]);
     }
     for _ in text.chars().count()..3 {
-        words.extend([0xff0000, 0, meta(0)]);
+        words.extend([0x00ff_0000, 0, meta(0)]);
     }
     (words, text.chars().take(3).collect())
 }
@@ -524,7 +524,7 @@ fn partial_row_scroll_draws_the_row_above_and_reports_the_shift() {
         .filter(|glyph| glyph.rect[1] < 0.0)
         .count();
     assert_eq!(above_glyphs, 2);
-    assert!(cursor(&scene).is_empty());
+    assert_eq!(cursor(&scene), Vec::<Instance>::new());
 }
 
 #[test]
@@ -539,7 +539,7 @@ fn partial_row_scroll_at_the_bottom_keeps_the_screen_in_place() {
     assert_eq!(overlay.viewport_text(&grid), "abc");
     assert_eq!(scene.instances()[0].rect[1], 0.0);
     assert!(scene.glyphs().iter().any(|glyph| glyph.rect[1] < 0.0));
-    assert!(cursor(&scene).is_empty());
+    assert_eq!(cursor(&scene), Vec::<Instance>::new());
 }
 
 #[test]

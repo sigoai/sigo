@@ -642,7 +642,7 @@ mod tests {
         );
 
         let a2 = machine.transition(TerminalEvent::MountedAck);
-        assert!(a2.is_empty());
+        assert_eq!(a2, Vec::<TerminalAction>::new());
         assert_eq!(
             machine.state(),
             &ControlState::Observing { other_holder: None }
@@ -669,12 +669,12 @@ mod tests {
                 height: 36,
             }),
         });
-        assert!(a4.is_empty());
+        assert_eq!(a4, Vec::<TerminalAction>::new());
 
         let a5 = machine.transition(TerminalEvent::VtReply {
             data: b"\x1b[?62;c".to_vec(),
         });
-        assert!(a5.is_empty());
+        assert_eq!(a5, Vec::<TerminalAction>::new());
 
         let a6 = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 7,

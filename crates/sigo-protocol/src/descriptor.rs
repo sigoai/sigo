@@ -1555,7 +1555,7 @@ mod tests {
     #[test]
     fn embedded_descriptor_omits_source_info_external_imports_and_internal_runtime() {
         let fds = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap();
-        assert!(!fds.file.is_empty());
+        assert_ne!(fds.file, Vec::<prost_types::FileDescriptorProto>::new());
         for file in &fds.file {
             assert!(
                 file.source_code_info.is_none(),

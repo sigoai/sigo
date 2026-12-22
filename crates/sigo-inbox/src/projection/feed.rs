@@ -217,11 +217,11 @@ impl AgentProjectionManager {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
-                        if host.placed != placed {
+                        if host.placed == placed {
+                            false
+                        } else {
                             host.placed = placed;
                             true
-                        } else {
-                            false
                         }
                     } else {
                         false

@@ -1,6 +1,16 @@
 //! Overview, CLI discovery, model slots, quota, and coding-plan sign-in handlers.
 
-use super::*;
+use super::{
+    Arc, BASE_PROBE_INTERVAL_MS, ClearQuotaRequest, ClearQuotaResponse, DetectCliAgentsRequest,
+    DetectCliAgentsResponse, GetOverviewRequest, GetOverviewResponse, GetQuotaResponse,
+    MAX_PROBE_INTERVAL_MS, ModelAccessServiceState, NormalizedModelError, ReportQuotaRequest,
+    ReportQuotaResponse, SignInError, StartCodingPlanSignInRequest, StartCodingPlanSignInResponse,
+    StatusCode, Trailer, UnixMs, UpdateSlotsRequest, UpdateSlotsResponse, UpsertQuotaWindowInput,
+    bot_model_readiness, codes, coding_plan_readiness, get_coding_plan_setup, internal_err,
+    invalid_request, model_error_trailer, pick_recommended_coding_cli, read_coding_plan_choices,
+    start_coding_plan_sign_in, store_err, subscription_key_for_cli, undiscovered_host_runtimes,
+    validate_slot_target,
+};
 
 impl ModelAccessServiceState {
     pub(super) fn get_overview_sync(
@@ -21,7 +31,9 @@ impl ModelAccessServiceState {
         let coding_plans = coding_plan_readiness(&raw_discovery, &credentials, &quota_windows);
 
         let bot_id = req.bot_id.trim();
-        let (bot_model, readiness) = if !bot_id.is_empty() {
+        let (bot_model, readiness) = if bot_id.is_empty() {
+            (None, None)
+        } else {
             let selection = self.store.get_bot_model(bot_id).map_err(store_err)?;
             let r = bot_model_readiness(
                 selection.as_ref(),
@@ -30,8 +42,6 @@ impl ModelAccessServiceState {
                 &quota_windows,
             );
             (selection, Some(r))
-        } else {
-            (None, None)
         };
 
         Ok(GetOverviewResponse {
@@ -51,19 +61,18 @@ impl ModelAccessServiceState {
         &self,
         _req: DetectCliAgentsRequest,
     ) -> Result<DetectCliAgentsResponse, Trailer> {
-        let detected = match self.refresh_host_runtimes(false).await {
-            Some(agents) => agents,
-            None => {
-                let store = self.store.clone();
-                let stored = tokio::task::spawn_blocking(move || store.list_cli_detections())
-                    .await
-                    .map_err(internal_err)?
-                    .map_err(store_err)?;
-                if stored.is_empty() {
-                    undiscovered_host_runtimes(self.clock.now().0)
-                } else {
-                    stored
-                }
+        let detected = if let Some(agents) = self.refresh_host_runtimes(false).await {
+            agents
+        } else {
+            let store = self.store.clone();
+            let stored = tokio::task::spawn_blocking(move || store.list_cli_detections())
+                .await
+                .map_err(internal_err)?
+                .map_err(store_err)?;
+            if stored.is_empty() {
+                undiscovered_host_runtimes(self.clock.now().0)
+            } else {
+                stored
             }
         };
         let recommended_coding_cli = pick_recommended_coding_cli(&detected);

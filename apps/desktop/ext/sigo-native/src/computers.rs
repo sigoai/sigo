@@ -1311,32 +1311,31 @@ impl ComputersManager {
             },
         };
 
-        let pane = match existing_pane.or_else(|| session.pane(&pane_id)) {
-            Some(existing) => existing,
-            None => {
-                let mut cfg = TerminalPaneConfig::new(
-                    pane_id.clone(),
-                    TerminalAddress {
-                        environment_id: if is_self {
-                            catalog.environment_id.clone()
-                        } else {
-                            req.environment_id.clone()
-                        },
-                        core_id: core_id.clone(),
-                        terminal_id: resolved_terminal_id.clone(),
+        let pane = if let Some(existing) = existing_pane.or_else(|| session.pane(&pane_id)) {
+            existing
+        } else {
+            let mut cfg = TerminalPaneConfig::new(
+                pane_id.clone(),
+                TerminalAddress {
+                    environment_id: if is_self {
+                        catalog.environment_id.clone()
+                    } else {
+                        req.environment_id.clone()
                     },
-                    req.cols.unwrap_or(80),
-                    req.rows.unwrap_or(24),
-                );
-                cfg.visible = false;
-                cfg.focused = false;
-                cfg.take = TakePolicy::from_auto_take(req.auto_take);
-                match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
-                    Ok(mounted) => mounted,
-                    Err(err) => {
-                        self.clear_opening();
-                        return Err(ShellError::Workbench(err.to_string()));
-                    }
+                    core_id: core_id.clone(),
+                    terminal_id: resolved_terminal_id.clone(),
+                },
+                req.cols.unwrap_or(80),
+                req.rows.unwrap_or(24),
+            );
+            cfg.visible = false;
+            cfg.focused = false;
+            cfg.take = TakePolicy::from_auto_take(req.auto_take);
+            match session.mount_pane(cfg, TerminalStreamPriority::Interactive) {
+                Ok(mounted) => mounted,
+                Err(err) => {
+                    self.clear_opening();
+                    return Err(ShellError::Workbench(err.to_string()));
                 }
             }
         };

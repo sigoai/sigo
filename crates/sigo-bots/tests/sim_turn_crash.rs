@@ -753,15 +753,12 @@ impl SimDriver {
         for effect in &effects[..apply_count] {
             self.apply_effect_checked(effect);
         }
-        match crash_at {
-            Some(_) => {
-                self.crash_and_reconcile();
-                StepOutcome::Crashed
-            }
-            None => {
-                assert_eq!(self.oracle, next, "pure next snapshot mismatch");
-                StepOutcome::Applied
-            }
+        if crash_at.is_some() {
+            self.crash_and_reconcile();
+            StepOutcome::Crashed
+        } else {
+            assert_eq!(self.oracle, next, "pure next snapshot mismatch");
+            StepOutcome::Applied
         }
     }
 

@@ -24,7 +24,7 @@ use sigo_protocol::access::v1::{
     OwnerAccessServiceServer, RedeemAddDeviceCodeRequest, RedeemAddDeviceCodeResponse,
     SetOwnerPolicyRequest, SetOwnerPolicyResponse, device_access_service, owner_access_service,
 };
-use sigo_rpc::{RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode, Trailer};
 use sigo_service_client::signing::DeviceKeyJwk;
 use sigo_types::time::FakeClock;
 use uuid::Uuid;
@@ -98,13 +98,22 @@ fn schema_plan_and_offline_facade_are_lazy_and_manage_policy() {
     assert_eq!(plan.namespace, "access");
     assert_eq!(plan.migrations.len(), 2);
     assert_eq!(plan.migrations[0].version, 1);
-    assert!(AccessManager::schema_plan().namespace == "access");
-    assert!(OfflineAccess::schema_plan().namespace == "access");
+    assert_eq!(AccessManager::schema_plan().namespace, "access");
+    assert_eq!(OfflineAccess::schema_plan().namespace, "access");
 
     assert_eq!(offline.policy(), AccessPolicy::Trust);
-    assert!(offline.list_devices().is_empty());
-    assert!(offline.pending_approvals().is_empty());
-    assert!(offline.revoked_devices().is_empty());
+    assert_eq!(
+        offline.list_devices(),
+        Vec::<sigo_access::TrustedDevice>::new()
+    );
+    assert_eq!(
+        offline.pending_approvals(),
+        Vec::<sigo_access::PendingApproval>::new()
+    );
+    assert_eq!(
+        offline.revoked_devices(),
+        Vec::<sigo_access::RevokedDevice>::new()
+    );
     assert!(!dir.join("access.sqlite").exists());
 
     offline.set_policy(AccessPolicy::Approve).unwrap();
@@ -422,7 +431,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
             &IssueAddDeviceCodeRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -437,7 +446,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             &GetAddDeviceCodeStatusRequest {
                 code: issued.code.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -449,7 +458,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             &CancelAddDeviceCodeRequest {
                 code: issued.code.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -458,7 +467,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
             &GetAddDeviceCodeStatusRequest { code: issued.code },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -468,7 +477,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
             &IssueAddDeviceCodeRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -482,7 +491,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
             &status_request,
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -492,7 +501,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
             &status_request,
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -505,7 +514,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             &SetOwnerPolicyRequest {
                 policy: "approve".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -516,7 +525,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             &SetOwnerPolicyRequest {
                 policy: "trust".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -526,7 +535,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
             &IssueAddDeviceCodeRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -541,7 +550,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                 device: None,
                 supports_approval: false,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -551,7 +560,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             device_access_service::methods::LIST_DEVICES,
             &ListDevicesRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -563,7 +572,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
         .unary(
             owner_access_service::methods::LIST_OWNER_DEVICES,
             &ListOwnerDevicesRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -583,7 +592,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 owner_access_service::methods::ISSUE_ADD_DEVICE_CODE,
                 &IssueAddDeviceCodeRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -596,7 +605,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 device_access_service::methods::GET_APPROVAL_STATUS,
                 &GetApprovalStatusRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -610,7 +619,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary::<_, RedeemAddDeviceCodeResponse>(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
                 &redemption,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -622,7 +631,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
                 &redemption,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -632,7 +641,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary::<_, ListDevicesResponse>(
                 device_access_service::methods::LIST_DEVICES,
                 &ListDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await;
         assert!(denied.is_err());
@@ -645,7 +654,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 device_access_service::methods::REDEEM_ADD_DEVICE_CODE,
                 &redemption,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -654,7 +663,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
                 &status_request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -668,7 +677,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                 &CancelAddDeviceCodeRequest {
                     code: status_request.code.clone(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -683,7 +692,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary::<_, ApproveOwnerDeviceResponse>(
                 owner_access_service::methods::APPROVE_OWNER_DEVICE,
                 &request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await;
         assert!(stale.is_err());
@@ -694,7 +703,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                     .unary(
                         owner_access_service::methods::APPROVE_OWNER_DEVICE,
                         &request,
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -703,7 +712,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                     .unary(
                         device_access_service::methods::GET_APPROVAL_STATUS,
                         &GetApprovalStatusRequest {},
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -712,7 +721,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                     .unary(
                         device_access_service::methods::LIST_DEVICES,
                         &ListDevicesRequest {},
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -724,7 +733,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                         &DenyOwnerDeviceRequest {
                             device_id: id.to_string(),
                         },
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -735,7 +744,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                     .unary(
                         device_access_service::methods::LOGOUT,
                         &LogoutRequest {},
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -748,7 +757,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
                     .unary(
                         device_access_service::methods::GET_APPROVAL_STATUS,
                         &GetApprovalStatusRequest {},
-                        Default::default(),
+                        RpcCallOptions::default(),
                     )
                     .await
                     .unwrap();
@@ -760,7 +769,7 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             .unary(
                 owner_access_service::methods::GET_ADD_DEVICE_CODE_STATUS,
                 &status_request,
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -769,7 +778,10 @@ async fn generated_owner_and_device_access_services_drive_facade_ports() {
             access.is_trusted(&id),
             decision == AddDeviceCodeState::Redeemed
         );
-        assert!(offline.pending_approvals().is_empty());
+        assert_eq!(
+            offline.pending_approvals(),
+            Vec::<sigo_access::PendingApproval>::new()
+        );
         session.close("done");
         task.abort();
     }

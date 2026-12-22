@@ -57,7 +57,7 @@ fn midpoint_between(before: &str, after: &str) -> String {
             continue;
         }
         if hi > lo + 1 {
-            let mid = (lo + hi) / 2;
+            let mid = usize::midpoint(lo, hi);
             prefix.push(base62_char(mid));
             return prefix;
         }
@@ -67,7 +67,7 @@ fn midpoint_between(before: &str, after: &str) -> String {
         loop {
             let next_lo = char_index(before, pos, 0);
             if next_lo < BASE62_LEN - 1 {
-                let mid = (next_lo + BASE62_LEN) / 2;
+                let mid = usize::midpoint(next_lo, BASE62_LEN);
                 prefix.push(base62_char(mid));
                 return prefix;
             }

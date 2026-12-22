@@ -98,7 +98,7 @@ mod tests {
     use sigo_protocol::runtime::v1::{
         DrainRequest, IdleCheckRequest, RuntimeInternalServiceClient, WakeRequest, WakeSource,
     };
-    use sigo_rpc::{RpcClient, RpcError, StatusCode};
+    use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
     use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
@@ -137,7 +137,7 @@ mod tests {
                     source: WakeSource::Request as i32,
                     detail: None,
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -146,11 +146,14 @@ mod tests {
 
         // 2. Empty list initially.
         let initial = bots
-            .list_bots(&ListBotsRequest {}, Default::default())
+            .list_bots(&ListBotsRequest {}, RpcCallOptions::default())
             .await
             .unwrap();
         assert_eq!(initial.environment_id, "env-local-test");
-        assert!(initial.bots.is_empty());
+        assert_eq!(
+            initial.bots,
+            Vec::<sigo_protocol::bots::v1::BotSummary>::new()
+        );
 
         // 3. Create Bot with custom imported MEMORY.md.
         let created = bots
@@ -168,7 +171,7 @@ mod tests {
                         agents: String::new(),
                     }),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -192,7 +195,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     protocol_version: 99,
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -215,7 +218,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     protocol_version: 2,
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -231,7 +234,7 @@ mod tests {
                     action: "pause".to_owned(),
                     name: String::new(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -245,7 +248,7 @@ mod tests {
                     action: "rename".to_owned(),
                     name: "Guardian".to_owned(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -258,7 +261,7 @@ mod tests {
                     action: "resume".to_owned(),
                     name: String::new(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -272,7 +275,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     kind: "memory".to_owned(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -293,7 +296,7 @@ mod tests {
                     kind: "memory".to_owned(),
                     content: "# Memory\n\n- Note A\n- Note B\n".to_owned(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -309,7 +312,7 @@ mod tests {
                 &DeleteBotRequest {
                     bot_id: bot_id.clone(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -322,7 +325,7 @@ mod tests {
                     bot_id: bot_id.clone(),
                     protocol_version: 2,
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -340,13 +343,13 @@ mod tests {
 
         // 9. IdleCheck reports idle and Drain cleanly stops the server.
         let idle = internal
-            .idle_check(&IdleCheckRequest {}, Default::default())
+            .idle_check(&IdleCheckRequest {}, RpcCallOptions::default())
             .await
             .unwrap();
         assert!(idle.idle);
 
         let drain = internal
-            .drain(&DrainRequest {}, Default::default())
+            .drain(&DrainRequest {}, RpcCallOptions::default())
             .await
             .unwrap();
         assert!(drain.drained);

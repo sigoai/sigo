@@ -444,7 +444,7 @@ impl RoutinesServiceState {
                 )
             {
                 let empty_wh = RoutineTriggerInput {
-                    trigger: Some(TriggerInputOneof::Webhook(Default::default())),
+                    trigger: Some(TriggerInputOneof::Webhook(WebhookTriggerInput::default())),
                 };
                 self.resolve_trigger_for_update(&existing, empty_wh, true, now_ms)
                     .await?

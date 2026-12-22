@@ -102,7 +102,7 @@ async fn the_deadline_trailer_follows_a_frame_that_was_waiting_for_credit() {
         statuses(std::slice::from_ref(last)),
         [Some(StatusCode::DeadlineExceeded)]
     );
-    assert!(!messages.is_empty());
+    assert_ne!(messages, []);
     for message in messages {
         assert!(matches!(message, ResponseFrame::Message(bytes) if bytes.len() == LARGE));
     }

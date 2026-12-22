@@ -297,7 +297,9 @@ impl BotsServiceState {
             skills.bind_preset_official_skill(&bot.id, &bot.preset);
         }
         self.turns.auto_assign_ready_coding_plan(&bot.id);
-        let (bot, items) = if bot.preset != "blank" {
+        let (bot, items) = if bot.preset == "blank" {
+            (bot, items)
+        } else {
             let onboarding_payload = build_onboarding_connect_payload(&bot.preset);
             let _ = self.turns.open_decision_card(
                 &bot.id,
@@ -318,8 +320,6 @@ impl BotsServiceState {
                 .list_items(&refreshed_bot.id)
                 .map_err(internal_err)?;
             (refreshed_bot, refreshed_items)
-        } else {
-            (bot, items)
         };
         self.turns.emit_bots_updated();
         let documents = self.build_documents(&bot)?;

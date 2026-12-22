@@ -1004,13 +1004,13 @@ impl ConversationProjection {
     ) {
         let meta = self.tool_calls.get(&tool_use_id).cloned();
         let file = meta.as_ref().and_then(|m| m.file.clone());
-        let diff_patch = if !hunks.is_empty() {
+        let diff_patch = if hunks.is_empty() {
+            None
+        } else {
             Some(format_unified_diff(
                 file.as_deref().unwrap_or("change.txt"),
                 &hunks,
             ))
-        } else {
-            None
         };
         let (diff_added, diff_removed) = count_hunk_changes(&hunks, added, removed);
 

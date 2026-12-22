@@ -464,7 +464,7 @@ impl<'a> ResourcePath<'a> {
     }
 }
 
-fn expand<'a>(paths: Vec<ResourcePath<'a>>, level: ResourceKind) -> Vec<ResourcePath<'a>> {
+fn expand(paths: Vec<ResourcePath<'_>>, level: ResourceKind) -> Vec<ResourcePath<'_>> {
     let mut out = Vec::new();
     for path in paths {
         match level {
@@ -722,10 +722,10 @@ pub fn resolve_reference(
                     .copied()
                     .filter(|p| p.target.is_some_and(|t| t.default))
                     .collect();
-                if !defaults.is_empty() {
-                    matches = defaults;
-                } else {
+                if defaults.is_empty() {
                     matches.retain(|p| p.target.is_some_and(|t| t.name.is_none()));
+                } else {
+                    matches = defaults;
                 }
             }
             if level == kind && inferred_len != 1 {

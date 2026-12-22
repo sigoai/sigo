@@ -727,7 +727,10 @@ mod tests {
 
         // ZERO Runtime wakeups occurred and supervision stayed completely healthy!
         assert_eq!(runtime.active_pid(), None);
-        assert!(supervision.snapshot().is_empty());
+        assert_eq!(
+            supervision.snapshot(),
+            Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+        );
 
         // Subsequent hibernate call is idempotent (no duplicate HTTP request).
         assert!(reporter.report_hibernate_now().await);

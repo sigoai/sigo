@@ -80,7 +80,7 @@ async fn early_subscribe_marks_snooze_expiry_and_herdr_labels_against_real_core(
 
     run_hc(&hc, &root, &hc_socket, &["server", "start"]);
 
-    let probe_script = r#"
+    let probe_script = r"
 import sys
 def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
 report('state=blocked:app=claude:kind=question')
@@ -89,7 +89,7 @@ for line in sys.stdin:
     if cmd == 'b': report('state=blocked:app=claude:kind=question')
     elif cmd == 'd': report('state=done')
     elif cmd == 'q': break
-"#;
+";
     let probe_path = root.join("probe.py");
     fs::write(&probe_path, probe_script).unwrap();
 
@@ -425,7 +425,7 @@ async fn bidirectional_herdr_labels_sync_and_finished_terminal_pin_ignored_again
 
     run_hc(&hc, &root, &hc_socket, &["server", "start"]);
 
-    let probe_script = r#"
+    let probe_script = r"
 import sys
 def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
 report('state=working:app=claude')
@@ -436,7 +436,7 @@ for line in sys.stdin:
     elif cmd == 'i': report('state=idle:app=claude')
     elif cmd == 'b': report('state=blocked:app=claude:kind=question')
     elif cmd == 'q': break
-"#;
+";
     let probe_path = root.join("probe.py");
     fs::write(&probe_path, probe_script).unwrap();
 

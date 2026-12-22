@@ -1,4 +1,24 @@
-use super::*;
+use super::{
+    Arc, AtomicUsize, BTreeMap, CLOSE_TIMEOUT, CloseMode, Config, CoreError, CoreErrorKind,
+    CoreLayoutFeed, CoreSession, CreateBinding, CreateProgress, CreateTerminalPlacement,
+    DocInvalidationReason, Duration, EditLayoutRequest, EditLayoutResponse, FeedSubscription,
+    HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet,
+    LayoutEditOutcome, LayoutEditSettled, LayoutIntent, LayoutManager, LayoutRestored,
+    LayoutTopicCursor, LayoutTopicReplay, MAX_TOPIC_REPLAY_KEYS, MachineState, MutexExt, Ordering,
+    PLACE_ATTEMPTS, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
+    ParsedTerminalLaunch, Path, ReadLayoutRequest, ReadLayoutResponse, RestoreClosed,
+    RestoreOutcome, SCRATCH_LABEL, StartedTerminal, StatusCode, StdMutex, TERMINAL_NAME_LABEL,
+    TerminalListParams, TerminalState, TerminalStreams, Trailer, Uuid, Value, VersionedSnapshot,
+    WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX, WATCH_RETRY_MIN, already_placed, broadcast,
+    closing_terminals, codes, conflict_response, created_terminal_position, edit_layout_document,
+    edit_layout_response, home_dir, invalid_req, is_existing_dir, layout_ids,
+    layout_shows_terminal, login_shell, map_layout_core_error, nothing_runs_in, parse_proto_intent,
+    read_layout_doc, read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal,
+    rejected_response, release_closed_terminals, remote_is_existing_dir, resolve_placement_target,
+    restore_closed, route_terminal_address, run_session_terminal, select_machine_by_id,
+    settled_response, space_places, strip_machine_address, terminal_created_response, validate_id,
+    watch, write_layout_doc,
+};
 
 // Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
 const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
@@ -131,20 +151,16 @@ impl LayoutManager {
                 if *stop_rx.borrow() {
                     return;
                 }
-                match self.read_core_layout_snapshot(&feed.core_id).await {
-                    Ok(snapshot) => {
-                        retry_delay = WATCH_RETRY_MIN;
-                        feed.publish(snapshot);
-                        break;
-                    }
-                    Err(_) => {
-                        let wait = retry_delay;
-                        retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
-                        tokio::select! {
-                            _ = stop_rx.wait_for(|&v| v) => return,
-                            () = tokio::time::sleep(wait) => {}
-                        }
-                    }
+                if let Ok(snapshot) = self.read_core_layout_snapshot(&feed.core_id).await {
+                    retry_delay = WATCH_RETRY_MIN;
+                    feed.publish(snapshot);
+                    break;
+                }
+                let wait = retry_delay;
+                retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
+                tokio::select! {
+                    _ = stop_rx.wait_for(|&v| v) => return,
+                    () = tokio::time::sleep(wait) => {}
                 }
             }
         }
@@ -336,10 +352,10 @@ impl LayoutManager {
                 if before.version != req.version {
                     return conflict_response(&before);
                 }
-                if !before
+                if before
                     .value
                     .as_ref()
-                    .is_some_and(|doc| closing_terminals(doc, &intent) == [terminal.as_str()])
+                    .is_none_or(|doc| closing_terminals(doc, &intent) != [terminal.as_str()])
                 {
                     return settled_response(&before, true, None, None, None);
                 }
@@ -1151,12 +1167,11 @@ impl LayoutManager {
 
         let reclaim = || self.reclaim_unplaced_create(core_id, &binding);
         let mut current = if recovered {
-            match read_layout_doc(session, on).await {
-                Ok(snapshot) => snapshot,
-                Err(_) => {
-                    reclaim().await;
-                    return Err(launch_outcome_unknown());
-                }
+            if let Ok(snapshot) = read_layout_doc(session, on).await {
+                snapshot
+            } else {
+                reclaim().await;
+                return Err(launch_outcome_unknown());
             }
         } else {
             initial

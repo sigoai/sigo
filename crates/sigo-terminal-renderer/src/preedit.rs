@@ -504,7 +504,7 @@ mod tests {
             },
         );
         assert!(cleared.overlay_glyphs);
-        assert!(scene.overlay_glyphs().is_empty());
+        assert_eq!(scene.overlay_glyphs(), []);
     }
 
     #[test]
@@ -533,7 +533,7 @@ mod tests {
             },
         );
         assert_eq!(rasterizer.calls, 1);
-        assert!(scene.overlay_glyphs().is_empty());
+        assert_eq!(scene.overlay_glyphs(), []);
         assert!(atlas.take_uploads().is_empty());
 
         // Frame 2: rasterizer finishes -> next rebuild fetches real bitmap and caches it in atlas.

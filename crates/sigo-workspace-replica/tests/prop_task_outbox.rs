@@ -44,7 +44,7 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 description_source: "client".to_owned(),
                 project_id: Some(format!("project-{}", index % 2)),
                 parent_task_id: parent,
-                sub_task_order_key: Some(format!("a{:020}", index)),
+                sub_task_order_key: Some(format!("a{index:020}")),
                 manual_order_key: "aV".to_owned(),
                 label_ids: vec![],
                 created_by: "acct-1".to_owned(),

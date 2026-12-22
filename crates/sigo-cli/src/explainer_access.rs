@@ -174,7 +174,7 @@ fn write_result(
             output.result(&json!({ "type": "explainer_public_review", "url": url.as_str(), "explainer": value }), url.as_str());
             return Ok(());
         }
-        _ => return Ok(()),
+        NativeExplainerAction::Unspecified => return Ok(()),
     };
     output.result(&json!({ "type": kind, "result": value }), &message);
     Ok(())

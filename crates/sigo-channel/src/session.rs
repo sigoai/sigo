@@ -751,17 +751,14 @@ impl MuxSession {
                                 let probe_inner = Arc::clone(&ka_inner);
                                 let remaining = keepalive.dead_timeout.saturating_sub(idle);
                                 ka_inner.tasks.spawn(async move {
-                                    match tokio::time::timeout(remaining, probe_fn(probe_session)).await {
-                                        Ok(Ok(())) => {}
-                                        Ok(Err(_)) | Err(_) => {
-                                            let elapsed = probe_inner
-                                                .state
-                                                .lock_unpoisoned()
-                                                .last_inbound
-                                                .elapsed();
-                                            if elapsed >= keepalive.dead_timeout {
-                                                probe_inner.fail(MuxError::HeartbeatTimeout);
-                                            }
+                                    if let Ok(Ok(())) = tokio::time::timeout(remaining, probe_fn(probe_session)).await {} else {
+                                        let elapsed = probe_inner
+                                            .state
+                                            .lock_unpoisoned()
+                                            .last_inbound
+                                            .elapsed();
+                                        if elapsed >= keepalive.dead_timeout {
+                                            probe_inner.fail(MuxError::HeartbeatTimeout);
                                         }
                                     }
                                 });

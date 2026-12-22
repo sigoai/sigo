@@ -1,4 +1,4 @@
-use super::*;
+use super::{BotConversationItem, BotSummary, DecisionCardView, Deserialize, Serialize};
 
 /// Terminal reference targeting a Bot-managed coding terminal (`BotTerminalRef`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -544,7 +544,7 @@ impl InboxMarksStore {
             };
             let current = row.same_identity(entry);
             let due = row.until.is_some_and(|u| u <= now);
-            if (row.fired && !current) || (!row.fired && due && !current) {
+            if row.fired && !current || !current && due {
                 deletions.push((row.core_id.clone(), row.address.clone(), "snooze"));
             } else if !row.fired && due {
                 fires.push((row.core_id.clone(), row.address.clone()));

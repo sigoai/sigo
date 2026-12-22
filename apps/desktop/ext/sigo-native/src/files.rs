@@ -716,17 +716,16 @@ impl FilesController {
             } else {
                 None
             };
-            let slice = match fetched {
-                Some(slice) => slice,
-                None => {
-                    let path_for_fs = path.clone();
-                    let content = tokio::task::spawn_blocking(move || {
-                        std::fs::read_to_string(Path::new(&path_for_fs)).unwrap_or_default()
-                    })
-                    .await
-                    .unwrap_or_default();
-                    build_local_pane_file_slice(&path, content)
-                }
+            let slice = if let Some(slice) = fetched {
+                slice
+            } else {
+                let path_for_fs = path.clone();
+                let content = tokio::task::spawn_blocking(move || {
+                    std::fs::read_to_string(Path::new(&path_for_fs)).unwrap_or_default()
+                })
+                .await
+                .unwrap_or_default();
+                build_local_pane_file_slice(&path, content)
             };
             let _ = tx.send(slice);
         });

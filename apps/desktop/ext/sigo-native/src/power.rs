@@ -64,16 +64,17 @@ impl PowerMonitor {
             CorePowerEvent::Resume => CorePowerStatus::Probing,
         };
         let report = match env {
-            Some(client) => match client.report_core_power(event, ts).await {
-                Ok(rep) => rep,
-                Err(_) => {
+            Some(client) => {
+                if let Ok(rep) = client.report_core_power(event, ts).await {
+                    rep
+                } else {
                     client.apply_power_event(event).await;
                     CorePowerReport {
                         ok: true,
                         state: fallback_state,
                     }
                 }
-            },
+            }
             None => CorePowerReport {
                 ok: true,
                 state: fallback_state,

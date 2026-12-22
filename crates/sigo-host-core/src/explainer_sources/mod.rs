@@ -82,10 +82,10 @@ fn is_oid(commit: &str) -> bool {
 }
 
 fn valid_path(path: &str) -> bool {
-    !path.is_empty()
-        && path.len() <= 1024
-        && !path.contains('\\')
-        && !(path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
+    !(path.is_empty()
+        || path.len() > 1024
+        || path.contains('\\')
+        || path.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)
             && path.as_bytes().get(1) == Some(&b':'))
         && path.bytes().all(|byte| byte >= 32 && byte != 127)
         && path
@@ -256,26 +256,23 @@ async fn verify_checkout(
         return Err(SourceError::BaselineUnavailable);
     }
     let root = git.root().await?;
-    let remote = match &baseline.identity {
-        Some(identity) => {
-            let remote = match git.remote().await {
-                Ok(remote) => remote,
-                Err(SourceError::DefaultBranchUnavailable) => {
-                    return Err(SourceError::RepositoryUnavailable);
-                }
-                Err(err) => return Err(err),
-            };
-            if remote.as_ref().and_then(|remote| remote.identity.as_ref()) != Some(identity) {
+    let remote = if let Some(identity) = &baseline.identity {
+        let remote = match git.remote().await {
+            Ok(remote) => remote,
+            Err(SourceError::DefaultBranchUnavailable) => {
                 return Err(SourceError::RepositoryUnavailable);
             }
-            remote
+            Err(err) => return Err(err),
+        };
+        if remote.as_ref().and_then(|remote| remote.identity.as_ref()) != Some(identity) {
+            return Err(SourceError::RepositoryUnavailable);
         }
-        None => {
-            if root != baseline.root {
-                return Err(SourceError::RepositoryUnavailable);
-            }
-            git.remote().await?
+        remote
+    } else {
+        if root != baseline.root {
+            return Err(SourceError::RepositoryUnavailable);
         }
+        git.remote().await?
     };
     if git.commit(&baseline.commit).await? != baseline.commit {
         return Err(SourceError::BaselineUnavailable);

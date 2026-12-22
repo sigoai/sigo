@@ -545,9 +545,9 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     s1.send(
         encode_upstream(&UpstreamRecord::Colors {
             mount_id: 1,
-            fg: 0xeeeeee,
-            bg: 0x111111,
-            cursor: 0x00ff00,
+            fg: 0x00ee_eeee,
+            bg: 0x0011_1111,
+            cursor: 0x0000_ff00,
         })
         .unwrap(),
     )

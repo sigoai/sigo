@@ -2335,11 +2335,11 @@ mod tests {
             })
         }
 
-        fn watch_layout<'a>(
-            &'a self,
+        fn watch_layout(
+            &self,
             _core_ids: Vec<String>,
             _resume_cursor: Option<LayoutTopicCursor>,
-        ) -> BoxFuture<'a, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
+        ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
             let rx = self.watch_tx.subscribe();
             Box::pin(async move {
                 Ok::<Box<dyn LayoutWatchStreamPort>, _>(Box::new(FakeWatchStream { rx }))
@@ -2413,7 +2413,7 @@ mod tests {
             view.model.locate_pane(&pane_id).unwrap().2.terminal_id(),
             Some("t10")
         );
-        assert!(view.waiting_pane_ids.is_empty());
+        assert_eq!(view.waiting_pane_ids, Vec::<String>::new());
         assert_eq!(server.read_count.load(AtomicOrdering::Relaxed), 2);
         assert_eq!(server.next_terminal.load(AtomicOrdering::Relaxed), 11);
         assert_eq!(server.snapshot().version, 2);
@@ -2614,7 +2614,7 @@ mod tests {
             Some("t3")
         );
         assert_eq!(confirmed.closed_history_len, 1);
-        assert!(confirmed.closing_pane_ids.is_empty());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
         client.shutdown().await;
     }
 
@@ -2666,7 +2666,7 @@ mod tests {
         assert_eq!(confirmed.visible_pane_ids, ["p-left", "p-right"]);
         assert_eq!(confirmed.closed_history_len, 0);
         assert!(confirmed.undo_toast.is_none());
-        assert!(confirmed.closing_pane_ids.is_empty());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
         assert_eq!(confirmed.edit_write_count, 0);
         client.shutdown().await;
     }
@@ -2701,7 +2701,7 @@ mod tests {
         assert_eq!(restored.version, 1);
         assert_eq!(restored.focused_pane_id.as_deref(), Some("p-left"));
         assert_eq!(restored.visible_pane_ids, ["p-left", "p-right"]);
-        assert!(restored.waiting_pane_ids.is_empty());
+        assert_eq!(restored.waiting_pane_ids, Vec::<String>::new());
         assert_eq!(server.next_terminal.load(AtomicOrdering::Relaxed), 10);
     }
 
@@ -2738,7 +2738,7 @@ mod tests {
         let confirmed = client.snapshot();
         assert_eq!(confirmed.visible_pane_ids, ["p-right"]);
         assert_eq!(confirmed.closed_history_len, 1);
-        assert!(confirmed.closing_pane_ids.is_empty());
+        assert_eq!(confirmed.closing_pane_ids, Vec::<String>::new());
         assert!(server.snapshot().model.locate_pane("p-left").is_none());
     }
 
@@ -3058,7 +3058,10 @@ mod tests {
         let flushed = client.flush_coalesced_closes().await.unwrap();
         assert_eq!(flushed, 1);
         assert_eq!(client.snapshot().edit_write_count, writes_before_close + 1);
-        assert!(client.snapshot().model.spaces.is_empty());
+        assert_eq!(
+            client.snapshot().model.spaces,
+            Vec::<sigo_layout_machine::SpaceModel>::new()
+        );
 
         // Simulate app restart: new client hydrates closed history from store and restores closed tab (`DP-060`).
         client.shutdown().await;

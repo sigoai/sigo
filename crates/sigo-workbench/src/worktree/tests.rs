@@ -1,3 +1,5 @@
+use super::availability::parse_agent_availability_output;
+use super::scratch_support::is_inside_root_path;
 use super::*;
 use std::process::Command as StdCommand;
 use uuid::Uuid;

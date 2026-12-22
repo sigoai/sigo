@@ -67,7 +67,7 @@ fn output_honors_no_color_on_tty_and_styles_when_allowed() {
     let mut plain_err = Vec::new();
     let mut writer_no_color = OutputWriter::new(false, true, true, &mut plain_out, &mut plain_err);
     assert_eq!(writer_no_color.failure(&error), ExitCode::Usage);
-    assert!(plain_out.is_empty());
+    assert_eq!(plain_out, Vec::<u8>::new());
     assert_eq!(
         String::from_utf8(plain_err).unwrap(),
         "Unknown command: stats.\nNext: sigo --help\n"
@@ -94,7 +94,7 @@ fn output_emits_versioned_json_error_envelope() {
     let mut err = Vec::new();
     let mut writer = OutputWriter::new(true, true, false, &mut out, &mut err);
     assert_eq!(writer.failure(&error), ExitCode::ComputerOffline);
-    assert!(err.is_empty());
+    assert_eq!(err, Vec::<u8>::new());
     let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert_eq!(
         value,

@@ -153,7 +153,7 @@ impl ServiceAccountPort for FakeService {
         code_verifier: &'a str,
     ) -> BoxFuture<'a, Result<BrowserTokenExchange, ServiceError>> {
         self.record(&format!("exchange:{identifier}:{state}"));
-        assert!(!code_verifier.is_empty());
+        assert_ne!(code_verifier, "");
         Box::pin(async move {
             Ok(BrowserTokenExchange {
                 token: SecretString::new(TEST_BEARER.to_owned()),
@@ -599,7 +599,7 @@ async fn pkce_sign_in_open_again_cancel_error_state_mismatch_and_restart_persist
         h.client.view_model().failure,
         Some(SignInFailure::StateMismatch)
     );
-    assert!(h.service.calls().is_empty());
+    assert_eq!(h.service.calls(), Vec::<String>::new());
     assert!(h.keychain.load_session(TEST_ORIGIN).unwrap().is_none());
 
     // Valid callback completes sign-in and persists bearer to Keychain.
@@ -851,7 +851,7 @@ async fn desktop_bridge_protobuf_handles_token_sign_in_sign_out_and_sensitive_ac
     match reply.payload {
         Some(native_to_web::Payload::AccountToken(tok)) => {
             assert_eq!(tok.status, AccountTokenStatus::SignedOut as i32);
-            assert!(tok.token.is_empty());
+            assert_eq!(tok.token, "");
         }
         other => panic!("unexpected reply: {other:?}"),
     }

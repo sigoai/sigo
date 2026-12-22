@@ -181,7 +181,7 @@ fn is_private_dir(meta: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {
@@ -195,7 +195,7 @@ fn is_private_file(meta: &Metadata) -> bool {
     }
     #[cfg(unix)]
     {
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {

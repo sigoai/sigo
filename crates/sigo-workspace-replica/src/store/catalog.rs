@@ -5,7 +5,7 @@ use sigo_service_client::workspaces::Workspace;
 use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 
-use super::helpers::*;
+use super::helpers::remove_workspace_tx;
 use super::outbox::is_receipt_revoked;
 use crate::model::CatalogSnapshot;
 use crate::mutations::CacheInfo;

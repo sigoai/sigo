@@ -315,7 +315,7 @@ async fn a_rejection_does_not_wait_for_the_request() {
             .expect("the rejection must not depend on the request");
         assert!(!domain_code(outcome.unwrap_err()).is_empty(), "{path}");
     }
-    assert!(connection.service.log().is_empty());
+    assert_eq!(connection.service.log(), Vec::<&str>::new());
 }
 
 #[tokio::test]

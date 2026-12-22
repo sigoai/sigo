@@ -140,7 +140,7 @@ impl CarrierSender for TapSender {
         self.inner.max_frame_size()
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         self.recorded.lock().unwrap().push(frame.clone());
         self.inner.send(frame)
     }
@@ -365,7 +365,7 @@ async fn replays_all_mux_golden_scenarios() {
                 MuxSession::open_local(raw_s, SessionRole::Responder, SessionOptions::default());
             let inline_hex = |wf: &WireFrame| match wf {
                 WireFrame::Inline { frame } => hex::decode(frame).unwrap(),
-                _ => panic!("expected inline"),
+                WireFrame::Hashed { .. } => panic!("expected inline"),
             };
             raw_c
                 .sender

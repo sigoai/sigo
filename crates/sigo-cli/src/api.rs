@@ -409,9 +409,9 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
             ApiTerminalWriteOperation::Send { reference, text } => {
                 let req = SendInputRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id.to_string(),
-                        core_id: reference.core_id.to_string(),
-                        terminal_id: reference.address.to_string(),
+                        environment_id: reference.environment_id.clone(),
+                        core_id: reference.core_id.clone(),
+                        terminal_id: reference.address.clone(),
                     }),
                     data: text.into_bytes(),
                 };
@@ -445,9 +445,9 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
             ApiTerminalWriteOperation::Exec { reference, argv } => {
                 let req = ExecProgramRequest {
                     reference: Some(TerminalRef {
-                        environment_id: reference.environment_id.to_string(),
-                        core_id: reference.core_id.to_string(),
-                        terminal_id: reference.address.to_string(),
+                        environment_id: reference.environment_id.clone(),
+                        core_id: reference.core_id.clone(),
+                        terminal_id: reference.address.clone(),
                     }),
                     argv,
                     timeout_seconds: 10,
@@ -685,9 +685,9 @@ fn run_scoped_agent_command(
             ApiAgentOperation::Wait { agent, timeout_ms } => {
                 let req = WaitAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id.to_string(),
-                        core_id: agent.reference.core_id.to_string(),
-                        terminal_id: agent.reference.address.to_string(),
+                        environment_id: agent.reference.environment_id.clone(),
+                        core_id: agent.reference.core_id.clone(),
+                        terminal_id: agent.reference.address.clone(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),
@@ -837,9 +837,9 @@ fn run_scoped_agent_command(
                 let req = ReplyAgentRequest {
                     request: Some(ProtoAgentRequest {
                         reference: Some(TerminalRef {
-                            environment_id: request.reference.environment_id.to_string(),
-                            core_id: request.reference.core_id.to_string(),
-                            terminal_id: request.reference.address.to_string(),
+                            environment_id: request.reference.environment_id.clone(),
+                            core_id: request.reference.core_id.clone(),
+                            terminal_id: request.reference.address.clone(),
                         }),
                         created_at: request.created_at,
                         turn: request.turn,
@@ -889,9 +889,9 @@ fn run_scoped_agent_command(
             ApiAgentOperation::Stop { agent } => {
                 let req = StopAgentRequest {
                     reference: Some(TerminalRef {
-                        environment_id: agent.reference.environment_id.to_string(),
-                        core_id: agent.reference.core_id.to_string(),
-                        terminal_id: agent.reference.address.to_string(),
+                        environment_id: agent.reference.environment_id.clone(),
+                        core_id: agent.reference.core_id.clone(),
+                        terminal_id: agent.reference.address.clone(),
                     }),
                     has_created_at: agent.created_at.is_some(),
                     created_at: agent.created_at.unwrap_or(0),

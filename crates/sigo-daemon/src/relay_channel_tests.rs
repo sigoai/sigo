@@ -26,7 +26,7 @@ use sigo_protocol::environment::v1::{
     StatusRequest, StatusResponse,
 };
 use sigo_rpc::RpcClient;
-use sigo_rpc::RpcError;
+use sigo_rpc::{RpcCallOptions, RpcError};
 use sigo_service_client::environments::{EnvironmentLinkOutcome, EnvironmentLinkRequest};
 use sigo_service_client::relay::RelayDataChannel;
 use sigo_service_client::signing::{EnvironmentSigner, environment_link_message};
@@ -320,7 +320,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unary(
                 environment_service::methods::PING,
                 &PingRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -332,7 +332,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
                     app_version: "0.1.0".to_owned(),
                     features: vec!["diagnostics".to_owned()],
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -343,7 +343,7 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
             .unary::<StatusRequest, StatusResponse>(
                 environment_service::methods::STATUS,
                 &StatusRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();

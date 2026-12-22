@@ -97,7 +97,7 @@ pub(crate) fn read_pasteboard_file_urls(pb: &AnyObject) -> Vec<PathBuf> {
         return Vec::new();
     };
     let mut paths = Vec::new();
-    for url in urls.iter() {
+    for url in &urls {
         // SAFETY: `isFileURL` and `path` are standard `NSURL` properties.
         let is_file: bool = unsafe { msg_send![&*url, isFileURL] };
         if !is_file {

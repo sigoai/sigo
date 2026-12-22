@@ -42,12 +42,12 @@ fn resolve_slot_error(
 ) -> Option<&'static str> {
     match target.mode.as_str() {
         "byok_api" | "custom_https" => {
-            let credential = if !target.credential_id.is_empty() {
-                credentials.iter().find(|c| c.id == target.credential_id)
-            } else {
+            let credential = if target.credential_id.is_empty() {
                 credentials
                     .iter()
                     .find(|c| c.mode == target.mode && c.provider == target.provider)
+            } else {
+                credentials.iter().find(|c| c.id == target.credential_id)
             };
             let Some(cred) = credential else {
                 return Some("credential_rejected");
@@ -164,12 +164,12 @@ fn fix_for(
         });
     }
     if state == "limit_reached" && (target.mode == "byok_api" || target.mode == "custom_https") {
-        let credential = if !target.credential_id.is_empty() {
-            credentials.iter().find(|c| c.id == target.credential_id)
-        } else {
+        let credential = if target.credential_id.is_empty() {
             credentials
                 .iter()
                 .find(|c| c.mode == target.mode && c.provider == target.provider)
+        } else {
+            credentials.iter().find(|c| c.id == target.credential_id)
         };
         let provider_def = credential.and_then(|c| get_model_provider(&c.provider));
         let credential_id =

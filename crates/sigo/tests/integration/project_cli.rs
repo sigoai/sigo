@@ -173,8 +173,8 @@ fn handle_mock_request(
                 "memberCount": 1,
                 "membersCanInvite": true,
                 "canInvite": guard.workspace_role == "owner",
-                "createdAt": 1700000000000_i64,
-                "updatedAt": 1700000000000_i64,
+                "createdAt": 1_700_000_000_000_i64,
+                "updatedAt": 1_700_000_000_000_i64,
             }]),
         );
     }
@@ -225,7 +225,7 @@ fn handle_mock_request(
             .to_owned();
         let mtype = inner.get("type").and_then(Value::as_str).unwrap_or("");
         let payload = inner.get("payload").cloned().unwrap_or(Value::Null);
-        let now = 1700000005000_i64 + guard.seq;
+        let now = 1_700_000_005_000_i64 + guard.seq;
 
         match mtype {
             "projects.create" => {

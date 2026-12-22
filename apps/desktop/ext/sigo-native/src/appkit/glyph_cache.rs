@@ -1148,7 +1148,7 @@ mod tests {
             },
         );
         assert!(raster.had_placeholder_this_frame());
-        assert!(scene.glyphs().is_empty());
+        assert_eq!(scene.glyphs(), []);
         assert!(atlas.take_uploads().is_empty());
 
         // Worker completes and wakes pane.

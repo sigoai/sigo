@@ -1,32 +1,39 @@
-use super::*;
+use super::{
+    BotConversationItem, BotDelegatedAnswer, BotGuardrailRule, BotSummary, BotTask,
+    CancelTaskOutcome, CorrectDelegatedOutcome, CreateTaskInput, DecisionCardView,
+    InsertDelegatedInput, OpenTaskCardOutcome, OptionalExtension, StoreError, TaskPatch, TaskStore,
+    Value, append_item_tx, compute_intent_hash, create_or_dedupe_task_card_tx,
+    format_worked_duration, invalidate_task_pending_cards_tx, map_delegated_row, map_task_row,
+    params, patch_delegated_in_activity_items_tx, query_bot_by_id, query_delegated_by_id,
+    query_task_by_id, short_hex_12, sync_bot_task_counts_tx, truncate_preview, update_task_tx,
+};
 
 impl TaskStore {
     pub fn list_tasks(&self, bot_id: Option<&str>) -> Result<Vec<BotTask>, StoreError> {
         let bot_id = bot_id.map(ToOwned::to_owned);
         let env_id = self.environment_id.clone();
-        self.sqlite.read(move |conn| match bot_id {
-            Some(ref bid) => {
+        self.sqlite.read(move |conn| {
+            if let Some(ref bid) = bot_id {
                 let mut stmt = conn.prepare(
                     "SELECT id, bot_id, number, title, source, acceptance_criteria_json,
-                            status, waiting_reason, attempt_count, retry_count, max_retries,
-                            active_core_id, active_terminal_address, active_space_id,
-                            pr_url, pr_label, read, created_at, updated_at, completed_at
-                     FROM bot_tasks
-                     WHERE bot_id = ?1
-                     ORDER BY number DESC",
+                        status, waiting_reason, attempt_count, retry_count, max_retries,
+                        active_core_id, active_terminal_address, active_space_id,
+                        pr_url, pr_label, read, created_at, updated_at, completed_at
+                 FROM bot_tasks
+                 WHERE bot_id = ?1
+                 ORDER BY number DESC",
                 )?;
                 let rows = stmt.query_map(params![bid], |r| map_task_row(r, &env_id))?;
                 rows.collect::<Result<Vec<_>, _>>()
                     .map_err(StoreError::from)
-            }
-            None => {
+            } else {
                 let mut stmt = conn.prepare(
                     "SELECT id, bot_id, number, title, source, acceptance_criteria_json,
-                            status, waiting_reason, attempt_count, retry_count, max_retries,
-                            active_core_id, active_terminal_address, active_space_id,
-                            pr_url, pr_label, read, created_at, updated_at, completed_at
-                     FROM bot_tasks
-                     ORDER BY updated_at DESC, number DESC",
+                        status, waiting_reason, attempt_count, retry_count, max_retries,
+                        active_core_id, active_terminal_address, active_space_id,
+                        pr_url, pr_label, read, created_at, updated_at, completed_at
+                 FROM bot_tasks
+                 ORDER BY updated_at DESC, number DESC",
                 )?;
                 let rows = stmt.query_map([], |r| map_task_row(r, &env_id))?;
                 rows.collect::<Result<Vec<_>, _>>()

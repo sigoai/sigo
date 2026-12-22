@@ -1001,12 +1001,9 @@ async fn run_attach_loop(
                         tokio::select! {
                             () = &mut sleep => break,
                             maybe_bytes = stdin_rx.recv() => {
-                                match maybe_bytes {
-                                    Some(bytes) => state.enqueue_input(bytes, output),
-                                    None => {
-                                        cancelled = true;
-                                        break;
-                                    }
+                                if let Some(bytes) = maybe_bytes { state.enqueue_input(bytes, output) } else {
+                                    cancelled = true;
+                                    break;
                                 }
                             }
                             () = recv_opt(&mut sigwinch) => {

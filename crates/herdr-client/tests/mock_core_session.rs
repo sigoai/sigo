@@ -157,7 +157,7 @@ async fn plain_mode_rpc_and_events_work_end_to_end() {
         .terminal_list(TerminalListParams::default())
         .await
         .unwrap();
-    assert!(list.terminals.is_empty());
+    assert_eq!(list.terminals, Vec::<herdr_client::types::Terminal>::new());
 
     let mut sub = session
         .subscribe_events(EventsSubscribeParams::default(), None)
@@ -867,7 +867,7 @@ async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_stat
         .terminal_list(TerminalListParams::default())
         .await
         .unwrap();
-    assert!(list.terminals.is_empty());
+    assert_eq!(list.terminals, Vec::<herdr_client::types::Terminal>::new());
 
     adopted_ch.close();
     adopted.close("done");
@@ -985,7 +985,7 @@ async fn timed_out_channel_rpc_keeps_session_open_and_closes_orphan_channel_on_l
         .terminal_list(TerminalListParams::default())
         .await
         .unwrap();
-    assert!(list.terminals.is_empty());
+    assert_eq!(list.terminals, Vec::<herdr_client::types::Terminal>::new());
 
     tokio::time::timeout(Duration::from_secs(2), server)
         .await

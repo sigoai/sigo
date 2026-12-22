@@ -65,7 +65,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(8);
 const SCRATCH_SUMMON_TIMEOUT: Duration = Duration::from_secs(15);
 const SCRATCH_CLEANUP_TIMEOUT: Duration = Duration::from_secs(10);
 const BACKGROUND_DISCOVERY_INTERVAL: Duration = Duration::from_secs(30);
-const AGY_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const AGY_INTERVAL: Duration = Duration::from_mins(5);
 
 const GIT_HARDENING: &[&str] = &[
     "-c",
@@ -236,9 +236,28 @@ pub(crate) use repo::{
 };
 pub use service::WorktreeRpcService;
 
-use availability::*;
-use enter_support::*;
-use git::*;
-use helpers::*;
-use limits::*;
-use scratch_support::*;
+use availability::{probe_local_agent_availability, probe_remote_agent_availability};
+use enter_support::{
+    branch_intent_to_proto, build_enter_response, deterministic_worktree_intent_id,
+    find_spaces_for_checkouts, layout_has_space, recover_worktree_terminal,
+    resolve_or_create_branch_checkout,
+};
+use git::{
+    checkout_worktree, compute_branch_intent, git_behind_count, git_has_local_branch, git_location,
+    git_short_head, git_symbolic_branch, git_valid_branch, git_worktree_list, read_git_catalog,
+    run_hardened_git, verify_git_checkout,
+};
+use helpers::{
+    canonicalize_path, invalid_req, is_valid_absolute_file_path, local_path_kind, login_shell,
+    parent_directory_of_file, path_basename, same_root_or_canonical, short_sha,
+    terminal_unavailable, validate_id, validate_path, validate_scratch_ref,
+};
+use limits::{
+    AgyUsageParse, exec_for_limits, limit_reading_to_proto, read_agent_limit_files, read_agy_usage,
+    read_local_bot_exhaustion, target_login_argv, with_bot_exhaustion, with_resets,
+};
+use scratch_support::{
+    authorize_file_pane_target, collect_space_terminals, kill_and_rm_terminal, read_layout_doc,
+    reclaim_terminal, resolve_local_scratch_root, resolve_terminal_cwd, summon_resolved_scratch,
+    terminal_effective_cwd,
+};

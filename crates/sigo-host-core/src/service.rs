@@ -303,7 +303,7 @@ pub fn render_systemd_unit(reg: &ServiceRegistration) -> String {
     let env_managed = systemd_quote("SIGO_DAEMON_MANAGED=1");
     let log = reg.log_file.to_string_lossy().replace('%', "%%");
     format!(
-        r#"[Unit]
+        r"[Unit]
 Description=Sigo Host daemon
 StartLimitIntervalSec=300
 StartLimitBurst=5
@@ -323,7 +323,7 @@ UMask=0077
 
 [Install]
 WantedBy=default.target
-"#
+"
     )
 }
 
@@ -870,7 +870,7 @@ mod tests {
 
         // Second invocation is idempotent.
         let removed_again = unregister_legacy_units(&root, ServiceManagerKind::Launchd, &control);
-        assert!(removed_again.is_empty());
+        assert_eq!(removed_again, Vec::<String>::new());
         let calls = ["unregister sh.sigo.daemon.abc123.def456", "reload"];
         assert_eq!(control.calls(), calls);
 
@@ -904,7 +904,7 @@ mod tests {
         assert!(rust_unit.exists());
 
         let removed_again = unregister_legacy_units(&root, ServiceManagerKind::Systemd, &control);
-        assert!(removed_again.is_empty());
+        assert_eq!(removed_again, Vec::<String>::new());
         let calls = ["unregister sh.sigo.daemon.abc123.def456", "reload"];
         assert_eq!(control.calls(), calls);
 
@@ -1028,7 +1028,7 @@ mod tests {
             "The Sigo runtime must be signed and notarized."
         );
         assert_eq!(fs::read_to_string(&home.0.definition).unwrap(), "<plist/>");
-        assert!(control.calls().is_empty());
+        assert_eq!(control.calls(), Vec::<String>::new());
     }
 
     #[test]
@@ -1041,7 +1041,7 @@ mod tests {
             "The Sigo runtime must be signed and notarized."
         );
         assert!(!home.0.definition.exists());
-        assert!(control.calls().is_empty());
+        assert_eq!(control.calls(), Vec::<String>::new());
     }
 
     #[test]

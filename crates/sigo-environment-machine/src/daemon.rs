@@ -574,14 +574,14 @@ mod tests {
         let mut machine = ManagedDaemonMachine::new(BackoffConfig::default());
         let _ = machine.transition(DaemonEvent::ManagedReady { pid: 100 }, UnixMs(1_000), 0);
         let a1 = machine.transition(DaemonEvent::PlannedRestartStarted, UnixMs(2_000), 0);
-        assert!(a1.is_empty());
+        assert_eq!(a1, Vec::<DaemonAction>::new());
         // Old PID exits while planned restart is in flight -> no crash banner or respawn!
         let a2 = machine.transition(
             DaemonEvent::ManagedExitedUnexpectedly { exit_code: Some(0) },
             UnixMs(2_100),
             0,
         );
-        assert!(a2.is_empty());
+        assert_eq!(a2, Vec::<DaemonAction>::new());
         assert!(!machine.transport_banner_visible());
 
         let _ = machine.transition(

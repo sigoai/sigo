@@ -141,36 +141,7 @@ proptest! {
                     }
                 }
                 (ControlOp::Take(request), ControlOutcome::Take { result, broadcast_change }) => {
-                    if !request.visible {
-                        prop_assert_eq!(state.epoch(), before_epoch, "hidden take must not bump epoch");
-                        if request.resume {
-                            prop_assert_eq!(result, TakeResult::Conflict);
-                            prop_assert_eq!(&state, &before);
-                        }
-                        if before.lease().is_none()
-                            && before.viewers().iter().any(|viewer| {
-                                viewer.viewer_id != request.viewer_id && viewer.visible
-                            })
-                        {
-                            prop_assert_eq!(result, TakeResult::Conflict);
-                        }
-                        if result == TakeResult::Taken {
-                            prop_assert!(!broadcast_change);
-                            prop_assert_eq!(state.epoch(), before_epoch);
-                            let lease = state.lease().expect("hidden take installs a lease");
-                            prop_assert_eq!(lease.viewer_id, request.viewer_id);
-                            prop_assert!(lease.suspended, "hidden take must stay suspended");
-                            if let Some(prior) = before.lease() {
-                                prop_assert!(prior.suspended, "hidden take must not steal an active lease");
-                                prop_assert_eq!(prior.viewer_id, request.viewer_id);
-                            }
-                            prop_assert_eq!(before_active, 0, "hidden take must not preempt an active holder");
-                        }
-                        if result == TakeResult::Conflict {
-                            prop_assert!(!broadcast_change);
-                            prop_assert_eq!(&state, &before);
-                        }
-                    } else {
+                    if request.visible {
                         prop_assert_eq!(result == TakeResult::Taken, broadcast_change);
                         if request.resume
                             && let Some((expected_pid, expected_created)) = request.expected_restart_pty
@@ -202,6 +173,35 @@ proptest! {
                             if request.resume {
                                 prop_assert!(before.lease().is_none_or(|lease| lease.viewer_id == request.viewer_id || lease.suspended));
                             }
+                        }
+                        if result == TakeResult::Conflict {
+                            prop_assert!(!broadcast_change);
+                            prop_assert_eq!(&state, &before);
+                        }
+                    } else {
+                        prop_assert_eq!(state.epoch(), before_epoch, "hidden take must not bump epoch");
+                        if request.resume {
+                            prop_assert_eq!(result, TakeResult::Conflict);
+                            prop_assert_eq!(&state, &before);
+                        }
+                        if before.lease().is_none()
+                            && before.viewers().iter().any(|viewer| {
+                                viewer.viewer_id != request.viewer_id && viewer.visible
+                            })
+                        {
+                            prop_assert_eq!(result, TakeResult::Conflict);
+                        }
+                        if result == TakeResult::Taken {
+                            prop_assert!(!broadcast_change);
+                            prop_assert_eq!(state.epoch(), before_epoch);
+                            let lease = state.lease().expect("hidden take installs a lease");
+                            prop_assert_eq!(lease.viewer_id, request.viewer_id);
+                            prop_assert!(lease.suspended, "hidden take must stay suspended");
+                            if let Some(prior) = before.lease() {
+                                prop_assert!(prior.suspended, "hidden take must not steal an active lease");
+                                prop_assert_eq!(prior.viewer_id, request.viewer_id);
+                            }
+                            prop_assert_eq!(before_active, 0, "hidden take must not preempt an active holder");
                         }
                         if result == TakeResult::Conflict {
                             prop_assert!(!broadcast_change);

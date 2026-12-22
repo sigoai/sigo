@@ -295,12 +295,12 @@ pub(crate) async fn invoke_coding_plan_cli(
         .unwrap_or_else(|| agent_default_executable(adapter))
         .to_owned();
 
-    let mcp_bridge = if !req.tools.is_empty() {
+    let mcp_bridge = if req.tools.is_empty() {
+        None
+    } else {
         CliMcpBridge::start(req.tools.clone(), mcp_executor)
             .await
             .ok()
-    } else {
-        None
     };
 
     let allowed_tool_names: HashSet<&str> = req.tools.iter().map(|t| t.name.as_str()).collect();
@@ -514,17 +514,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                             .get("status")
                             .and_then(Value::as_str)
                             .unwrap_or("SUCCESS");
-                        if status != "SUCCESS" {
-                            let msg = res
-                                .get("error")
-                                .or_else(|| res.get("response"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("Antigravity CLI failed")
-                                .to_owned();
-                            let (code, quota) = classify_error_code(&msg);
-                            let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(&obj));
-                            terminal_error = Some((code, msg, quota, resets_at));
-                        } else {
+                        if status == "SUCCESS" {
                             if accumulated_text.is_empty()
                                 && let Some(resp_text) = res.get("response").and_then(Value::as_str)
                                 && !resp_text.is_empty()
@@ -538,6 +528,16 @@ pub(crate) async fn invoke_coding_plan_cli(
                             }
                             saw_first_content_event = true;
                             terminal_done = true;
+                        } else {
+                            let msg = res
+                                .get("error")
+                                .or_else(|| res.get("response"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("Antigravity CLI failed")
+                                .to_owned();
+                            let (code, quota) = classify_error_code(&msg);
+                            let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(&obj));
+                            terminal_error = Some((code, msg, quota, resets_at));
                         }
                     }
                     continue;
@@ -762,23 +762,22 @@ pub(crate) async fn invoke_coding_plan_cli(
     } else {
         Duration::from_secs(3)
     };
-    let status = match tokio::time::timeout(wait_timeout, child.wait()).await {
-        Ok(Ok(s)) => Some(s),
-        _ => {
-            kill_child_group(child_pid);
-            let _ = child.start_kill();
-            child.wait().await.ok()
-        }
+    let status = if let Ok(Ok(s)) = tokio::time::timeout(wait_timeout, child.wait()).await {
+        Some(s)
+    } else {
+        kill_child_group(child_pid);
+        let _ = child.start_kill();
+        child.wait().await.ok()
     };
 
-    let stderr_text =
-        match tokio::time::timeout(Duration::from_millis(500), stderr_tasks.join_next()).await {
-            Ok(Some(Ok(text))) => text,
-            _ => {
-                stderr_tasks.abort_all();
-                String::new()
-            }
-        };
+    let stderr_text = if let Ok(Some(Ok(text))) =
+        tokio::time::timeout(Duration::from_millis(500), stderr_tasks.join_next()).await
+    {
+        text
+    } else {
+        stderr_tasks.abort_all();
+        String::new()
+    };
 
     if let Some(b) = mcp_bridge {
         b.close().await;

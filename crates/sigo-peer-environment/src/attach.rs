@@ -96,12 +96,9 @@ pub(crate) async fn handle_attach_stream(
             return;
         }
         res = tokio::time::timeout(handshake_timeout, client_stream.recv()) => {
-            match res {
-                Ok(Ok(Some(bytes))) => bytes,
-                _ => {
-                    client_stream.reset();
-                    return;
-                }
+            if let Ok(Ok(Some(bytes))) = res { bytes } else {
+                client_stream.reset();
+                return;
             }
         }
     };
@@ -126,10 +123,10 @@ pub(crate) async fn handle_attach_stream(
         init.environment_id, init.core_id, init.terminal_id
     );
 
-    let ready = if !is_valid_target(&target) {
-        PrepareOutcome::Error("failed")
-    } else {
+    let ready = if is_valid_target(&target) {
         pool.prepare(target.clone(), handshake_timeout).await
+    } else {
+        PrepareOutcome::Error("failed")
     };
     let ready = match ready {
         PrepareOutcome::Ready(r) => r,
@@ -288,20 +285,18 @@ pub(crate) async fn handle_attach_stream(
                                             }
                                             return ApprovalExecutionOutcome::Unavailable;
                                         }
-                                        match tokio::time::timeout(Duration::from_secs(8), take_rx)
-                                            .await
+                                        if let Ok(Ok(true)) =
+                                            tokio::time::timeout(Duration::from_secs(8), take_rx)
+                                                .await
                                         {
-                                            Ok(Ok(true)) => ApprovalExecutionOutcome::Succeeded,
-                                            _ => {
-                                                let mut guard = deferred_pending.lock_unpoisoned();
-                                                if guard
-                                                    .as_ref()
-                                                    .is_some_and(|(id, _)| *id == take_id)
-                                                {
-                                                    *guard = None;
-                                                }
-                                                ApprovalExecutionOutcome::Unavailable
+                                            ApprovalExecutionOutcome::Succeeded
+                                        } else {
+                                            let mut guard = deferred_pending.lock_unpoisoned();
+                                            if guard.as_ref().is_some_and(|(id, _)| *id == take_id)
+                                            {
+                                                *guard = None;
                                             }
+                                            ApprovalExecutionOutcome::Unavailable
                                         }
                                     })
                                 }),
