@@ -28,7 +28,7 @@ import {
   shouldShowAttentionRing,
 } from "./pane-chrome-model.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
-import { PaneChromeHeader } from "./PaneChromeHeader.tsx";
+import { PaneChromeHeader, type PaneGripPreview } from "./PaneChromeHeader.tsx";
 import {
   PaneBottomBar,
   PaneObservingBar,
@@ -53,12 +53,10 @@ export interface PaneChromeProps {
   readonly reducedMotion?: Accessor<boolean>;
   /** Optional test hook to skip opening the modal native OS popup while still recording probe state. */
   readonly skipNativeMenuPopup?: boolean;
-  /** Optional callback fired when hover state changes on the pane card. */
-  readonly onHoverChange?: (hovered: boolean) => void;
   /** Optional override forcing the 55% source dim wash visible (for design fixtures). */
   readonly dragSourceOverride?: Accessor<boolean>;
-  /** Optional override forcing the centered hover grip visible (for design fixtures). */
-  readonly showGripOverride?: Accessor<boolean>;
+  /** Optional override forcing the drag grip into a board state (for design fixtures). */
+  readonly gripOverride?: Accessor<PaneGripPreview | undefined>;
 }
 
 function dispatchLayout(intent: Record<string, unknown>): void {
@@ -90,7 +88,6 @@ function handleNextNeedsYou(): void {
  */
 export function PaneChrome(props: PaneChromeProps) {
   const surfaceRef = signal<PaneSurfaceHandle | undefined>(undefined);
-  const hovered = signal(false);
   const renaming = signal(false);
   const renameDraft = signal("");
   const chatDetailMode = signal<ChatDetailMode>("normal");
@@ -360,12 +357,6 @@ export function PaneChrome(props: PaneChromeProps) {
     dispatchLayout({ type: "closePane", paneId: props.paneId, disposition: "keep" });
   };
 
-  const setHoveredState = (next: boolean) => {
-    if (hovered() === next) return;
-    hovered.set(next);
-    props.onHoverChange?.(next);
-  };
-
   return (
     <View
       testID={`pane-card-${props.paneId}`}
@@ -377,8 +368,6 @@ export function PaneChrome(props: PaneChromeProps) {
         visibility: paneVisible() ? "visible" : "hidden",
         pointerEvents: paneVisible() ? "auto" : "none",
       }}
-      onMouseEnter={() => setHoveredState(true)}
-      onMouseLeave={() => setHoveredState(false)}
     >
       <PaneChromeHeader
         paneId={props.paneId}
@@ -395,11 +384,11 @@ export function PaneChrome(props: PaneChromeProps) {
         theme={theme}
         solo={solo}
         zoomed={zoomed}
-        hovered={hovered}
+        surface={focusSurface}
         renaming={renaming}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
-        {...(props.showGripOverride ? { showGripOverride: props.showGripOverride } : {})}
+        {...(props.gripOverride ? { gripOverride: props.gripOverride } : {})}
         onRenameDraftChange={(value) => renameDraft.set(value)}
         onStartRename={startRename}
         onCommitRename={commitRename}

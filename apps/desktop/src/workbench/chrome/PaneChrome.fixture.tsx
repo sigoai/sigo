@@ -113,8 +113,6 @@ const needsYouCount = signal(3);
 const offlineP1 = signal(false);
 const transferP1 = signal<PaneTransferNotice | null>(null);
 const reducedMotion = signal(false);
-const hoverLeaves = signal(0);
-const p1Hovered = signal(false);
 const menuIdLabel = signal("menu:none");
 const menuCopyLabel = signal("copy:none");
 const menuViewFlag = signal("view:no");
@@ -296,9 +294,6 @@ mount(() => (
             />
           </View>
           <View class="flex-row items-center gap-3 px-1">
-            <Text testID="pane-hover-status" class="text-(--text-caption) text-fg-muted">
-              {() => `Hover:${p1Hovered() ? "in" : "out"}|leaves:${hoverLeaves()}`}
-            </Text>
             <Text testID="pane-menu-id" class="text-(--text-caption) text-fg-muted">
               {menuIdLabel()}
             </Text>
@@ -323,10 +318,6 @@ mount(() => (
               transfer={transferP1}
               reducedMotion={reducedMotion}
               skipNativeMenuPopup={true}
-              onHoverChange={(next) => {
-                if (p1Hovered() && !next) hoverLeaves.set(hoverLeaves() + 1);
-                p1Hovered.set(next);
-              }}
             />
             <PaneChrome
               paneId="p2"

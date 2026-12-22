@@ -28,7 +28,7 @@ No platform variants: Desktop and Web share one card (only Web displays the offl
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
 - `agent`: claude / codex / agy / shell (leading bare brand SVG; other known agents resolve from the `herdr-app` catalog, unknown reported agents show the generic Agent mark, plain terminals show the Shell mark)
-- `drag`: none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter (pane drag-to-rearrange, decision 0082; implemented in SIGO-433/SIGO-439)
+- `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter (pane drag-to-rearrange, decision 0082; implemented in SIGO-433/SIGO-439). Web still draws the earlier 40x18 three-dot capsule grip on card hover and has no `gripHover` highlight; the 2026-12-22 grip refinement (six-dot icon, title-bar hover, hover highlight) has landed on Desktop only.
 
 `focused` selects the background surface alone (`surface-pane` vs. `surface-pane-dim`, or `surface-pane-solo` when `solo=true` on a single-pane or zoomed stage, with no border, shadow, overlay, or header dimming; decision 0138) without dimming content opacity. The card exposes `--pane-card-surface` for the terminal background so focus and split/zoom changes shift smoothly without recreating or clearing the terminal. `status=attention` adds `status-attention-ring` only when `focused=false` (decisions 0024 / 0116). `status=exited` swaps to a red cross and `fg-muted` title. When `chatAvailable=false`, the body stays on Terminal and `Chat` in the pane menu is disabled with a reason. `requestMode` passes through to the chat request card, which replaces the bottom attention bar.
 

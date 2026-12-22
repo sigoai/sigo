@@ -9,9 +9,14 @@ test("PaneDrag reuses a single highlight overlay across all drop zones, enforces
     platform: "macos",
   });
 
-  // 1. Grip state shows centered 40x18 three-dot grip; solo/zoom/offline hide it.
+  // 1. Grip state shows the centered 2x3-dot grip with no fill; gripHover adds the hover fill;
+  // solo/zoom/offline hide it.
+  await app.press("id:btn-drag-grip-hover");
+  expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
+  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).toBeDefined();
   await app.press("id:btn-drag-grip");
   expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
+  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).toBeUndefined();
 
   await app.press("id:btn-toggle-solo");
   expect(app.shows("id:pane-drag-grip-p1")).toBe(false);

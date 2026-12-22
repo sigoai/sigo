@@ -607,7 +607,7 @@
     {
       "board": "PaneCard",
       "state": {
-        "drag": "none|grip|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
+        "drag": "none|grip|gripHover|dragSource|ghost|dropLeft|dropRight|dropTop|dropBottom|dropSwap|dropOuter"
       },
       "platform": "desktop",
       "target": {
