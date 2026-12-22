@@ -36,7 +36,7 @@ pub(crate) const STDERR_TAIL_LINES: usize = 20;
 pub(crate) const DISABLED_NATIVE_TOOLS: &str =
     "Bash,Edit,Write,NotebookEdit,WebFetch,WebSearch,KillShell,Task";
 
-/// Default deadlines matching `packages/pi-brain-adapter/src/cli-turn-supervision.ts`.
+/// Default deadlines for a coding-plan CLI turn.
 pub(crate) const DEFAULT_FIRST_EVENT_TIMEOUT_MS: u64 = 120_000;
 pub(crate) const DEFAULT_IDLE_TIMEOUT_MS: u64 = 600_000;
 
@@ -86,7 +86,7 @@ pub(crate) struct CliTurnUsage {
     pub cache_write: Option<u64>,
 }
 
-/// Formats prompt text matching `packages/pi-brain-adapter/src/cli-subprocess-format.ts`.
+/// Formats the prompt text sent to a coding-plan CLI.
 pub(crate) fn format_prompt_payload(
     mode_delta: bool,
     system_prompt: &str,

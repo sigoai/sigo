@@ -63,7 +63,7 @@ Write-ahead execution journal for every tool invocation within a Bot.
 
 ### 2.3 `bot_decision_cards`
 
-Optimistic CAS-versioned Decision card store matching `@sigo/decision-protocol`.
+Optimistic CAS-versioned Decision card store.
 
 | Column          | Type                         | Constraints / Semantics                                               |
 | :-------------- | :--------------------------- | :-------------------------------------------------------------------- |
