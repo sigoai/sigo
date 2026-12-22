@@ -17,7 +17,7 @@ vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: () => ({ id: "en
 import { useQuickReply } from "./use-quick-reply.ts";
 
 const reference: TerminalReference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
-const request = { reference, createdAt: 1, turn: 1, blockedAt: 1 } as unknown as InboxRequest;
+const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: 1 };
 
 it("says that nothing was sent when the connection is gone before or during a reply", async () => {
   let token: symbol | undefined;
