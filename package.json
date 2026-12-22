@@ -1,5 +1,6 @@
 {
   "name": "sigo",
+  "license": "Apache-2.0",
   "type": "module",
   "imports": {
     "#test-fixtures/access-client": "./tooling/test-fixtures/access-client.ts",

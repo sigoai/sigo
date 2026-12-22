@@ -3,7 +3,7 @@
 # iOS · Lock screen notifications and live activity (IOSLockScreen)
 
 - Source: [IOSLockScreen.dc.html](../IOSLockScreen.dc.html)
-- Source hash: `sha256:3ff42d519232642a`
+- Source hash: `sha256:d423465c282fa207`
 - Page title: Sigo iOS lock screen notifications
 - Group: iOS
 - Preview size: 390 × 844
@@ -39,7 +39,7 @@ Does not reference shared components.
 
 `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-active`, `--status-attention`, `--status-done`, `--surface-glass`, `--surface-terminal`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-active`, `--status-attention`, `--status-done`, `--surface-glass`, `--surface-terminal`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-glass`, `--surface-terminal`
 
 ## Structure
 

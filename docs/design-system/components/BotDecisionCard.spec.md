@@ -26,6 +26,7 @@ The card inside a bot conversation that asks the user for a decision or configur
 - `preview`: ready / unavailable / asleep
 - `viewer`: owner / reviewer / teammate
 - `cause`: task / model / interrupted (only on `failed` cards; decision 0122)
+- `focused`: true / false (decision 0173)
 
 `resolved` collapses to one line (`You approved merge · 2m ago`); `resolvedElsewhere` uses a phone icon (`Approved merge on iPhone`); `stale` keeps the full card dimmed to `surface-card-dim`, drops amber styling, shows the stale reason at top, and disables all buttons. `preview` applies only to delivery cards: `ready` offers `Open preview`, `unavailable` states why without a button, and `asleep` offers `Wake & preview`.
 
@@ -39,6 +40,7 @@ The card inside a bot conversation that asks the user for a decision or configur
 | `preview`  | —               | Pending: live preview state for delivery cards                                                                                                                                                                                                                                                                        |
 | `viewer`   | —               | Not yet implemented (SIGO-391, decision 0067): `owner` shows Open terminal and the live preview; `reviewer` and `teammate` get a private-preview row; only `owner` and `reviewer` see `Request changes…` / `Accept`                                                                                                   |
 | `cause`    | `payload.cause` | `error` cards (decision 0122): absent or `task` is the failed task card; `model` (label `Error`) shows the cause, the agent's last output, and `Open model settings` / `Retry`; `interrupted` quotes the unanswered message with `Dismiss` / `Retry`; Retry answers `retry`, the Host daemon resends the same message |
+| `focused`  | —               | Pending: the card with the keyboard focus has the `line-focus` ring and is the only one that shows `⌘⏎` (decision 0173). Web already limits the keys to the focused card, but shows them on every card                                                                                                                |
 | `taskId`   | —               | Pending: Task id shown on delivery and question cards, with the Space key (`PAY-41` default; ADR-0033)                                                                                                                                                                                                                |
 | `item`     | —               | Pending: setting card item (`repo` or `connect`)                                                                                                                                                                                                                                                                      |
 

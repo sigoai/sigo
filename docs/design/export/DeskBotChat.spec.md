@@ -3,7 +3,7 @@
 # Desktop · Bot session (DeskBotChat)
 
 - Source: [DeskBotChat.dc.html](../DeskBotChat.dc.html)
-- Source hash: `sha256:1b5b965bfd37ef8f`
+- Source hash: `sha256:d09a2b823492a91e`
 - Page title: Desktop · Bot session
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -30,7 +30,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, panel=closed, failure=incompatible / invalid / missing / connection | desktop | implemented | 0 |
 | platform=desktop, panel=closed, failure=offline | desktop | implemented | 0 |
 | platform=web, panel=closed, failure=incompatible / invalid / missing / offline / connection | web | implemented | 0 |
-| platform=desktop, panel=closed / tasks, env=online, model=ready, turn=normal, failure=none | desktop | implemented | 2 |
+| platform=desktop, panel=closed / tasks, env=online, model=ready, turn=normal, failure=none | desktop | partial | 2 |
 | platform=desktop, panel=materials, env=online, model=ready, turn=normal, failure=none | desktop | partial | 2 |
 | platform=desktop, panel=closed, env=localOffline / quotaExhausted | desktop | implemented | 0 |
 | platform=web, panel=tasks, env=online | web | implemented | 2 |
@@ -110,7 +110,7 @@ State screenshots (run `pnpm design:render DeskBotChat` into `docs/design/export
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots={{shellBots}}, bot-selected=Iris)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=delivery, state=open, preview=ready, task-id=ZIO-41)
-- **BotDecisionCard** (theme={{theme}}, platform=desk, kind=guardrail, state=open)
+- **BotDecisionCard** (theme={{theme}}, platform=desk, kind=guardrail, state=open, focused=true)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=model)
 - **BotDecisionCard** (theme={{theme}}, platform=desk, kind=failed, state=open, cause=interrupted)
 - **DeskBotMaterials** (theme={{theme}}, view=list, status={{homeStatus}}, usage={{usageHint}}, height=100%)

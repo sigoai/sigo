@@ -85,6 +85,7 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
                 all(target_os = "linux", target_env = "gnu"),
                 expect(
                     clippy::unnecessary_cast,
+                    trivial_numeric_casts,
                     reason = "`cmsg_len` is already `usize` on glibc"
                 )
             )]
@@ -153,6 +154,13 @@ impl Message {
         header.msg_iovlen = 1;
         header.msg_control = self.control.as_mut_ptr().cast();
         // glibc types the field as `size_t`; macOS and musl use the 32-bit `socklen_t`.
+        #[cfg_attr(
+            all(target_os = "linux", target_env = "gnu"),
+            expect(
+                trivial_numeric_casts,
+                reason = "`msg_controllen` is already `usize` on glibc"
+            )
+        )]
         #[cfg_attr(
             not(all(target_os = "linux", target_env = "gnu")),
             expect(

@@ -151,9 +151,9 @@ for acceptance. Android only verified to the pairing page, observing
     <sc-if value="{{showBar}}" hint-placeholder-val="{{ true }}">
     <!-- Input surface (decision 0128): chips scroll sideways when the options do not fit. answer chips, then the message box, then the key bar right above the keyboard. The key bar always types straight into the PTY; the leading switch toggles message box / direct typing -->
     <sc-if value="{{showChips}}" hint-placeholder-val="{{ false }}">
-    <div role="group" aria-label="Answer the question" style="display: flex; gap: 8px; overflow: hidden">
+    <div role="group" aria-label="Options" style="display: flex; gap: 8px; overflow: hidden">
       <sc-for list="{{chips}}" as="c" hint-placeholder-count="3">
-        <button type="button" onClick="{{takeControl}}" style="height: 34px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); color: var(--fg); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap"><span style="{{c.numStyle}}">{{c.num}}</span>{{c.label}}</button>
+        <button type="button" onClick="{{takeControl}}" style="min-height: 34px; max-width: 100%; box-sizing: border-box; flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 17px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; font-weight: 500; text-align: left"><span style="{{c.numStyle}}">{{c.num}}</span>{{c.label}}</button>
       </sc-for>
     </div>
     </sc-if>
@@ -334,9 +334,9 @@ class Component extends DCLogic {
     const showSendMenu = overlay === 'sendMenu' && boxDraft && keyboardUp;
     const showHistory = overlay === 'history' && expanded;
     const switching = overlay === 'switching' && controlling && !promptOn && !expanded;
-    // Answer chips mirror the agent's numbered choice; message box only, hidden while expanded
+    // Answer chips carry the agent's own words, never a shorter version (decision 0174). They scroll sideways; one longer than the screen wraps; message box only, hidden while expanded
     const showChips = !down && !keysMode && !expanded && !showSendMenu && !switching && (observing || (controlling && !promptOn));
-    const chips = [['1', 'Mark unverified'], ['2', 'Wait'], ['', 'Other reply…']].map((c) => ({ num: c[0], label: c[1], numStyle: c[0] ? 'color: var(--fg-subtle); font-variant-numeric: tabular-nums;' : 'display: none;' }));
+    const chips = [['1', 'Mark as unverified, move to done'], ['2', 'Wait for me to finish Android testing'], ['', 'Other reply…']].map((c) => ({ num: c[0], label: c[1], numStyle: c[0] ? 'color: var(--fg-subtle); font-variant-numeric: tabular-nums;' : 'display: none;' }));
     // Pinch HUD (decision 0061): pinch changes this phone's font size only and writes back to Settings > Look > Font
     const pinch = !!this.props.pinch;
     const key = (label, w, alt) => ({ label, style: 'height: 42px; ' + (w ? 'flex: ' + w + ';' : 'flex: 1;') + ' min-width: 0; border-radius: 6px; display: grid; place-items: center; font-size: ' + (label.length > 1 ? 15 : 22) + 'px; color: var(--fg); background: ' + (alt ? 'var(--fill-key-active)' : 'var(--surface-card)') + '; box-shadow: 0 1px 0 var(--line-hair);' });

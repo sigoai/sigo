@@ -86,7 +86,7 @@ class Component extends DCLogic {
         steps: steps.slice(0, k).map((s, j) => { const now = !done && j === k - 1; return { text: s, done: !now, now, style: 'display: flex; align-items: center; gap: 9px; color: ' + (now ? 'var(--fg)' : 'var(--fg-muted)') + ';' }; }),
         live: done || needs ? '' : live[id], text: done ? text : needs ? 'Also bring over the folders saved by the old version?' : '',
         files: done ? files : null, count: files.length + ' files changed', added, removed,
-        buttons: done ? [button('Keep this one', i + 1, true)] : needs ? [button('Bring them over', '', true), button('Start fresh')] : null
+        buttons: done ? [button('Keep this one', i + 1, true)] : needs ? [button('Bring them over'), button('Start fresh')] : null
       };
     });
     return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', name: 'Make the sidebar remember which folders are open', tries, inbox: { tries: state } };

@@ -3,7 +3,7 @@
 # iOS · Spaces (IOSSpaces)
 
 - Source: [IOSSpaces.dc.html](../IOSSpaces.dc.html)
-- Source hash: `sha256:e13e1df70233e997`
+- Source hash: `sha256:b18358ccaf3a13a6`
 - Page title: Sigo iOS Spaces
 - Group: iOS
 - Preview size: 390 × 844
@@ -42,7 +42,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-map-cell`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-on-tile-3`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-badge`, `--fill-map-cell`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-2`, `--tile-3`, `--tile-4`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-tile-1`, `--fg-on-tile-2`, `--fg-on-tile-3`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-badge`, `--fill-map-cell`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-2`, `--tile-3`, `--tile-4`
 
 ## Structure
 
@@ -111,3 +111,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “E”
 - “cross-network relay”
 - “S”
+- “t-light si-light”
+- “t-dark si-dark”

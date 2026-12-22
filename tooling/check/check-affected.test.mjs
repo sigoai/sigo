@@ -844,6 +844,8 @@ test("check:affected runs the Rust checks only for affected crates", () => {
     "nextest run --locked -p sigo --no-tests=pass",
     "test --doc --locked -p sigo",
     "doc --no-deps --locked -p sigo",
+    // The rust:linux step asks for the platform-specific crates; a Linux host needs no extra pass.
+    ...(process.platform === "linux" ? [] : ["xtask macos-crates"]),
   ]);
 
   writeFiles(repo, { "crates/sigo-types/src/lib.rs": "// changed\n" });
