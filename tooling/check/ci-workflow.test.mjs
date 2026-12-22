@@ -129,6 +129,9 @@ test("the rust job gates its toolchain setup on the plan's single work output", 
 
 test("the real-hc contract runs under nextest", () => {
   const step = rustStep("Run herdr-client real-hc contract tests");
-  assert.match(step, /cargo nextest run --locked --profile ci -p herdr-client --test real_hc_contract/);
+  assert.match(
+    step,
+    /cargo nextest run --locked --profile ci -p herdr-client --test real_hc_contract/,
+  );
   assert.doesNotMatch(step, /cargo test /);
 });
