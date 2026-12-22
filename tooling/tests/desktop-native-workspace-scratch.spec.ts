@@ -610,7 +610,9 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       .poll(async () => (await session!.client.scratchSnapshot()).open, { timeout: 20_000 })
       .toBe(false);
     await expect
-      .poll(async () => (await session!.client.webviewState()).presentation.kind, { timeout: 15_000 })
+      .poll(async () => (await session!.client.webviewState()).presentation.kind, {
+        timeout: 15_000,
+      })
       .toBe("workbench");
     const placedLayout = await session!.client.layoutSnapshot();
     const placedPane = placedLayout.panes.find(
