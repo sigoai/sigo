@@ -10,8 +10,9 @@ import {
   providerIndefiniteArticle,
   type AddProviderFlowState,
 } from "@sigo/model-access/headless";
-import { Linking, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
+import { openLink } from "../../platform/open-link.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../../ui/index.ts";
 import { ProviderMarkTile } from "./provider-marks.tsx";
@@ -107,7 +108,7 @@ export function AddProviderConnectStep({
     const action = errorPresentation?.action;
     if (!action) return;
     if (action.kind === "open_url") {
-      void Linking.openURL(action.url);
+      void openLink(action.url);
     } else if (action.kind === "retry") {
       onSubmit();
     } else {
@@ -326,7 +327,7 @@ export function AddProviderConnectStep({
                 testID="add-provider-get-key"
                 accessibilityRole="link"
                 onPress={() => {
-                  if (copy.keyUrl) void Linking.openURL(copy.keyUrl);
+                  if (copy.keyUrl) void openLink(copy.keyUrl);
                 }}
                 style={styles.getKeyRow}
                 className="flex-row items-center gap-2 px-4"
