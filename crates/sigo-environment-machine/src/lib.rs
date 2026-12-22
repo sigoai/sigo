@@ -164,8 +164,9 @@ pub enum ConnectionEvent {
     },
     /// `EnvironmentService/Hello` or transport open failed.
     ConnectFailed { reason: DisconnectReason },
-    /// Active transport dropped or daemon restarted.
-    TransportLost { reason: DisconnectReason },
+    /// The connection's Secure channel closed (peer gone, Host daemon restarted, or a failed
+    /// liveness probe closed it). A call error is never this event (ADR-0095).
+    ChannelClosed { reason: DisconnectReason },
     /// Scheduled reconnect backoff timer expired.
     RetryTimerElapsed,
     /// Host daemon initiated a planned seamless restart / upgrade drain (`PrepareRestart`).
@@ -273,9 +274,9 @@ impl EnvironmentMachine {
         self.planned_restart || self.power_suspended
     }
 
-    /// Applies [`ConnectionEvent::TransportLost`] only when the active connected generation
+    /// Applies [`ConnectionEvent::ChannelClosed`] only when the active connected generation
     /// still matches `generation`, ignoring results reported by a retired connection generation.
-    pub fn transport_lost_for_generation(
+    pub fn channel_closed_for_generation(
         &mut self,
         generation: u64,
         reason: DisconnectReason,
@@ -289,7 +290,7 @@ impl EnvironmentMachine {
                 ..
             } if active == generation
         ) {
-            self.transition(ConnectionEvent::TransportLost { reason }, now, jitter_seed)
+            self.transition(ConnectionEvent::ChannelClosed { reason }, now, jitter_seed)
         } else {
             Vec::new()
         }
@@ -368,7 +369,7 @@ impl EnvironmentMachine {
                 | ConnectionState::Reconnecting { .. }
                 | ConnectionState::Failed { .. } => {}
             },
-            ConnectionEvent::TransportLost { reason } => match self.state {
+            ConnectionEvent::ChannelClosed { reason } => match self.state {
                 ConnectionState::Connected { .. } => {
                     actions.push(ConnectionAction::CloseTransport);
                     self.handle_failure(0, reason, true, now, jitter_seed, &mut actions);
@@ -605,7 +606,7 @@ mod tests {
 
         // Daemon restarts: transport drops -> schedules retry at t + 100ms.
         let a4 = machine.transition(
-            ConnectionEvent::TransportLost {
+            ConnectionEvent::ChannelClosed {
                 reason: DisconnectReason::TransportClosed,
             },
             UnixMs(2_000),
@@ -722,7 +723,7 @@ mod tests {
             t0,
             0,
         );
-        let _ = machine.transport_lost_for_generation(
+        let _ = machine.channel_closed_for_generation(
             1,
             DisconnectReason::TransportClosed,
             UnixMs(1_100),
@@ -743,7 +744,7 @@ mod tests {
         assert!(machine.state().is_connected());
 
         // A late close/error from generation 1 is ignored; generation 2 still fails cleanly.
-        let stale = machine.transport_lost_for_generation(
+        let stale = machine.channel_closed_for_generation(
             1,
             DisconnectReason::TransportClosed,
             UnixMs(1_300),
@@ -760,7 +761,7 @@ mod tests {
             }
         );
 
-        let current = machine.transport_lost_for_generation(
+        let current = machine.channel_closed_for_generation(
             2,
             DisconnectReason::TransportClosed,
             UnixMs(1_400),
@@ -837,7 +838,7 @@ mod tests {
                 protocol_version: ver,
             }),
             arb_reason().prop_map(|reason| ConnectionEvent::ConnectFailed { reason }),
-            arb_reason().prop_map(|reason| ConnectionEvent::TransportLost { reason }),
+            arb_reason().prop_map(|reason| ConnectionEvent::ChannelClosed { reason }),
             Just(ConnectionEvent::RetryTimerElapsed),
             Just(ConnectionEvent::DisconnectRequested),
         ]

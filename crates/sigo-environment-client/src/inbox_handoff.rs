@@ -18,8 +18,10 @@ use sigo_protocol::terminals::v1::{
     stream_inbox_display_response, stream_inbox_response,
 };
 
+use crate::client::Replay;
 use crate::transport::BoxFuture;
 use crate::types::EnvironmentClientError;
+use crate::{EnvironmentClient, EnvironmentInbox};
 
 /// Pure domain representation of Environment-side Inbox marks (`read`, `snoozed`, `muted`, `pinned`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -673,6 +675,106 @@ pub(crate) fn build_report_handoff_presence_request(
     at_ms: u64,
 ) -> ReportHandoffPresenceRequest {
     ReportHandoffPresenceRequest { away, at: at_ms }
+}
+
+impl EnvironmentClient {
+    /// Executes `InboxService/GetInbox` (retries once after silent reconnect on drop).
+    pub async fn get_inbox(&self) -> Result<EnvironmentInbox, EnvironmentClientError> {
+        self.call(Replay::Safe, |conn, options| {
+            Box::pin(async move { conn.get_inbox(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `InboxService/GetInbox` returning the full snapshot (marks, parent refs, fallback, handoff).
+    pub async fn get_inbox_snapshot(&self) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
+        self.call(Replay::Safe, |conn, options| {
+            Box::pin(async move { conn.get_inbox_snapshot(options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Opens an `InboxService/StreamInbox` server stream (retries once after silent reconnect).
+    pub async fn stream_inbox(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+    ) -> Result<Box<dyn InboxStreamPort>, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, options| {
+            let resume_cursor = resume_cursor.clone();
+            Box::pin(async move { conn.stream_inbox(resume_cursor, options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `InboxService/MarkInbox` (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
+    pub async fn mark_inbox(
+        &self,
+        action: InboxMarkActionKind,
+        target: InboxMarkTarget,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, options| {
+            let target = target.clone();
+            Box::pin(async move { conn.mark_inbox(action, target, options.rpc_timeout).await })
+        })
+        .await
+    }
+
+    /// Executes `InboxService/DecideOperationApproval` (`approve` or `decline`).
+    pub async fn decide_operation_approval(
+        &self,
+        request_id: &str,
+        decision: OperationApprovalDecisionKind,
+    ) -> Result<OperationApprovalInfo, EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        conn.decide_operation_approval(request_id, decision, self.rpc_timeout())
+            .await
+    }
+
+    /// Opens an `InboxService/StreamInboxDisplay` server stream.
+    pub async fn stream_inbox_display(
+        &self,
+        resume_cursor: Option<InboxCursorInfo>,
+    ) -> Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, options| {
+            let resume_cursor = resume_cursor.clone();
+            Box::pin(async move {
+                conn.stream_inbox_display(resume_cursor, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
+    pub async fn report_handoff_focus(
+        &self,
+        target: Option<HandoffFocusTarget>,
+        since_ms: u64,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, options| {
+            let target = target.clone();
+            Box::pin(async move {
+                conn.report_handoff_focus(target, since_ms, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `NotificationsService/ReportHandoffPresence` (Local owner only, `DP-051`).
+    pub async fn report_handoff_presence(
+        &self,
+        away: bool,
+        at_ms: u64,
+    ) -> Result<bool, EnvironmentClientError> {
+        self.call(Replay::Safe, move |conn, options| {
+            Box::pin(async move {
+                conn.report_handoff_presence(away, at_ms, options.rpc_timeout)
+                    .await
+            })
+        })
+        .await
+    }
 }
 
 #[cfg(test)]

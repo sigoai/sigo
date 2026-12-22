@@ -1,6 +1,10 @@
 //! Single-owner `EnvironmentClient` driving `EnvironmentMachine` with structured concurrency
 //! (`TaskTracker` + `CancellationToken`, zero detached `tokio::spawn`, ADR-0082 & ADR-0087).
 
+mod channel;
+
+pub(crate) use channel::Replay;
+
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
@@ -15,60 +19,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
-use crate::bots::{
-    BOTS_GET_INBOX_PATH, BOTS_LIST_PATH, BOTS_STREAM_PATH, BotInboxInfo, BotsListInfo,
-    BotsStreamPort, RpcBotsStream, decode_get_bot_inbox_response, decode_list_bots_response,
-    encode_get_bot_inbox_request, encode_list_bots_request, encode_stream_bots_request,
-};
 use crate::core_mgmt::{CorePowerEvent, CoreStateSnapshot, EnvironmentStreamEvent};
-use crate::files::{
-    FILES_CANCEL_OPERATION_PATH, FILES_HELLO_PATH, FILES_LIST_DIR_PATH,
-    FILES_OPEN_ROOT_FOR_FILE_PATH, FILES_OPEN_ROOT_FOR_SPACE_PATH, FILES_READ_DIFF_PATH,
-    FILES_READ_FILE_PATH, FILES_RESOLVE_TERMINAL_PATH, FILES_SEARCH_PATH,
-    FILES_SET_OPEN_FILES_PATH, FILES_WATCH_CHANGES_PATH, FILES_WATCH_PATH, FilesHelloInfo,
-    FilesReadDiffResult, FilesReadFileResult, FilesReadPurpose, FilesRootInfo,
-    FilesSearchStreamPort, FilesTerminalResolveModeInfo, FilesTerminalTarget,
-    FilesWatchChangesStreamPort, FilesWatchStreamPort, ListDirInfo, OpenRootForFileInfo,
-    ResolveTerminalPathInfo, RpcFilesSearchStream, RpcFilesWatchChangesStream, RpcFilesWatchStream,
-    collect_read_diff_stream, collect_read_file_stream, decode_cancel_operation_response,
-    decode_files_hello_response, decode_list_dir_response, decode_open_root_for_file_response,
-    decode_open_root_for_space_response, decode_resolve_terminal_path_response,
-    decode_set_open_files_response, encode_cancel_operation_request, encode_files_hello_request,
-    encode_list_dir_request, encode_open_root_for_file_request, encode_open_root_for_space_request,
-    encode_read_diff_request, encode_read_file_request, encode_resolve_terminal_path_request,
-    encode_search_request, encode_set_open_files_request, encode_watch_changes_request,
-    encode_watch_request,
-};
-use crate::inbox_handoff::{
-    HandoffFocusTarget, InboxCursorInfo, InboxDisplayStreamPort, InboxMarkActionKind,
-    InboxMarkTarget, InboxSnapshotInfo, InboxStreamPort, OperationApprovalDecisionKind,
-    OperationApprovalInfo,
-};
-use crate::model_access::{
-    ConnectCustomEndpointSpec, ConnectModelCredentialInfo, ConnectModelCredentialSpec,
-    DetectCliAgentsInfo, DisconnectModelCredentialInfo, DiscoverCustomModelsInfo,
-    DiscoverCustomModelsSpec, MODEL_ACCESS_CONNECT_CREDENTIAL_PATH,
-    MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT_PATH, MODEL_ACCESS_DETECT_CLI_AGENTS_PATH,
-    MODEL_ACCESS_DISCONNECT_CREDENTIAL_PATH, MODEL_ACCESS_DISCOVER_CUSTOM_MODELS_PATH,
-    MODEL_ACCESS_GET_CREDENTIAL_BALANCE_PATH, MODEL_ACCESS_GET_OVERVIEW_PATH,
-    MODEL_ACCESS_GET_QUOTA_PATH, MODEL_ACCESS_RECHECK_CREDENTIAL_PATH,
-    MODEL_ACCESS_REPLACE_CREDENTIAL_PATH, MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH,
-    MODEL_ACCESS_UPDATE_SLOTS_PATH, ModelAccessOverviewInfo, ModelCredentialBalanceInfo,
-    ModelQuotaInfo, ModelSlotTargetInfo, RecheckModelCredentialInfo, ReplaceModelCredentialInfo,
-    ReplaceModelCredentialSpec, StartCodingPlanSignInInfo, UpdateModelSlotsInfo,
-    UpdateModelSlotsSpec, decode_connect_credential_response,
-    decode_connect_custom_endpoint_response, decode_detect_cli_agents_response,
-    decode_disconnect_credential_response, decode_discover_custom_models_response,
-    decode_get_credential_balance_response, decode_get_overview_response,
-    decode_get_quota_response, decode_recheck_credential_response,
-    decode_replace_credential_response, decode_start_coding_plan_sign_in_response,
-    decode_update_slots_response, encode_connect_credential_request,
-    encode_connect_custom_endpoint_request, encode_detect_cli_agents_request,
-    encode_disconnect_credential_request, encode_discover_custom_models_request,
-    encode_get_credential_balance_request, encode_get_overview_request, encode_get_quota_request,
-    encode_recheck_credential_request, encode_replace_credential_request,
-    encode_start_coding_plan_sign_in_request, encode_update_slots_request,
-};
 use crate::reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot, ReconnectTracker};
 use crate::transport::local::LocalUnixConnector;
 use crate::transport::relay::{RelayConnector, RelayCredentialPort};
@@ -79,9 +30,8 @@ use crate::transport::{
 use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
-    EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
-    LinkAccountResult, LocalProtocolMismatchInfo, RelayTarget, TerminalStreamPriority,
-    TransportTarget,
+    EnvironmentDevicesInfo, HelloInfo, LayoutEditOutcome, LayoutSnapshot, LinkAccountResult,
+    LocalProtocolMismatchInfo, RelayTarget, TerminalStreamPriority, TransportTarget,
 };
 
 #[derive(Debug, Default, Clone)]
@@ -343,7 +293,7 @@ impl EnvironmentClient {
 
     /// Executes `EnvironmentService/Hello` (retries once after silent reconnect on transport drop).
     pub async fn hello(&self) -> Result<HelloInfo, EnvironmentClientError> {
-        self.call_idempotent(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move {
                 conn.hello(&options.app_version, &options.features, options.rpc_timeout)
                     .await
@@ -355,7 +305,7 @@ impl EnvironmentClient {
     /// Executes `EnvironmentService/Status` (retries once after silent reconnect on transport drop).
     pub async fn status(&self) -> Result<DaemonStatus, EnvironmentClientError> {
         crate::metrics::record_status_call();
-        self.call_idempotent(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.status(options.rpc_timeout).await })
         })
         .await
@@ -364,7 +314,7 @@ impl EnvironmentClient {
     /// Executes `EnvironmentService/Diagnostics` (retries once after silent reconnect on drop).
     pub async fn diagnostics(&self) -> Result<DaemonDiagnostics, EnvironmentClientError> {
         crate::metrics::record_diagnostics_call();
-        self.call_idempotent(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.diagnostics(options.rpc_timeout).await })
         })
         .await
@@ -372,135 +322,8 @@ impl EnvironmentClient {
 
     /// Executes `WorkbenchService/GetCatalog` (retries once after silent reconnect on drop).
     pub async fn get_catalog(&self) -> Result<EnvironmentCatalog, EnvironmentClientError> {
-        self.call_idempotent(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.get_catalog(options.rpc_timeout).await })
-        })
-        .await
-    }
-
-    /// Executes `InboxService/GetInbox` (retries once after silent reconnect on drop).
-    pub async fn get_inbox(&self) -> Result<EnvironmentInbox, EnvironmentClientError> {
-        self.call_idempotent(|conn, options| {
-            Box::pin(async move { conn.get_inbox(options.rpc_timeout).await })
-        })
-        .await
-    }
-
-    /// Executes `InboxService/GetInbox` returning the full snapshot (marks, parent refs, fallback, handoff).
-    pub async fn get_inbox_snapshot(&self) -> Result<InboxSnapshotInfo, EnvironmentClientError> {
-        self.call_idempotent(|conn, options| {
-            Box::pin(async move { conn.get_inbox_snapshot(options.rpc_timeout).await })
-        })
-        .await
-    }
-
-    /// Opens an `InboxService/StreamInbox` server stream (retries once after silent reconnect).
-    pub async fn stream_inbox(
-        &self,
-        resume_cursor: Option<InboxCursorInfo>,
-    ) -> Result<Box<dyn InboxStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let timeout = self.inner.options.rpc_timeout;
-        match conn.stream_inbox(resume_cursor.clone(), timeout).await {
-            Ok(stream) => Ok(stream),
-            Err(err) => {
-                if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost_for_connection(&conn, reason)
-                        .await;
-                    if self.attempt_connect_once().await.is_ok()
-                        && let Some(fresh) = self.current_connection().await
-                    {
-                        return fresh.stream_inbox(resume_cursor, timeout).await;
-                    }
-                }
-                Err(err)
-            }
-        }
-    }
-
-    /// Executes `InboxService/MarkInbox` (`read`, `unread`, `snooze`, `mute`, `unmute`, `pin`, `unpin`).
-    pub async fn mark_inbox(
-        &self,
-        action: InboxMarkActionKind,
-        target: InboxMarkTarget,
-    ) -> Result<bool, EnvironmentClientError> {
-        self.call_idempotent(move |conn, options| {
-            let target = target.clone();
-            Box::pin(async move { conn.mark_inbox(action, target, options.rpc_timeout).await })
-        })
-        .await
-    }
-
-    /// Executes `InboxService/DecideOperationApproval` (`approve` or `decline`).
-    pub async fn decide_operation_approval(
-        &self,
-        request_id: &str,
-        decision: OperationApprovalDecisionKind,
-    ) -> Result<OperationApprovalInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .decide_operation_approval(request_id, decision, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
-    }
-
-    /// Opens an `InboxService/StreamInboxDisplay` server stream.
-    pub async fn stream_inbox_display(
-        &self,
-        resume_cursor: Option<InboxCursorInfo>,
-    ) -> Result<Box<dyn InboxDisplayStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let timeout = self.inner.options.rpc_timeout;
-        match conn
-            .stream_inbox_display(resume_cursor.clone(), timeout)
-            .await
-        {
-            Ok(stream) => Ok(stream),
-            Err(err) => {
-                if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost_for_connection(&conn, reason)
-                        .await;
-                    if self.attempt_connect_once().await.is_ok()
-                        && let Some(fresh) = self.current_connection().await
-                    {
-                        return fresh.stream_inbox_display(resume_cursor, timeout).await;
-                    }
-                }
-                Err(err)
-            }
-        }
-    }
-
-    /// Executes `NotificationsService/ReportHandoffFocus` (Local owner only, `DP-051`).
-    pub async fn report_handoff_focus(
-        &self,
-        target: Option<HandoffFocusTarget>,
-        since_ms: u64,
-    ) -> Result<bool, EnvironmentClientError> {
-        self.call_idempotent(move |conn, options| {
-            let target = target.clone();
-            Box::pin(async move {
-                conn.report_handoff_focus(target, since_ms, options.rpc_timeout)
-                    .await
-            })
-        })
-        .await
-    }
-
-    /// Executes `NotificationsService/ReportHandoffPresence` (Local owner only, `DP-051`).
-    pub async fn report_handoff_presence(
-        &self,
-        away: bool,
-        at_ms: u64,
-    ) -> Result<bool, EnvironmentClientError> {
-        self.call_idempotent(move |conn, options| {
-            Box::pin(async move {
-                conn.report_handoff_presence(away, at_ms, options.rpc_timeout)
-                    .await
-            })
         })
         .await
     }
@@ -511,7 +334,7 @@ impl EnvironmentClient {
         core_id: &str,
     ) -> Result<LayoutSnapshot, EnvironmentClientError> {
         let core_id = core_id.to_owned();
-        self.call_idempotent(move |conn, options| {
+        self.call(Replay::Safe, move |conn, options| {
             let core_id = core_id.clone();
             Box::pin(async move { conn.read_layout(&core_id, options.rpc_timeout).await })
         })
@@ -526,14 +349,9 @@ impl EnvironmentClient {
         version: u64,
         spec: CreateTerminalSpec,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.create_terminal(core_id, version, spec, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
@@ -544,20 +362,15 @@ impl EnvironmentClient {
         space_id: &str,
         name: &str,
     ) -> Result<LayoutEditOutcome, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .rename_space(
-                core_id,
-                version,
-                space_id,
-                name,
-                self.inner.options.rpc_timeout,
-            )
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.rename_space(
+            core_id,
+            version,
+            space_id,
+            name,
+            self.inner.options.rpc_timeout,
+        )
+        .await
     }
 
     /// Executes `CoreManagementService/LinkAccount` on the local Host daemon (connects the local
@@ -567,19 +380,14 @@ impl EnvironmentClient {
         service_origin: &str,
         bearer: Option<&str>,
     ) -> Result<LinkAccountResult, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .link_account(service_origin, bearer, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.link_account(service_origin, bearer, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Lists devices and pending approvals on this Environment.
     pub async fn list_devices(&self) -> Result<EnvironmentDevicesInfo, EnvironmentClientError> {
-        self.call_idempotent(|conn, options| {
+        self.call(Replay::Safe, |conn, options| {
             Box::pin(async move { conn.list_devices(options.rpc_timeout).await })
         })
         .await
@@ -592,31 +400,21 @@ impl EnvironmentClient {
         expected_code: Option<&str>,
         expected_expires_at_ms: Option<i64>,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .approve_device(
-                device_id,
-                expected_code,
-                expected_expires_at_ms,
-                self.inner.options.rpc_timeout,
-            )
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.approve_device(
+            device_id,
+            expected_code,
+            expected_expires_at_ms,
+            self.inner.options.rpc_timeout,
+        )
+        .await
     }
 
     /// Denies a pending device request on this Environment.
     pub async fn deny_device(&self, device_id: &str) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .deny_device(device_id, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.deny_device(device_id, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Confirms an auto-trusted new device on the local Environment (`OwnerAccessService`).
@@ -624,14 +422,9 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .confirm_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.confirm_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Revokes a trusted device on the local Environment (`OwnerAccessService`).
@@ -639,14 +432,9 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .revoke_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.revoke_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Restores a revoked device on the local Environment (`OwnerAccessService`).
@@ -654,26 +442,16 @@ impl EnvironmentClient {
         &self,
         device_id: &str,
     ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .restore_owner_device(device_id, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.restore_owner_device(device_id, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Updates the new-device approval policy on the local Environment (`OwnerAccessService`).
     pub async fn set_owner_policy(&self, policy: &str) -> Result<String, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .set_owner_policy(policy, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.set_owner_policy(policy, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Opens a policy-approved raw mux stream on this Environment channel for the Web surface carrier.
@@ -683,12 +461,8 @@ impl EnvironmentClient {
         compressible: bool,
         open_header: Vec<u8>,
     ) -> Result<Box<dyn CarrierStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn.open_raw_mux_stream(priority, compressible, open_header);
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.open_raw_mux_stream(priority, compressible, open_header)
     }
 
     /// Opens a rev-7 binary `TerminalService/Records` stream on the active Environment session.
@@ -696,22 +470,10 @@ impl EnvironmentClient {
         &self,
         priority: TerminalStreamPriority,
     ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        match conn.open_terminal_records_stream(priority) {
-            Ok(stream) => Ok(stream),
-            Err(err) => {
-                if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost_for_connection(&conn, reason)
-                        .await;
-                    if self.attempt_connect_once().await.is_ok()
-                        && let Some(fresh) = self.current_connection().await
-                    {
-                        return fresh.open_terminal_records_stream(priority);
-                    }
-                }
-                Err(err)
-            }
-        }
+        self.call(Replay::Safe, move |conn, _options| {
+            Box::pin(async move { conn.open_terminal_records_stream(priority) })
+        })
+        .await
     }
 
     /// Executes a unary protobuf RPC on the active Environment channel (`idempotent` retries once
@@ -725,7 +487,7 @@ impl EnvironmentClient {
         if idempotent {
             let method = method.to_owned();
             return self
-                .call_idempotent(move |conn, options| {
+                .call(Replay::Safe, move |conn, options| {
                     let method = method.clone();
                     let request = request.clone();
                     Box::pin(async move {
@@ -735,14 +497,9 @@ impl EnvironmentClient {
                 })
                 .await;
         }
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
+        let conn = self.ensure_channel().await?;
+        conn.unary_rpc_bytes(method, request, self.inner.options.rpc_timeout)
+            .await
     }
 
     /// Opens a server-streaming protobuf RPC on the active Environment channel.
@@ -751,22 +508,13 @@ impl EnvironmentClient {
         method: &str,
         request: Vec<u8>,
     ) -> Result<Box<dyn RpcResponseStreamPort>, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        match conn.open_server_stream_bytes(method, request.clone()).await {
-            Ok(stream) => Ok(stream),
-            Err(err) => {
-                if let Some(reason) = err.as_disconnect_reason() {
-                    self.record_transport_lost_for_connection(&conn, reason)
-                        .await;
-                    if self.attempt_connect_once().await.is_ok()
-                        && let Some(fresh) = self.current_connection().await
-                    {
-                        return fresh.open_server_stream_bytes(method, request).await;
-                    }
-                }
-                Err(err)
-            }
-        }
+        let method = method.to_owned();
+        self.call(Replay::Safe, move |conn, _options| {
+            let method = method.clone();
+            let request = request.clone();
+            Box::pin(async move { conn.open_server_stream_bytes(&method, request).await })
+        })
+        .await
     }
 
     /// Requests an immediate reconnect attempt when disconnected or backing off.
@@ -775,466 +523,6 @@ impl EnvironmentClient {
         self.inner.force_reconnect.store(true, Ordering::Release);
         self.cancel_active_attempt();
         self.inner.wakeup.notify_one();
-    }
-
-    /// Executes `BotsService/ListBots` (read-only; retries once after silent reconnect on drop).
-    pub async fn list_bots(&self) -> Result<BotsListInfo, EnvironmentClientError> {
-        let req = encode_list_bots_request();
-        let bytes = self.unary_rpc_bytes(BOTS_LIST_PATH, req, true).await?;
-        decode_list_bots_response(&bytes)
-    }
-
-    /// Opens a `BotsService/StreamBots` read-only server stream.
-    pub async fn stream_bots(
-        &self,
-        bot_id: Option<&str>,
-    ) -> Result<Box<dyn BotsStreamPort>, EnvironmentClientError> {
-        let req = encode_stream_bots_request(bot_id);
-        let stream = self.open_server_stream_bytes(BOTS_STREAM_PATH, req).await?;
-        Ok(Box::new(RpcBotsStream::new(stream)))
-    }
-
-    /// Executes `BotsService/GetBotInbox` (read-only; retries once after silent reconnect on drop).
-    pub async fn get_bot_inbox(&self) -> Result<BotInboxInfo, EnvironmentClientError> {
-        let req = encode_get_bot_inbox_request();
-        let bytes = self.unary_rpc_bytes(BOTS_GET_INBOX_PATH, req, true).await?;
-        decode_get_bot_inbox_response(&bytes)
-    }
-
-    /// Executes `FilesService/FilesHello` (native Desktop client only; denied on Web carrier).
-    pub async fn files_hello(&self) -> Result<FilesHelloInfo, EnvironmentClientError> {
-        let req = encode_files_hello_request();
-        let bytes = self.unary_rpc_bytes(FILES_HELLO_PATH, req, true).await?;
-        decode_files_hello_response(&bytes)
-    }
-
-    /// Executes `FilesService/OpenRootForSpace` to resolve a Space's Git/directory root handle.
-    pub async fn files_open_root_for_space(
-        &self,
-        environment_id: &str,
-        core_id: &str,
-        space_id: &str,
-        operation_id: &str,
-    ) -> Result<FilesRootInfo, EnvironmentClientError> {
-        let req =
-            encode_open_root_for_space_request(environment_id, core_id, space_id, operation_id);
-        let bytes = self
-            .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_SPACE_PATH, req, true)
-            .await?;
-        decode_open_root_for_space_response(&bytes)
-    }
-
-    /// Executes `FilesService/OpenRootForFile` to resolve a root handle and relative path for a file.
-    pub async fn files_open_root_for_file(
-        &self,
-        environment_id: &str,
-        core_id: &str,
-        path: &str,
-        operation_id: &str,
-    ) -> Result<OpenRootForFileInfo, EnvironmentClientError> {
-        let req = encode_open_root_for_file_request(environment_id, core_id, path, operation_id);
-        let bytes = self
-            .unary_rpc_bytes(FILES_OPEN_ROOT_FOR_FILE_PATH, req, true)
-            .await?;
-        decode_open_root_for_file_response(&bytes)
-    }
-
-    /// Executes `FilesService/ResolveTerminalPath` against a terminal's active cell cwd.
-    pub async fn files_resolve_terminal_path(
-        &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
-        target: &FilesTerminalTarget,
-        mode: FilesTerminalResolveModeInfo,
-        operation_id: &str,
-    ) -> Result<ResolveTerminalPathInfo, EnvironmentClientError> {
-        let req = encode_resolve_terminal_path_request(
-            environment_id,
-            core_id,
-            terminal_id,
-            target,
-            mode,
-            operation_id,
-        );
-        let bytes = self
-            .unary_rpc_bytes(FILES_RESOLVE_TERMINAL_PATH, req, true)
-            .await?;
-        decode_resolve_terminal_path_response(&bytes)
-    }
-
-    /// Executes `FilesService/ListDir` for lazy per-directory listing.
-    pub async fn files_list_dir(
-        &self,
-        root: &str,
-        path: &str,
-        operation_id: &str,
-    ) -> Result<ListDirInfo, EnvironmentClientError> {
-        let req = encode_list_dir_request(root, path, operation_id);
-        let bytes = self.unary_rpc_bytes(FILES_LIST_DIR_PATH, req, true).await?;
-        decode_list_dir_response(&bytes)
-    }
-
-    /// Streams and collects `FilesService/ReadFile` metadata and content chunks.
-    pub async fn files_read_file(
-        &self,
-        root: &str,
-        path: &str,
-        max_bytes: Option<u64>,
-        purpose: FilesReadPurpose,
-        operation_id: &str,
-    ) -> Result<FilesReadFileResult, EnvironmentClientError> {
-        let req = encode_read_file_request(root, path, max_bytes, purpose, operation_id);
-        let mut stream = self
-            .open_server_stream_bytes(FILES_READ_FILE_PATH, req)
-            .await?;
-        collect_read_file_stream(stream.as_mut()).await
-    }
-
-    /// Streams and collects `FilesService/ReadDiff` metadata and structured hunks.
-    pub async fn files_read_diff(
-        &self,
-        root: &str,
-        path: &str,
-        operation_id: &str,
-    ) -> Result<FilesReadDiffResult, EnvironmentClientError> {
-        let req = encode_read_diff_request(root, path, operation_id);
-        let mut stream = self
-            .open_server_stream_bytes(FILES_READ_DIFF_PATH, req)
-            .await?;
-        collect_read_diff_stream(stream.as_mut()).await
-    }
-
-    /// Opens a `FilesService/Watch` server stream (on-demand while Files rail is open).
-    pub async fn files_watch(
-        &self,
-        root: &str,
-        operation_id: &str,
-        session_id: &str,
-    ) -> Result<Box<dyn FilesWatchStreamPort>, EnvironmentClientError> {
-        let req = encode_watch_request(root, operation_id, session_id);
-        let stream = self.open_server_stream_bytes(FILES_WATCH_PATH, req).await?;
-        Ok(Box::new(RpcFilesWatchStream::new(stream)))
-    }
-
-    /// Opens a `FilesService/WatchChanges` server stream (on-demand while Files rail is open).
-    pub async fn files_watch_changes(
-        &self,
-        root: &str,
-        operation_id: &str,
-        session_id: &str,
-    ) -> Result<Box<dyn FilesWatchChangesStreamPort>, EnvironmentClientError> {
-        let req = encode_watch_changes_request(root, operation_id, session_id);
-        let stream = self
-            .open_server_stream_bytes(FILES_WATCH_CHANGES_PATH, req)
-            .await?;
-        Ok(Box::new(RpcFilesWatchChangesStream::new(stream)))
-    }
-
-    /// Opens a `FilesService/Search` server stream.
-    pub async fn files_search(
-        &self,
-        root: &str,
-        query: &str,
-        limit: Option<u32>,
-        operation_id: &str,
-    ) -> Result<Box<dyn FilesSearchStreamPort>, EnvironmentClientError> {
-        let req = encode_search_request(root, query, limit, operation_id);
-        let stream = self
-            .open_server_stream_bytes(FILES_SEARCH_PATH, req)
-            .await?;
-        Ok(Box::new(RpcFilesSearchStream::new(stream)))
-    }
-
-    /// Executes `FilesService/SetOpenFiles` to report open FilePeek/file-pane paths for watch priority.
-    pub async fn files_set_open_files(
-        &self,
-        session_id: &str,
-        root: &str,
-        paths: &[String],
-    ) -> Result<(), EnvironmentClientError> {
-        let req = encode_set_open_files_request(session_id, root, paths);
-        let bytes = self
-            .unary_rpc_bytes(FILES_SET_OPEN_FILES_PATH, req, true)
-            .await?;
-        decode_set_open_files_response(&bytes)
-    }
-
-    /// Executes `FilesService/CancelOperation` to cancel an in-flight Files RPC.
-    pub async fn files_cancel_operation(
-        &self,
-        operation_id: &str,
-    ) -> Result<bool, EnvironmentClientError> {
-        let req = encode_cancel_operation_request(operation_id);
-        let bytes = self
-            .unary_rpc_bytes(FILES_CANCEL_OPERATION_PATH, req, false)
-            .await?;
-        decode_cancel_operation_response(&bytes)
-    }
-
-    // -----------------------------------------------------------------------
-    // ModelAccessService (SIGO-1120)
-    // -----------------------------------------------------------------------
-
-    /// Executes `ModelAccessService/GetOverview` (idempotent read).
-    pub async fn get_model_access_overview(
-        &self,
-        bot_id: Option<&str>,
-    ) -> Result<ModelAccessOverviewInfo, EnvironmentClientError> {
-        let req = encode_get_overview_request(bot_id);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_GET_OVERVIEW_PATH, req, true)
-            .await?;
-        decode_get_overview_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/DetectCliAgents` (idempotent read).
-    pub async fn detect_cli_agents(&self) -> Result<DetectCliAgentsInfo, EnvironmentClientError> {
-        let req = encode_detect_cli_agents_request();
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_DETECT_CLI_AGENTS_PATH, req, true)
-            .await?;
-        decode_detect_cli_agents_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/UpdateSlots` (mutating; never auto-replayed).
-    pub async fn update_model_slots(
-        &self,
-        spec: &UpdateModelSlotsSpec,
-    ) -> Result<UpdateModelSlotsInfo, EnvironmentClientError> {
-        let req = encode_update_slots_request(spec);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_UPDATE_SLOTS_PATH, req, false)
-            .await?;
-        decode_update_slots_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/ConnectCredential` (mutating; never auto-replayed).
-    pub async fn connect_model_credential(
-        &self,
-        spec: &ConnectModelCredentialSpec,
-    ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
-        let req = encode_connect_credential_request(spec);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_CONNECT_CREDENTIAL_PATH, req, false)
-            .await?;
-        decode_connect_credential_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/ConnectCustomEndpoint` (mutating; never auto-replayed).
-    pub async fn connect_custom_endpoint(
-        &self,
-        spec: &ConnectCustomEndpointSpec,
-    ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
-        let req = encode_connect_custom_endpoint_request(spec);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT_PATH, req, false)
-            .await?;
-        decode_connect_custom_endpoint_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/ReplaceCredential` (mutating; never auto-replayed).
-    pub async fn replace_model_credential(
-        &self,
-        spec: &ReplaceModelCredentialSpec,
-    ) -> Result<ReplaceModelCredentialInfo, EnvironmentClientError> {
-        let req = encode_replace_credential_request(spec);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_REPLACE_CREDENTIAL_PATH, req, false)
-            .await?;
-        decode_replace_credential_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/RecheckCredential` (mutating verification; never auto-replayed).
-    pub async fn recheck_model_credential(
-        &self,
-        credential_id: &str,
-    ) -> Result<RecheckModelCredentialInfo, EnvironmentClientError> {
-        let req = encode_recheck_credential_request(credential_id);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_RECHECK_CREDENTIAL_PATH, req, false)
-            .await?;
-        decode_recheck_credential_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/DisconnectCredential` (mutating; never auto-replayed).
-    pub async fn disconnect_model_credential(
-        &self,
-        credential_id: &str,
-        replacement: Option<&ModelSlotTargetInfo>,
-    ) -> Result<DisconnectModelCredentialInfo, EnvironmentClientError> {
-        let req = encode_disconnect_credential_request(credential_id, replacement);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_DISCONNECT_CREDENTIAL_PATH, req, false)
-            .await?;
-        decode_disconnect_credential_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/GetCredentialBalance` (idempotent read).
-    pub async fn get_model_credential_balance(
-        &self,
-        credential_id: &str,
-    ) -> Result<ModelCredentialBalanceInfo, EnvironmentClientError> {
-        let req = encode_get_credential_balance_request(credential_id);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_GET_CREDENTIAL_BALANCE_PATH, req, true)
-            .await?;
-        decode_get_credential_balance_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/DiscoverCustomModels` (idempotent read).
-    pub async fn discover_custom_models(
-        &self,
-        spec: &DiscoverCustomModelsSpec,
-    ) -> Result<DiscoverCustomModelsInfo, EnvironmentClientError> {
-        let req = encode_discover_custom_models_request(spec);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_DISCOVER_CUSTOM_MODELS_PATH, req, true)
-            .await?;
-        decode_discover_custom_models_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/GetQuota` (idempotent read).
-    pub async fn get_model_quota(&self) -> Result<ModelQuotaInfo, EnvironmentClientError> {
-        let req = encode_get_quota_request();
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_GET_QUOTA_PATH, req, true)
-            .await?;
-        decode_get_quota_response(&bytes)
-    }
-
-    /// Executes `ModelAccessService/StartCodingPlanSignIn` (mutating; never auto-replayed).
-    pub async fn start_coding_plan_sign_in(
-        &self,
-        coding_plan: &str,
-    ) -> Result<StartCodingPlanSignInInfo, EnvironmentClientError> {
-        let req = encode_start_coding_plan_sign_in_request(coding_plan);
-        let bytes = self
-            .unary_rpc_bytes(MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH, req, false)
-            .await?;
-        decode_start_coding_plan_sign_in_response(&bytes)
-    }
-
-    /// Executes `WorktreeService/GetWorktreeCatalog` (`DP-078`).
-    pub async fn get_worktree_catalog(
-        &self,
-        core_id: &str,
-        space_id: &str,
-        source: Option<crate::worktree::WorktreeSourceInfo>,
-        branch: Option<String>,
-    ) -> Result<crate::worktree::WorktreeCatalogInfo, EnvironmentClientError> {
-        let core_id = core_id.to_owned();
-        let space_id = space_id.to_owned();
-        self.call_idempotent(move |conn, opts| {
-            let core_id = core_id.clone();
-            let space_id = space_id.clone();
-            let source = source.clone();
-            let branch = branch.clone();
-            Box::pin(async move {
-                conn.get_worktree_catalog(
-                    &core_id,
-                    &space_id,
-                    source.as_ref(),
-                    branch.as_deref(),
-                    opts.rpc_timeout,
-                )
-                .await
-            })
-        })
-        .await
-    }
-
-    /// Executes `WorktreeService/EnterWorktree` with either an existing checkout (`Open`) or a
-    /// branch plan (`Branch`, including creating a new branch).
-    pub async fn enter_worktree(
-        &self,
-        core_id: &str,
-        space_id: &str,
-        source: &crate::worktree::WorktreeSourceInfo,
-        choice: &crate::worktree::EnterWorktreeChoice,
-    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .enter_worktree(
-                core_id,
-                space_id,
-                source,
-                choice,
-                self.inner.options.rpc_timeout,
-            )
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
-    }
-
-    /// Executes `WorktreeService/EnterWorktree` with `WorktreeOpenChoice` (`DP-078`).
-    pub async fn enter_worktree_open(
-        &self,
-        core_id: &str,
-        space_id: &str,
-        source: &crate::worktree::WorktreeSourceInfo,
-        path: &str,
-    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
-        let choice = crate::worktree::EnterWorktreeChoice::Open {
-            path: path.to_owned(),
-        };
-        self.enter_worktree(core_id, space_id, source, &choice)
-            .await
-    }
-
-    /// Executes `WorktreeService/GetAgentAvailability`.
-    pub async fn get_agent_availability(
-        &self,
-        core_id: &str,
-    ) -> Result<crate::worktree::AgentAvailabilityInfo, EnvironmentClientError> {
-        let core_id = core_id.to_owned();
-        self.call_idempotent(move |conn, opts| {
-            let core_id = core_id.clone();
-            Box::pin(async move {
-                conn.get_agent_availability(&core_id, opts.rpc_timeout)
-                    .await
-            })
-        })
-        .await
-    }
-
-    /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
-    pub async fn summon_scratch(
-        &self,
-        target: crate::worktree::ScratchSummonTarget,
-    ) -> Result<crate::worktree::ScratchTerminalInfo, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .summon_scratch(target, self.inner.options.rpc_timeout)
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
-    }
-
-    /// Executes `WorktreeService/RemoveScratch`.
-    pub async fn remove_scratch(
-        &self,
-        environment_id: &str,
-        core_id: &str,
-        terminal_id: &str,
-    ) -> Result<bool, EnvironmentClientError> {
-        let conn = self.ensure_connected_handle().await?;
-        let res = conn
-            .remove_scratch(
-                environment_id,
-                core_id,
-                terminal_id,
-                self.inner.options.rpc_timeout,
-            )
-            .await;
-        if let Err(ref err) = res {
-            self.record_error_on_connection(err, &conn).await;
-        }
-        res
     }
 
     /// Returns the latest local core health and slow-directory freshness snapshot.
@@ -1365,16 +653,6 @@ impl EnvironmentClient {
         }
     }
 
-    async fn probe_after_wake(&self) {
-        let Some(conn) = self.current_connection().await else {
-            return;
-        };
-        crate::metrics::record_ping_call();
-        if let Err(err) = conn.ping(self.inner.options.rpc_timeout).await {
-            self.record_error_on_connection(&err, &conn).await;
-        }
-    }
-
     pub(crate) async fn ingest_core_state(&self, state: &CoreStateSnapshot) {
         let now = self.inner.clock.now();
         let generation = self.snapshot().generation;
@@ -1389,34 +667,6 @@ impl EnvironmentClient {
         self.inner.options.rpc_timeout
     }
 
-    pub(crate) async fn ensure_connected_port(
-        &self,
-    ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
-        self.ensure_connected_handle().await
-    }
-
-    pub(crate) async fn reconnect_after_disconnect(
-        &self,
-        err: &EnvironmentClientError,
-        conn: &Arc<dyn EnvironmentConnectionPort>,
-    ) -> Option<Arc<dyn EnvironmentConnectionPort>> {
-        err.as_disconnect_reason()?;
-        self.record_error_on_connection(err, conn).await;
-        self.attempt_connect_once().await.ok()?;
-        self.current_connection().await
-    }
-
-    pub(crate) async fn call_idempotent_rpc<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
-    where
-        F: Fn(
-            Arc<dyn EnvironmentConnectionPort>,
-            EnvironmentClientOptions,
-        ) -> crate::transport::BoxFuture<'static, Result<T, EnvironmentClientError>>,
-    {
-        self.call_idempotent(op).await
-    }
-
-    /// Explicitly retries connecting even from a non-retryable terminal state such as
     /// `DeviceRevoked` (`DP-032` Retry button after device access is restored).
     pub async fn retry_connect(&self) -> Result<(), EnvironmentClientError> {
         self.cancel_active_attempt();
@@ -1470,448 +720,6 @@ impl EnvironmentClient {
         }
         self.inner.tracker.close();
         self.inner.tracker.wait().await;
-    }
-
-    async fn call_idempotent<T, F>(&self, op: F) -> Result<T, EnvironmentClientError>
-    where
-        F: Fn(
-            Arc<dyn EnvironmentConnectionPort>,
-            EnvironmentClientOptions,
-        ) -> crate::transport::BoxFuture<'static, Result<T, EnvironmentClientError>>,
-    {
-        if self.inner.shutdown.is_cancelled() {
-            return Err(EnvironmentClientError::Closed);
-        }
-        let conn = self.ensure_connected_handle().await?;
-        match op(Arc::clone(&conn), self.inner.options.clone()).await {
-            Ok(value) => Ok(value),
-            Err(EnvironmentClientError::DeadlineExceeded) => {
-                op(conn, self.inner.options.clone()).await
-            }
-            Err(err) => {
-                let Some(reason) = err.as_disconnect_reason() else {
-                    return Err(err);
-                };
-                self.record_error_on_connection(&err, &conn).await;
-                if !reason.is_retryable() {
-                    return Err(err);
-                }
-                // Silent reconnect attempt: if the daemon restarted on the same socket, recover
-                // transparently on the very next call.
-                self.attempt_connect_once().await?;
-                let fresh = self
-                    .current_connection()
-                    .await
-                    .ok_or(EnvironmentClientError::NotConnected)?;
-                op(fresh, self.inner.options.clone()).await
-            }
-        }
-    }
-
-    async fn ensure_connected_handle(
-        &self,
-    ) -> Result<Arc<dyn EnvironmentConnectionPort>, EnvironmentClientError> {
-        if self.inner.shutdown.is_cancelled() {
-            return Err(EnvironmentClientError::Closed);
-        }
-        if let Some(conn) = self.current_connection().await {
-            return Ok(conn);
-        }
-        self.attempt_connect_once().await?;
-        self.current_connection()
-            .await
-            .ok_or(EnvironmentClientError::NotConnected)
-    }
-
-    async fn current_connection(&self) -> Option<Arc<dyn EnvironmentConnectionPort>> {
-        self.inner.connection.lock().await.clone()
-    }
-
-    async fn close_active_connection(&self) {
-        let old = self.inner.connection.lock().await.take();
-        if let Some(conn) = old {
-            conn.close();
-        }
-    }
-
-    async fn is_current_connection(&self, expected: &Arc<dyn EnvironmentConnectionPort>) -> bool {
-        self.current_connection()
-            .await
-            .is_some_and(|current| Arc::ptr_eq(&current, expected))
-    }
-
-    async fn close_connection_if_current(
-        &self,
-        expected: &Arc<dyn EnvironmentConnectionPort>,
-    ) -> bool {
-        let taken = {
-            let mut slot = self.inner.connection.lock().await;
-            if slot
-                .as_ref()
-                .is_some_and(|current| Arc::ptr_eq(current, expected))
-            {
-                slot.take()
-            } else {
-                None
-            }
-        };
-        if let Some(conn) = taken {
-            conn.close();
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) async fn record_error_on_connection(
-        &self,
-        err: &EnvironmentClientError,
-        expected: &Arc<dyn EnvironmentConnectionPort>,
-    ) {
-        let Some(reason) = err.as_disconnect_reason() else {
-            return;
-        };
-        if !self.is_current_connection(expected).await {
-            return;
-        }
-        self.update_relay_detail_for_error(err);
-        self.record_transport_lost_for_connection(expected, reason)
-            .await;
-    }
-
-    fn update_relay_detail_for_error(&self, err: &EnvironmentClientError) {
-        let mut detail = self
-            .inner
-            .relay_detail
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        detail.local_protocol_mismatch = None;
-        match err {
-            EnvironmentClientError::ApprovalPending {
-                verification_code,
-                expires_at_ms,
-            } => {
-                detail.approval_pending_code = Some(verification_code.clone());
-                detail.approval_expires_at_ms = *expires_at_ms;
-                detail.revoked = false;
-                detail.offline = false;
-            }
-            EnvironmentClientError::DeviceRevoked => {
-                detail.approval_pending_code = None;
-                detail.approval_expires_at_ms = 0;
-                detail.revoked = true;
-                detail.offline = false;
-            }
-            EnvironmentClientError::LocalProtocolMismatch {
-                update_desktop,
-                daemon_version,
-            } => {
-                detail.local_protocol_mismatch = Some(LocalProtocolMismatchInfo {
-                    update_desktop: *update_desktop,
-                    daemon_version: daemon_version.clone(),
-                });
-            }
-            EnvironmentClientError::ComputerOffline(_) | EnvironmentClientError::Transport(_) => {
-                detail.approval_pending_code = None;
-                detail.approval_expires_at_ms = 0;
-                detail.revoked = false;
-                if matches!(self.inner.target, TransportTarget::Relay(_)) {
-                    detail.offline = true;
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn clear_relay_detail(&self) {
-        let mut detail = self
-            .inner
-            .relay_detail
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *detail = RelayStateDetail::default();
-    }
-
-    fn cancel_active_attempt(&self) {
-        let mut attempt = self
-            .inner
-            .attempt
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempt.epoch = attempt.epoch.wrapping_add(1);
-        attempt.cancel.cancel();
-        attempt.cancel = CancellationToken::new();
-    }
-
-    fn begin_attempt(&self) -> (u64, CancellationToken) {
-        let mut attempt = self
-            .inner
-            .attempt
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempt.epoch = attempt.epoch.wrapping_add(1);
-        attempt.cancel.cancel();
-        attempt.cancel = CancellationToken::new();
-        (attempt.epoch, attempt.cancel.clone())
-    }
-
-    fn attempt_is_current(&self, epoch: u64, cancel: &CancellationToken) -> bool {
-        if cancel.is_cancelled() || self.inner.shutdown.is_cancelled() {
-            return false;
-        }
-        let attempt = self
-            .inner
-            .attempt
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        attempt.epoch == epoch && !attempt.cancel.is_cancelled()
-    }
-
-    fn stale_attempt_error(&self) -> EnvironmentClientError {
-        if self.inner.shutdown.is_cancelled() {
-            EnvironmentClientError::Closed
-        } else {
-            EnvironmentClientError::Transport(String::from("connection attempt superseded"))
-        }
-    }
-
-    async fn record_transport_lost_for_connection(
-        &self,
-        expected: &Arc<dyn EnvironmentConnectionPort>,
-        reason: DisconnectReason,
-    ) {
-        if !self.close_connection_if_current(expected).await {
-            // Retired generation result: current connection and machine state stay untouched.
-            return;
-        }
-        let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
-        let changed = {
-            let mut machine = self.inner.machine.lock().await;
-            let generation = machine.generation();
-            let actions = machine.transport_lost_for_generation(generation, reason, now, seed);
-            let changed = !actions.is_empty();
-            self.publish_snapshot(&machine);
-            changed
-        };
-        if changed {
-            self.inner.wakeup.notify_one();
-        }
-    }
-
-    async fn attempt_connect_once(&self) -> Result<(), EnvironmentClientError> {
-        if self.inner.shutdown.is_cancelled() {
-            return Err(EnvironmentClientError::Closed);
-        }
-        let _attempt_gate = self.inner.connect_gate.lock().await;
-        if self.inner.shutdown.is_cancelled() {
-            return Err(EnvironmentClientError::Closed);
-        }
-        self.inner.force_reconnect.store(false, Ordering::Release);
-        if self.current_connection().await.is_some()
-            && self.inner.machine.lock().await.state().is_connected()
-        {
-            return Ok(());
-        }
-
-        let now = self.inner.clock.now();
-        let seed = self.next_jitter_seed();
-        let generation_before = {
-            let mut machine = self.inner.machine.lock().await;
-            let generation = machine.generation();
-            let state_before = machine.state().clone();
-            let actions = match state_before {
-                ConnectionState::Connected { .. } => Vec::new(),
-                _ => machine.transition(ConnectionEvent::ConnectRequested, now, seed),
-            };
-            let should_open = actions
-                .iter()
-                .any(|action| matches!(action, ConnectionAction::OpenTransport { .. }))
-                || matches!(
-                    machine.state(),
-                    ConnectionState::Connecting { .. } | ConnectionState::Handshaking { .. }
-                );
-            if !should_open {
-                return if self.current_connection().await.is_some() {
-                    Ok(())
-                } else {
-                    Err(EnvironmentClientError::NotConnected)
-                };
-            }
-            self.publish_snapshot(&machine);
-            generation
-        };
-
-        let (epoch, cancel) = self.begin_attempt();
-        crate::metrics::record_connect_attempt();
-        let connect_result = tokio::select! {
-            biased;
-            () = self.inner.shutdown.cancelled() => return Err(EnvironmentClientError::Closed),
-            () = cancel.cancelled() => return Err(self.stale_attempt_error()),
-            () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
-                Err(EnvironmentClientError::Transport(String::from(
-                    "timed out connecting to environment",
-                )))
-            }
-            result = self
-                .inner
-                .connector
-                .connect(&self.inner.target, self.inner.options.rpc_timeout) => result,
-        };
-        if !self.attempt_is_current(epoch, &cancel) {
-            if let Ok(conn) = connect_result {
-                conn.close();
-            }
-            return Err(self.stale_attempt_error());
-        }
-
-        let conn: Arc<dyn EnvironmentConnectionPort> = match connect_result {
-            Ok(conn) => Arc::from(conn),
-            Err(err) => {
-                self.update_relay_detail_for_error(&err);
-                let reason = err
-                    .as_disconnect_reason()
-                    .unwrap_or(DisconnectReason::TransportClosed);
-                let now = self.inner.clock.now();
-                let seed = self.next_jitter_seed();
-                let mut machine = self.inner.machine.lock().await;
-                if self.attempt_is_current(epoch, &cancel)
-                    && machine.generation() == generation_before
-                {
-                    let _ =
-                        machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
-                    self.publish_snapshot(&machine);
-                }
-                return Err(err);
-            }
-        };
-
-        {
-            let now = self.inner.clock.now();
-            let mut machine = self.inner.machine.lock().await;
-            if !self.attempt_is_current(epoch, &cancel) || machine.generation() != generation_before
-            {
-                drop(machine);
-                conn.close();
-                return Err(self.stale_attempt_error());
-            }
-            let _ = machine.transition(ConnectionEvent::TransportOpened, now, 0);
-            if !matches!(machine.state(), ConnectionState::Handshaking { .. }) {
-                self.publish_snapshot(&machine);
-                drop(machine);
-                conn.close();
-                return Err(self.stale_attempt_error());
-            }
-            self.publish_snapshot(&machine);
-        }
-
-        crate::metrics::record_hello_call();
-        let hello_result = tokio::select! {
-            biased;
-            () = self.inner.shutdown.cancelled() => Err(EnvironmentClientError::Closed),
-            () = cancel.cancelled() => Err(self.stale_attempt_error()),
-            () = tokio::time::sleep(self.inner.options.rpc_timeout) => {
-                Err(EnvironmentClientError::Transport(String::from(
-                    "timed out during environment handshake",
-                )))
-            }
-            result = conn.hello(
-                &self.inner.options.app_version,
-                &self.inner.options.features,
-                self.inner.options.rpc_timeout,
-            ) => result,
-        };
-        if !self.attempt_is_current(epoch, &cancel) {
-            conn.close();
-            return match hello_result {
-                Ok(_) => Err(self.stale_attempt_error()),
-                Err(err) => Err(err),
-            };
-        }
-
-        match hello_result {
-            Ok(hello) => {
-                let daemon_pid = hello.daemon.as_ref().map_or(0, |d| d.pid);
-                let environment_id = hello
-                    .daemon
-                    .as_ref()
-                    .map(|d| d.environment_id.clone())
-                    .unwrap_or_default();
-                let now = self.inner.clock.now();
-                let mut conn_slot = self.inner.connection.lock().await;
-                let mut machine = self.inner.machine.lock().await;
-                if !self.attempt_is_current(epoch, &cancel)
-                    || machine.generation() != generation_before
-                    || !matches!(machine.state(), ConnectionState::Handshaking { .. })
-                    || conn_slot.is_some()
-                {
-                    drop(machine);
-                    drop(conn_slot);
-                    conn.close();
-                    return Err(self.stale_attempt_error());
-                }
-                *conn_slot = Some(Arc::clone(&conn));
-                self.clear_relay_detail();
-                let _ = machine.transition(
-                    ConnectionEvent::HelloAccepted {
-                        daemon_pid,
-                        environment_id,
-                        protocol_version: hello.protocol_version,
-                    },
-                    now,
-                    0,
-                );
-                self.publish_snapshot(&machine);
-                drop(machine);
-                drop(conn_slot);
-                self.spawn_connection_close_watcher(conn);
-                Ok(())
-            }
-            Err(err) => {
-                conn.close();
-                self.update_relay_detail_for_error(&err);
-                let reason = err
-                    .as_disconnect_reason()
-                    .unwrap_or(DisconnectReason::TransportClosed);
-                let now = self.inner.clock.now();
-                let seed = self.next_jitter_seed();
-                let mut machine = self.inner.machine.lock().await;
-                if self.attempt_is_current(epoch, &cancel)
-                    && machine.generation() == generation_before
-                {
-                    let _ =
-                        machine.transition(ConnectionEvent::ConnectFailed { reason }, now, seed);
-                    self.publish_snapshot(&machine);
-                }
-                Err(err)
-            }
-        }
-    }
-
-    fn spawn_connection_close_watcher(&self, conn: Arc<dyn EnvironmentConnectionPort>) {
-        let client = self.clone();
-        let shutdown = self.inner.shutdown.clone();
-        drop(self.inner.tracker.spawn(async move {
-            let reason = tokio::select! {
-                () = shutdown.cancelled() => return,
-                res = conn.wait_closed() => res,
-            };
-            let Some(reason_text) = reason else {
-                return;
-            };
-            if !client.is_current_connection(&conn).await {
-                return;
-            }
-            let lower = reason_text.to_lowercase();
-            let err = if lower.contains("revoked") || lower.contains("permission_denied") {
-                EnvironmentClientError::DeviceRevoked
-            } else if matches!(client.inner.target, TransportTarget::Relay(_)) {
-                EnvironmentClientError::ComputerOffline(reason_text)
-            } else {
-                EnvironmentClientError::Transport(reason_text)
-            };
-            client.record_error_on_connection(&err, &conn).await;
-        }));
     }
 
     fn spawn_reconnect_supervisor(&self) {
@@ -2104,6 +912,10 @@ mod tests {
     use sigo_types::time::FakeClock;
 
     use super::*;
+    use crate::inbox_handoff::{
+        InboxCursorInfo, InboxDisplayStreamPort, OperationApprovalDecisionKind,
+        OperationApprovalInfo,
+    };
     use crate::transport::BoxFuture;
     use crate::types::{CatalogTargetInfo, CatalogTerminalInfo, CoreHealth, DaemonDescriptorInfo};
 
@@ -2121,19 +933,28 @@ mod tests {
         fn close(&self) {}
     }
 
+    /// One fake Secure channel: the peer can close it, and the next call can be made to fail.
+    struct FakeChannel {
+        alive: AtomicBool,
+        peer_closed: watch::Sender<bool>,
+    }
+
     struct FakeConnection {
         pid: u64,
-        alive: Arc<AtomicBool>,
+        channel: Arc<FakeChannel>,
+        next_call_error: Arc<std::sync::Mutex<Option<EnvironmentClientError>>>,
     }
 
     impl FakeConnection {
         fn check_alive(&self) -> Result<(), EnvironmentClientError> {
-            if self.alive.load(Ordering::Acquire) {
-                Ok(())
-            } else {
-                Err(EnvironmentClientError::Transport(String::from(
+            if !self.channel.alive.load(Ordering::Acquire) {
+                return Err(EnvironmentClientError::Transport(String::from(
                     "daemon restarted",
-                )))
+                )));
+            }
+            match self.next_call_error.lock().unwrap().take() {
+                Some(err) => Err(err),
+                None => Ok(()),
             }
         }
     }
@@ -2309,27 +1130,46 @@ mod tests {
         }
 
         fn close(&self) {
-            self.alive.store(false, Ordering::Release);
+            self.channel.alive.store(false, Ordering::Release);
+        }
+
+        fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+            let mut peer_closed = self.channel.peer_closed.subscribe();
+            Box::pin(async move {
+                let _ = peer_closed.wait_for(|closed| *closed).await;
+                Some(String::from("daemon restarted"))
+            })
         }
     }
 
     struct FakeConnector {
         next_pid: AtomicU64,
-        last_alive: std::sync::Mutex<Option<Arc<AtomicBool>>>,
+        connects: AtomicU32,
+        last_channel: std::sync::Mutex<Option<Arc<FakeChannel>>>,
+        next_call_error: Arc<std::sync::Mutex<Option<EnvironmentClientError>>>,
     }
 
     impl FakeConnector {
         fn new() -> Self {
             Self {
                 next_pid: AtomicU64::new(1000),
-                last_alive: std::sync::Mutex::new(None),
+                connects: AtomicU32::new(0),
+                last_channel: std::sync::Mutex::new(None),
+                next_call_error: Arc::new(std::sync::Mutex::new(None)),
             }
         }
 
+        /// The Host daemon goes away: its side of the Secure channel closes.
         fn simulate_daemon_restart(&self) {
-            if let Some(alive) = self.last_alive.lock().unwrap().as_ref() {
-                alive.store(false, Ordering::Release);
+            if let Some(channel) = self.last_channel.lock().unwrap().as_ref() {
+                channel.alive.store(false, Ordering::Release);
+                channel.peer_closed.send_replace(true);
             }
+        }
+
+        /// The next call on the live channel fails with `err` while the channel stays open.
+        fn fail_next_call(&self, err: EnvironmentClientError) {
+            *self.next_call_error.lock().unwrap() = Some(err);
         }
     }
 
@@ -2340,11 +1180,20 @@ mod tests {
             _timeout: Duration,
         ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
         {
+            self.connects.fetch_add(1, Ordering::Relaxed);
             let pid = self.next_pid.fetch_add(1, Ordering::Relaxed);
-            let alive = Arc::new(AtomicBool::new(true));
-            *self.last_alive.lock().unwrap() = Some(Arc::clone(&alive));
+            let channel = Arc::new(FakeChannel {
+                alive: AtomicBool::new(true),
+                peer_closed: watch::Sender::new(false),
+            });
+            *self.last_channel.lock().unwrap() = Some(Arc::clone(&channel));
+            let next_call_error = Arc::clone(&self.next_call_error);
             Box::pin(async move {
-                Ok(Box::new(FakeConnection { pid, alive }) as Box<dyn EnvironmentConnectionPort>)
+                Ok(Box::new(FakeConnection {
+                    pid,
+                    channel,
+                    next_call_error,
+                }) as Box<dyn EnvironmentConnectionPort>)
             })
         }
     }
@@ -2393,6 +1242,111 @@ mod tests {
         assert!(!client.snapshot().connected);
     }
 
+    /// Every way a call can fail while its Secure channel stays open.
+    fn call_errors() -> Vec<EnvironmentClientError> {
+        vec![
+            EnvironmentClientError::Transport(String::from("stream reset by peer")),
+            EnvironmentClientError::ComputerOffline(String::from("relay hiccup")),
+            EnvironmentClientError::ApprovalPending {
+                verification_code: String::from("123456"),
+                expires_at_ms: 99_000,
+            },
+            EnvironmentClientError::PermissionDenied(String::from("denied on Web carrier")),
+            EnvironmentClientError::DeviceRevoked,
+            EnvironmentClientError::SignInRequired,
+            EnvironmentClientError::ProtocolMismatch(String::from("unknown method")),
+            EnvironmentClientError::SocketRefused,
+            EnvironmentClientError::Domain {
+                code: String::from("INTERNAL"),
+                message: String::from("SQLite error: no such column"),
+            },
+        ]
+    }
+
+    async fn connect_fake(connector: &Arc<FakeConnector>) -> EnvironmentClient {
+        EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-sigo-generation"),
+            },
+            Arc::clone(connector) as Arc<dyn EnvironmentConnector>,
+            Arc::new(FakeClock::new(UnixMs(10_000))),
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn no_call_error_ends_the_connection_generation() {
+        let connector = Arc::new(FakeConnector::new());
+        let client = connect_fake(&connector).await;
+        let before = client.snapshot();
+        assert!(before.connected);
+        assert_eq!(before.generation, 1);
+
+        let calls = call_errors()
+            .into_iter()
+            .zip(call_errors())
+            .zip(call_errors());
+        for ((read_err, write_err), stream_err) in calls {
+            let label = format!("{read_err:?}");
+            connector.fail_next_call(read_err);
+            assert!(client.status().await.is_err(), "replay-safe read: {label}");
+            connector.fail_next_call(write_err);
+            let write = client
+                .create_terminal(
+                    "core-1",
+                    1,
+                    CreateTerminalSpec {
+                        intent_id: String::from("intent-1"),
+                        space_name: None,
+                        folder: None,
+                        tab_space_id: None,
+                        worktree: None,
+                        command: None,
+                        name: None,
+                    },
+                )
+                .await;
+            assert!(write.is_err(), "write: {label}");
+            connector.fail_next_call(stream_err);
+            let stream = client
+                .open_terminal_records_stream(TerminalStreamPriority::Background)
+                .await;
+            assert!(stream.is_err(), "stream open: {label}");
+
+            assert_eq!(
+                client.snapshot(),
+                before,
+                "generation changed after {label}"
+            );
+            assert_eq!(connector.connects.load(Ordering::Relaxed), 1, "{label}");
+        }
+
+        // The untouched channel keeps serving calls.
+        assert_eq!(client.status().await.unwrap().daemon.unwrap().pid, 1000);
+        client.shutdown().await;
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn only_a_secure_channel_close_ends_the_connection_generation() {
+        let connector = Arc::new(FakeConnector::new());
+        let client = connect_fake(&connector).await;
+        let mut snapshots = client.subscribe();
+
+        connector.simulate_daemon_restart();
+        let next = snapshots
+            .wait_for(|snap| snap.connected && snap.generation == 2)
+            .await
+            .unwrap()
+            .clone();
+
+        assert_eq!(next.daemon_pid, 1001);
+        assert_eq!(connector.connects.load(Ordering::Relaxed), 2);
+        assert_eq!(client.status().await.unwrap().daemon.unwrap().pid, 1001);
+        client.shutdown().await;
+    }
+
     #[tokio::test]
     async fn a_read_deadline_retries_without_replacing_the_connection() {
         let client = EnvironmentClient::connect_with_ports(
@@ -2407,7 +1361,7 @@ mod tests {
         .unwrap();
         let attempts = AtomicU32::new(0);
         let pid = client
-            .call_idempotent(|conn, options| {
+            .call(Replay::Safe, |conn, options| {
                 let attempt = attempts.fetch_add(1, Ordering::Relaxed);
                 Box::pin(async move {
                     if attempt == 0 {
@@ -2836,473 +1790,6 @@ mod tests {
         assert_eq!(avail.opencode, AgentPresetAvailabilityInfo::Missing);
         assert_eq!(avail.antigravity, AgentPresetAvailabilityInfo::Missing);
 
-        client.shutdown().await;
-    }
-
-    #[tokio::test]
-    async fn model_access_service_wraps_all_twelve_rpcs_via_fake_connection() {
-        use prost::Message as _;
-        use sigo_protocol::model_access::v1 as ma_proto;
-        use sigo_types::secret::SecretString;
-        use std::sync::Mutex as StdMutex;
-
-        struct ModelAccessFakeConn {
-            seen_paths: Arc<StdMutex<Vec<String>>>,
-        }
-
-        impl EnvironmentConnectionPort for ModelAccessFakeConn {
-            fn hello<'a>(
-                &'a self,
-                app_version: &'a str,
-                features: &'a [String],
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
-                let app_version = app_version.to_owned();
-                let features = features.to_vec();
-                Box::pin(async move {
-                    Ok(HelloInfo {
-                        protocol_version: 2,
-                        app_version,
-                        features,
-                        daemon: Some(DaemonDescriptorInfo {
-                            environment_id: String::from("env-ma"),
-                            app_version: String::from("0.1.0"),
-                            pid: 2026,
-                            started_at_ms: 1_000,
-                            host: String::from("fake-host"),
-                        }),
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn status(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonStatus {
-                        daemon: None,
-                        link_state: String::from("linked"),
-                        service_origin: String::new(),
-                        trusted_devices: 1,
-                        workbench_origin: String::new(),
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn diagnostics(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(DaemonDiagnostics {
-                        daemon: None,
-                        core_health: CoreHealth::Reachable,
-                        degraded: vec![],
-                    })
-                })
-            }
-
-            fn get_catalog(
-                &self,
-                _timeout: Duration,
-            ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(EnvironmentCatalog {
-                        environment_id: String::from("env-ma"),
-                        name: String::from("MacBook Pro"),
-                        targets: vec![],
-                    })
-                })
-            }
-
-            fn read_layout<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutSnapshot {
-                        version: 1,
-                        value_json: None,
-                    })
-                })
-            }
-
-            fn create_terminal<'a>(
-                &'a self,
-                _core_id: &'a str,
-                _version: u64,
-                _spec: CreateTerminalSpec,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
-                Box::pin(async {
-                    Ok(LayoutEditOutcome::Settled {
-                        version: 1,
-                        created_tab_id: None,
-                        created_pane_id: None,
-                        focused_pane_id: None,
-                    })
-                })
-            }
-
-            fn open_terminal_records_stream(
-                &self,
-                _priority: TerminalStreamPriority,
-            ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
-                Err(EnvironmentClientError::Transport(String::from("unused")))
-            }
-
-            fn close(&self) {}
-
-            fn unary_rpc_bytes<'a>(
-                &'a self,
-                path: &'a str,
-                request_bytes: Vec<u8>,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
-                let path_owned = path.to_owned();
-                let seen = Arc::clone(&self.seen_paths);
-                Box::pin(async move {
-                    seen.lock().unwrap().push(path_owned.clone());
-                    let cred = ma_proto::ModelCredentialSummary {
-                        id: "cred-1".into(),
-                        environment_id: "env-ma".into(),
-                        provider: "anthropic".into(),
-                        mode: "api_key".into(),
-                        base_url: "https://api.anthropic.com".into(),
-                        key_last4: "4f2a".into(),
-                        status: "working".into(),
-                        has_checked_at: true,
-                        checked_at: 1_700_000_000_000,
-                        region: String::new(),
-                        protocol: "anthropic".into(),
-                        created_at: 1_700_000_000_000,
-                        updated_at: 1_700_000_000_000,
-                    };
-                    match path_owned.as_str() {
-                        MODEL_ACCESS_GET_OVERVIEW_PATH => {
-                            let req =
-                                ma_proto::GetOverviewRequest::decode(request_bytes.as_slice())
-                                    .unwrap();
-                            assert_eq!(req.bot_id, "bot-iris");
-                            Ok(ma_proto::GetOverviewResponse {
-                                environment_id: "env-ma".into(),
-                                credentials: vec![cred],
-                                detected_clis: vec![ma_proto::DetectedCliAgent {
-                                    id: "codex".into(),
-                                    binary: "codex".into(),
-                                    display_name: "Codex".into(),
-                                    detected: true,
-                                    status: "ready".into(),
-                                    executable_path: "/usr/local/bin/codex".into(),
-                                    version: "1.0.0".into(),
-                                    brain_adapter_kind: "codex".into(),
-                                    coding_run_command: "codex".into(),
-                                    updated_at: 1_700_000_000_000,
-                                }],
-                                coding_plans: vec![ma_proto::CodingPlanReadiness {
-                                    coding_plan: "codex".into(),
-                                    display_name: "Codex".into(),
-                                    readiness: Some(ma_proto::ModelReadiness {
-                                        state: "ready".into(),
-                                        coding_plan: "codex".into(),
-                                        credential_id: String::new(),
-                                        fix: None,
-                                        has_checked_at: true,
-                                        checked_at: 1_700_000_000_000,
-                                    }),
-                                }],
-                                bot_model: None,
-                                bot_models: vec![],
-                                readiness: None,
-                                quota_windows: vec![],
-                                coding_plan_choices: vec![],
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_DETECT_CLI_AGENTS_PATH => {
-                            Ok(ma_proto::DetectCliAgentsResponse {
-                                detected_clis: vec![],
-                                recommended_coding_cli: "claude_code".into(),
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_UPDATE_SLOTS_PATH => {
-                            let req =
-                                ma_proto::UpdateSlotsRequest::decode(request_bytes.as_slice())
-                                    .unwrap();
-                            assert_eq!(req.bot_id, "bot-iris");
-                            Ok(ma_proto::UpdateSlotsResponse {
-                                slots: Some(ma_proto::ModelSlotConfig {
-                                    bot_id: req.bot_id,
-                                    brain: req.brain,
-                                    routine_cheap: req.routine_cheap,
-                                    updated_at: 1_700_000_000_100,
-                                }),
-                                readiness: None,
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_CONNECT_CREDENTIAL_PATH => {
-                            let req = ma_proto::ConnectCredentialRequest::decode(
-                                request_bytes.as_slice(),
-                            )
-                            .unwrap();
-                            assert_eq!(req.provider, "anthropic");
-                            assert_eq!(req.api_key, "sk-ant-test-secret");
-                            Ok(ma_proto::ConnectCredentialResponse {
-                                credential: Some(cred),
-                                slots: None,
-                                readiness: None,
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT_PATH => {
-                            let req = ma_proto::ConnectCustomEndpointRequest::decode(
-                                request_bytes.as_slice(),
-                            )
-                            .unwrap();
-                            assert_eq!(req.base_url, "http://127.0.0.1:11434/v1");
-                            assert_eq!(req.protocol, "openai");
-                            Ok(ma_proto::ConnectCustomEndpointResponse {
-                                credential: Some(ma_proto::ModelCredentialSummary {
-                                    provider: "custom".into(),
-                                    ..cred
-                                }),
-                                slots: None,
-                                readiness: None,
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_REPLACE_CREDENTIAL_PATH => {
-                            let req = ma_proto::ReplaceCredentialRequest::decode(
-                                request_bytes.as_slice(),
-                            )
-                            .unwrap();
-                            assert_eq!(req.credential_id, "cred-1");
-                            assert_eq!(req.api_key, "sk-ant-replacement");
-                            Ok(ma_proto::ReplaceCredentialResponse {
-                                credential: Some(ma_proto::ModelCredentialSummary {
-                                    key_last4: "99aa".into(),
-                                    ..cred
-                                }),
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_RECHECK_CREDENTIAL_PATH => {
-                            Ok(ma_proto::RecheckCredentialResponse {
-                                credential: Some(cred),
-                                ok: true,
-                                error_code: String::new(),
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_DISCONNECT_CREDENTIAL_PATH => {
-                            Ok(ma_proto::DisconnectCredentialResponse {
-                                deleted: true,
-                                credential_id: "cred-1".into(),
-                                updated_bot_ids: vec!["bot-iris".into()],
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_GET_CREDENTIAL_BALANCE_PATH => {
-                            Ok(ma_proto::GetCredentialBalanceResponse {
-                                credential_id: "cred-1".into(),
-                                provider: "openrouter".into(),
-                                status: "available".into(),
-                                has_amount: true,
-                                amount: 12.4,
-                                currency: "USD".into(),
-                                formatted: "$12.40 left".into(),
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_DISCOVER_CUSTOM_MODELS_PATH => {
-                            Ok(ma_proto::DiscoverCustomModelsResponse {
-                                normalized_base_url: "http://127.0.0.1:11434/v1".into(),
-                                models: vec!["qwen2.5-coder:32b".into(), "llama3.3:70b".into()],
-                            }
-                            .encode_to_vec())
-                        }
-                        MODEL_ACCESS_GET_QUOTA_PATH => Ok(ma_proto::GetQuotaResponse {
-                            windows: vec![ma_proto::QuotaWindowState {
-                                subscription_key: "codex".into(),
-                                environment_id: "env-ma".into(),
-                                status: "ok".into(),
-                                has_exhausted_at: false,
-                                exhausted_at: 0,
-                                has_resets_at: false,
-                                resets_at: 0,
-                                probe_count: 1,
-                                has_reason: false,
-                                reason: String::new(),
-                                affected_bot_ids: vec![],
-                                queued_count: 0,
-                                updated_at: 1_700_000_000_000,
-                            }],
-                            queued_events: vec![],
-                            has_next_wake_at: false,
-                            next_wake_at: 0,
-                        }
-                        .encode_to_vec()),
-                        MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH => {
-                            let req = ma_proto::StartCodingPlanSignInRequest::decode(
-                                request_bytes.as_slice(),
-                            )
-                            .unwrap();
-                            assert_eq!(req.coding_plan, "claude_code");
-                            Ok(ma_proto::StartCodingPlanSignInResponse {
-                                terminal: Some(sigo_protocol::terminals::v1::TerminalRef {
-                                    environment_id: "env-ma".into(),
-                                    core_id: "core-1".into(),
-                                    terminal_id: "term-login".into(),
-                                }),
-                                command: "claude login".into(),
-                            }
-                            .encode_to_vec())
-                        }
-                        other => Err(EnvironmentClientError::Transport(format!(
-                            "unimplemented RPC {other}"
-                        ))),
-                    }
-                })
-            }
-        }
-
-        struct StaticConnector {
-            seen_paths: Arc<StdMutex<Vec<String>>>,
-        }
-        impl EnvironmentConnector for StaticConnector {
-            fn connect<'a>(
-                &'a self,
-                _target: &'a TransportTarget,
-                _timeout: Duration,
-            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
-            {
-                let seen_paths = Arc::clone(&self.seen_paths);
-                Box::pin(async move {
-                    Ok(Box::new(ModelAccessFakeConn { seen_paths })
-                        as Box<dyn EnvironmentConnectionPort>)
-                })
-            }
-        }
-
-        let seen = Arc::new(StdMutex::new(Vec::new()));
-        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
-        let client = EnvironmentClient::connect_with_ports(
-            TransportTarget::Local {
-                state_dir: PathBuf::from("/tmp/fake-ma"),
-            },
-            Arc::new(StaticConnector {
-                seen_paths: Arc::clone(&seen),
-            }),
-            clock,
-            EnvironmentClientOptions::default(),
-        )
-        .await
-        .unwrap();
-
-        let overview = client
-            .get_model_access_overview(Some("bot-iris"))
-            .await
-            .unwrap();
-        assert_eq!(overview.environment_id, "env-ma");
-        assert_eq!(overview.credentials.len(), 1);
-        assert_eq!(overview.credentials[0].key_last4, "4f2a");
-        assert_eq!(overview.coding_plans[0].coding_plan, "codex");
-
-        let cli = client.detect_cli_agents().await.unwrap();
-        assert_eq!(cli.recommended_coding_cli, "claude_code");
-
-        let slots = client
-            .update_model_slots(&UpdateModelSlotsSpec {
-                bot_id: "bot-iris".into(),
-                brain: Some(ModelSlotTargetInfo {
-                    mode: "api_key".into(),
-                    provider: "anthropic".into(),
-                    model_id: "claude-sonnet-4-5".into(),
-                    credential_id: "cred-1".into(),
-                    cli_kind: String::new(),
-                    effort: String::new(),
-                }),
-                routine_cheap: None,
-            })
-            .await
-            .unwrap();
-        assert_eq!(slots.slots.unwrap().bot_id, "bot-iris");
-
-        let connected = client
-            .connect_model_credential(&ConnectModelCredentialSpec {
-                provider: "anthropic".into(),
-                api_key: SecretString::new("sk-ant-test-secret".into()),
-                model_id: "claude-sonnet-4-5".into(),
-                bot_id: "bot-iris".into(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(connected.credential.unwrap().id, "cred-1");
-
-        let custom = client
-            .connect_custom_endpoint(&ConnectCustomEndpointSpec {
-                base_url: "http://127.0.0.1:11434/v1".into(),
-                protocol: "openai".into(),
-                api_key: None,
-                model_id: "qwen2.5-coder:32b".into(),
-                bot_id: String::new(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(custom.credential.unwrap().provider, "custom");
-
-        let replaced = client
-            .replace_model_credential(&ReplaceModelCredentialSpec {
-                credential_id: "cred-1".into(),
-                api_key: SecretString::new("sk-ant-replacement".into()),
-                model_id: String::new(),
-            })
-            .await
-            .unwrap();
-        assert_eq!(replaced.credential.unwrap().key_last4, "99aa");
-
-        let rechecked = client.recheck_model_credential("cred-1").await.unwrap();
-        assert!(rechecked.ok);
-
-        let disconnected = client
-            .disconnect_model_credential("cred-1", None)
-            .await
-            .unwrap();
-        assert!(disconnected.deleted);
-        assert_eq!(disconnected.updated_bot_ids, vec!["bot-iris"]);
-
-        let balance = client.get_model_credential_balance("cred-1").await.unwrap();
-        assert_eq!(balance.formatted, "$12.40 left");
-        assert_eq!(balance.amount, Some(12.4));
-
-        let discovered = client
-            .discover_custom_models(&DiscoverCustomModelsSpec {
-                base_url: "http://127.0.0.1:11434/v1".into(),
-                protocol: "openai".into(),
-                api_key: None,
-            })
-            .await
-            .unwrap();
-        assert_eq!(discovered.models.len(), 2);
-
-        let quota = client.get_model_quota().await.unwrap();
-        assert_eq!(quota.windows.len(), 1);
-        assert_eq!(quota.windows[0].subscription_key, "codex");
-
-        let sign_in = client
-            .start_coding_plan_sign_in("claude_code")
-            .await
-            .unwrap();
-        assert_eq!(sign_in.command, "claude login");
-        assert_eq!(sign_in.terminal.unwrap().terminal_id, "term-login");
-
-        assert_eq!(seen.lock().unwrap().len(), 12);
         client.shutdown().await;
     }
 }

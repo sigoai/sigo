@@ -877,7 +877,7 @@ mod tests {
         ] {
             let error = map_rpc_error(error);
             assert!(matches!(error, EnvironmentClientError::DeadlineExceeded));
-            assert!(error.as_disconnect_reason().is_none());
+            assert!(!error.may_signal_channel_close());
         }
     }
 
@@ -900,7 +900,7 @@ mod tests {
                 matches!(&error, EnvironmentClientError::Domain { .. }),
                 "{status:?} mapped to {error:?}"
             );
-            assert!(error.as_disconnect_reason().is_none(), "{status:?}");
+            assert!(!error.may_signal_channel_close(), "{status:?}");
         }
     }
 

@@ -40,6 +40,7 @@ use sigo_protocol::model_access::v1::{
 };
 use sigo_types::secret::SecretString;
 
+use crate::EnvironmentClient;
 use crate::types::EnvironmentClientError;
 
 pub(crate) const MODEL_ACCESS_GET_OVERVIEW_PATH: &str =
@@ -826,9 +827,164 @@ pub(crate) fn decode_start_coding_plan_sign_in_response(
     })
 }
 
+impl EnvironmentClient {
+    /// Executes `ModelAccessService/GetOverview` (idempotent read).
+    pub async fn get_model_access_overview(
+        &self,
+        bot_id: Option<&str>,
+    ) -> Result<ModelAccessOverviewInfo, EnvironmentClientError> {
+        let req = encode_get_overview_request(bot_id);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_GET_OVERVIEW_PATH, req, true)
+            .await?;
+        decode_get_overview_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/DetectCliAgents` (idempotent read).
+    pub async fn detect_cli_agents(&self) -> Result<DetectCliAgentsInfo, EnvironmentClientError> {
+        let req = encode_detect_cli_agents_request();
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_DETECT_CLI_AGENTS_PATH, req, true)
+            .await?;
+        decode_detect_cli_agents_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/UpdateSlots` (mutating; never auto-replayed).
+    pub async fn update_model_slots(
+        &self,
+        spec: &UpdateModelSlotsSpec,
+    ) -> Result<UpdateModelSlotsInfo, EnvironmentClientError> {
+        let req = encode_update_slots_request(spec);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_UPDATE_SLOTS_PATH, req, false)
+            .await?;
+        decode_update_slots_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/ConnectCredential` (mutating; never auto-replayed).
+    pub async fn connect_model_credential(
+        &self,
+        spec: &ConnectModelCredentialSpec,
+    ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
+        let req = encode_connect_credential_request(spec);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_CONNECT_CREDENTIAL_PATH, req, false)
+            .await?;
+        decode_connect_credential_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/ConnectCustomEndpoint` (mutating; never auto-replayed).
+    pub async fn connect_custom_endpoint(
+        &self,
+        spec: &ConnectCustomEndpointSpec,
+    ) -> Result<ConnectModelCredentialInfo, EnvironmentClientError> {
+        let req = encode_connect_custom_endpoint_request(spec);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT_PATH, req, false)
+            .await?;
+        decode_connect_custom_endpoint_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/ReplaceCredential` (mutating; never auto-replayed).
+    pub async fn replace_model_credential(
+        &self,
+        spec: &ReplaceModelCredentialSpec,
+    ) -> Result<ReplaceModelCredentialInfo, EnvironmentClientError> {
+        let req = encode_replace_credential_request(spec);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_REPLACE_CREDENTIAL_PATH, req, false)
+            .await?;
+        decode_replace_credential_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/RecheckCredential` (mutating verification; never auto-replayed).
+    pub async fn recheck_model_credential(
+        &self,
+        credential_id: &str,
+    ) -> Result<RecheckModelCredentialInfo, EnvironmentClientError> {
+        let req = encode_recheck_credential_request(credential_id);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_RECHECK_CREDENTIAL_PATH, req, false)
+            .await?;
+        decode_recheck_credential_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/DisconnectCredential` (mutating; never auto-replayed).
+    pub async fn disconnect_model_credential(
+        &self,
+        credential_id: &str,
+        replacement: Option<&ModelSlotTargetInfo>,
+    ) -> Result<DisconnectModelCredentialInfo, EnvironmentClientError> {
+        let req = encode_disconnect_credential_request(credential_id, replacement);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_DISCONNECT_CREDENTIAL_PATH, req, false)
+            .await?;
+        decode_disconnect_credential_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/GetCredentialBalance` (idempotent read).
+    pub async fn get_model_credential_balance(
+        &self,
+        credential_id: &str,
+    ) -> Result<ModelCredentialBalanceInfo, EnvironmentClientError> {
+        let req = encode_get_credential_balance_request(credential_id);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_GET_CREDENTIAL_BALANCE_PATH, req, true)
+            .await?;
+        decode_get_credential_balance_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/DiscoverCustomModels` (idempotent read).
+    pub async fn discover_custom_models(
+        &self,
+        spec: &DiscoverCustomModelsSpec,
+    ) -> Result<DiscoverCustomModelsInfo, EnvironmentClientError> {
+        let req = encode_discover_custom_models_request(spec);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_DISCOVER_CUSTOM_MODELS_PATH, req, true)
+            .await?;
+        decode_discover_custom_models_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/GetQuota` (idempotent read).
+    pub async fn get_model_quota(&self) -> Result<ModelQuotaInfo, EnvironmentClientError> {
+        let req = encode_get_quota_request();
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_GET_QUOTA_PATH, req, true)
+            .await?;
+        decode_get_quota_response(&bytes)
+    }
+
+    /// Executes `ModelAccessService/StartCodingPlanSignIn` (mutating; never auto-replayed).
+    pub async fn start_coding_plan_sign_in(
+        &self,
+        coding_plan: &str,
+    ) -> Result<StartCodingPlanSignInInfo, EnvironmentClientError> {
+        let req = encode_start_coding_plan_sign_in_request(coding_plan);
+        let bytes = self
+            .unary_rpc_bytes(MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH, req, false)
+            .await?;
+        decode_start_coding_plan_sign_in_response(&bytes)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use sigo_types::time::{Clock, FakeClock, UnixMs};
+
     use super::*;
+    use crate::transport::{
+        BoxFuture, EnvironmentConnectionPort, EnvironmentConnector, RecordsStreamPort,
+    };
+    use crate::types::{
+        CoreHealth, CreateTerminalSpec, DaemonDescriptorInfo, DaemonDiagnostics, DaemonStatus,
+        EnvironmentCatalog, EnvironmentClientOptions, HelloInfo, LayoutEditOutcome, LayoutSnapshot,
+        TerminalStreamPriority, TransportTarget,
+    };
 
     #[test]
     fn debug_formatting_redacts_api_keys_in_all_specs() {
@@ -863,5 +1019,472 @@ mod tests {
             api_key: Some(SecretString::new(secret.to_owned())),
         };
         assert!(!format!("{discover:?}").contains(secret));
+    }
+
+    #[tokio::test]
+    async fn model_access_service_wraps_all_twelve_rpcs_via_fake_connection() {
+        use prost::Message as _;
+        use sigo_protocol::model_access::v1 as ma_proto;
+        use sigo_types::secret::SecretString;
+        use std::sync::Mutex as StdMutex;
+
+        struct ModelAccessFakeConn {
+            seen_paths: Arc<StdMutex<Vec<String>>>,
+        }
+
+        impl EnvironmentConnectionPort for ModelAccessFakeConn {
+            fn hello<'a>(
+                &'a self,
+                app_version: &'a str,
+                features: &'a [String],
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<HelloInfo, EnvironmentClientError>> {
+                let app_version = app_version.to_owned();
+                let features = features.to_vec();
+                Box::pin(async move {
+                    Ok(HelloInfo {
+                        protocol_version: 2,
+                        app_version,
+                        features,
+                        daemon: Some(DaemonDescriptorInfo {
+                            environment_id: String::from("env-ma"),
+                            app_version: String::from("0.1.0"),
+                            pid: 2026,
+                            started_at_ms: 1_000,
+                            host: String::from("fake-host"),
+                        }),
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn status(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<DaemonStatus, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(DaemonStatus {
+                        daemon: None,
+                        link_state: String::from("linked"),
+                        service_origin: String::new(),
+                        trusted_devices: 1,
+                        workbench_origin: String::new(),
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn diagnostics(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<DaemonDiagnostics, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(DaemonDiagnostics {
+                        daemon: None,
+                        core_health: CoreHealth::Reachable,
+                        degraded: vec![],
+                    })
+                })
+            }
+
+            fn get_catalog(
+                &self,
+                _timeout: Duration,
+            ) -> BoxFuture<'_, Result<EnvironmentCatalog, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(EnvironmentCatalog {
+                        environment_id: String::from("env-ma"),
+                        name: String::from("MacBook Pro"),
+                        targets: vec![],
+                    })
+                })
+            }
+
+            fn read_layout<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<LayoutSnapshot, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(LayoutSnapshot {
+                        version: 1,
+                        value_json: None,
+                    })
+                })
+            }
+
+            fn create_terminal<'a>(
+                &'a self,
+                _core_id: &'a str,
+                _version: u64,
+                _spec: CreateTerminalSpec,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<LayoutEditOutcome, EnvironmentClientError>> {
+                Box::pin(async {
+                    Ok(LayoutEditOutcome::Settled {
+                        version: 1,
+                        created_tab_id: None,
+                        created_pane_id: None,
+                        focused_pane_id: None,
+                    })
+                })
+            }
+
+            fn open_terminal_records_stream(
+                &self,
+                _priority: TerminalStreamPriority,
+            ) -> Result<Box<dyn RecordsStreamPort>, EnvironmentClientError> {
+                Err(EnvironmentClientError::Transport(String::from("unused")))
+            }
+
+            fn close(&self) {}
+
+            fn unary_rpc_bytes<'a>(
+                &'a self,
+                path: &'a str,
+                request_bytes: Vec<u8>,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<Vec<u8>, EnvironmentClientError>> {
+                let path_owned = path.to_owned();
+                let seen = Arc::clone(&self.seen_paths);
+                Box::pin(async move {
+                    seen.lock().unwrap().push(path_owned.clone());
+                    let cred = ma_proto::ModelCredentialSummary {
+                        id: "cred-1".into(),
+                        environment_id: "env-ma".into(),
+                        provider: "anthropic".into(),
+                        mode: "api_key".into(),
+                        base_url: "https://api.anthropic.com".into(),
+                        key_last4: "4f2a".into(),
+                        status: "working".into(),
+                        has_checked_at: true,
+                        checked_at: 1_700_000_000_000,
+                        region: String::new(),
+                        protocol: "anthropic".into(),
+                        created_at: 1_700_000_000_000,
+                        updated_at: 1_700_000_000_000,
+                    };
+                    match path_owned.as_str() {
+                        MODEL_ACCESS_GET_OVERVIEW_PATH => {
+                            let req =
+                                ma_proto::GetOverviewRequest::decode(request_bytes.as_slice())
+                                    .unwrap();
+                            assert_eq!(req.bot_id, "bot-iris");
+                            Ok(ma_proto::GetOverviewResponse {
+                                environment_id: "env-ma".into(),
+                                credentials: vec![cred],
+                                detected_clis: vec![ma_proto::DetectedCliAgent {
+                                    id: "codex".into(),
+                                    binary: "codex".into(),
+                                    display_name: "Codex".into(),
+                                    detected: true,
+                                    status: "ready".into(),
+                                    executable_path: "/usr/local/bin/codex".into(),
+                                    version: "1.0.0".into(),
+                                    brain_adapter_kind: "codex".into(),
+                                    coding_run_command: "codex".into(),
+                                    updated_at: 1_700_000_000_000,
+                                }],
+                                coding_plans: vec![ma_proto::CodingPlanReadiness {
+                                    coding_plan: "codex".into(),
+                                    display_name: "Codex".into(),
+                                    readiness: Some(ma_proto::ModelReadiness {
+                                        state: "ready".into(),
+                                        coding_plan: "codex".into(),
+                                        credential_id: String::new(),
+                                        fix: None,
+                                        has_checked_at: true,
+                                        checked_at: 1_700_000_000_000,
+                                    }),
+                                }],
+                                bot_model: None,
+                                bot_models: vec![],
+                                readiness: None,
+                                quota_windows: vec![],
+                                coding_plan_choices: vec![],
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_DETECT_CLI_AGENTS_PATH => {
+                            Ok(ma_proto::DetectCliAgentsResponse {
+                                detected_clis: vec![],
+                                recommended_coding_cli: "claude_code".into(),
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_UPDATE_SLOTS_PATH => {
+                            let req =
+                                ma_proto::UpdateSlotsRequest::decode(request_bytes.as_slice())
+                                    .unwrap();
+                            assert_eq!(req.bot_id, "bot-iris");
+                            Ok(ma_proto::UpdateSlotsResponse {
+                                slots: Some(ma_proto::ModelSlotConfig {
+                                    bot_id: req.bot_id,
+                                    brain: req.brain,
+                                    routine_cheap: req.routine_cheap,
+                                    updated_at: 1_700_000_000_100,
+                                }),
+                                readiness: None,
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_CONNECT_CREDENTIAL_PATH => {
+                            let req = ma_proto::ConnectCredentialRequest::decode(
+                                request_bytes.as_slice(),
+                            )
+                            .unwrap();
+                            assert_eq!(req.provider, "anthropic");
+                            assert_eq!(req.api_key, "sk-ant-test-secret");
+                            Ok(ma_proto::ConnectCredentialResponse {
+                                credential: Some(cred),
+                                slots: None,
+                                readiness: None,
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_CONNECT_CUSTOM_ENDPOINT_PATH => {
+                            let req = ma_proto::ConnectCustomEndpointRequest::decode(
+                                request_bytes.as_slice(),
+                            )
+                            .unwrap();
+                            assert_eq!(req.base_url, "http://127.0.0.1:11434/v1");
+                            assert_eq!(req.protocol, "openai");
+                            Ok(ma_proto::ConnectCustomEndpointResponse {
+                                credential: Some(ma_proto::ModelCredentialSummary {
+                                    provider: "custom".into(),
+                                    ..cred
+                                }),
+                                slots: None,
+                                readiness: None,
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_REPLACE_CREDENTIAL_PATH => {
+                            let req = ma_proto::ReplaceCredentialRequest::decode(
+                                request_bytes.as_slice(),
+                            )
+                            .unwrap();
+                            assert_eq!(req.credential_id, "cred-1");
+                            assert_eq!(req.api_key, "sk-ant-replacement");
+                            Ok(ma_proto::ReplaceCredentialResponse {
+                                credential: Some(ma_proto::ModelCredentialSummary {
+                                    key_last4: "99aa".into(),
+                                    ..cred
+                                }),
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_RECHECK_CREDENTIAL_PATH => {
+                            Ok(ma_proto::RecheckCredentialResponse {
+                                credential: Some(cred),
+                                ok: true,
+                                error_code: String::new(),
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_DISCONNECT_CREDENTIAL_PATH => {
+                            Ok(ma_proto::DisconnectCredentialResponse {
+                                deleted: true,
+                                credential_id: "cred-1".into(),
+                                updated_bot_ids: vec!["bot-iris".into()],
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_GET_CREDENTIAL_BALANCE_PATH => {
+                            Ok(ma_proto::GetCredentialBalanceResponse {
+                                credential_id: "cred-1".into(),
+                                provider: "openrouter".into(),
+                                status: "available".into(),
+                                has_amount: true,
+                                amount: 12.4,
+                                currency: "USD".into(),
+                                formatted: "$12.40 left".into(),
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_DISCOVER_CUSTOM_MODELS_PATH => {
+                            Ok(ma_proto::DiscoverCustomModelsResponse {
+                                normalized_base_url: "http://127.0.0.1:11434/v1".into(),
+                                models: vec!["qwen2.5-coder:32b".into(), "llama3.3:70b".into()],
+                            }
+                            .encode_to_vec())
+                        }
+                        MODEL_ACCESS_GET_QUOTA_PATH => Ok(ma_proto::GetQuotaResponse {
+                            windows: vec![ma_proto::QuotaWindowState {
+                                subscription_key: "codex".into(),
+                                environment_id: "env-ma".into(),
+                                status: "ok".into(),
+                                has_exhausted_at: false,
+                                exhausted_at: 0,
+                                has_resets_at: false,
+                                resets_at: 0,
+                                probe_count: 1,
+                                has_reason: false,
+                                reason: String::new(),
+                                affected_bot_ids: vec![],
+                                queued_count: 0,
+                                updated_at: 1_700_000_000_000,
+                            }],
+                            queued_events: vec![],
+                            has_next_wake_at: false,
+                            next_wake_at: 0,
+                        }
+                        .encode_to_vec()),
+                        MODEL_ACCESS_START_CODING_PLAN_SIGN_IN_PATH => {
+                            let req = ma_proto::StartCodingPlanSignInRequest::decode(
+                                request_bytes.as_slice(),
+                            )
+                            .unwrap();
+                            assert_eq!(req.coding_plan, "claude_code");
+                            Ok(ma_proto::StartCodingPlanSignInResponse {
+                                terminal: Some(sigo_protocol::terminals::v1::TerminalRef {
+                                    environment_id: "env-ma".into(),
+                                    core_id: "core-1".into(),
+                                    terminal_id: "term-login".into(),
+                                }),
+                                command: "claude login".into(),
+                            }
+                            .encode_to_vec())
+                        }
+                        other => Err(EnvironmentClientError::Transport(format!(
+                            "unimplemented RPC {other}"
+                        ))),
+                    }
+                })
+            }
+        }
+
+        struct StaticConnector {
+            seen_paths: Arc<StdMutex<Vec<String>>>,
+        }
+        impl EnvironmentConnector for StaticConnector {
+            fn connect<'a>(
+                &'a self,
+                _target: &'a TransportTarget,
+                _timeout: Duration,
+            ) -> BoxFuture<'a, Result<Box<dyn EnvironmentConnectionPort>, EnvironmentClientError>>
+            {
+                let seen_paths = Arc::clone(&self.seen_paths);
+                Box::pin(async move {
+                    Ok(Box::new(ModelAccessFakeConn { seen_paths })
+                        as Box<dyn EnvironmentConnectionPort>)
+                })
+            }
+        }
+
+        let seen = Arc::new(StdMutex::new(Vec::new()));
+        let clock: Arc<dyn Clock> = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
+        let client = EnvironmentClient::connect_with_ports(
+            TransportTarget::Local {
+                state_dir: PathBuf::from("/tmp/fake-ma"),
+            },
+            Arc::new(StaticConnector {
+                seen_paths: Arc::clone(&seen),
+            }),
+            clock,
+            EnvironmentClientOptions::default(),
+        )
+        .await
+        .unwrap();
+
+        let overview = client
+            .get_model_access_overview(Some("bot-iris"))
+            .await
+            .unwrap();
+        assert_eq!(overview.environment_id, "env-ma");
+        assert_eq!(overview.credentials.len(), 1);
+        assert_eq!(overview.credentials[0].key_last4, "4f2a");
+        assert_eq!(overview.coding_plans[0].coding_plan, "codex");
+
+        let cli = client.detect_cli_agents().await.unwrap();
+        assert_eq!(cli.recommended_coding_cli, "claude_code");
+
+        let slots = client
+            .update_model_slots(&UpdateModelSlotsSpec {
+                bot_id: "bot-iris".into(),
+                brain: Some(ModelSlotTargetInfo {
+                    mode: "api_key".into(),
+                    provider: "anthropic".into(),
+                    model_id: "claude-sonnet-4-5".into(),
+                    credential_id: "cred-1".into(),
+                    cli_kind: String::new(),
+                    effort: String::new(),
+                }),
+                routine_cheap: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(slots.slots.unwrap().bot_id, "bot-iris");
+
+        let connected = client
+            .connect_model_credential(&ConnectModelCredentialSpec {
+                provider: "anthropic".into(),
+                api_key: SecretString::new("sk-ant-test-secret".into()),
+                model_id: "claude-sonnet-4-5".into(),
+                bot_id: "bot-iris".into(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(connected.credential.unwrap().id, "cred-1");
+
+        let custom = client
+            .connect_custom_endpoint(&ConnectCustomEndpointSpec {
+                base_url: "http://127.0.0.1:11434/v1".into(),
+                protocol: "openai".into(),
+                api_key: None,
+                model_id: "qwen2.5-coder:32b".into(),
+                bot_id: String::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(custom.credential.unwrap().provider, "custom");
+
+        let replaced = client
+            .replace_model_credential(&ReplaceModelCredentialSpec {
+                credential_id: "cred-1".into(),
+                api_key: SecretString::new("sk-ant-replacement".into()),
+                model_id: String::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(replaced.credential.unwrap().key_last4, "99aa");
+
+        let rechecked = client.recheck_model_credential("cred-1").await.unwrap();
+        assert!(rechecked.ok);
+
+        let disconnected = client
+            .disconnect_model_credential("cred-1", None)
+            .await
+            .unwrap();
+        assert!(disconnected.deleted);
+        assert_eq!(disconnected.updated_bot_ids, vec!["bot-iris"]);
+
+        let balance = client.get_model_credential_balance("cred-1").await.unwrap();
+        assert_eq!(balance.formatted, "$12.40 left");
+        assert_eq!(balance.amount, Some(12.4));
+
+        let discovered = client
+            .discover_custom_models(&DiscoverCustomModelsSpec {
+                base_url: "http://127.0.0.1:11434/v1".into(),
+                protocol: "openai".into(),
+                api_key: None,
+            })
+            .await
+            .unwrap();
+        assert_eq!(discovered.models.len(), 2);
+
+        let quota = client.get_model_quota().await.unwrap();
+        assert_eq!(quota.windows.len(), 1);
+        assert_eq!(quota.windows[0].subscription_key, "codex");
+
+        let sign_in = client
+            .start_coding_plan_sign_in("claude_code")
+            .await
+            .unwrap();
+        assert_eq!(sign_in.command, "claude login");
+        assert_eq!(sign_in.terminal.unwrap().terminal_id, "term-login");
+
+        assert_eq!(seen.lock().unwrap().len(), 12);
+        client.shutdown().await;
     }
 }

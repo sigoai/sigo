@@ -79,25 +79,33 @@ pub enum EnvironmentClientError {
 }
 
 impl EnvironmentClientError {
-    /// Maps an error to a machine [`DisconnectReason`] when it indicates transport loss or failure.
-    #[must_use]
-    pub fn as_disconnect_reason(&self) -> Option<DisconnectReason> {
+    /// Classifies why a connect attempt failed or a Secure channel closed. Never applied to a
+    /// call error: only a channel close ends a connection generation (ADR-0095).
+    pub(crate) const fn connect_failure_reason(&self) -> DisconnectReason {
         match self {
-            Self::SocketMissing => Some(DisconnectReason::SocketMissing),
+            Self::SocketMissing => DisconnectReason::SocketMissing,
             Self::PermissionDenied(_) | Self::DeviceRevoked | Self::SignInRequired => {
-                Some(DisconnectReason::PermissionDenied)
+                DisconnectReason::PermissionDenied
             }
             Self::ProtocolMismatch(_) | Self::LocalProtocolMismatch { .. } => {
-                Some(DisconnectReason::ProtocolMismatch)
+                DisconnectReason::ProtocolMismatch
             }
             Self::SocketRefused
             | Self::ComputerOffline(_)
             | Self::ApprovalPending { .. }
-            | Self::Transport(_) => Some(DisconnectReason::TransportClosed),
-            Self::DeadlineExceeded | Self::Domain { .. } | Self::NotConnected | Self::Closed => {
-                None
-            }
+            | Self::Transport(_)
+            | Self::DeadlineExceeded
+            | Self::Domain { .. }
+            | Self::NotConnected
+            | Self::Closed => DisconnectReason::TransportClosed,
         }
+    }
+
+    /// Whether a call error may mean the call's Secure channel is closing. It only tells a
+    /// replay-safe call to look at its channel; the error itself never ends the generation.
+    #[must_use]
+    pub(crate) const fn may_signal_channel_close(&self) -> bool {
+        matches!(self, Self::Transport(_) | Self::ComputerOffline(_))
     }
 }
 

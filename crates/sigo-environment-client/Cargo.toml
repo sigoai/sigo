@@ -30,4 +30,4 @@ tracing = { workspace = true }
 base64 = { workspace = true }
 sigo-store = { workspace = true }
 sigo-types = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "time"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "sync", "test-util", "time"] }
