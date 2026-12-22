@@ -2,9 +2,11 @@
 // `-p <crate>` limits the run to those crates; `pnpm check:affected` passes the affected ones.
 // `--affected-base <ref>` prunes crates from git changes; `--plan-only --github-output` publishes the plan.
 // `--macos` plans and runs the macOS job (ADR-0097 section 7); `--only <tool>,...` keeps the checks run by those tools.
+// `--linux` lints the platform-specific crates for glibc Linux from another OS, as the CI `rust` job sees them.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
+import { join } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
@@ -38,6 +40,7 @@ function parseAllArgs(argv = [], env = {}) {
   const packages = [];
   let strict = false;
   let macos = false;
+  let linux = false;
   let only;
 
   for (let i = 0; i < argv.length; i++) {
@@ -67,6 +70,8 @@ function parseAllArgs(argv = [], env = {}) {
       githubOutput = arg.slice("--github-output=".length).trim();
     } else if (arg === "--macos") {
       macos = true;
+    } else if (arg === "--linux") {
+      linux = true;
     } else if (arg === "--only" || arg.startsWith("--only=")) {
       const value = arg === "--only" ? argv[++i] : arg.slice("--only=".length);
       const tools = (value ?? "").split(",").map((tool) => tool.trim());
@@ -88,6 +93,10 @@ function parseAllArgs(argv = [], env = {}) {
     throw new Error("--macos selects its own crates and cannot be combined with -p.");
   }
 
+  if (linux && (macos || planOnly || only)) {
+    throw new Error("--linux runs only the Linux clippy passes; combine it with -p or --strict.");
+  }
+
   return {
     affectedBase,
     planOnly,
@@ -95,6 +104,7 @@ function parseAllArgs(argv = [], env = {}) {
     packages,
     strict,
     macos,
+    linux,
     only,
   };
 }
@@ -391,6 +401,88 @@ export function selectChecks(checks, only, knownTools) {
   return selected;
 }
 
+const LINUX_TARGET = "x86_64-unknown-linux-gnu";
+const LINUX_CROSS_DIR = fileURLToPath(new URL("linux-cross", import.meta.url));
+
+/** The clippy passes of `buildChecks`, compiled for glibc Linux, the host of the CI `rust` job. */
+export function buildLinuxChecks(packages) {
+  const scope = packages.flatMap((name) => ["-p", name]);
+  return buildChecks({ scoped: true, scope, packages, ci: false })
+    .filter(({ tool }) => tool === "clippy")
+    .map(({ args: [subcommand, ...rest] }) => ({
+      args: [subcommand, "--target", LINUX_TARGET, ...rest],
+    }));
+}
+
+function hasLinuxTarget() {
+  const libdir = probe("rustc", ["--print", "target-libdir", "--target", LINUX_TARGET]);
+  return libdir !== undefined && existsSync(libdir);
+}
+
+/** Cross-compiles the C dependencies with the Zig that already builds libghostty-vt. */
+function linuxCrossEnv() {
+  const zig = execFileSync(process.execPath, ["tooling/ghostty/ghostty.ts", "--prepare-zig"], {
+    cwd: workspaceRoot,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  }).trim();
+  const suffix = LINUX_TARGET.replaceAll("-", "_");
+  return {
+    SIGO_ZIG: zig,
+    [`CC_${suffix}`]: join(LINUX_CROSS_DIR, "cc"),
+    [`CXX_${suffix}`]: join(LINUX_CROSS_DIR, "c++"),
+    [`AR_${suffix}`]: join(LINUX_CROSS_DIR, "ar"),
+  };
+}
+
+/**
+ * Lints the platform-specific crates for Linux on another OS. Code behind `cfg(target_os = "macos")`
+ * leaves items unused on Linux, and libc types differ, so the host passes cannot see those errors.
+ */
+function runLinuxChecks({ packages, strict }) {
+  if (process.platform === "linux") {
+    console.error("The host is Linux; the regular clippy passes already cover it.");
+    return 0;
+  }
+  const platformCrates = defaultLoadMacosCrates(workspaceRoot);
+  const crates =
+    packages.length === 0
+      ? platformCrates
+      : platformCrates.filter((crate) => packages.includes(crate));
+  if (crates.length === 0) {
+    console.error("No platform-specific Rust crates in scope; skipping the Linux clippy passes.");
+    return 0;
+  }
+  if (!hasLinuxTarget()) {
+    console.error(
+      `[SKIP] Rust target ${LINUX_TARGET} not found: Linux-only clippy errors are NOT checked.\n  Install: rustup target add ${LINUX_TARGET}`,
+    );
+    return strict ? 1 : 0;
+  }
+  return runChecks(buildLinuxChecks(crates), { baseEnv: linuxCrossEnv() });
+}
+
+/**
+ * Runs each check in order and returns the first non-zero exit status, or 0. A check whose tool is
+ * in `missing` runs its fallback, or nothing without one.
+ */
+function runChecks(checks, { missing = new Set(), baseEnv = {} } = {}) {
+  for (const { tool, command = "cargo", args, fallback, env } of checks) {
+    const commandArgs = missing.has(tool) ? fallback : args;
+    if (!commandArgs) continue;
+    const envPrefix = Object.entries(env ?? {}).map(([name, value]) => `${name}="${value}" `);
+    console.error(`$ ${envPrefix.join("")}${command} ${commandArgs.join(" ")}`);
+    const { status, error } = spawnSync(command, commandArgs, {
+      cwd: workspaceRoot,
+      env: { ...process.env, ...baseEnv, ...env },
+      stdio: "inherit",
+    });
+    if (error) throw error;
+    if (status !== 0) return status ?? 1;
+  }
+  return 0;
+}
+
 /** Tools a local run may lack; every other required tool is a hard error. */
 const LOCAL_FALLBACKS = {
   "cargo-nextest":
@@ -406,7 +498,7 @@ async function main() {
     options = parseAllArgs(process.argv.slice(2), process.env);
   } catch (error) {
     console.error(
-      "Usage: pnpm rust:check [--strict] [-p <crate>... | --macos] [--only <tool>,...] [--affected-base <ref>] [--plan-only] [--github-output]",
+      "Usage: pnpm rust:check [--strict] [-p <crate>... | --macos] [--linux] [--only <tool>,...] [--affected-base <ref>] [--plan-only] [--github-output]",
     );
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
@@ -414,6 +506,11 @@ async function main() {
 
   let packages = options.packages;
   const strict = ci || options.strict;
+
+  if (options.linux) {
+    process.exitCode = runLinuxChecks({ packages, strict });
+    return;
+  }
 
   if (options.affectedBase || options.planOnly || options.macos) {
     if (options.affectedBase && !probe("cargo", ["--version"])) {
@@ -488,20 +585,8 @@ async function main() {
   };
 
   printDegraded();
-  const missingNames = new Set(missing.map(({ name }) => name));
-  for (const { tool, command = "cargo", args, fallback, env } of CHECKS) {
-    const commandArgs = missingNames.has(tool) ? fallback : args;
-    if (!commandArgs) continue;
-    const envPrefix = Object.entries(env ?? {}).map(([name, value]) => `${name}="${value}" `);
-    console.error(`$ ${envPrefix.join("")}${command} ${commandArgs.join(" ")}`);
-    const { status, error } = spawnSync(command, commandArgs, {
-      cwd: workspaceRoot,
-      env: { ...process.env, ...env },
-      stdio: "inherit",
-    });
-    if (error) throw error;
-    if (status !== 0) process.exit(status ?? 1);
-  }
+  const status = runChecks(CHECKS, { missing: new Set(missing.map(({ name }) => name)) });
+  if (status !== 0) process.exit(status);
   // Repeat after the check output so a degraded pass is not mistaken for a full one.
   printDegraded();
 }

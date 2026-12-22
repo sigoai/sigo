@@ -3,7 +3,7 @@
 # Desktop · Several agents on one task (DeskTries)
 
 - Source: [DeskTries.dc.html](../DeskTries.dc.html)
-- Source hash: `sha256:c913a57af91e4959`
+- Source hash: `sha256:9a49b8148803618d`
 - Page title: Desktop · Several agents on one task
 - Group: Desktop / Web
 - Preview size: 1440 × 900

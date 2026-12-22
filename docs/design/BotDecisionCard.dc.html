@@ -269,7 +269,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable","asleep"],"default":"ready"},"viewer":{"editor":"enum","options":["owner","reviewer","teammate"],"default":"owner"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"item":{"editor":null},"taskId":{"editor":null},"$preview":{"width":640,"height":1000}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"kind":{"editor":"enum","options":["question","guardrail","delivery","failed","setting"],"default":"delivery"},"state":{"editor":"enum","options":["open","resolved","resolvedElsewhere","stale"],"default":"open"},"preview":{"editor":"enum","options":["ready","unavailable","asleep"],"default":"ready"},"viewer":{"editor":"enum","options":["owner","reviewer","teammate"],"default":"owner"},"cause":{"editor":"enum","options":["task","model","interrupted"],"default":"task"},"focused":{"editor":"boolean","default":false},"item":{"editor":null},"taskId":{"editor":null},"$preview":{"width":640,"height":1000}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -286,12 +286,14 @@ class Component extends DCLogic {
     const cause = kind === 'failed' ? (this.props.cause ?? 'task') : 'task';
     const modelCause = cause !== 'task';
     const stale = state === 'stale';
+    // Decision 0173: Command-Return answers the card that has the keyboard focus, so only that card shows the keys
+    const focused = !!this.props.focused && !ios && state === 'open';
     const line = state === 'resolved' || state === 'resolvedElsewhere';
     // Font tokens exist only in the Desk stylesheet; iOS still writes the font stack
     const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
 
     // Card surface: guardrail gets an amber outline (decisions 0024 / 0050); others are plain cards with a hairline (decision 0148 on Desk). Stale cards drop the amber and mute the text
-    const ring = kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : '0 0 0 .5px var(--line-hair)');
+    const ring = focused ? '0 0 0 2px var(--line-focus)' : kind === 'guardrail' && !stale ? (ios ? 'inset 0 0 0 1px var(--status-attention-ring)' : '0 0 0 1px var(--status-attention-ring)') : (ios ? 'none' : '0 0 0 .5px var(--line-hair)');
     const tone = stale ? 'var(--fg-subtle)'
       : kind === 'failed' ? 'var(--danger)'
       : kind === 'setting' ? 'var(--fg-muted)'
@@ -327,7 +329,7 @@ class Component extends DCLogic {
       lead: 'margin: 0; color: ' + textTone + ';',
       small: 'font-size: ' + fs.small + 'px; line-height: ' + fs.slh + 'px; color: var(--fg-subtle);',
       body: 'color: ' + textTone + '; font-weight: 500;',
-      option: 'min-height: ' + (ios ? 44 : 32) + 'px; display: flex; align-items: center; gap: ' + (ios ? 12 : 10) + 'px; padding: 0 ' + (ios ? 14 : 12) + 'px; border: 0; border-radius: ' + (ios ? pill : 'var(--radius-row)') + '; background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-faint)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + fs.body + 'px; text-align: left;',
+      option: 'min-height: ' + (ios ? 44 : 32) + 'px; box-sizing: border-box; display: flex; align-items: baseline; gap: ' + (ios ? 12 : 10) + 'px; padding: ' + (ios ? '11px 14px' : '6px 12px') + '; border: 0; border-radius: ' + (ios ? pill : 'var(--radius-row)') + '; background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-faint)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font: inherit; font-size: ' + fs.body + 'px; line-height: ' + fs.lh + 'px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: ' + (fs.small - 1) + 'px; color: var(--fg-subtle);',
       ruleBox: 'display: flex; flex-direction: column; gap: 2px; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: ' + (ios && !stale ? 'var(--status-attention-dim)' : 'var(--fill-faint)') + ';',
       code: 'margin: 0; padding: ' + (ios ? '10px 12px' : '8px 10px') + '; border-radius: ' + fs.r + '; background: var(--surface-terminal); color: ' + (stale ? 'var(--fg-terminal-dim)' : 'var(--fg-terminal)') + '; font-family: ' + mono + '; font-size: ' + (ios ? 13 : 12) + 'px; line-height: ' + (ios ? 19 : 18) + 'px; white-space: pre-wrap; word-break: break-all;',
@@ -368,7 +370,7 @@ class Component extends DCLogic {
       kbd: 'margin-left: 2px; font-family: inherit; font-size: 11px; font-weight: 400; opacity: .75;'
     };
 
-    const act = (label, style, kbd) => ({ label, style: style + (ios ? ' width: 100%;' : ''), hasKbd: !!kbd && !ios, keys: kbd ? 'Meta+Enter' : '' });
+    const act = (label, style, kbd) => ({ label, style: style + (ios ? ' width: 100%;' : ''), hasKbd: !!kbd && focused, keys: kbd ? 'Meta+Enter' : '' });
     const actionsByKind = {
       question: [],
       guardrail: [act('Open terminal', ghost), act('Decline with note…', secondary), act('Approve', primary, true)],

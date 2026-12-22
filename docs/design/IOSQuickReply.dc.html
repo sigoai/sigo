@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Sigo iOS Quick reply</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
@@ -13,8 +14,8 @@
 <style>
 body{margin:0}
 a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--surface-menu:rgba(44,44,48,.86);--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--fill-key-active:rgba(255,255,255,.2);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-attention:#FF9F0A;--status-done:#30D158;--line-glass:rgba(255,255,255,.14)}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--surface-menu:rgba(250,250,252,.92);--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.06);--fill-key-active:rgba(0,0,0,.1);--accent:#4F57D9;--fg-on-accent:#FFF;--status-attention:#C2410C;--status-done:#248A3D;--line-glass:rgba(0,0,0,.08)}
+.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--surface-menu:rgba(44,44,48,.86);--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--fill-key-active:rgba(255,255,255,.2);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--line-glass:rgba(255,255,255,.14)}
+.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--surface-menu:rgba(250,250,252,.92);--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.06);--fill-key-active:rgba(0,0,0,.1);--accent:#4F57D9;--fg-on-accent:#FFF;--line-glass:rgba(0,0,0,.08)}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
@@ -84,14 +85,14 @@ class Component extends DCLogic {
       { glyph: '⏎', label: 'Enter', style: keyStyle(false) },
       { glyph: 'esc', label: 'Esc', style: keyStyle(false) }
     ];
-    const row = (label, icon, last, danger) => ({ label, icon, style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: transparent; font: inherit; font-size: 17px; color: ' + (danger ? 'var(--status-attention)' : 'var(--fg)') + ';' + (last ? '' : ' border-bottom: 0.5px solid var(--line-hair);') });
+    const row = (label, icon, last) => ({ label, icon, style: 'width: 100%; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: 0; background: transparent; font: inherit; font-size: 17px; color: var(--fg);' + (last ? '' : ' border-bottom: 0.5px solid var(--line-hair);') });
     const menu = [
       row('Mark as read', 'M4 12.5l5 5L20 6.5'),
       row('Remind in 1 hour', 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z'),
       row('Show in Space', 'M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5'),
       row('Mute this terminal', 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16', true)
     ];
-    return { themeClass: theme === 'light' ? 't-light' : 't-dark', keys, menu };
+    return { themeClass: theme === 'light' ? 't-light si-light' : 't-dark si-dark', keys, menu };
   }
 }
 </script>

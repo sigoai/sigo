@@ -3,7 +3,7 @@
 # State · Control taken over (IOSStateLostControl)
 
 - Source: [IOSStateLostControl.dc.html](../IOSStateLostControl.dc.html)
-- Source hash: `sha256:6a4e196d62b853cd`
+- Source hash: `sha256:c9afd20321cd7092`
 - Page title: Sigo iOS Control taken over
 - Group: iOS states
 - Preview size: 390 × 844
@@ -38,7 +38,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-attention`, `--status-done`, `--surface-glass`, `--surface-terminal`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--status-attention`, `--status-done`, `--surface-glass`, `--surface-terminal`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--surface-glass`, `--surface-terminal`
 
 ## Structure
 
@@ -90,4 +90,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “t-light si-light”
+- “t-dark si-dark”

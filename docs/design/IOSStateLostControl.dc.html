@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Sigo iOS Control taken over</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
@@ -13,8 +14,8 @@
 <style>
 body{margin:0}
 a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--surface-glass:rgba(44,44,48,.82);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--fill-key:rgba(255,255,255,.1);--accent:#8B93FF;--fg-on-accent:#0B0B0D;--status-attention:#FF9F0A;--status-done:#30D158}
-.t-light{--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--surface-glass:rgba(250,250,252,.9);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--fill-key:rgba(0,0,0,.06);--accent:#4F57D9;--fg-on-accent:#FFF;--status-attention:#C2410C;--status-done:#248A3D}
+.t-dark{--surface-terminal:#0A0A0C;--fg-terminal:#D4D4D9;--fg-terminal-dim:#8A8A93;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--surface-glass:rgba(44,44,48,.82);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--fill-key:rgba(255,255,255,.1);--accent:#8B93FF;--fg-on-accent:#0B0B0D}
+.t-light{--surface-terminal:#FBFBFC;--fg-terminal:#27272A;--fg-terminal-dim:#6B6B75;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--surface-glass:rgba(250,250,252,.9);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--fill-key:rgba(0,0,0,.06);--accent:#4F57D9;--fg-on-accent:#FFF}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-terminal); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
@@ -67,7 +68,7 @@ a{color:var(--accent)}a:hover{opacity:.8}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light si-light' : 't-dark si-dark' };
   }
 }
 </script>

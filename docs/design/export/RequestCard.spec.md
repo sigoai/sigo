@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:eb1ee45e5b1560f8`
+- Source hash: `sha256:a94f069c351512c4`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -82,7 +82,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
+`--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
 
 ## Structure
 

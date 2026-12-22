@@ -3,7 +3,7 @@
 # State · Computer offline (IOSStateOffline)
 
 - Source: [IOSStateOffline.dc.html](../IOSStateOffline.dc.html)
-- Source hash: `sha256:dd8ff4c80a6cca08`
+- Source hash: `sha256:ffd7de1ca3ad3646`
 - Page title: Sigo iOS Computer offline
 - Group: iOS states
 - Preview size: 390 × 844
@@ -38,7 +38,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-on-tile-1`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-4`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-on-tile-1`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-4`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-offline`, `--fg-on-tile-1`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--tile-1`, `--tile-4`
 
 ## Structure
 
@@ -100,3 +100,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “running · service-api · metrics”
 - “Log rotation script”
 - “idle · ops-scripts”
+- “t-light si-light”
+- “t-dark si-dark”

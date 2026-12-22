@@ -7,7 +7,7 @@
   "scripts": {
     "dev": "node scripts/nsh-cli.mjs run",
     "check": "node scripts/nsh-cli.mjs check",
-    "build": "node scripts/nsh-cli.mjs build",
+    "build:native": "node scripts/nsh-cli.mjs build",
     "types:check": "tsc --noEmit",
     "test:nsh": "node scripts/nsh-cli.mjs test",
     "capture:fixtures": "node scripts/capture-fixtures.mjs",

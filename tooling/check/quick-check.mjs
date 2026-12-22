@@ -70,6 +70,14 @@ export function quickCheckSteps(cwd) {
       notices: RUST_CHECK_NOTICES,
       affected: "scoped",
     },
+    {
+      // Linux-only clippy errors that the host passes cannot see (CI lints on Linux).
+      name: "rust:linux",
+      command: process.execPath,
+      args: [RUST_CHECK, "--linux"],
+      notices: RUST_CHECK_NOTICES,
+      affected: "scoped",
+    },
     { ...script("tokens:check"), unit: true, affected: /^packages\/design-tokens\// },
     { ...script("design:check"), unit: true, affected: "scoped" },
     {

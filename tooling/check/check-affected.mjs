@@ -372,15 +372,17 @@ export function buildAffectedSteps(cwd, plan) {
 
   // 6. Rust checks
   if (plan.rust?.all || plan.rust?.crates.length > 0) {
-    steps.push({
-      name: "rust:check",
+    const scope = plan.rust.all ? [] : plan.rust.crates.flatMap((name) => ["-p", name]);
+    const rustStep = (name, args) => ({
+      name,
       command: process.execPath,
-      args: [
-        RUST_CHECK,
-        ...(plan.rust.all ? [] : plan.rust.crates.flatMap((name) => ["-p", name])),
-      ],
+      args: [...args, ...scope],
       notices: RUST_CHECK_NOTICES,
     });
+    steps.push(
+      rustStep("rust:check", [RUST_CHECK]),
+      rustStep("rust:linux", [RUST_CHECK, "--linux"]),
+    );
   }
 
   // 7. Unscoped quick-gate steps whose inputs changed

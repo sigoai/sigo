@@ -224,19 +224,16 @@ function OptionRows({
             {...(box && { accessibilityState: { checked: on } })}
             accessibilityLabel={`${option.key} ${option.text}`}
             onPress={() => (option.opensTerminal ? onTerminal() : onKey(option.key))}
-            className={`flex-row gap-[12px] rounded-xl bg-surface-card px-[14px] active:bg-fill-key-active ${
-              option.description ? "min-h-[44px] items-start py-[10px]" : "h-[44px] items-center"
-            }`}
+            className="min-h-[44px] flex-row items-start gap-[12px] rounded-xl bg-surface-card px-[14px] py-[11px] active:bg-fill-key-active"
           >
             {box ? (
               <Checkbox checked={on} size="sm" />
             ) : (
-              <Text className="font-mono text-label text-fg-subtle">{option.key}</Text>
+              <Text className="pt-[2px] font-mono text-label text-fg-subtle">{option.key}</Text>
             )}
             <View className="min-w-0 flex-1 gap-[2px]">
-              <Text numberOfLines={1} className="text-title text-fg">
-                {option.text}
-              </Text>
+              {/* All of an option's words are shown: people decide on them (decision 0173) */}
+              <Text className="text-title text-fg">{option.text}</Text>
               {option.description && (
                 <Text className="text-label text-fg-subtle">{option.description}</Text>
               )}
