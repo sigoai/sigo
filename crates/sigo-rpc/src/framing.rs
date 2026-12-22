@@ -51,7 +51,7 @@ pub fn decode_open_header(bytes: &[u8]) -> Result<OpenHeader, RpcError> {
 }
 
 pub fn encode_message_frame(payload: &[u8]) -> Vec<u8> {
-    let mut frame = Vec::with_capacity(1 + payload.len());
+    let mut frame = Vec::with_capacity(payload.len().saturating_add(1));
     frame.push(FRAME_MESSAGE);
     frame.extend_from_slice(payload);
     frame
@@ -59,7 +59,7 @@ pub fn encode_message_frame(payload: &[u8]) -> Vec<u8> {
 
 pub fn encode_trailer_frame(trailer: &Trailer) -> Vec<u8> {
     let payload = trailer.encode_to_vec();
-    let mut frame = Vec::with_capacity(1 + payload.len());
+    let mut frame = Vec::with_capacity(payload.len().saturating_add(1));
     frame.push(FRAME_TRAILER);
     frame.extend_from_slice(&payload);
     frame

@@ -158,7 +158,7 @@ fn encode_early(intent: Option<&EarlyIntent>) -> Result<Vec<u8>, HandshakeError>
         return Err(HandshakeError::EarlyIntentTooLarge);
     }
     let op = encode_ascii8(&intent.operation, MAX_EARLY_OPERATION_LEN)?;
-    let mut out = Vec::with_capacity(op.len() + intent.payload.len());
+    let mut out = Vec::with_capacity(crate::numeric::capacity(&[op.len(), intent.payload.len()]));
     out.extend_from_slice(&op);
     out.extend_from_slice(&intent.payload);
     Ok(out)
@@ -189,9 +189,9 @@ fn decode_early(encoded: &[u8]) -> Result<Option<EarlyIntent>, HandshakeError> {
 }
 
 fn validate_flight(frame: &[u8], min_payload: usize) -> Result<(), HandshakeError> {
-    let min_len = POINT_SIZE + TAG_SIZE + min_payload;
-    let max_len = POINT_SIZE + TAG_SIZE + MAX_HANDSHAKE_PAYLOAD;
-    if frame.len() < min_len || frame.len() > max_len {
+    const MAX_LEN: usize = POINT_SIZE + TAG_SIZE + MAX_HANDSHAKE_PAYLOAD;
+    let min_len = crate::numeric::capacity(&[POINT_SIZE, TAG_SIZE, min_payload]);
+    if frame.len() < min_len || frame.len() > MAX_LEN {
         return Err(HandshakeError::InvalidFlightLength);
     }
     Ok(())
@@ -269,17 +269,23 @@ where
     let low_s_sig =
         normalize_device_signature(&raw_sig).map_err(|_| HandshakeError::InvalidDeviceProof)?;
 
-    let mut plaintext = Vec::with_capacity(INTENT_OFFSET + intent.len());
+    let mut plaintext =
+        Vec::with_capacity(crate::numeric::capacity(&[INTENT_OFFSET, intent.len()]));
     plaintext.extend_from_slice(&device_pub);
     plaintext.extend_from_slice(&low_s_sig);
     plaintext.extend_from_slice(&intent);
     let encrypted = state.encrypt_and_hash(&plaintext)?;
 
-    let mut flight1 = Vec::with_capacity(
-        usize::from(config.request_certificate_refresh) * (1 + POINT_SIZE)
-            + POINT_SIZE
-            + encrypted.len(),
-    );
+    let preface = if config.request_certificate_refresh {
+        1 + POINT_SIZE
+    } else {
+        0
+    };
+    let mut flight1 = Vec::with_capacity(crate::numeric::capacity(&[
+        preface,
+        POINT_SIZE,
+        encrypted.len(),
+    ]));
     if config.request_certificate_refresh {
         flight1.push(CERTIFIED_KEY_PREFACE);
         flight1.extend_from_slice(&env_pub);
@@ -392,7 +398,8 @@ where
                     if cert.is_empty() || cert.len() > MAX_CERTIFICATE_BYTES {
                         return Err(HandshakeError::InvalidCertificateLength);
                     }
-                    let mut response = Vec::with_capacity(1 + cert.len());
+                    let mut response =
+                        Vec::with_capacity(crate::numeric::capacity(&[1, cert.len()]));
                     response.push(CERTIFIED_KEY_PREFACE);
                     response.extend_from_slice(&cert);
                     sender.send(response).await.map_err(map_carrier_err)?;
@@ -435,7 +442,11 @@ where
         .split_at_checked(DEVICE_SIGNATURE_SIZE)
         .ok_or(HandshakeError::InvalidFlightLength)?;
 
-    let mut signed_bytes = Vec::with_capacity(sig_prefix.len() + POINT_SIZE + intent_bytes.len());
+    let mut signed_bytes = Vec::with_capacity(crate::numeric::capacity(&[
+        sig_prefix.len(),
+        POINT_SIZE,
+        intent_bytes.len(),
+    ]));
     signed_bytes.extend_from_slice(&sig_prefix);
     signed_bytes.extend_from_slice(&device_pub);
     signed_bytes.extend_from_slice(intent_bytes);
@@ -478,7 +489,7 @@ where
     let encrypted = state.encrypt_and_hash(&reply)?;
     let (inbound, outbound) = state.split()?;
 
-    let mut flight2 = Vec::with_capacity(POINT_SIZE + encrypted.len());
+    let mut flight2 = Vec::with_capacity(crate::numeric::capacity(&[POINT_SIZE, encrypted.len()]));
     flight2.extend_from_slice(&ephemeral_point);
     flight2.extend_from_slice(&encrypted);
     sender.send(flight2).await.map_err(map_carrier_err)?;

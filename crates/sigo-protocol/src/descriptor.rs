@@ -200,7 +200,7 @@ impl DescriptorRegistry {
             let is_map_entry = map_entry_names.get(&full_name).copied().unwrap_or(false);
             let mut fields = Vec::with_capacity(desc.field.len());
             let mut by_number = HashMap::with_capacity(desc.field.len());
-            let mut by_name = HashMap::with_capacity(desc.field.len() * 2);
+            let mut by_name = HashMap::with_capacity(desc.field.len().saturating_mul(2));
 
             for field in &desc.field {
                 let Some(entry) = build_field_entry(field, &map_entry_names) else {
@@ -370,9 +370,14 @@ impl DescriptorRegistry {
         for (k, v) in obj {
             let key_val = parse_map_key_json(k, key_field.field_type)?;
             let mut entry_buf = Vec::new();
-            self.encode_singular_field(key_field, &key_val, &mut entry_buf, depth + 1)?;
+            self.encode_singular_field(
+                key_field,
+                &key_val,
+                &mut entry_buf,
+                depth.saturating_add(1),
+            )?;
             if !v.is_null() {
-                self.encode_singular_field(val_field, v, &mut entry_buf, depth + 1)?;
+                self.encode_singular_field(val_field, v, &mut entry_buf, depth.saturating_add(1))?;
             }
             encode_key(field.number, WireType::LengthDelimited, out);
             encode_varint(entry_buf.len() as u64, out);
@@ -420,7 +425,12 @@ impl DescriptorRegistry {
         match field.field_type {
             FieldType::Message => {
                 let mut nested = Vec::new();
-                self.encode_message(&field.type_name, value, &mut nested, depth + 1)?;
+                self.encode_message(
+                    &field.type_name,
+                    value,
+                    &mut nested,
+                    depth.saturating_add(1),
+                )?;
                 encode_key(field.number, WireType::LengthDelimited, out);
                 encode_varint(nested.len() as u64, out);
                 out.extend_from_slice(&nested);
@@ -588,7 +598,8 @@ impl DescriptorRegistry {
                     ));
                 }
                 let entry_bytes = read_length_delimited(&mut buf)?;
-                let (k, v) = self.decode_map_entry(&field.type_name, entry_bytes, depth + 1)?;
+                let (k, v) =
+                    self.decode_map_entry(&field.type_name, entry_bytes, depth.saturating_add(1))?;
                 map_values.entry(tag).or_default().insert(k, v);
                 continue;
             }
@@ -698,7 +709,7 @@ impl DescriptorRegistry {
                     ));
                 }
                 let nested = read_length_delimited(buf)?;
-                self.decode_message(&field.type_name, nested, depth + 1)
+                self.decode_message(&field.type_name, nested, depth.saturating_add(1))
             }
             FieldType::String => {
                 if wire_type != WireType::LengthDelimited {
@@ -774,13 +785,13 @@ impl DescriptorRegistry {
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
                 let u = u32::try_from(raw)
                     .map_err(|_| CodecError::MalformedWire("sint32 out of range"))?;
-                let v = (u >> 1).cast_signed() ^ -(u & 1).cast_signed();
+                let v = (u >> 1).cast_signed() ^ (u & 1).cast_signed().wrapping_neg();
                 Ok(Value::Number(Number::from(v)))
             }
             FieldType::Sint64 => {
                 let raw = decode_varint(buf)
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
-                let v = (raw >> 1).cast_signed() ^ -(raw & 1).cast_signed();
+                let v = (raw >> 1).cast_signed() ^ (raw & 1).cast_signed().wrapping_neg();
                 Ok(i64_to_json(v, field.js_number))
             }
             FieldType::Fixed64 => {

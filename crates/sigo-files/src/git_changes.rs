@@ -70,7 +70,7 @@ fn index_of_nth_space(text: &str, count: usize) -> Option<usize> {
     let mut found = 0usize;
     for (idx, b) in text.bytes().enumerate() {
         if b == b' ' {
-            found += 1;
+            found = found.saturating_add(1);
             if found == count {
                 return Some(idx);
             }
@@ -143,7 +143,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
 
     let mut i = 0usize;
     while let Some(&raw) = tokens.get(i) {
-        i += 1;
+        i = i.saturating_add(1);
         if raw.is_empty() {
             continue;
         }
@@ -153,7 +153,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
                 && token.len() >= 4
             {
                 record(
-                    &token[path_start + 1..],
+                    &token[path_start.saturating_add(1)..],
                     classify_ordinary_xy(&token[2..4]),
                     false,
                 );
@@ -163,7 +163,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
                 && token.len() >= 4
             {
                 record(
-                    &token[path_start + 1..],
+                    &token[path_start.saturating_add(1)..],
                     classify_ordinary_xy(&token[2..4]),
                     false,
                 );
@@ -175,7 +175,7 @@ pub(crate) fn parse_porcelain_v2_status(stdout: &[u8]) -> Vec<ParsedStatusEntry>
                 && token.len() >= 4
             {
                 record(
-                    &token[path_start + 1..],
+                    &token[path_start.saturating_add(1)..],
                     classify_unmerged_xy(&token[2..4]),
                     false,
                 );
@@ -197,7 +197,7 @@ pub(crate) fn parse_diff_numstat(stdout: &[u8]) -> HashMap<String, ParsedNumstat
     let tokens: Vec<&[u8]> = stdout.split(|&b| b == 0).collect();
     let mut i = 0usize;
     while let Some(&raw) = tokens.get(i) {
-        i += 1;
+        i = i.saturating_add(1);
         if raw.is_empty() {
             continue;
         }
@@ -205,17 +205,19 @@ pub(crate) fn parse_diff_numstat(stdout: &[u8]) -> HashMap<String, ParsedNumstat
         let Some(first_tab) = token.find('\t') else {
             continue;
         };
-        let Some(second_rel) = token[first_tab + 1..].find('\t') else {
+        // Tab positions are byte offsets inside `token`, so adding one cannot overflow.
+        let removed_start = first_tab.saturating_add(1);
+        let Some(second_rel) = token[removed_start..].find('\t') else {
             continue;
         };
-        let second_tab = first_tab + 1 + second_rel;
+        let second_tab = removed_start.saturating_add(second_rel);
         let added_raw = &token[..first_tab];
-        let removed_raw = &token[first_tab + 1..second_tab];
-        let mut raw_path = token[second_tab + 1..].to_owned();
+        let removed_raw = &token[removed_start..second_tab];
+        let mut raw_path = token[second_tab.saturating_add(1)..].to_owned();
 
         if raw_path.is_empty() {
             // Rename entry under `-z`: followed by <oldPath>\0<newPath>\0.
-            let new_path = tokens.get(i + 1).copied();
+            let new_path = tokens.get(i.saturating_add(1)).copied();
             i = i.saturating_add(2);
             let Some(new_bytes) = new_path else {
                 continue;
@@ -312,7 +314,7 @@ fn count_untracked_file_lines_sync(root_path: &Path, rel_path: &str) -> ParsedNu
     )]
     let mut lines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
     if bytes.last() != Some(&b'\n') {
-        lines += 1;
+        lines = lines.saturating_add(1);
     }
     ParsedNumstatEntry {
         added: Some(lines),
@@ -338,7 +340,7 @@ pub(crate) async fn compute_working_tree_changes(
         return ComputeChangesOutcome::Cancelled;
     }
 
-    let deadline_at = tokio::time::Instant::now() + deadline;
+    let deadline_at = crate::numeric::instant_in(deadline);
     let remaining = || deadline_at.saturating_duration_since(tokio::time::Instant::now());
 
     let mut cancel_status = cancel.clone();
@@ -456,7 +458,7 @@ pub(crate) async fn compute_working_tree_changes(
                 && item.untracked
                 && untracked_counted < UNTRACKED_LINE_COUNT_MAX_FILES
             {
-                untracked_counted += 1;
+                untracked_counted = untracked_counted.saturating_add(1);
                 stat = Some(count_untracked_file_lines_sync(&root_owned, &item.path));
             }
 
@@ -790,7 +792,7 @@ async fn run_changes_root_loop(
                         && rate_limit_deadline.is_none()
                     {
                         let remaining = FILES_CHANGES_MIN_INTERVAL.saturating_sub(started.elapsed());
-                        rate_limit_deadline = Some(tokio::time::Instant::now() + remaining.max(Duration::from_millis(1)));
+                        rate_limit_deadline = Some(crate::numeric::instant_in(remaining.max(Duration::from_millis(1))));
                     }
                 }
             }
@@ -815,7 +817,7 @@ async fn run_changes_root_loop(
                         && started.elapsed() < FILES_CHANGES_MIN_INTERVAL
                     {
                         let remaining = FILES_CHANGES_MIN_INTERVAL.saturating_sub(started.elapsed());
-                        rate_limit_deadline = Some(tokio::time::Instant::now() + remaining.max(Duration::from_millis(1)));
+                        rate_limit_deadline = Some(crate::numeric::instant_in(remaining.max(Duration::from_millis(1))));
                     } else {
                         start_run(&mut in_flight, &mut rerun_after_flight, &mut last_run_started);
                     }
@@ -829,7 +831,7 @@ async fn run_changes_root_loop(
             } => {
                 match maybe_notice {
                     Some(notice) if notice.changes_changed => {
-                        debounce_deadline = Some(tokio::time::Instant::now() + FILES_CHANGES_DEBOUNCE);
+                        debounce_deadline = Some(crate::numeric::instant_in(FILES_CHANGES_DEBOUNCE));
                     }
                     Some(_) => {}
                     None => {

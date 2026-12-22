@@ -1,3 +1,7 @@
+// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0096
+// section 5). Unit tests run with overflow checks, so an overflow there already fails the test.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 pub mod carrier;
 pub mod compression;
 pub mod crypto;
@@ -7,6 +11,7 @@ pub mod handshake;
 pub mod limits;
 pub mod mux_frames;
 pub mod noise;
+mod numeric;
 pub mod session;
 pub mod transport;
 

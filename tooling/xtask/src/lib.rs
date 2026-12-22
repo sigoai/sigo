@@ -87,6 +87,9 @@ rules! {
     /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
     /// ADR-0096 section 5).
     PanicLintExemptions => Check::Source(rules::panic_lints::check),
+    /// The untrusted-input crates deny `clippy::arithmetic_side_effects` at their crate root
+    /// (ADR-0096 section 5).
+    ArithmeticSideEffects => Check::Source(rules::arithmetic::check),
     /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
     UnsafeAllowlist => Check::Source(rules::unsafe_code::check),
     /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out

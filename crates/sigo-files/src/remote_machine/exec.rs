@@ -96,7 +96,7 @@ pub(crate) async fn exec_hardened_remote_git(
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<DecodedExecResult, FilesError> {
     let hardened = build_hardened_readonly_git_args(args)?;
-    let mut argv = Vec::with_capacity(hardened.len() + 1);
+    let mut argv = Vec::with_capacity(hardened.len().saturating_add(1));
     argv.push("git".to_owned());
     argv.extend(hardened);
 

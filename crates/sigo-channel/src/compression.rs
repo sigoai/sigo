@@ -28,7 +28,7 @@ pub fn try_compress_message(source: &[u8]) -> Option<Vec<u8>> {
 /// to prevent decompression bombs and requiring exact match to `expected_len`.
 pub fn decompress_message(wire: &[u8], expected_len: usize) -> Result<Vec<u8>, MuxError> {
     let decoder = DeflateDecoder::new(wire);
-    let mut limited = decoder.take(expected_len as u64 + 1);
+    let mut limited = decoder.take((expected_len as u64).saturating_add(1));
     let mut out = Vec::with_capacity(expected_len);
     limited
         .read_to_end(&mut out)

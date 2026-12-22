@@ -508,7 +508,7 @@ async fn run_coalescer_loop(
                     break;
                 }
 
-                seq += 1;
+                seq = seq.saturating_add(1);
                 let changes_changed = !files.is_empty() || git_meta_changed || overflow;
                 let notification = WatchNotification {
                     root_handle: root_handle.clone(),
@@ -537,7 +537,7 @@ async fn run_coalescer_loop(
                 );
                 if dirty && flush_deadline.is_none() {
                     flush_deadline =
-                        Some(tokio::time::Instant::now() + Duration::from_millis(FILES_WATCH_COALESCE_MS));
+                        Some(crate::numeric::instant_in(Duration::from_millis(FILES_WATCH_COALESCE_MS)));
                 }
             }
         }

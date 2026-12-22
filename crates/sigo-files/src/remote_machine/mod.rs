@@ -141,9 +141,9 @@ pub(crate) fn normalize_remote_root(raw: &str) -> String {
 
 pub(crate) fn remote_base_name(root_path: &str) -> String {
     let normalized = normalize_remote_root(root_path).replace('\\', "/");
-    let base = normalized
-        .rfind('/')
-        .map_or(normalized.as_str(), |idx| &normalized[idx + 1..]);
+    let base = normalized.rfind('/').map_or(normalized.as_str(), |idx| {
+        &normalized[idx.saturating_add(1)..]
+    });
     if base.is_empty() {
         normalized
     } else {
@@ -256,7 +256,12 @@ pub(crate) fn build_hardened_readonly_git_args(args: &[&str]) -> Result<Vec<Stri
             "Disallowed git subcommand: {subcommand}"
         )));
     }
-    let mut out: Vec<String> = Vec::with_capacity(GIT_HARDENING.len() + args.len() + 3);
+    let mut out: Vec<String> = Vec::with_capacity(
+        GIT_HARDENING
+            .len()
+            .saturating_add(args.len())
+            .saturating_add(3),
+    );
     for h in GIT_HARDENING {
         out.push((*h).to_owned());
     }
@@ -558,7 +563,7 @@ fn insert_path_into_subtree(
         if seg.is_empty() || seg == ".git" {
             return;
         }
-        let is_last = i + 1 == segments.len();
+        let is_last = i.saturating_add(1) == segments.len();
         if is_last {
             cursor
                 .children

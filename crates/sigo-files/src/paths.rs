@@ -162,7 +162,7 @@ pub(crate) fn split_parent_dir(file_path: &str, is_remote: bool) -> (String, Str
             } else {
                 normalized[..idx].to_owned()
             };
-            let name = normalized[idx + 1..].to_owned();
+            let name = normalized[idx.saturating_add(1)..].to_owned();
             return (parent, name);
         }
         return (".".to_owned(), normalized);

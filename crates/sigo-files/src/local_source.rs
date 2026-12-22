@@ -445,7 +445,7 @@ fn read_up_to_sync(
             break;
         }
         out.extend_from_slice(chunk);
-        remaining -= chunk.len();
+        remaining = remaining.saturating_sub(chunk.len());
     }
     Ok(out)
 }
@@ -470,18 +470,18 @@ fn read_oversized_text_preview_sync(
         if chunk.is_empty() {
             break;
         }
-        total_bytes += chunk.len() as u64;
+        total_bytes = total_bytes.saturating_add(chunk.len() as u64);
         last_byte = chunk.last().copied();
 
         let was_collecting = collecting;
         let mut slice_end = chunk.len();
         for (i, &b) in chunk.iter().enumerate() {
             if b == b'\n' {
-                total_newlines += 1;
+                total_newlines = total_newlines.saturating_add(1);
                 if collecting {
-                    preview_newlines += 1;
+                    preview_newlines = preview_newlines.saturating_add(1);
                     if preview_newlines == max_lines {
-                        slice_end = i + 1;
+                        slice_end = i.saturating_add(1);
                         collecting = false;
                     }
                 }
@@ -509,7 +509,7 @@ fn read_oversized_text_preview_sync(
     } else if last_byte == Some(b'\n') {
         total_newlines
     } else {
-        total_newlines + 1
+        total_newlines.saturating_add(1)
     };
     Ok((preview, line_count, total_line_count))
 }
@@ -541,12 +541,12 @@ fn spawn_streaming_file_reader(
             if *parent_cancel.borrow() || *cancel_rx.borrow() {
                 return;
             }
-            let to_read = usize::try_from(limit - sent)
+            let to_read = usize::try_from(limit.saturating_sub(sent))
                 .map_or(FILES_CHUNK_BYTES, |left| left.min(FILES_CHUNK_BYTES));
             match read_at_most(&mut file, &mut buf, to_read) {
                 Ok([]) => break,
                 Ok(chunk) => {
-                    sent += chunk.len() as u64;
+                    sent = sent.saturating_add(chunk.len() as u64);
                     if tx.blocking_send(Ok(chunk.to_vec())).is_err() {
                         return;
                     }

@@ -53,7 +53,7 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
     };
 
     let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
-    let deadline_at = tokio::time::Instant::now() + FILES_FILE_READ_DEADLINE;
+    let deadline_at = crate::numeric::instant_in(FILES_FILE_READ_DEADLINE);
 
     let prepared = {
         let mut prep_cancel = op_rx.clone();
@@ -99,7 +99,7 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
                 if *op_rx.borrow() {
                     return Err(FilesError::cancelled().into_trailer());
                 }
-                let end = offset + chunk.len();
+                let end = offset.saturating_add(chunk.len());
                 let done = end == total_len;
                 let chunk_msg = ReadFileResponse {
                     frame: Some(read_file_response::Frame::Chunk(ReadFileChunkFrame {
@@ -152,8 +152,8 @@ pub(super) async fn handle_read_file_stream<C: WorkbenchCall>(
                     let _ = cancel_tx.send(true);
                     return Err(err);
                 }
-                offset += chunk_len;
-                seq += 1;
+                offset = offset.saturating_add(chunk_len);
+                seq = seq.saturating_add(1);
                 current = next;
             }
             Ok(())
@@ -282,7 +282,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
             .filter(|w| scoped.as_deref().is_none_or(|s| w.path == s))
             .collect();
         if !initial_writes.is_empty() {
-            seq += 1;
+            seq = seq.saturating_add(1);
             let frame = WatchResponse {
                 frame: Some(watch_response::Frame::Event(WatchEventFrame {
                     root: req.root.clone(),
@@ -338,7 +338,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
                             notice.branch,
                         )
                     };
-                seq += 1;
+                seq = seq.saturating_add(1);
                 let (branch_present, has_branch, branch) = match branch_opt {
                     Some(Some(b)) => (true, true, b),
                     Some(None) => (true, false, String::new()),
@@ -373,7 +373,7 @@ pub(super) async fn handle_watch_stream<C: WorkbenchCall>(
                 } else {
                     writes
                 };
-                seq += 1;
+                seq = seq.saturating_add(1);
                 Some(WatchResponse {
                     frame: Some(watch_response::Frame::Event(WatchEventFrame {
                         root: req.root.clone(),
@@ -458,7 +458,7 @@ pub(super) async fn handle_watch_changes_stream<C: WorkbenchCall>(
                 snap
             }
         };
-        seq += 1;
+        seq = seq.saturating_add(1);
         let frame = WatchChangesResponse {
             frame: Some(watch_changes_response::Frame::Event(
                 WatchChangesEventFrame {
@@ -494,7 +494,7 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
     }
 
     let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
-    let deadline_at = tokio::time::Instant::now() + FILES_DIFF_DEADLINE;
+    let deadline_at = crate::numeric::instant_in(FILES_DIFF_DEADLINE);
 
     let mut diff_cancel = op_rx.clone();
     let result = {
@@ -536,11 +536,13 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
     let mut current_bytes = 0usize;
     for hunk in result.hunks {
         let hunk_size = hunk.encoded_len();
-        if !current_batch.is_empty() && current_bytes + hunk_size > DIFF_CHUNK_TARGET_BYTES {
+        if !current_batch.is_empty()
+            && current_bytes.saturating_add(hunk_size) > DIFF_CHUNK_TARGET_BYTES
+        {
             batches.push(std::mem::take(&mut current_batch));
             current_bytes = 0;
         }
-        current_bytes += hunk_size;
+        current_bytes = current_bytes.saturating_add(hunk_size);
         current_batch.push(hunk);
     }
     if !current_batch.is_empty() {
@@ -549,7 +551,7 @@ pub(super) async fn handle_read_diff_stream<C: WorkbenchCall>(
 
     let total_batches = batches.len();
     for (idx, hunks) in batches.into_iter().enumerate() {
-        let done = idx + 1 == total_batches;
+        let done = idx.saturating_add(1) == total_batches;
         let chunk_frame = ReadDiffResponse {
             frame: Some(read_diff_response::Frame::Hunks(ReadDiffHunksFrame {
                 seq: idx as u64,
@@ -583,7 +585,7 @@ pub(super) async fn handle_search_stream<C: WorkbenchCall>(
     let limit = req.has_limit.then_some(req.limit);
 
     let (op_tx, mut op_rx, _op_guard) = manager.register_operation(&req.operation_id);
-    let deadline_at = tokio::time::Instant::now() + FILES_SEARCH_DEADLINE;
+    let deadline_at = crate::numeric::instant_in(FILES_SEARCH_DEADLINE);
 
     let mut search_cancel = op_rx.clone();
     let chunks = {

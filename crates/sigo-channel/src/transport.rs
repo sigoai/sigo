@@ -94,7 +94,7 @@ impl<P: CryptoProvider> NoiseSender<P> {
     ) -> Result<(), MuxError> {
         let encrypted = self.cipher.seal(plaintext, &[])?;
         tx.send(encrypted).await?;
-        self.sent += 1;
+        self.sent = self.sent.saturating_add(1);
         Ok(())
     }
 }
@@ -128,7 +128,7 @@ impl<P: CryptoProvider> NoiseReceiver<P> {
                 if self.received >= MAX_RECORDS_PER_KEY {
                     return Err(HandshakeError::RekeyLimitExceeded.into());
                 }
-                self.received += 1;
+                self.received = self.received.saturating_add(1);
                 return Ok(plaintext);
             }
         }

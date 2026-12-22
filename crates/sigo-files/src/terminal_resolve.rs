@@ -334,7 +334,7 @@ pub(crate) async fn resolve_remote_terminal_path(
             Some(cwd),
             Some(machine_name),
             Some(timeout_secs),
-            Some(timeout + Duration::from_secs(2)),
+            Some(timeout.saturating_add(Duration::from_secs(2))),
         ) => res,
         _ = cancel.wait_for(|&c| c) => return Err(FilesError::cancelled()),
     };

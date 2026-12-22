@@ -86,7 +86,7 @@ fn to_indexed_entry(rel_path: String, kind: FilesEntryKind) -> IndexedPathEntry 
     } else {
         rel_path.to_lowercase()
     };
-    let base_start = lower_path.rfind('/').map_or(0, |idx| idx + 1);
+    let base_start = lower_path.rfind('/').map_or(0, |idx| idx.saturating_add(1));
     IndexedPathEntry {
         path: rel_path,
         lower_path,
@@ -160,8 +160,8 @@ fn collect_token_spans(
         let Some(rel) = lower_path[from..].find(token) else {
             break;
         };
-        let idx = from + rel;
-        let end = idx + token.len();
+        let idx = from.saturating_add(rel);
+        let end = idx.saturating_add(token.len());
         if first.is_none() {
             first = Some(idx);
         }
@@ -271,7 +271,7 @@ pub(crate) fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>
     for rel_path in paths {
         let mut search_from = 0usize;
         while let Some(rel_slash) = rel_path[search_from..].find('/') {
-            let slash = search_from + rel_slash;
+            let slash = search_from.saturating_add(rel_slash);
             if slash > 0 {
                 let dir = &rel_path[..slash];
                 if !seen.contains(dir) {
@@ -280,7 +280,7 @@ pub(crate) fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>
                     added.push(owned);
                 }
             }
-            search_from = slash + 1;
+            search_from = slash.saturating_add(1);
         }
     }
     added.sort();
@@ -288,7 +288,12 @@ pub(crate) fn collect_ancestor_dirs(paths: &[String], seen: &mut HashSet<String>
 }
 
 fn estimate_entry_bytes(entry: &FilesSearchEntry) -> usize {
-    entry.path.len() * 2 + 48 + entry.matches.len() * 14
+    entry
+        .path
+        .len()
+        .saturating_mul(2)
+        .saturating_add(48)
+        .saturating_add(entry.matches.len().saturating_mul(14))
 }
 
 pub(crate) fn should_invalidate_from_watch(notice: &WatchNotification) -> bool {
@@ -450,13 +455,13 @@ async fn build_non_repo_path_index(
                         FilesEntryKind::Symlink,
                     ));
                 } else if ft.is_dir() {
-                    if current.depth + 1 < max_depth {
+                    if current.depth.saturating_add(1) < max_depth {
                         let abs_child = current.abs_dir.join(&name);
                         if is_inside_root(&root_real, &abs_child) {
                             child_dirs.push(QueueItem {
                                 abs_dir: abs_child,
                                 rel_dir: checked.to_owned(),
-                                depth: current.depth + 1,
+                                depth: current.depth.saturating_add(1),
                             });
                         }
                     }
@@ -632,7 +637,7 @@ impl FilesPathIndex {
 
             if let Some(existing) = guard.in_flight.get(&root_path) {
                 let mut f = existing.lock_unpoisoned();
-                f.waiters += 1;
+                f.waiters = f.waiters.saturating_add(1);
                 (
                     Arc::clone(existing),
                     Arc::clone(&f.notify),
@@ -779,7 +784,7 @@ impl FilesPathIndex {
                 let Some(matched) = match_indexed_path(indexed, &parsed) else {
                     continue;
                 };
-                total_matches += 1;
+                total_matches = total_matches.saturating_add(1);
                 match matched.tier {
                     0 => {
                         if tier0.len() < effective_limit {
@@ -847,14 +852,14 @@ impl FilesPathIndex {
                 {
                     let next_bytes = estimate_entry_bytes(item);
                     if !batch_entries.is_empty()
-                        && estimated_bytes + next_bytes > DEFAULT_MAX_CHUNK_BYTES
+                        && estimated_bytes.saturating_add(next_bytes) > DEFAULT_MAX_CHUNK_BYTES
                     {
                         break;
                     }
-                    estimated_bytes += next_bytes;
+                    estimated_bytes = estimated_bytes.saturating_add(next_bytes);
                     batch_paths.push(item.path.clone());
                     batch_entries.push(item.clone());
-                    cursor += 1;
+                    cursor = cursor.saturating_add(1);
                 }
 
                 let ancestors = collect_ancestor_dirs(&batch_paths, &mut seen_ancestors);
@@ -869,7 +874,7 @@ impl FilesPathIndex {
                     truncated,
                     index_truncated: done && index.index_truncated,
                 });
-                seq += 1;
+                seq = seq.saturating_add(1);
             }
 
             Ok(chunks)

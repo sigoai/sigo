@@ -30,7 +30,7 @@ pub fn encode_ascii8(text: &str, max_len: usize) -> Result<Vec<u8>, HandshakeErr
     if bytes.iter().any(|&b| !(0x21..=0x7e).contains(&b)) {
         return Err(HandshakeError::InvalidIdentifier);
     }
-    let mut out = Vec::with_capacity(1 + bytes.len());
+    let mut out = Vec::with_capacity(crate::numeric::capacity(&[1, bytes.len()]));
     out.push(u8::try_from(bytes.len()).map_err(|_| HandshakeError::InvalidIdentifier)?);
     out.extend_from_slice(bytes);
     Ok(out)
@@ -70,7 +70,10 @@ impl<P: CryptoProvider> CipherState<P> {
         let encrypted =
             self.provider
                 .aes_256_gcm_seal(self.key.expose_secret(), &nonce, aad, plaintext)?;
-        self.sequence += 1;
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(HandshakeError::CounterExhausted)?;
         Ok(encrypted)
     }
 
@@ -82,7 +85,10 @@ impl<P: CryptoProvider> CipherState<P> {
         let decrypted =
             self.provider
                 .aes_256_gcm_open(self.key.expose_secret(), &nonce, aad, ciphertext)?;
-        self.sequence += 1;
+        self.sequence = self
+            .sequence
+            .checked_add(1)
+            .ok_or(HandshakeError::CounterExhausted)?;
         Ok(decrypted)
     }
 
@@ -132,7 +138,11 @@ impl<P: CryptoProvider> HandshakeState<P> {
         };
         let env_ascii = encode_ascii8(environment_id, MAX_ENVIRONMENT_ID_LEN)?;
         let version = CHANNEL_VERSION.to_be_bytes();
-        let mut prologue = Vec::with_capacity(PROLOGUE_PREFIX.len() + 3 + env_ascii.len());
+        let mut prologue = Vec::with_capacity(crate::numeric::capacity(&[
+            PROLOGUE_PREFIX.len(),
+            3,
+            env_ascii.len(),
+        ]));
         prologue.extend_from_slice(PROLOGUE_PREFIX);
         prologue.push(0x00);
         prologue.extend_from_slice(&version);
@@ -157,9 +167,13 @@ impl<P: CryptoProvider> HandshakeState<P> {
 
     /// Builds the device proof message signed in Flight 1 (`h` must be captured before EncryptAndHash).
     pub fn signature_input(&self, device_key: &[u8], intent: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(
-            DEVICE_PROOF_PREFIX.len() + 1 + 32 + device_key.len() + intent.len(),
-        );
+        let mut out = Vec::with_capacity(crate::numeric::capacity(&[
+            DEVICE_PROOF_PREFIX.len(),
+            1,
+            32,
+            device_key.len(),
+            intent.len(),
+        ]));
         out.extend_from_slice(DEVICE_PROOF_PREFIX);
         out.push(0x00);
         out.extend_from_slice(&self.hash);
