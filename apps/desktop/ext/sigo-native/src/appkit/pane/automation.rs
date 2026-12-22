@@ -1,10 +1,10 @@
 //! AppKit input injection for packaged automation tests.
 
 use dispatch2::DispatchQueue;
+use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{
     NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView,
 };
-use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
 use serde_json::Value;
 use tokio::sync::oneshot;

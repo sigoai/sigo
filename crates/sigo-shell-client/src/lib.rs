@@ -37,8 +37,8 @@ pub use ports::{
     BoxFuture, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, SliceSlot,
 };
 pub use projection::{
-    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
-    bot_route, parse_last_seen_at_ms,
+    ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection, bot_route,
+    parse_last_seen_at_ms,
 };
 pub use slices::{
     ComputerGroupSlice, Density, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
