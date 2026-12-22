@@ -1085,6 +1085,29 @@
       "h": 760,
       "x": 1256,
       "y": 14400
+    },
+    "BrandMark.dc.html": {
+      "h": 320,
+      "title": "Brand · Sigo mark component",
+      "w": 320,
+      "x": 5600,
+      "y": -2340
+    },
+    "WebHome.dc.html": {
+      "expand": "fill",
+      "h": 4120,
+      "title": "Web · Home page",
+      "w": 1440,
+      "x": 2456,
+      "y": 14400
+    },
+    "WebHomePhone.dc.html": {
+      "expand": "fill",
+      "h": 5420,
+      "title": "Web · Home page on a phone",
+      "w": 390,
+      "x": 3976,
+      "y": 14400
     }
   },
   "createdOnFiles": {
@@ -1304,7 +1327,10 @@
     "WebExplainerPublic.dc.html",
     "WebExplainerPublicPhone.dc.html",
     "IOSExplainers.dc.html",
-    "AndroidExplainers.dc.html"
+    "AndroidExplainers.dc.html",
+    "BrandMark.dc.html",
+    "WebHome.dc.html",
+    "WebHomePhone.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

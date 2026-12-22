@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo: AI workbench for coding agents</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%">
+  <dc-import name="WebHome" theme="{{theme}}" layout="narrow" store="{{store}}" hint-size="100%,100%"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"store":{"editor":"enum","options":["ios","android"],"default":"ios"},"$preview":{"width":390,"height":5420}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The home page read on a phone (decision 0175). The copy and every section live in WebHome; this board only picks the narrow layout.
+    // store: the phone the page is read on, which decides the one filled button.
+    return { theme: this.props.theme ?? 'dark', store: this.props.store ?? 'ios' };
+  }
+}
+</script>
+</body>
+</html>

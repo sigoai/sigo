@@ -1,0 +1,388 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo: AI workbench for coding agents</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
+<style>
+body{margin:0}
+.wh{position:relative;width:100%;min-height:100vh;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font-family:var(--font-sans);font-size:15px;line-height:24px;-webkit-font-smoothing:antialiased}
+.wh *{box-sizing:border-box}
+.wh a{text-decoration:none}
+.wh a:not(.wh-btn){color:inherit}
+.wh-wrap{position:relative;width:100%;max-width:1248px;margin:0 auto;padding:0 24px}
+.wh-dots{position:absolute;inset:0 0 auto 0;height:780px;pointer-events:none;background-image:radial-gradient(circle,var(--line-control) 1px,transparent 1.6px);background-size:22px 22px;background-position:50% 0;-webkit-mask-image:radial-gradient(ellipse 56% 80% at 50% 0,var(--fg),transparent 72%);mask-image:radial-gradient(ellipse 56% 80% at 50% 0,var(--fg),transparent 72%)}
+.wh-mono{font-family:var(--font-mono)}
+.wh-dim{color:var(--fg-subtle)}
+.wh-nav{height:64px;display:flex;align-items:center;justify-content:space-between}
+.wh-brand{display:flex;align-items:center;gap:10px}
+.wh-word{font-family:var(--font-mono);font-size:14px;font-weight:600;letter-spacing:.32em}
+.wh-links{display:flex;align-items:center;gap:28px;font-size:14px;color:var(--fg-muted)}
+.wh-btn{height:44px;padding:0 20px;display:inline-flex;align-items:center;justify-content:center;gap:8px;border:0;border-radius:var(--radius-capsule);font:inherit;font-size:15px;font-weight:600;white-space:nowrap}
+.wh-btn-fill{background:var(--fill-primary);color:var(--fg-on-primary)}
+.wh-btn-soft{background:var(--fill-regular);color:var(--fg)}
+.wh-btn-sm{height:32px;padding:0 14px;font-size:13px}
+.wh-hero{display:flex;flex-direction:column;align-items:center;text-align:center;padding-top:72px}
+.wh-eyebrow{margin:28px 0 0;font-family:var(--font-mono);font-size:12px;line-height:16px;letter-spacing:.08em;text-transform:uppercase;color:var(--fg-subtle)}
+.wh-h1,.wh-h2,.wh-lead,.wh-sub,.wh-note{text-wrap:balance}
+.wh-h1{margin:20px 0 0;font-size:64px;line-height:68px;font-weight:600;letter-spacing:-.035em}
+.wh-lead{margin:20px 0 0;max-width:660px;font-size:18px;line-height:28px;color:var(--fg-muted)}
+.wh-cta{margin-top:32px;display:flex;align-items:center;gap:12px}
+.wh-note{margin:16px 0 0;max-width:520px;font-size:13px;line-height:18px;color:var(--fg-subtle)}
+.wh-stage{position:relative;width:1200px;height:752px;margin:72px auto 0;text-align:left}
+.wh-window{position:absolute;left:0;top:0;width:1152px;height:720px;overflow:hidden;border-radius:var(--radius-card);box-shadow:0 0 0 1px var(--line),var(--elevation-modal)}
+.wh-window>div{width:1440px;height:900px;transform:scale(.8);transform-origin:0 0;pointer-events:none}
+.wh-device{position:absolute;right:0;bottom:0;width:254px;height:535px;padding:6px;border-radius:var(--radius-bubble);background:var(--surface-ground);box-shadow:0 0 0 1px var(--line-control),var(--elevation-modal)}
+.wh-screen{width:242px;height:523px;overflow:hidden;border-radius:var(--radius-panel)}
+.wh-screen>div{width:390px;height:844px;transform:scale(.6205);transform-origin:0 0;pointer-events:none}
+.wh-agents{margin-top:104px;display:flex;flex-direction:column;align-items:center;gap:14px;text-align:center}
+.wh-agents p{margin:0;font-size:14px;line-height:20px;color:var(--fg-subtle)}
+.wh-agents ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;justify-content:center;gap:8px 32px;font-family:var(--font-mono);font-size:14px;line-height:20px;color:var(--fg-muted)}
+.wh-sec{padding-top:144px}
+.wh-head{display:flex;flex-direction:column;gap:16px;max-width:720px}
+.wh-head .wh-eyebrow{margin:0}
+.wh-h2{margin:0;font-size:44px;line-height:48px;font-weight:600;letter-spacing:-.03em}
+.wh-sub{margin:0;font-size:18px;line-height:28px;color:var(--fg-muted)}
+.wh-bento{margin-top:56px;display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:16px}
+.wh-card{display:flex;flex-direction:column;justify-content:space-between;gap:40px;min-height:360px;padding:28px;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-rest)}
+.wh-c5{grid-column:span 5}
+.wh-c7{grid-column:span 7}
+.wh-step{margin:0;font-family:var(--font-mono);font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.wh-h3{margin:10px 0 0;font-size:22px;line-height:28px;font-weight:600;letter-spacing:-.015em}
+.wh-p{margin:8px 0 0;max-width:440px;color:var(--fg-muted)}
+.wh-pane{display:flex;flex-direction:column;gap:14px;padding:18px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-composer);font-size:13px;line-height:18px}
+.wh-pane-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.wh-pane-head strong{font-weight:600}
+.wh-status{display:inline-flex;align-items:center;gap:6px;font-size:12px;line-height:16px;white-space:nowrap}
+.wh-status i{width:6px;height:6px;border-radius:var(--radius-capsule);background:currentColor}
+.wh-attention{color:var(--status-attention)}
+.wh-active{color:var(--status-active)}
+.wh-done{color:var(--status-done)}
+.wh-ask{margin:0;font-size:15px;line-height:22px;color:var(--fg)}
+.wh-row{display:flex;align-items:center;gap:10px}
+.wh-chip{height:28px;padding:0 10px;display:inline-flex;align-items:center;gap:6px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);white-space:nowrap}
+.wh-send{margin-left:auto;width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-primary);color:var(--fg-on-primary)}
+.wh-hints{margin:14px 0 0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;line-height:18px;color:var(--fg-subtle)}
+.wh-trays{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.wh-tray{display:flex;flex-direction:column;gap:6px;padding:14px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-rest);font-size:13px;line-height:18px}
+.wh-tray-line{display:flex;align-items:baseline;gap:10px;min-width:0}
+.wh-tray-line strong{flex:none;white-space:nowrap}
+.wh-tray-line code{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-family:var(--font-mono);font-size:12px;color:var(--fg-terminal-dim)}
+.wh-computer{display:inline-flex;align-items:center;gap:8px;color:var(--fg-muted)}
+.wh-opts{display:flex;flex-wrap:wrap;gap:8px}
+.wh-opt{height:30px;padding:0 14px;display:inline-flex;align-items:center;border-radius:var(--radius-capsule);background:var(--fill-regular);font-size:13px;font-weight:500}
+.wh-grid{margin-top:56px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1px;overflow:hidden;border-radius:var(--radius-panel);background:var(--line);box-shadow:0 0 0 1px var(--line)}
+.wh-cell{display:flex;flex-direction:column;gap:10px;padding:28px;background:var(--surface-canvas)}
+.wh-cell svg{color:var(--fg-muted)}
+.wh-cell h3{margin:6px 0 0;font-size:16px;line-height:22px;font-weight:600}
+.wh-cell p{margin:0;font-size:14px;line-height:22px;color:var(--fg-muted)}
+.wh-final{display:flex;flex-direction:column;align-items:center;text-align:center;padding:144px 0 128px}
+.wh-final .wh-h2{margin-top:28px}
+.wh-stores{margin:20px 0 0;padding:0;list-style:none;display:flex;gap:24px;font-size:14px;line-height:20px;color:var(--fg-muted)}
+.wh-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:28px 0 40px;border-top:1px solid var(--line-hair);font-size:13px;line-height:18px;color:var(--fg-subtle)}
+.wh-foot ul{margin:0;padding:0;list-style:none;display:flex;flex-wrap:wrap;gap:8px 24px}
+.wh-narrow .wh-wrap{padding:0 20px}
+.wh-narrow .wh-dots{height:520px}
+.wh-narrow .wh-hero{padding-top:40px}
+.wh-narrow .wh-h1{font-size:38px;line-height:42px;letter-spacing:-.03em}
+.wh-narrow .wh-lead{font-size:16px;line-height:24px}
+.wh-narrow .wh-cta{align-self:stretch;flex-direction:column;align-items:stretch}
+.wh-narrow .wh-stage{width:100%;height:632px;margin-top:48px}
+.wh-narrow .wh-device{right:calc(50% - 149px);width:298px;height:632px;padding:7px}
+.wh-narrow .wh-screen{width:284px;height:618px}
+.wh-narrow .wh-screen>div{transform:scale(.7282)}
+.wh-narrow .wh-agents{margin-top:72px}
+.wh-narrow .wh-sec{padding-top:96px}
+.wh-narrow .wh-h2{font-size:30px;line-height:34px;letter-spacing:-.025em}
+.wh-narrow .wh-sub{font-size:16px;line-height:24px}
+.wh-narrow .wh-bento{margin-top:36px;grid-template-columns:minmax(0,1fr);gap:12px}
+.wh-narrow .wh-c5,.wh-narrow .wh-c7{grid-column:auto}
+.wh-narrow .wh-card{min-height:0;gap:28px;padding:20px}
+.wh-narrow .wh-pane{padding:14px}
+.wh-narrow .wh-tray-line{flex-direction:column;gap:2px}
+.wh-narrow .wh-tray-line strong{flex:none;white-space:nowrap}
+.wh-tray-line code{max-width:100%}
+.wh-narrow .wh-grid{margin-top:36px;grid-template-columns:minmax(0,1fr)}
+.wh-narrow .wh-cell{padding:22px 20px}
+.wh-narrow .wh-final{padding:96px 0 88px}
+.wh-narrow .wh-foot{flex-direction:column;align-items:flex-start}
+.wh-narrow .wh-foot ul{gap:0 24px}
+.wh-narrow .wh-foot a,.wh-narrow .wh-stores a,.wh-narrow .wh-links a{display:inline-flex;align-items:center;min-height:44px}
+.wh-narrow .wh-stores{margin-top:8px}
+.wh-narrow .wh-where{display:none}
+</style>
+</helmet>
+<div class="wh {{themeClass}} {{layoutClass}}">
+  <div class="wh-dots" aria-hidden="true"></div>
+  <div class="wh-wrap">
+    <header class="wh-nav">
+      <a class="wh-brand" href="#top" aria-label="Sigo home">
+        <dc-import name="BrandMark" paint="mono" size="24" frame="none" hint-size="24px,24px"></dc-import>
+        <span class="wh-word">SIGO</span>
+      </a>
+      <nav class="wh-links" aria-label="Site">
+        <sc-if value="{{isWide}}" hint-placeholder-val="{{ true }}">
+          <a href="#how">How it works</a>
+          <a href="#security">Security</a>
+          <a href="https://github.com/sigoai/sigo">GitHub</a>
+        </sc-if>
+        <a href="/login">Sign in</a>
+        <sc-if value="{{navDownload}}" hint-placeholder-val="{{ true }}">
+          <a class="wh-btn wh-btn-soft wh-btn-sm" href="#get">Download</a>
+        </sc-if>
+      </nav>
+    </header>
+
+    <main id="top">
+      <section class="wh-hero" aria-labelledby="wh-title">
+        <dc-import name="BrandMark" paint="{{heroPaint}}" size="72" frame="none" hint-size="72px,72px"></dc-import>
+        <p class="wh-eyebrow">AI workbench for coding agents</p>
+        <h1 id="wh-title" class="wh-h1">Run agents on your computers.<br>Answer them from anywhere.</h1>
+        <p class="wh-lead">Sigo runs Claude Code, Codex and any other coding agent in real terminals on computers you own. When one needs you, answer from your Mac or your phone.</p>
+        <div class="wh-cta">
+          <a class="wh-btn wh-btn-fill" href="{{primaryHref}}">
+            <sc-if value="{{primaryDownload}}" hint-placeholder-val="{{ true }}">
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7.5 8 11l3.5-3.5M3 13.5h10"></path></svg>
+            </sc-if>
+            {{primaryLabel}}
+          </a>
+          <a class="wh-btn wh-btn-soft" href="{{secondaryHref}}">{{secondaryLabel}}</a>
+        </div>
+        <p class="wh-note">{{ctaNote}}</p>
+
+        <div class="wh-stage" role="img" aria-label="{{stageLabel}}">
+          <sc-if value="{{isWide}}" hint-placeholder-val="{{ true }}">
+            <div class="wh-window"><div><dc-import name="MainOverview" theme="{{theme}}" mode="auto" hint-size="1440px,900px"></dc-import></div></div>
+          </sc-if>
+          <div class="wh-device"><div class="wh-screen"><div><dc-import name="IOSLockScreen" scene="terminal" hint-size="390px,844px"></dc-import></div></div></div>
+        </div>
+      </section>
+
+      <section class="wh-agents" aria-label="Agents">
+        <p>The agents you already use, unmodified</p>
+        <ul>
+          <li>Claude Code</li>
+          <li>Codex</li>
+          <li>Antigravity</li>
+          <li>anything that runs in a terminal</li>
+        </ul>
+      </section>
+
+      <section id="how" class="wh-sec" aria-labelledby="wh-how">
+        <div class="wh-head">
+          <p class="wh-eyebrow">How it works</p>
+          <h2 id="wh-how" class="wh-h2">Hand it off. Answer when called.</h2>
+          <p class="wh-sub">Sigo turns around the one thing that waits for you. Everything else keeps running.</p>
+        </div>
+        <div class="wh-bento">
+          <article class="wh-card wh-c5">
+            <div>
+              <p class="wh-step">01</p>
+              <h3 class="wh-h3">Hand it off</h3>
+              <p class="wh-p">Say what you want, where it runs and who does it. One message starts the agent.</p>
+            </div>
+            <div role="img" aria-label="The message field on Home, aimed at the Space sigo on MacBook Pro">
+              <div class="wh-pane">
+                <p class="wh-ask">Fix the failing check on main</p>
+                <div class="wh-row">
+                  <span class="wh-chip"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10v6.5H3zM1.5 12.5h13"></path></svg>sigo <span class="wh-dim">MacBook Pro</span></span>
+                  <span class="wh-dim">Claude Code</span>
+                  <span class="wh-send"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7l4-4 4 4"></path></svg></span>
+                </div>
+              </div>
+              <ul class="wh-hints">
+                <li>Fix the failing check</li>
+                <li>Explain this repo to me</li>
+                <li>Try it with three agents</li>
+              </ul>
+            </div>
+          </article>
+
+          <article class="wh-card wh-c7">
+            <div>
+              <p class="wh-step">02</p>
+              <h3 class="wh-h3">It runs on your computers</h3>
+              <p class="wh-p">A laptop, a desktop, a remote machine. Agents keep working in real terminals while you do something else.</p>
+            </div>
+            <ul class="wh-trays" role="img" aria-label="Three computers, each with the agent that works on it now">
+              <sc-for list="{{trays}}" as="t" hint-placeholder-count="3">
+                <li class="wh-tray">
+                  <div class="wh-pane-head">
+                    <span class="wh-computer"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="{{t.icon}}"></path></svg>{{t.computer}}</span>
+                    <span class="wh-status {{t.tone}}"><i></i>{{t.status}}</span>
+                  </div>
+                  <div class="wh-tray-line"><strong>{{t.title}}</strong><code>{{t.line}}</code></div>
+                </li>
+              </sc-for>
+            </ul>
+          </article>
+
+          <article class="wh-card wh-c7">
+            <div>
+              <p class="wh-step">03</p>
+              <h3 class="wh-h3">Answer when called</h3>
+              <p class="wh-p">One question, one short answer. Press a key on your Mac or tap the notification on your phone.</p>
+            </div>
+            <div class="wh-pane" role="img" aria-label="An agent asks a question with three short answers">
+              <div class="wh-pane-head">
+                <span><strong>SIGO-13 wrap-up</strong> <span class="wh-dim wh-where">sigo · MacBook Pro</span></span>
+                <span class="wh-status wh-attention"><i></i>Needs you · 4 min</span>
+              </div>
+              <div class="wh-req"><div><dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="options" hint-size="560px,70px"></dc-import></div></div>
+            </div>
+          </article>
+
+          <article class="wh-card wh-c5">
+            <div>
+              <p class="wh-step">04</p>
+              <h3 class="wh-h3">Look at the result</h3>
+              <p class="wh-p">Keep it, ask for more, or have it explained. Then on to the next one, until nothing waits.</p>
+            </div>
+            <div class="wh-pane" role="img" aria-label="A finished agent with its result and the two next steps">
+              <div class="wh-pane-head">
+                <span><strong>Review MR 769</strong> <span class="wh-dim wh-where">edgex-web</span></span>
+                <span class="wh-status wh-done"><i></i>Done · 5 min</span>
+              </div>
+              <p class="wh-ask">3 suggestions, 1 blocking: the session expiry is checked after the token refresh.</p>
+              <div class="wh-opts">
+                <span class="wh-opt">Open a pull request</span>
+                <span class="wh-opt">Explain it to me</span>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section id="security" class="wh-sec" aria-labelledby="wh-security">
+        <div class="wh-head">
+          <p class="wh-eyebrow">Security</p>
+          <h2 id="wh-security" class="wh-h2">Your computers. Your code.</h2>
+          <p class="wh-sub">Sigo is the window, not the host. Agents and checkouts stay on your machines.</p>
+        </div>
+        <div class="wh-grid">
+          <sc-for list="{{facts}}" as="f" hint-placeholder-count="6">
+            <article class="wh-cell">
+              <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{f.icon}}"></path></svg>
+              <h3>{{f.title}}</h3>
+              <p>{{f.text}}</p>
+            </article>
+          </sc-for>
+        </div>
+      </section>
+
+      <section id="get" class="wh-final" aria-labelledby="wh-get">
+        <dc-import name="BrandMark" paint="{{heroPaint}}" size="96" frame="none" hint-size="96px,96px"></dc-import>
+        <h2 id="wh-get" class="wh-h2">Hand off the first one.</h2>
+        <div class="wh-cta">
+          <a class="wh-btn wh-btn-fill" href="{{primaryHref}}">{{primaryLabel}}</a>
+        </div>
+        <ul class="wh-stores">
+          <sc-for list="{{stores}}" as="s" hint-placeholder-count="3">
+            <li><a href="{{s.href}}">{{s.label}}</a></li>
+          </sc-for>
+        </ul>
+        <p class="wh-note">{{ctaNote}}</p>
+      </section>
+    </main>
+
+    <footer class="wh-foot">
+      <span><span class="wh-word">SIGO</span></span>
+      <ul>
+        <li><a href="https://github.com/sigoai/sigo">GitHub</a></li>
+        <li><a href="https://github.com/sigoai/sigo#readme">Self-host</a></li>
+        <li><a href="https://github.com/sigoai/sigo/blob/main/LICENSE">Apache-2.0</a></li>
+        <li><a href="/login">Sign in</a></li>
+      </ul>
+    </footer>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"visitor":{"editor":"enum","options":["mac","other"],"default":"mac"},"layout":{"editor":null},"store":{"editor":null},"$preview":{"width":1440,"height":4120}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The official site home page (decision 0175). One board owns the copy; WebHomePhone imports it with layout="narrow".
+    // visitor: what the wide page offers first. mac = the Desktop download; other = a desktop without a Sigo Desktop build (Windows, Linux, Intel Mac).
+    // layout / store are set only by WebHomePhone: the narrow page offers the app of the phone it is read on.
+    const theme = this.props.theme ?? 'dark';
+    const narrow = this.props.layout === 'narrow';
+    const visitor = this.props.visitor ?? 'mac';
+    const store = this.props.store ?? 'ios';
+    const appStore = { label: 'iPhone', href: 'https://apps.apple.com/app/id6845472106' };
+    const playStore = { label: 'Android', href: 'https://play.google.com/store/apps/details?id=sh.sigo.app' };
+    const mac = { label: 'Mac', href: '/download/mac' };
+    const github = { label: 'GitHub', href: 'https://github.com/sigoai/sigo' };
+    let cta;
+    if (narrow) {
+      const phone = store === 'android' ? playStore : appStore;
+      cta = {
+        primaryLabel: 'Get Sigo for ' + phone.label,
+        primaryHref: phone.href,
+        primaryDownload: false,
+        secondaryLabel: 'See how it works',
+        secondaryHref: '#how',
+        ctaNote: 'Sigo Desktop is for Mac. Open sigo.sh on your Mac to download it.',
+        stores: [store === 'android' ? appStore : playStore, github]
+      };
+    } else if (visitor === 'mac') {
+      cta = {
+        primaryLabel: 'Download for Mac',
+        primaryHref: mac.href,
+        primaryDownload: true,
+        secondaryLabel: 'Get the phone app',
+        secondaryHref: '#get',
+        ctaNote: 'For Mac with Apple Silicon. Also on iPhone and Android.',
+        stores: [appStore, playStore, github]
+      };
+    } else {
+      cta = {
+        primaryLabel: 'Get the phone app',
+        primaryHref: '#get',
+        primaryDownload: false,
+        secondaryLabel: 'Add a Linux computer',
+        secondaryHref: 'https://github.com/sigoai/sigo#installation',
+        ctaNote: 'Sigo Desktop is for Mac with Apple Silicon. On Linux, the sigo command adds a computer you can open from your phone.',
+        stores: [appStore, playStore, github]
+      };
+    }
+    const laptop = 'M3 4h10v6.5H3zM1.5 12.5h13';
+    const desktop = 'M2 6h12v4.5H2zM4.5 8.25h.01';
+    const server = 'M2.5 3.5h11V7h-11zM2.5 9h11v3.5h-11zM4.75 5.25h.01M4.75 10.75h.01';
+    return {
+      theme,
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      layoutClass: narrow ? 'wh-narrow' : 'wh-wide',
+      isWide: !narrow,
+      navDownload: !narrow && visitor === 'mac',
+      // Decision 0042: the nebula mark is for dark grounds only; on light the mark is the black one.
+      heroPaint: theme === 'light' ? 'mono' : 'nebula',
+      stageLabel: narrow
+        ? 'A phone lock screen where an agent asks a question with two answers'
+        : 'The Sigo workbench with seven terminals, and a phone lock screen where one of the agents asks a question',
+      ...cta,
+      trays: [
+        { computer: 'MacBook Pro', icon: laptop, title: 'SIGO-13 wrap-up', line: '? Mark them as "unverified items" and advance to done?', status: 'Needs you · 4 min', tone: 'wh-attention' },
+        { computer: 'Mac mini', icon: desktop, title: 'Sentry on-call', line: 'Tracing checkout error 8F21', status: 'In progress · 6 min', tone: 'wh-active' },
+        { computer: 'vps-tokyo', icon: server, title: 'Metrics API', line: 'cargo test --package api', status: 'In progress · 23 min', tone: 'wh-active' }
+      ],
+      facts: [
+        { icon: 'M2.5 3.5h11v9h-11zM5 6.5 7 8l-2 1.5M8.5 10H11', title: 'Real terminals', text: 'Agents run unmodified in real terminals. If it runs in a terminal, it runs in Sigo.' },
+        { icon: laptop, title: 'Computers you own', text: 'Agents work in your own checkouts, on a laptop, a desktop or a remote machine.' },
+        { icon: 'M3.5 7.5h9v6h-9zM5.5 7.5v-2a2.5 2.5 0 0 1 5 0v2', title: 'End-to-end encrypted', text: 'Terminal content is encrypted between your devices. The relay forwards it and cannot read it.' },
+        { icon: 'M5 2.5h6v11H5zM7.3 11.5h1.4', title: 'Devices you can revoke', text: 'Every phone and computer signs in as its own device. Revoke one and its sessions close at once.' },
+        { icon: server, title: 'Self-host', text: 'Run the account service and the relay yourself, and point the apps at them.' },
+        { icon: 'M6 4.5 2.5 8 6 11.5M10 4.5 13.5 8 10 11.5', title: 'Open source', text: 'Apache-2.0. Read it, build it, send a pull request.' }
+      ]
+    };
+  }
+}
+</script>
+</body>
+</html>
