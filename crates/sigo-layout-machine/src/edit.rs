@@ -1,7 +1,12 @@
 //! Pure, order-preserving in-place layout edits, CAS convergence helpers, topic JSON patch
 //! application, and rapid-close coalescing (`sigo-layout-machine`, ADR-0087).
 
-use std::collections::{HashMap, HashSet};
+use alloc::borrow::ToOwned;
+use alloc::collections::{BTreeMap, BTreeSet};
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec;
+use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Number, Value};
@@ -554,7 +559,7 @@ pub fn apply_layout_intent(
             let Some(children) = split.get_mut("children").and_then(Value::as_array_mut) else {
                 return settled_noop(true);
             };
-            let weights: HashMap<&str, f64> = sizes
+            let weights: BTreeMap<&str, f64> = sizes
                 .iter()
                 .filter(|s| s.weight.is_finite() && s.weight > 0.0)
                 .map(|s| (s.id.as_str(), s.weight))
@@ -606,7 +611,7 @@ pub fn apply_layout_intent(
                 .iter()
                 .filter_map(|s| s.get("id").and_then(Value::as_str).map(str::to_owned))
                 .collect();
-            let mut rank: HashMap<&str, usize> = HashMap::new();
+            let mut rank: BTreeMap<&str, usize> = BTreeMap::new();
             for (idx, id) in order.iter().enumerate() {
                 rank.entry(id.as_str()).or_insert(idx);
             }
@@ -693,7 +698,7 @@ pub fn apply_layout_intent(
             let Ok(closed_space) = serde_json::from_str::<Value>(&entry.closed_space_json) else {
                 return settled_noop(true);
             };
-            match restore_closed_in_doc(&mut doc, entry, &closed_space, &HashSet::new()) {
+            match restore_closed_in_doc(&mut doc, entry, &closed_space, &BTreeSet::new()) {
                 Some(restored_pane) => PureEditOutcome::Settled {
                     obsolete: false,
                     created_space_id: None,
@@ -752,7 +757,7 @@ pub fn capture_closed_entry(
     };
 
     // Count all terminal occurrences across the entire document to identify shared terminals.
-    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
     for sp in spaces {
         if let Some(sp_tabs) = sp.get("tabs").and_then(Value::as_array) {
             for tb in sp_tabs {
@@ -766,7 +771,7 @@ pub fn capture_closed_entry(
             }
         }
     }
-    let mut closed_counts: HashMap<String, usize> = HashMap::new();
+    let mut closed_counts: BTreeMap<String, usize> = BTreeMap::new();
     for t in &closed_terminals {
         *closed_counts.entry(t.clone()).or_insert(0) += 1;
     }
@@ -856,7 +861,7 @@ impl CloseCoalescer {
 
     /// Drains queued closes, collapsing bursts that close every pane of a tab into one `CloseTab`.
     pub fn drain_coalesced(&mut self, doc: Option<&Value>) -> Vec<LayoutIntent> {
-        let queued = std::mem::take(&mut self.pending);
+        let queued = core::mem::take(&mut self.pending);
         if queued.len() <= 1 {
             return queued;
         }
@@ -865,7 +870,8 @@ impl CloseCoalescer {
         };
 
         // Group `ClosePane` intents by `(space_id, tab_id)` with identical disposition.
-        let mut by_tab: HashMap<(String, String), Vec<(String, CloseDisposition)>> = HashMap::new();
+        let mut by_tab: BTreeMap<(String, String), Vec<(String, CloseDisposition)>> =
+            BTreeMap::new();
         for intent in &queued {
             if let LayoutIntent::ClosePane {
                 space_id,
@@ -881,7 +887,7 @@ impl CloseCoalescer {
             }
         }
 
-        let mut collapse_tabs: HashMap<(String, String), CloseDisposition> = HashMap::new();
+        let mut collapse_tabs: BTreeMap<(String, String), CloseDisposition> = BTreeMap::new();
         for ((space_id, tab_id), panes) in &by_tab {
             let Some(first_disp) = panes.first().map(|(_, d)| *d) else {
                 continue;
@@ -892,7 +898,7 @@ impl CloseCoalescer {
             if let Some(root) = find_tab_root(doc, space_id, tab_id) {
                 let mut all_ids = Vec::new();
                 collect_block_ids(root, &mut all_ids);
-                let closed_set: HashSet<&str> = panes.iter().map(|(id, _)| id.as_str()).collect();
+                let closed_set: BTreeSet<&str> = panes.iter().map(|(id, _)| id.as_str()).collect();
                 if !all_ids.is_empty() && all_ids.iter().all(|id| closed_set.contains(id.as_str()))
                 {
                     collapse_tabs.insert((space_id.clone(), tab_id.clone()), first_disp);
@@ -900,7 +906,7 @@ impl CloseCoalescer {
             }
         }
 
-        let mut emitted_tabs: HashSet<(String, String)> = HashSet::new();
+        let mut emitted_tabs: BTreeSet<(String, String)> = BTreeSet::new();
         let mut result = Vec::with_capacity(queued.len());
         for intent in queued {
             match intent {
@@ -1463,7 +1469,7 @@ fn restore_closed_in_doc(
     doc: &mut Value,
     entry: &ClosedEntry,
     closed_space: &Value,
-    exited: &HashSet<String>,
+    exited: &BTreeSet<String>,
 ) -> Option<String> {
     let space_id = closed_space.get("id")?.as_str()?;
     let closed_tab = closed_space.get("tabs")?.as_array()?.first()?;

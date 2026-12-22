@@ -1,15 +1,10 @@
-//! `sigo-*-machine` crates reach no async or I/O crate, directly or transitively, and their
-//! production source names no std file system, network, thread, process or clock API
-//! (ADR-0087 section 10).
+//! `sigo-*-machine` crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+//! `no_std` (see `no_std.rs`) keeps std I/O, threads and clocks out of their source.
 
 use std::collections::{HashMap, VecDeque};
 
-use syn::UseTree;
-use syn::visit::{self, Visit};
-
 use crate::Violation;
 use crate::metadata::{Member, Workspace};
-use crate::source::{Sources, line};
 
 /// Async runtimes, network, storage, keychain and I/O-owning workspace crates.
 const IO_CRATES: &[&str] = &[
@@ -51,7 +46,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .collect()
 }
 
-fn is_machine(name: &str) -> bool {
+pub(crate) fn is_machine(name: &str) -> bool {
     name.strip_prefix("sigo-")
         .and_then(|rest| rest.strip_suffix("-machine"))
         .is_some_and(|middle| !middle.is_empty())
@@ -126,107 +121,4 @@ fn violation(member: &Member, chain: &[&str]) -> Violation {
             "machine crate '{name}' must stay sans-IO but reaches '{io}' through '{path}': remove the dependency, or move the I/O into a client crate that drives the machine (ADR-0087 section 10)"
         ),
     )
-}
-
-/// `std` modules that perform I/O or own threads.
-const STD_IO_MODULES: &[&str] = &["fs", "net", "thread", "process"];
-/// Clock types whose `now` reads the wall or monotonic clock.
-const CLOCKS: &[&str] = &["Instant", "SystemTime"];
-
-/// Production source of machine crates names no std I/O, thread or clock API.
-pub(crate) fn check_source(sources: &Sources) -> Vec<Violation> {
-    let mut violations = Vec::new();
-    for krate in sources
-        .crates
-        .iter()
-        .filter(|krate| is_machine(&krate.name))
-    {
-        for (path, file) in krate.production() {
-            let mut finder = SourceFinder {
-                krate: &krate.name,
-                path,
-                violations: &mut violations,
-            };
-            finder.visit_file(file);
-        }
-    }
-    violations
-}
-
-struct SourceFinder<'a> {
-    krate: &'a str,
-    path: &'a str,
-    violations: &'a mut Vec<Violation>,
-}
-
-impl SourceFinder<'_> {
-    fn check(&mut self, segments: &[syn::Ident]) {
-        let names: Vec<String> = segments.iter().map(ToString::to_string).collect();
-        let found = match names.as_slice() {
-            [std, module, ..] if std == "std" && STD_IO_MODULES.contains(&module.as_str()) => {
-                segments.get(1).map(|at| (at, format!("std::{module}")))
-            }
-            _ => names
-                .windows(2)
-                .zip(segments)
-                .find_map(|(pair, at)| match pair {
-                    [clock, now] if CLOCKS.contains(&clock.as_str()) && now == "now" => {
-                        Some((at, format!("{clock}::now")))
-                    }
-                    _ => None,
-                }),
-        };
-        if let Some((at, api)) = found {
-            let krate = self.krate;
-            self.violations.push(Violation::new(
-                self.path,
-                line(at.span()),
-                format!(
-                    "machine crate '{krate}' must stay sans-IO and cannot use {api} in production code: take the value as an input or event, and do the I/O in the client crate that drives the machine (ADR-0087 section 10)"
-                ),
-            ));
-        }
-    }
-
-    fn use_tree(&mut self, tree: &UseTree, prefix: &mut Vec<syn::Ident>) {
-        match tree {
-            UseTree::Path(path) => {
-                prefix.push(path.ident.clone());
-                self.use_tree(&path.tree, prefix);
-                prefix.pop();
-            }
-            UseTree::Name(name) => {
-                prefix.push(name.ident.clone());
-                self.check(prefix);
-                prefix.pop();
-            }
-            UseTree::Rename(rename) => {
-                prefix.push(rename.ident.clone());
-                self.check(prefix);
-                prefix.pop();
-            }
-            UseTree::Glob(_) => self.check(prefix),
-            UseTree::Group(group) => {
-                for tree in &group.items {
-                    self.use_tree(tree, prefix);
-                }
-            }
-        }
-    }
-}
-
-impl<'ast> Visit<'ast> for SourceFinder<'_> {
-    fn visit_path(&mut self, path: &'ast syn::Path) {
-        let segments: Vec<syn::Ident> = path
-            .segments
-            .iter()
-            .map(|segment| segment.ident.clone())
-            .collect();
-        self.check(&segments);
-        visit::visit_path(self, path);
-    }
-
-    fn visit_item_use(&mut self, item: &'ast syn::ItemUse) {
-        self.use_tree(&item.tree, &mut Vec::new());
-    }
 }

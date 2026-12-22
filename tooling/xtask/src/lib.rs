@@ -68,6 +68,12 @@ pub enum Rule {
     PanicLintExemptions,
     /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
     UnsafeAllowlist,
+    /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out
+    /// (ADR-0087 section 10, ADR-0096 section 8).
+    MachineNoStd,
+    /// A `clippy.toml` below the root keeps every root entry, since clippy reads only the nearest
+    /// one (ADR-0096 section 8).
+    ClippyConfig,
 }
 
 impl Rule {
@@ -83,16 +89,15 @@ impl Rule {
         Self::StringErrors,
         Self::PanicLintExemptions,
         Self::UnsafeAllowlist,
+        Self::MachineNoStd,
+        Self::ClippyConfig,
     ];
 
     const fn checks(self) -> &'static [Check] {
         match self {
             Self::Manifests => &[Check::Metadata(rules::manifests::check)],
             Self::CrateLayers => &[Check::Metadata(rules::layers::check)],
-            Self::MachineSansIo => &[
-                Check::Metadata(rules::machine::check),
-                Check::Source(rules::machine::check_source),
-            ],
+            Self::MachineSansIo => &[Check::Metadata(rules::machine::check)],
             Self::NshVersion => &[Check::Files(rules::nsh::check)],
             Self::LockAgreement => &[Check::Files(rules::locks::check)],
             Self::ProtocolLeakage => &[Check::Source(rules::protocol::check)],
@@ -100,6 +105,8 @@ impl Rule {
             Self::StringErrors => &[Check::Source(rules::string_errors::check)],
             Self::PanicLintExemptions => &[Check::Source(rules::panic_lints::check)],
             Self::UnsafeAllowlist => &[Check::Source(rules::unsafe_code::check)],
+            Self::MachineNoStd => &[Check::Source(rules::no_std::check)],
+            Self::ClippyConfig => &[Check::Metadata(rules::clippy_config::check)],
         }
     }
 }
