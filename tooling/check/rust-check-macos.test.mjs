@@ -152,11 +152,7 @@ test("--plan-only --macos prints the macOS decision without running checks", () 
 });
 
 test("--macos with -p and unknown --only tools are rejected before any check", () => {
-  for (const args of [
-    ["--macos", "-p", "sigo"],
-    ["--only", "clipy"],
-    ["--only"],
-  ]) {
+  for (const args of [["--macos", "-p", "sigo"], ["--only", "clipy"], ["--only"]]) {
     const { status, output, commands } = rustCheck(args);
     assert.equal(status, 2, output);
     assert.deepEqual(commands, []);
