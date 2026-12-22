@@ -1,5 +1,5 @@
 //! Workspace REST catalog, HTTP oRPC sync (`/v1/workspaces/:id/sync/rpc/*`),
-//! and hibernating WebSocket sync (`sigo-workspace-sync.v1`).
+//! and hibernating WebSocket sync ([`WORKSPACE_SYNC_PROTOCOL`]).
 
 use std::time::Duration;
 
@@ -19,10 +19,10 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use crate::ServiceClient;
 use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
+pub use crate::sync_contract::{WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL};
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
 pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";
-pub const WORKSPACE_SYNC_PROTOCOL: &str = "sigo-workspace-sync.v1";
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -863,7 +863,7 @@ impl ServiceClient {
         parse_orpc_response(response).await
     }
 
-    /// Opens a hibernating WebSocket sync stream (`GET /v1/workspaces/:id/sync`, `sigo-workspace-sync.v1`)
+    /// Opens a hibernating WebSocket sync stream (`GET /v1/workspaces/:id/sync`, [`WORKSPACE_SYNC_PROTOCOL`])
     /// and subscribes to the oRPC `sync` event iterator starting at `since_seq`.
     pub async fn connect_workspace_sync(
         &self,

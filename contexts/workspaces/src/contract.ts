@@ -135,6 +135,13 @@ export {
 
 export { generateSortKeyBetween, generateTrailingSortKey } from "./contract/sort-key.ts";
 
+export { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
+export type {
+  WorkspaceSyncContractPart,
+  WorkspaceSyncMutationContract,
+} from "./contract/sync-contract-part.ts";
+export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
+
 export {
   LEGACY_TASK_MOVE_MESSAGE,
   WORKSPACE_REPLICA_SCHEMA_VERSION,

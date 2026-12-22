@@ -12,6 +12,7 @@ pub mod pat;
 pub mod push;
 pub mod relay;
 pub mod signing;
+mod sync_contract;
 pub mod webhooks;
 pub mod workspaces;
 

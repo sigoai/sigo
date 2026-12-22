@@ -295,7 +295,7 @@ enum StreamOutcome {
     Revoked,
 }
 
-/// Runs a persistent live WebSocket sync loop (`sigo-workspace-sync.v1`) for one Workspace until
+/// Runs a persistent live WebSocket sync loop for one Workspace until
 /// cancelled or revoked, streaming snapshot chunks directly into SQLite staging.
 pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,

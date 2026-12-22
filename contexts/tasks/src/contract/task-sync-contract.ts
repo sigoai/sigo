@@ -1,0 +1,285 @@
+import type { WorkspaceSyncContractPart } from "@sigo/workspaces/contract";
+import { z } from "zod";
+
+import { taskStatusRowSchema } from "../domain/statuses.ts";
+import { taskWriteAttributionSchema } from "../domain/task-write-attribution.ts";
+import {
+  MOVE_TASK_BOARD_MUTATION,
+  taskBoardMoveInputSchema,
+  taskBoardMoveResultSchema,
+} from "./task-board-move.ts";
+import {
+  DELETE_MANY_TASKS_MUTATION,
+  UNDO_TASK_BULK_MUTATION,
+  taskBulkDeleteInputSchema,
+  taskBulkDeleteResultSchema,
+  taskBulkUpdateResultSchema,
+  undoTaskBulkInputSchema,
+} from "./task-bulk.ts";
+import {
+  UNDO_TASK_DISPOSITION_MUTATION,
+  UPDATE_MANY_TASKS_MUTATION,
+  taskBatchUpdateResultSchema,
+  undoTaskDispositionInputSchema,
+  updateManyTasksInputSchema,
+} from "./task-disposition.ts";
+import {
+  EDIT_TASK_LABEL_GROUPS_MUTATION,
+  TASK_LABEL_GROUPS_COLLECTION,
+  editTaskLabelGroupsInputSchema,
+  editTaskLabelGroupsResultSchema,
+  taskLabelGroupRowSchema,
+} from "./task-label-groups.ts";
+import {
+  ARCHIVE_TASK_LABEL_MUTATION,
+  DELETE_TASK_LABEL_MUTATION,
+  RESTORE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
+  restoreTaskLabelInputSchema,
+  taskLabelLifecycleInputSchema,
+  taskLabelLifecycleResultSchema,
+  undoTaskLabelLifecycleInputSchema,
+} from "./task-label-lifecycle.ts";
+import {
+  MERGE_TASK_LABEL_MUTATION,
+  UNDO_TASK_LABEL_MERGE_MUTATION,
+  mergeTaskLabelInputSchema,
+  mergeTaskLabelResultSchema,
+  undoTaskLabelMergeInputSchema,
+} from "./task-label-merge.ts";
+import {
+  CREATE_TASK_LABEL_MUTATION,
+  TASK_LABELS_COLLECTION,
+  UNDO_TASK_LABELS_MUTATION,
+  UPDATE_TASK_LABEL_MUTATION,
+  createTaskLabelInputSchema,
+  createTaskLabelResultSchema,
+  taskLabelRowSchema,
+  undoTaskLabelsInputSchema,
+  updateTaskLabelInputSchema,
+} from "./task-labels.ts";
+import { MANUAL_ORDER_TASKS_MUTATION, manualTaskOrderInputSchema } from "./task-manual-order.ts";
+import {
+  CREATE_TASK_STATUS_MUTATION,
+  DELETE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_MUTATION,
+  MOVE_TASK_STATUS_ROLE_MUTATION,
+  UNDO_TASK_STATUS_DELETE_MUTATION,
+  UNDO_TASK_STATUS_MUTATION,
+  UNDO_TASK_STATUS_ROLE_MOVE_MUTATION,
+  UPDATE_TASK_STATUS_MUTATION,
+  createTaskStatusInputSchema,
+  createTaskStatusResultSchema,
+  deleteTaskStatusInputSchema,
+  deleteTaskStatusResultSchema,
+  moveTaskStatusInputSchema,
+  moveTaskStatusResultSchema,
+  moveTaskStatusRoleInputSchema,
+  taskStatusRoleChangeResultSchema,
+  undoTaskStatusDeleteInputSchema,
+  undoTaskStatusDeleteResultSchema,
+  undoTaskStatusInputSchema,
+  undoTaskStatusResultSchema,
+  undoTaskStatusRoleMoveInputSchema,
+  updateTaskStatusInputSchema,
+  updateTaskStatusResultSchema,
+} from "./task-status-settings.ts";
+import {
+  COMMENT_TASK_MUTATION,
+  CREATE_MANY_TASKS_MUTATION,
+  CREATE_TASK_MUTATION,
+  DELETE_TASK_MUTATION,
+  MOVE_TASK_MUTATION,
+  RESTORE_TASK_MUTATION,
+  TASKS_COLLECTION,
+  TASK_COMMENTS_COLLECTION,
+  TASK_COMPLETIONS_COLLECTION,
+  TASK_STATUSES_COLLECTION,
+  UPDATE_TASK_MUTATION,
+  commentTaskInputSchema,
+  commentTaskResultSchema,
+  createManyTasksInputSchema,
+  createManyTasksResultSchema,
+  createTaskInputSchema,
+  createTaskResultSchema,
+  deleteTaskInputSchema,
+  deleteTaskResultSchema,
+  moveTaskInputSchema,
+  moveTaskResultSchema,
+  restoreTaskInputSchema,
+  restoreTaskResultSchema,
+  taskCommentSchema,
+  taskCompletionSchema,
+  taskRowSchema,
+  undoCreatedTasksResultSchema,
+  updateTaskInputSchema,
+  updateTaskResultSchema,
+} from "./tasks.ts";
+
+/** Every Task mutation also accepts the CLI's optional write attribution beside its own input. */
+const attribution = taskWriteAttributionSchema;
+
+/** Task rows and mutations in the Workspace sync contract. */
+export const TASKS_SYNC_CONTRACT: WorkspaceSyncContractPart = {
+  collections: {
+    [TASKS_COLLECTION]: taskRowSchema,
+    [TASK_STATUSES_COLLECTION]: taskStatusRowSchema,
+    [TASK_COMPLETIONS_COLLECTION]: taskCompletionSchema,
+    [TASK_COMMENTS_COLLECTION]: taskCommentSchema,
+    [TASK_LABELS_COLLECTION]: taskLabelRowSchema,
+    [TASK_LABEL_GROUPS_COLLECTION]: taskLabelGroupRowSchema,
+  },
+  mutations: {
+    [CREATE_TASK_MUTATION]: {
+      input: createTaskInputSchema,
+      attribution,
+      result: createTaskResultSchema,
+    },
+    [CREATE_MANY_TASKS_MUTATION]: {
+      input: createManyTasksInputSchema,
+      attribution,
+      result: z.union([createManyTasksResultSchema, undoCreatedTasksResultSchema]),
+    },
+    [UPDATE_TASK_MUTATION]: {
+      input: updateTaskInputSchema,
+      attribution,
+      result: updateTaskResultSchema,
+    },
+    [UPDATE_MANY_TASKS_MUTATION]: {
+      input: updateManyTasksInputSchema,
+      attribution,
+      result: z.union([taskBulkUpdateResultSchema, taskBatchUpdateResultSchema]),
+    },
+    [UNDO_TASK_DISPOSITION_MUTATION]: {
+      input: undoTaskDispositionInputSchema,
+      attribution,
+      result: taskBatchUpdateResultSchema,
+    },
+    [DELETE_MANY_TASKS_MUTATION]: {
+      input: taskBulkDeleteInputSchema,
+      attribution,
+      result: taskBulkDeleteResultSchema,
+    },
+    [UNDO_TASK_BULK_MUTATION]: {
+      input: undoTaskBulkInputSchema,
+      attribution,
+      result: taskBatchUpdateResultSchema,
+    },
+    [MOVE_TASK_MUTATION]: { input: moveTaskInputSchema, attribution, result: moveTaskResultSchema },
+    [MANUAL_ORDER_TASKS_MUTATION]: {
+      input: manualTaskOrderInputSchema,
+      attribution,
+      result: taskBoardMoveResultSchema,
+    },
+    [MOVE_TASK_BOARD_MUTATION]: {
+      input: taskBoardMoveInputSchema,
+      attribution,
+      result: taskBoardMoveResultSchema,
+    },
+    [DELETE_TASK_MUTATION]: {
+      input: deleteTaskInputSchema,
+      attribution,
+      result: deleteTaskResultSchema,
+    },
+    [RESTORE_TASK_MUTATION]: {
+      input: restoreTaskInputSchema,
+      attribution,
+      result: restoreTaskResultSchema,
+    },
+    [COMMENT_TASK_MUTATION]: {
+      input: commentTaskInputSchema,
+      attribution,
+      result: commentTaskResultSchema,
+    },
+    [CREATE_TASK_LABEL_MUTATION]: {
+      input: createTaskLabelInputSchema,
+      attribution,
+      result: createTaskLabelResultSchema,
+    },
+    [UPDATE_TASK_LABEL_MUTATION]: {
+      input: updateTaskLabelInputSchema,
+      attribution,
+      result: taskLabelRowSchema,
+    },
+    [UNDO_TASK_LABELS_MUTATION]: {
+      input: undoTaskLabelsInputSchema,
+      attribution,
+      result: z.object({ tasks: z.array(taskRowSchema) }),
+    },
+    [MERGE_TASK_LABEL_MUTATION]: {
+      input: mergeTaskLabelInputSchema,
+      attribution,
+      result: mergeTaskLabelResultSchema,
+    },
+    [UNDO_TASK_LABEL_MERGE_MUTATION]: {
+      input: undoTaskLabelMergeInputSchema,
+      attribution,
+      result: z.null(),
+    },
+    [ARCHIVE_TASK_LABEL_MUTATION]: {
+      input: taskLabelLifecycleInputSchema,
+      attribution,
+      result: taskLabelLifecycleResultSchema,
+    },
+    [DELETE_TASK_LABEL_MUTATION]: {
+      input: taskLabelLifecycleInputSchema,
+      attribution,
+      result: taskLabelLifecycleResultSchema,
+    },
+    [RESTORE_TASK_LABEL_MUTATION]: {
+      input: restoreTaskLabelInputSchema,
+      attribution,
+      result: taskLabelLifecycleResultSchema,
+    },
+    [UNDO_TASK_LABEL_LIFECYCLE_MUTATION]: {
+      input: undoTaskLabelLifecycleInputSchema,
+      attribution,
+      result: taskLabelLifecycleResultSchema,
+    },
+    [EDIT_TASK_LABEL_GROUPS_MUTATION]: {
+      input: editTaskLabelGroupsInputSchema,
+      attribution,
+      result: editTaskLabelGroupsResultSchema,
+    },
+    [CREATE_TASK_STATUS_MUTATION]: {
+      input: createTaskStatusInputSchema,
+      attribution,
+      result: createTaskStatusResultSchema,
+    },
+    [UPDATE_TASK_STATUS_MUTATION]: {
+      input: updateTaskStatusInputSchema,
+      attribution,
+      result: updateTaskStatusResultSchema,
+    },
+    [MOVE_TASK_STATUS_MUTATION]: {
+      input: moveTaskStatusInputSchema,
+      attribution,
+      result: moveTaskStatusResultSchema,
+    },
+    [UNDO_TASK_STATUS_MUTATION]: {
+      input: undoTaskStatusInputSchema,
+      attribution,
+      result: undoTaskStatusResultSchema,
+    },
+    [MOVE_TASK_STATUS_ROLE_MUTATION]: {
+      input: moveTaskStatusRoleInputSchema,
+      attribution,
+      result: taskStatusRoleChangeResultSchema,
+    },
+    [UNDO_TASK_STATUS_ROLE_MOVE_MUTATION]: {
+      input: undoTaskStatusRoleMoveInputSchema,
+      attribution,
+      result: taskStatusRoleChangeResultSchema,
+    },
+    [DELETE_TASK_STATUS_MUTATION]: {
+      input: deleteTaskStatusInputSchema,
+      attribution,
+      result: deleteTaskStatusResultSchema,
+    },
+    [UNDO_TASK_STATUS_DELETE_MUTATION]: {
+      input: undoTaskStatusDeleteInputSchema,
+      attribution,
+      result: undoTaskStatusDeleteResultSchema,
+    },
+  },
+};
