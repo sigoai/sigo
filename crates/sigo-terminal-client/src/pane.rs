@@ -12,7 +12,8 @@ use sigo_records::records::{
     UnmountReason, UpstreamRecord,
 };
 use sigo_terminal_machine::{
-    CellSize, GridSize, TerminalAction, TerminalEvent, TerminalMachine, ViewerPresence,
+    CellSize, DefaultColors, GridSize, TerminalAction, TerminalEvent, TerminalMachine,
+    ViewerPresence,
 };
 use sigo_vt::{
     KeyEncoder, KeyInput, MouseInput, OptionAsAlt, RenderState, ScrollbackConfig, Terminal,
@@ -1415,6 +1416,16 @@ impl TerminalPane {
         self.mark_dirty_and_wake();
     }
 
+    /// Reports the default colors core answers to programs (OSC 10/11/12), so light and dark
+    /// appearance reaches programs such as Codex. Repeating the same colors sends nothing.
+    pub fn set_default_colors(&self, colors: DefaultColors) {
+        let actions = self
+            .lock_core()
+            .machine
+            .transition(TerminalEvent::DefaultColorsChanged { colors });
+        self.dispatch_actions(actions);
+    }
+
     /// Captures the current VT [`RenderState`] under lock for GPU scene building (`sigo-native`).
     pub fn with_render_state<R>(
         &self,
@@ -1952,6 +1963,12 @@ impl TerminalPane {
                     mount_id: self.mount_id,
                     width: cell.width,
                     height: cell.height,
+                },
+                TerminalAction::SendColors { colors } => UpstreamRecord::Colors {
+                    mount_id: self.mount_id,
+                    fg: colors.foreground,
+                    bg: colors.background,
+                    cursor: colors.cursor,
                 },
                 TerminalAction::SendInput { epoch, seq, data } => UpstreamRecord::Input {
                     mount_id: self.mount_id,

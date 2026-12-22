@@ -33,12 +33,15 @@ use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
+use sigo_terminal_client::DefaultColors;
 use tokio::sync::oneshot;
 
 use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
-use crate::appkit::pane::render_thread::{LayerHandle, PaneRenderHandle, PaneRenderShared};
+use crate::appkit::pane::render_thread::{
+    LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
+};
 pub(crate) use crate::appkit::pane::submitter::GpuContext;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
@@ -175,6 +178,7 @@ struct PaneComponent {
     ime_view: Retained<SigoPaneImeView>,
     shared: Arc<PaneRenderShared>,
     pane_id: Option<String>,
+    default_colors: Option<DefaultColors>,
     render_handle: Option<PaneRenderHandle>,
 }
 
@@ -199,6 +203,7 @@ impl PaneComponent {
             ime_view,
             shared,
             pane_id: None,
+            default_colors: None,
             render_handle: None,
         }
     }
@@ -233,6 +238,9 @@ impl PaneComponent {
             tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
+        if let Some(colors) = self.default_colors {
+            pane.set_default_colors(colors);
+        }
         let metrics = workbench.render_metrics(&pane_id);
         metrics.record_mount();
         self.input_view.set_pane(Some(Arc::clone(&pane)));
@@ -318,6 +326,19 @@ impl NativeComponent for PaneComponent {
             "palette" => {
                 if let Some(value) = value {
                     self.shared.set_palette(value);
+                }
+            }
+            "defaultColors" => {
+                let Some(colors) = value.and_then(parse_default_colors) else {
+                    return;
+                };
+                // `attach_pane` reports them when this prop arrives before `paneId`.
+                self.default_colors = Some(colors);
+                if let Some(pane_id) = &self.pane_id
+                    && let Ok((_, workbench)) = crate::workbench_handles()
+                    && let Some(pane) = workbench.terminal_pane(pane_id)
+                {
+                    pane.set_default_colors(colors);
                 }
             }
             "visible" => {
