@@ -4,11 +4,16 @@ import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
 import { Icon, Scroll } from "../ui/index.ts";
 import { EMPTY_FILE_PEEK_SLICE, formatFileInfoFooter } from "./file-helpers.ts";
+import { FileReadError } from "./FileReadError.tsx";
 
 export interface FilePaneContentProps {
   readonly paneId: string;
+  /** Environment and core of the scene that holds this pane; the same path can exist on both. */
+  readonly environmentId: Accessor<string>;
+  readonly coreId: Accessor<string>;
   readonly filePath: Accessor<string>;
   readonly fixtureFile?: Accessor<FilePeekSliceVm>;
+  readonly onRetry?: () => void;
 }
 
 /**
@@ -20,16 +25,20 @@ export interface FilePaneContentProps {
 export function FilePaneContent(props: FilePaneContentProps) {
   const loadedAccessor = signal<Accessor<FilePeekSliceVm> | undefined>(undefined);
   const viewMode = signal<"file" | "diff">("file");
+  const attempt = signal(0);
 
   effect(() => {
     if (props.fixtureFile) return;
     const path = props.filePath();
+    const environmentId = props.environmentId();
+    const coreId = props.coreId();
+    attempt();
     loadedAccessor.set(undefined);
     if (!path) return;
     let active = true;
-    void SigoFiles.readFileForPane(path)
+    void SigoFiles.readFileForPane(environmentId, coreId, path)
       .then((sig) => {
-        if (active && props.filePath() === path) {
+        if (active) {
           loadedAccessor.set(sig);
         }
       })
@@ -140,6 +149,15 @@ export function FilePaneContent(props: FilePaneContentProps) {
               lineNumbers
               highlighting
               class="flex-1"
+            />
+          );
+        }
+        if (current.kind === "error") {
+          return (
+            <FileReadError
+              testID={`file-pane-error-${props.paneId}`}
+              detail={current.error ?? ""}
+              onRetry={() => (props.onRetry ? props.onRetry() : attempt.update((n) => n + 1))}
             />
           );
         }

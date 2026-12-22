@@ -16,6 +16,9 @@ export interface PaneChromeBodyProps {
   readonly surface: Accessor<PaneFocusSurface>;
   readonly isFilePane: Accessor<boolean>;
   readonly filePath: Accessor<string>;
+  /** Environment and core of the scene that holds this pane. */
+  readonly environmentId: Accessor<string>;
+  readonly coreId: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
   readonly showChat: Accessor<boolean>;
   readonly focused: Accessor<boolean>;
@@ -34,7 +37,12 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
     <View class="relative flex-1">
       {() =>
         props.isFilePane() ? (
-          <FilePaneContent paneId={props.paneId} filePath={props.filePath} />
+          <FilePaneContent
+            paneId={props.paneId}
+            environmentId={props.environmentId}
+            coreId={props.coreId}
+            filePath={props.filePath}
+          />
         ) : (
           <>
             <View
@@ -92,7 +100,12 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 onSwitchToTerminal={props.onSwitchToTerminal}
                 onOpenFile={(path, diffPatch) => {
                   try {
-                    SigoFiles.openFileFromChat(path, diffPatch ?? null);
+                    SigoFiles.openFileFromChat(
+                      props.environmentId(),
+                      props.coreId(),
+                      path,
+                      diffPatch ?? null,
+                    );
                   } catch {
                     // Non-fatal in standalone fixtures.
                   }

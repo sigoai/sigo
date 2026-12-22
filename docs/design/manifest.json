@@ -8224,6 +8224,19 @@
     {
       "board": "DeskFiles",
       "state": {
+        "files": "error",
+        "titlebar": "mac"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
         "files": "drag|menu",
         "titlebar": "mac"
       },
@@ -8306,7 +8319,31 @@
     {
       "board": "FilePeek",
       "state": {
+        "peek": "paneError"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilePaneContent.tsx#FilePaneContent"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
         "peek": "fromTerminal"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "FilePeek",
+      "state": {
+        "peek": "error"
       },
       "platform": "desktop",
       "target": {
