@@ -1,9 +1,8 @@
 import type { DesktopCommandId } from "@sigo/keymap";
 import { type Accessor, effect, keymap } from "nsh";
-import { focusedWindow, Menu, type MenuItem } from "nsh/desktop";
+import { focusedWindow, Menu } from "nsh/desktop";
 import {
   type LayoutShellSnapshot,
-  type NativeMenuItemVm,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
   SigoLayout,
@@ -17,6 +16,7 @@ import {
   scratchMenuStateFromSnapshot,
   scratchOwnsFocus,
 } from "../workbench/scratch/scratch-sheet-model.ts";
+import { buildApplicationMenuTree } from "./application-menu.ts";
 import { routeTerminalCreationCommand } from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
@@ -164,68 +164,6 @@ export function runDesktopCommand(
       }
     }
   }
-}
-
-function buildApplicationMenuTree(
-  items: readonly NativeMenuItemVm[],
-  onInvoke: (action: DesktopCommandId) => void,
-): MenuItem[] {
-  const byMenu = (section: string): MenuItem[] =>
-    items
-      .filter((item) => item.menu === section)
-      .map((item) => ({
-        label: item.displayLabel,
-        disabled: !item.enabled,
-        onSelect: () => {
-          onInvoke(item.id as DesktopCommandId);
-        },
-      }));
-
-  const navigationItems = byMenu("navigation");
-  return [
-    {
-      label: "Sigo",
-      submenu: [
-        { role: "about" },
-        { type: "separator" },
-        ...byMenu("app"),
-        { type: "separator" },
-        { role: "hide" },
-        { role: "hideOthers" },
-        { role: "showAll" },
-        { type: "separator" },
-        { role: "quit" },
-      ],
-    },
-    {
-      label: "Edit",
-      submenu: [
-        { role: "undo" },
-        { role: "redo" },
-        { type: "separator" },
-        { role: "cut" },
-        { role: "copy" },
-        { role: "paste" },
-        { role: "selectAll" },
-      ],
-    },
-    {
-      label: "View",
-      submenu: [...byMenu("view"), { type: "separator" }, { role: "toggleFullScreen" }],
-    },
-    {
-      label: "Terminal",
-      submenu: [
-        ...byMenu("terminal"),
-        { type: "separator" },
-        { label: "Navigation", submenu: navigationItems },
-      ],
-    },
-    {
-      label: "Window",
-      submenu: [{ role: "minimize" }, { role: "zoom" }, { role: "close" }],
-    },
-  ];
 }
 
 /**

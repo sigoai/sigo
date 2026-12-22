@@ -108,7 +108,7 @@ function FixtureApp() {
             onPress={() =>
               scratch.set({
                 ...scratch(),
-                needsSpace: true,
+                needsSpace: false,
                 disabledReason: "offline",
               })
             }
@@ -123,7 +123,7 @@ function FixtureApp() {
               sidebarSpaces.set({ ...sidebarSpaces(), computers: [] });
               scratch.set({
                 ...scratch(),
-                needsSpace: true,
+                needsSpace: false,
                 disabledReason: "no_root",
               });
             }}
@@ -137,7 +137,7 @@ function FixtureApp() {
               scratch.set({
                 ...scratch(),
                 needsSpace: true,
-                disabledReason: "no_root",
+                disabledReason: scratch().disabledReason || "no_root",
               })
             }
           >

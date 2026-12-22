@@ -1,3 +1,4 @@
+export { buildApplicationMenuTree } from "./application-menu.ts";
 export {
   DesktopShortcutsBootstrap,
   runDesktopCommand,

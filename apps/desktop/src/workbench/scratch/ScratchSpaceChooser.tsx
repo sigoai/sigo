@@ -7,7 +7,7 @@ import {
   SigoScratch,
 } from "sigo-native";
 
-import { Button, Dialog, Icon, IconButton } from "../../ui/index.ts";
+import { Button, Dialog, Icon, IconButton, toast } from "../../ui/index.ts";
 import { buildWhereOptions } from "../new-terminal/new-terminal-model.ts";
 
 export interface ScratchSpaceChooserProps {
@@ -16,6 +16,13 @@ export interface ScratchSpaceChooserProps {
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly onOpenForSpace?: (spaceId: string) => Promise<void> | void;
   readonly onCancel?: () => void;
+}
+
+function reportActionFailure(error: unknown, fallback: string): void {
+  toast({
+    title: error instanceof Error && error.message.trim().length > 0 ? error.message : fallback,
+    tone: "danger",
+  });
 }
 
 /**
@@ -84,10 +91,13 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
       if (props.onCancel) {
         props.onCancel();
       } else {
-        void SigoScratch.cancelSpacePicker();
+        SigoScratch.cancelSpacePicker();
       }
-    } catch {
-      // Non-fatal in standalone fixtures without a native Scratch controller.
+    } catch (error: unknown) {
+      reportActionFailure(
+        error,
+        "Could not close the Space chooser. Try cancelling again or choose a Space.",
+      );
     } finally {
       cancelling.set(false);
     }
@@ -102,9 +112,9 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
     // after the dialog has fully closed so its focus restoration cannot win the race.
     if (props.onCancel) return;
     try {
-      void SigoScratch.completeSpacePickerCancel();
-    } catch {
-      // Non-fatal in standalone fixtures without a native Scratch controller.
+      SigoScratch.completeSpacePickerCancel();
+    } catch (error: unknown) {
+      reportActionFailure(error, "Could not return focus to the page. Click the page to continue.");
     }
   };
 
@@ -208,8 +218,11 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
                   label="Retry"
                   testID="scratch-space-empty-retry"
                   onPress={() => {
-                    void SigoScratch.open().catch(() => {
-                      // The sheet surfaces open failures.
+                    void SigoScratch.open().catch((error: unknown) => {
+                      reportActionFailure(
+                        error,
+                        "Could not open Scratch. Check the connection and try again.",
+                      );
                     });
                   }}
                 />
@@ -221,43 +234,45 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
                 accessibilityLabel="Spaces"
                 class="flex-col gap-1.5"
               >
-                {options().map((option) => (
-                  <View
-                    testID={`scratch-space-option-${option.spaceId}`}
-                    role="option"
-                    focusable={!submitting()}
-                    accessibilityLabel={`Scratch in ${option.computerName} / ${option.spaceName}`}
-                    class={
-                      submitting()
-                        ? "h-[46px] flex-row items-center gap-2 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular opacity-60 cursor-default select-none"
-                        : "h-[46px] flex-row items-center gap-2 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-                    }
-                    onPress={() => {
-                      void handleSelect(option.spaceId);
-                    }}
-                  >
-                    <View class="w-[22px] h-[22px] items-center justify-center rounded-(--radius-inner) bg-accent-dim">
-                      <Text class="text-(--text-caption) font-semibold text-accent">
-                        {option.tileLetter}
-                      </Text>
+                <Each of={options()} key={(option) => option.spaceId}>
+                  {(option) => (
+                    <View
+                      testID={`scratch-space-option-${option().spaceId}`}
+                      role="option"
+                      focusable={!submitting()}
+                      accessibilityLabel={`Scratch in ${option().computerName} / ${option().spaceName}`}
+                      class={
+                        submitting()
+                          ? "h-[46px] flex-row items-center gap-2 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular opacity-60 cursor-default select-none"
+                          : "h-[46px] flex-row items-center gap-2 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular hover:bg-fill-hover cursor-default select-none"
+                      }
+                      onPress={() => {
+                        void handleSelect(option().spaceId);
+                      }}
+                    >
+                      <View class="w-[22px] h-[22px] items-center justify-center rounded-(--radius-inner) bg-accent-dim">
+                        <Text class="text-(--text-caption) font-semibold text-accent">
+                          {option().tileLetter}
+                        </Text>
+                      </View>
+                      <View class="flex-1 flex-col min-w-0">
+                        <Text class="text-(--text-body) font-medium text-fg truncate">
+                          {option().spaceName}
+                        </Text>
+                        <Text class="text-(--text-caption) text-fg-subtle truncate">
+                          {option().worktreeName.length > 0
+                            ? `${option().computerName} / ${option().worktreeName}`
+                            : option().computerName}
+                        </Text>
+                      </View>
+                      {option().branch.length > 0 ? (
+                        <Text class="text-(--text-caption) text-fg-subtle truncate">
+                          {option().branch}
+                        </Text>
+                      ) : null}
                     </View>
-                    <View class="flex-1 flex-col min-w-0">
-                      <Text class="text-(--text-body) font-medium text-fg truncate">
-                        {option.spaceName}
-                      </Text>
-                      <Text class="text-(--text-caption) text-fg-subtle truncate">
-                        {option.worktreeName.length > 0
-                          ? `${option.computerName} / ${option.worktreeName}`
-                          : option.computerName}
-                      </Text>
-                    </View>
-                    {option.branch.length > 0 ? (
-                      <Text class="text-(--text-caption) text-fg-subtle truncate">
-                        {option.branch}
-                      </Text>
-                    ) : null}
-                  </View>
-                ))}
+                  )}
+                </Each>
               </View>
             )
           }

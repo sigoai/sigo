@@ -29,7 +29,11 @@ test("Scratch Space chooser lists Spaces, retries failures, cancels, and shows o
   await app.press("id:chooser-make-empty");
   await app.press("id:chooser-reopen");
   await app.waitFor("id:scratch-space-empty");
-  expect(app.shows("No Spaces are available for Scratch.")).toBe(true);
+  expect(
+    app.shows(
+      "No Spaces are available for Scratch. Open or create a Space in the Workbench, then try again.",
+    ),
+  ).toBe(true);
   await app.press("id:scratch-space-cancel");
 
   await app.press("id:chooser-make-offline");

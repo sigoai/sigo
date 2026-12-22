@@ -82,6 +82,19 @@ test("ScratchSheet renders one native header over a direct terminal body and pre
   expect(app.shows("text:stage:1164x850 pty:120x36")).toBe(true);
 });
 
+test("ScratchSheet header Open as pane button triggers the placement action", async () => {
+  const app = await open("./ScratchSheet.interaction.fixture.tsx", {
+    platform: "macos",
+    width: 1440,
+    height: 900,
+  });
+  await app.waitFor("id:fixture-root");
+  await app.press("id:btn-open");
+  await app.waitFor("id:scratch-sheet-open-as-pane");
+  await app.press("id:scratch-sheet-open-as-pane");
+  expect(app.shows("openAsPane")).toBe(true);
+});
+
 test("ScratchSheet core-lost dims content, waiting/error states stay in body, and resize clamps", async () => {
   const app = await open("./ScratchSheet.interaction.fixture.tsx", {
     platform: "macos",

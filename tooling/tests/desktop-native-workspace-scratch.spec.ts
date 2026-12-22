@@ -26,14 +26,17 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 import { readCoreScreen } from "./scratch-terminal-fixture.ts";
 
 // Native NSH Desktop Workspace Scratch acceptance (SIGO-1191 / Decision 0113):
-// - Cmd+J over foreground Tasks/Documents uses the window's retained Workbench Files root,
-//   keeps the page in front, shows the actual root, and routes real key input to the Scratch PTY.
+// - Cmd+J dispatched through the native keymap automation RPC over foreground Tasks/Documents
+//   uses the window's retained Workbench Files root, keeps the page in front, shows the actual
+//   root, and routes AppKit-injected key events (test.window.keyDown) to the Scratch PTY.
 // - Hidden Scratch restores page focus and the originating editor's draft/selection/scroll.
 // - Navigating between Workspace pages keeps the Scratch root; close focuses the current page.
 // - Space chooser appears without a usable root, cancel preserves page state, selection opens Scratch.
-// - Open as pane succeeds from Workspace and Workbench (Cmd+Enter and API button wiring), reveals
+// - Open as pane succeeds from Workspace and Workbench (keymap dispatch and Rust API path), reveals
 //   Workbench, focuses the new pane, and the next summon creates a fresh Scratch.
-// - Layout failure keeps the page, Scratch session/output, and shows a persistent recovery prompt.
+// - Layout failure keeps the page, Scratch session/output, and exposes persistent retry/dismiss state.
+// OS HID keyboard routing (physical Cmd+J/Cmd+Enter) and packaged-app header-button clicks remain
+// in the manual acceptance plan; see `.scratch/ticket/SIGO-1191/evidence.md` deviations.
 
 const hc = process.env.SIGO_TEST_HC;
 
@@ -287,6 +290,7 @@ async function openDocumentTab(
 }
 
 async function pressToggleScratch(session: NativeDesktopSession) {
+  // Routes through the native keymap dispatcher (automation seam), not OS HID keyboard input.
   const outcome = z.object({ action: z.string(), consumed: z.boolean() }).parse(
     await session.client.call("shortcuts.dispatchKey", {
       phase: "keyDown",
@@ -305,6 +309,7 @@ async function pressScratchKey(
   text: string,
   keyCode: number,
 ) {
+  // Sends an AppKit keyDown event to the window's current responder via the automation seam.
   const result = await session.client.call("test.window.keyDown", {
     windowPaneId: paneId,
     expectedPaneId: paneId,
@@ -470,7 +475,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(documentBefore.draft).toContain("Draft before Scratch");
     expect(documentBefore.selected.length).toBeGreaterThan(0);
 
-    // Real Cmd+J key dispatch from the Workspace editor opens Scratch over the page with the retained root.
+    // Native keymap automation dispatch of Cmd+J from the Workspace editor opens Scratch with the retained root.
     await pressToggleScratch(session!);
     await expect
       .poll(async () => (await session!.client.scratchSnapshot()).phase, { timeout: 20_000 })
@@ -484,7 +489,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(opened.focusTarget).toBe("scratch-input");
     expect((await session!.client.webviewState()).visible).toBe(true);
 
-    // Real native key reaches the Scratch PTY (focus handoff from the editor to the Scratch pane).
+    // AppKit-injected key events reach the Scratch PTY after focus handoff from the editor.
     await expect
       .poll(async () => pressScratchKey(session!, opened.paneId, "q", 12), { timeout: 10_000 })
       .toBe(opened.paneId);
@@ -585,7 +590,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
         scrollTop: 180,
       });
 
-    // Reopen Scratch on the current Workspace page and Cmd+Enter opens the same session as a pane.
+    // Reopen Scratch on the current Workspace page and dispatch Cmd+Enter through the keymap RPC to open as a pane.
     await pressToggleScratch(session!);
     await expect
       .poll(async () => (await session!.client.scratchSnapshot()).phase, { timeout: 15_000 })
@@ -614,7 +619,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(placedPane).toBeDefined();
     expect(placedLayout.focusedPaneId).toBe(placedPane?.paneId);
     expect(placedLayout.activeSpaceId).toBe("ws-space");
-    // The new pane is the AppKit first responder and accepts real key input.
+    // The new pane is the AppKit first responder and accepts injected key events.
     await expect
       .poll(async () => pressScratchKey(session!, placedPane!.paneId, "p", 35), {
         timeout: 10_000,
@@ -625,7 +630,8 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       expect.arrayContaining(["tab-doc", "tab-task"]),
     );
 
-    // From the revealed Workbench, next summon creates a fresh Scratch; header-button API path also places it.
+    // From the revealed Workbench, next summon creates a fresh Scratch; the Rust Open as pane API
+    // path (also exercised by the NSH header-button interaction fixture) places it.
     await pressToggleScratch(session!);
     await expect
       .poll(async () => (await session!.client.scratchSnapshot()).phase, { timeout: 20_000 })

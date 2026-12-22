@@ -15,8 +15,7 @@ import { ExplainerPeek } from "../../web-surface/index.ts";
 import { UndoCloseToast } from "../chrome/UndoCloseToast.tsx";
 import { DeskNewTerminalDialog } from "../new-terminal/index.ts";
 import { TerminalPeekOverlay } from "../peek/TerminalPeekOverlay.tsx";
-import type { ScratchStageBounds } from "../scratch/scratch-sheet-model.ts";
-import { ScratchRecoveryNotice } from "../scratch/ScratchRecoveryNotice.tsx";
+import { type ScratchStageBounds, scratchOwnsFocus } from "../scratch/scratch-sheet-model.ts";
 import { ScratchSheet } from "../scratch/ScratchSheet.tsx";
 import { ScratchSpaceChooser } from "../scratch/ScratchSpaceChooser.tsx";
 import { WorktreePickerOverlay } from "../worktree/WorktreePickerOverlay.tsx";
@@ -60,11 +59,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
   effect(() => {
     const current = props.scratch?.();
     if (!current?.open || current.phase !== "ready" || props.newTerminalOpen()) return;
-    if (
-      current.focusTarget !== "scratch-input" &&
-      current.focusTarget !== "scratch-header" &&
-      current.focusTarget !== "scratch-search"
-    ) {
+    if (!scratchOwnsFocus(current.focusTarget)) {
       return;
     }
     try {
@@ -74,7 +69,7 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
           const latest = props.scratch?.();
           if (!latest?.open || latest.phase !== "ready" || latest.openAsPaneBusy) return;
           void SigoScratch.openAsPane().catch(() => {
-            // Placement failures stay visible on the Scratch snapshot and recovery notice.
+            // Placement failures stay visible on the Scratch sheet notice until retried or dismissed.
           });
         },
         { when: "always", repeat: false, overFocused: true },
@@ -132,14 +127,11 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
       ) : null}
 
       {props.scratch ? (
-        <>
-          <ScratchSpaceChooser
-            scratch={props.scratch}
-            {...(props.layout ? { layout: props.layout } : {})}
-            {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
-          />
-          <ScratchRecoveryNotice scratch={props.scratch} />
-        </>
+        <ScratchSpaceChooser
+          scratch={props.scratch}
+          {...(props.layout ? { layout: props.layout } : {})}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+        />
       ) : null}
 
       {props.slots?.newTerminal ? (

@@ -42,7 +42,7 @@ Additional host inputs: `theme` selects `ELEVATION.overlay` light/dark; `stageBo
 
 - `surface-modal`, `surface-card`, `surface-popover`, `fill-regular`, `fill-hover`, `fill-selected`, `fill-strong`, `line-overlay`, `line-hair`, `line-focus`, `fg`, `fg-muted`, `fg-subtle`, `status-active`, `radius-card`, `radius-capsule`, `radius-inner`, `text-body`, `text-caption`.
 - Motion: `MOTION_DURATION.base` / `fast`, `MOTION_EASING.enter` / `exit`; offset 24px.
-- Native terminal typography/padding remain the shared `sigo.pane` cell metrics (8pt padding, terminal font setting) rather than the board's static 12.5/20 text sample and 10×16 inset; see manifest exceptions.
+- Native terminal typography/padding remain the shared `sigo.pane` cell metrics (8pt padding, terminal font setting) rather than the board's static 12.5/20 text sample and 10×16 inset; see manifest exceptions. The header `Open as pane` label uses the `--text-body-sm` token (12px/18px) instead of the board's 12.5px literal.
 
 ## Accessibility
 

@@ -71,14 +71,6 @@ export interface DesktopShellProps {
   readonly slots?: DeskShellSlots;
 }
 
-/**
- * Single persistent native `DeskShell` (`DeskShell.dc.html`, Decisions 0058 / 0158 / 0159,
- * `DU-001`, `DU-002`, SIGO-1104).
- *
- * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
- * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
- * never unmounted), optional Right Rail slot, and Overlay root.
- */
 /** Computes pane-grid bounds inside the 44px titlebar/resizable rail shell (`DeskShell.dc.html`). */
 function resolveStageBounds(
   shellWidth: number,
@@ -96,6 +88,14 @@ function resolveStageBounds(
   return { x, y, width, height };
 }
 
+/**
+ * Single persistent native `DeskShell` (`DeskShell.dc.html`, Decisions 0058 / 0158 / 0159,
+ * `DU-001`, `DU-002`, SIGO-1104).
+ *
+ * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
+ * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
+ * never unmounted), optional Right Rail slot, and Overlay root.
+ */
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
   const sidebarManualOverlayOpen = signal(false);

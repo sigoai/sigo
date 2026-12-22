@@ -18,7 +18,7 @@ export interface ScratchSheetRect {
   readonly innerHeight: number;
 }
 
-/** Decision 0113 sheet constants shared by model, fixture capture, and native tests. */
+/** Decision 0113 sheet geometry and motion constants. */
 export const SCRATCH_DEFAULT_HEIGHT_RATIO = 0.4;
 export const SCRATCH_MIN_HEIGHT_PX = 120;
 export const SCRATCH_MAX_HEIGHT_RATIO = 0.85;
@@ -39,7 +39,7 @@ export const SCRATCH_SHEET_MOTION = {
   },
 } as const;
 
-/** Short root name for the single header (`Scratch · <name>`); never the full path. */
+/** Short root name for the single header (`Scratch` plus root name); never the full path. */
 export function scratchRootName(snapshot: Pick<ScratchSnapshot, "name" | "root">): string {
   const name = snapshot.name.trim();
   if (name.length > 0) return name;
@@ -123,7 +123,7 @@ export function computeScratchSheetRect(input: {
   };
 }
 
-/** Fallback grid bounds for standalone fixtures without a measured `DesktopShell` stage. */
+/** Fallback grid bounds when no measured `DesktopShell` stage bounds are available. */
 export function resolveScratchFallbackGrid(input: {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
