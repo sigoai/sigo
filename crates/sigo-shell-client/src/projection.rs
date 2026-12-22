@@ -1929,6 +1929,30 @@ fn build_pane_chrome(
     }
 }
 
+/// Web surface route of one Bot: `/?bot=<id>&env=<environmentId>`.
+///
+/// Every native entry that opens a Bot builds its route here. The Web surface parses it in
+/// `parseDesktopWebRoute`.
+#[must_use]
+pub fn bot_route(bot_id: &str, environment_id: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("bot", bot_id)
+        .append_pair("env", environment_id)
+        .finish();
+    format!("/?{query}")
+}
+
+/// Web surface route of the New Bot dialog on this computer.
+fn new_bot_route(state: &ProjectionState) -> String {
+    let environment_id = state
+        .computers
+        .iter()
+        .find(|(_, record)| record.meta.is_self)
+        // The Environment carrier resolves `local` to this computer until its ID is known.
+        .map_or("local", |(id, _)| id.as_str());
+    bot_route("new", environment_id)
+}
+
 fn project_sidebar_bots(
     state: &ProjectionState,
     all_env_ids: &[String],
@@ -1948,7 +1972,7 @@ fn project_sidebar_bots(
             };
             let computer_offline = !record.meta.online;
             for bot in &record.bots {
-                let route = format!("/?bots={}", bot.id);
+                let route = bot_route(&bot.id, env_id);
                 palette_bots.push(PaletteBotItem {
                     bot_id: bot.id.clone(),
                     environment_id: env_id.clone(),
@@ -2026,6 +2050,7 @@ fn project_sidebar_bots(
         active_bots,
         paused_bots,
         hidden_bot_ids: state.hidden_bot_ids.iter().cloned().collect(),
+        new_bot_route: new_bot_route(state),
         has_workspaces_entry: state.signed_in && !workspaces.is_empty(),
         workspaces,
         explainer_entry_visible: state.explainer_available,
@@ -2232,6 +2257,30 @@ mod bots_projection_tests {
         assert!(signed.active_bots[1].quota_exhausted);
         assert!(signed.has_workspaces_entry);
         assert!(!signed.explainer_entry_visible);
+
+        // The sidebar row, the palette entry, and New Bot open routes the Web surface parses.
+        assert_eq!(signed.active_bots[0].route, "/?bot=bot-1&env=env-local");
+        assert_eq!(signed.paused_bots[0].route, "/?bot=bot-2&env=env-local");
+        assert_eq!(signed.new_bot_route, "/?bot=new&env=env-local");
+        assert_eq!(
+            proj.palette_index().bots[0].route,
+            "/?bot=bot-1&env=env-local"
+        );
+        let found = crate::query_palette(
+            &proj.palette_index(),
+            &crate::PaletteQueryRequest {
+                query: "Iris".into(),
+                ..Default::default()
+            },
+        );
+        let row = found
+            .groups
+            .iter()
+            .flat_map(|group| &group.rows)
+            .find(|row| row.item_kind == "bot")
+            .expect("palette Bot row");
+        assert_eq!(row.target_route, "/?bot=bot-1&env=env-local");
+        assert_eq!(bot_route("a&b", "c d"), "/?bot=a%26b&env=c+d");
 
         // Bot Inbox merged into SidebarInboxSlice and PaletteIndexSlice.
         let inbox = proj.sidebar_inbox();

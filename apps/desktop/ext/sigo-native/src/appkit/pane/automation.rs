@@ -2,8 +2,9 @@
 
 use dispatch2::DispatchQueue;
 use nsh_platform_macos::objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder,
+    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView,
 };
+use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
 use serde_json::Value;
 use tokio::sync::oneshot;
@@ -110,6 +111,62 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
             }
             Some(())
         })().is_some();
+        let _ = tx.send(clicked);
+    });
+    rx.await.unwrap_or(false)
+}
+
+/// Finds the visible view whose `testID` is `test_id`, searching `view` and its descendants.
+fn find_element(view: Retained<NSView>, test_id: &str) -> Option<Retained<NSView>> {
+    if view.isHidden() {
+        return None;
+    }
+    if view
+        .accessibilityIdentifier()
+        .is_some_and(|id| id.to_string() == test_id)
+    {
+        return Some(view);
+    }
+    view.subviews()
+        .iter()
+        .find_map(|child| find_element(child, test_id))
+}
+
+/// Clicks the center of the shell element with this `testID`. The events go through the window, so
+/// AppKit hit-tests them as it does a user's click.
+pub(crate) async fn click_element(test_id: String) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let clicked = (|| {
+            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
+            let view = app
+                .windows()
+                .iter()
+                .find_map(|window| find_element(window.contentView()?, &test_id))?;
+            let window = view.window()?;
+            let bounds = view.bounds();
+            let center = NSPoint::new(
+                bounds.origin.x + bounds.size.width / 2.0,
+                bounds.origin.y + bounds.size.height / 2.0,
+            );
+            let point = view.convertPoint_toView(center, None);
+            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+                let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                    kind,
+                    point,
+                    NSEventModifierFlags::empty(),
+                    NSProcessInfo::processInfo().systemUptime(),
+                    window.windowNumber(),
+                    None,
+                    0,
+                    1,
+                    1.0,
+                )?;
+                window.sendEvent(&event);
+            }
+            Some(())
+        })()
+        .is_some();
         let _ = tx.send(clicked);
     });
     rx.await.unwrap_or(false)

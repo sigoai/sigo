@@ -715,6 +715,7 @@ pub struct SidebarBotsSliceVm {
     pub active_bots: Vec<SidebarBotItemSliceVm>,
     pub paused_bots: Vec<SidebarBotItemSliceVm>,
     pub hidden_bot_ids: Vec<String>,
+    pub new_bot_route: String,
     pub has_workspaces_entry: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSliceVm>,
     pub explainer_entry_visible: bool,
@@ -746,6 +747,7 @@ impl From<sigo_shell_client::SidebarBotsSlice> for SidebarBotsSliceVm {
             active_bots: s.active_bots.into_iter().map(map_bot).collect(),
             paused_bots: s.paused_bots.into_iter().map(map_bot).collect(),
             hidden_bot_ids: s.hidden_bot_ids,
+            new_bot_route: s.new_bot_route,
             has_workspaces_entry: s.has_workspaces_entry,
             workspaces: s
                 .workspaces

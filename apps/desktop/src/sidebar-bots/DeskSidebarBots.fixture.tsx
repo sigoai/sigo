@@ -147,7 +147,7 @@ mount(() => (
                         : ""
                     }
                     onOpenBot={(bot) => activateWebRoute(bot.route, bot.name)}
-                    onNewBot={() => activateWebRoute("/?bots=new", "New Bot")}
+                    onNewBot={() => activateWebRoute(sidebarBots().newBotRoute, "New Bot")}
                     onHideBot={(botId) => {
                       lastAction.set(`hide:${botId}`);
                       const cur = sidebarBots();

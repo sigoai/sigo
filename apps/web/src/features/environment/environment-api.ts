@@ -346,6 +346,8 @@ export async function reconnectRemoteEnvironment(
 
 /** Workbench context required to resolve clients for other computers (satisfied by `Workbench`). */
 export interface ComputerScope {
+  /** Whether a native shell hosts this page; its Environment carrier reaches every computer. */
+  readonly host: boolean;
   /** Client for the computer in the main pane. */
   readonly client: EnvironmentClient;
   /** Local Environment ID under a local environment connection. */
@@ -359,12 +361,13 @@ export interface ComputerScope {
 /**
  * Resolves a computer's client when accessing another computer under the signed-in account:
  * the local computer uses the Local owner channel when available, while other computers under
- * the account use the Secure channel via Relay (ADR-0014).
+ * the account use the Secure channel via Relay (ADR-0014). On Desktop the native carrier routes by
+ * Environment ID, so no computer falls back to the current one.
  */
 export function computerClient(scope: ComputerScope, environmentId: string): EnvironmentClient {
   const current = scope.client;
   if (environmentId === current.target.environmentId) return current;
-  if (environmentId === scope.localEnvironmentId)
+  if (scope.host || environmentId === scope.localEnvironmentId)
     return environmentClient({ via: "local", environmentId });
   if (scope.service && scope.relayAccount)
     return environmentClient({

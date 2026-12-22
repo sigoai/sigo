@@ -38,7 +38,7 @@ pub use ports::{
 };
 pub use projection::{
     ComputerMetadataInput, ComputerOfflineState, PaneRuntimeInput, WorkbenchProjection,
-    parse_last_seen_at_ms,
+    bot_route, parse_last_seen_at_ms,
 };
 pub use slices::{
     ComputerGroupSlice, Density, ExplainerOperationApprovalSlice, InboxAgentRequestSlice,
