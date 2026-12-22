@@ -290,8 +290,19 @@ export interface ShortcutsSnapshot {
   readonly revision: number;
 }
 
+export interface TerminalCommandRequest {
+  readonly sequence: number;
+  readonly action: string;
+}
+
+export interface TerminalCommandQueue {
+  readonly requests: readonly TerminalCommandRequest[];
+}
+
 export interface SigoShortcutsModule {
   snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
+  terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
+  ackTerminalCommands(sequence: number): void;
   savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
   resetAll(): Promise<ShortcutsSnapshot>;
   savePaletteMemory(memoryJson: string): Promise<ShortcutsSnapshot>;

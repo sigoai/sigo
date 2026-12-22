@@ -14,7 +14,9 @@ use nsh_platform_macos::objc2::runtime::{AnyObject, Sel};
 use nsh_platform_macos::objc2::{
     DefinedClass, MainThreadMarker, MainThreadOnly, Message, define_class, msg_send,
 };
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSTextInputClient, NSView};
+use nsh_platform_macos::objc2_app_kit::{
+    NSEvent, NSEventModifierFlags, NSMenuItem, NSTextInputClient, NSView,
+};
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSAttributedString, NSAttributedStringKey, NSNotFound, NSPoint, NSRange,
     NSRangePointer, NSRect, NSSize, NSString, NSUInteger,
@@ -362,6 +364,29 @@ define_class!(
         fn key_down(&self, event: &NSEvent) {
             self.handle_key_down(event);
         }
+
+        /// Takes Command shortcuts before the menu bar while this terminal owns the keyboard.
+        #[unsafe(method(performKeyEquivalent:))]
+        fn perform_key_equivalent(&self, event: &NSEvent) -> bool {
+            self.handle_key_equivalent(event)
+        }
+
+        /// Edit > Copy.
+        #[unsafe(method(copy:))]
+        fn copy_action(&self, _sender: Option<&AnyObject>) {
+            self.copy_selection();
+        }
+
+        /// Edit > Paste.
+        #[unsafe(method(paste:))]
+        fn paste_action(&self, _sender: Option<&AnyObject>) {
+            self.paste_clipboard();
+        }
+
+        #[unsafe(method(validateMenuItem:))]
+        fn validate_menu_item(&self, item: &NSMenuItem) -> bool {
+            self.validates_menu_action(item.action())
+        }
     }
 
     // SAFETY: Every Objective-C method matches Apple's `NSTextInputClient` protocol signature.
@@ -616,6 +641,9 @@ impl SigoPaneImeView {
     }
 
     pub(crate) fn handle_key_down(&self, event: &NSEvent) {
+        if self.route_key(event) {
+            return;
+        }
         let ctx = ImeKeyContext {
             key_code: event.keyCode(),
             mods: mods_from_flags(event.modifierFlags()),
@@ -701,8 +729,18 @@ impl SigoPaneImeView {
         });
     }
 
+    /// The terminal this view types into.
+    pub(super) fn terminal_pane(&self) -> Option<Arc<TerminalPane>> {
+        self.ivars().pane.borrow().clone()
+    }
+
+    /// Whether an input method is composing, which then owns every key.
+    pub(super) fn is_composing(&self) -> bool {
+        self.ivars().session.borrow().has_marked_text()
+    }
+
     fn with_pane(&self, f: impl FnOnce(&TerminalPane)) {
-        let pane = self.ivars().pane.borrow().clone();
+        let pane = self.terminal_pane();
         if let Some(pane) = pane {
             f(&pane);
         }
@@ -1248,6 +1286,10 @@ mod tests {
             sel!(isFlipped),
             sel!(hitTest:),
             sel!(keyDown:),
+            sel!(performKeyEquivalent:),
+            sel!(copy:),
+            sel!(paste:),
+            sel!(validateMenuItem:),
             sel!(insertText:replacementRange:),
             sel!(doCommandBySelector:),
             sel!(setMarkedText:selectedRange:replacementRange:),

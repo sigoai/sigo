@@ -8,6 +8,7 @@ import {
   type TabBarSliceVm,
 } from "sigo-native";
 
+import { registerComponentCommand } from "../../shortcuts/index.ts";
 import { IconButton, popupMenu, Scroll, Tabs, toast } from "../../ui/index.ts";
 import { type PaneDragPayload, registerTabBarDropMeasurer } from "../drag/index.ts";
 import { scratchMenuStateFromSnapshot } from "../scratch/scratch-sheet-model.ts";
@@ -86,6 +87,15 @@ export function TabBar(props: TabBarProps) {
     measureTabBarDropRects(barRootRef(), tabCapsuleRefs),
   );
   cleanup(unregisterMeasurer);
+
+  cleanup(
+    registerComponentCommand("rename-tab", () => {
+      const { activeTabId } = slice();
+      if (!activeTabId) return false;
+      renamingTabId.set(activeTabId);
+      return true;
+    }),
+  );
 
   const slice = computed<TabBarSliceVm>(() => {
     if (props.tabBar) return props.tabBar();

@@ -16,6 +16,7 @@ use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::scratch::ScratchController;
+use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
 
 const PREFERENCES_FILE: &str = "keyboard-preferences.json";
@@ -92,13 +93,30 @@ pub struct RegisteredKeyBindingVm {
     pub action: String,
     /// Canonical NSH keystroke string (e.g. `"cmd+k"`, `"ctrl+shift+y"`).
     pub keystroke: String,
-    /// `"always"`, `"notEditing"`, or `"auto"`.
+    /// `"always"`, `"notEditing"`, or `"terminal"` (never an NSH binding; only a focused native
+    /// terminal takes it).
     pub when: String,
     pub repeat: bool,
     /// `"application"`, `"workbench"`, or `"terminal"`.
     pub scope: String,
     /// Human-readable macOS shortcut label (e.g. `"⌘K"`, `"⌃⇧Y"`).
     pub label: String,
+}
+
+/// One workbench command pressed while a native terminal owned the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCommandRequest {
+    pub sequence: u64,
+    pub action: String,
+}
+
+/// Commands waiting for TSX. A queue, because a `watch` signal keeps only its latest value and two
+/// quick presses must both run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCommandQueue {
+    pub requests: Vec<TerminalCommandRequest>,
 }
 
 /// Acyclic view-model snapshot exposed from Rust to NSH TSX as `SigoShortcuts.snapshot()`.
@@ -306,6 +324,7 @@ struct ShortcutsInner {
     snapshot: ShortcutsSnapshot,
     space_visit_order: Vec<String>,
     scratch_enabled: bool,
+    terminal_command_sequence: u64,
 }
 
 /// Thread-safe native controller managing shortcuts, persisted `0600` preferences, and menu state.
@@ -314,6 +333,7 @@ pub struct ShortcutsController {
     inner: Arc<RwLock<ShortcutsInner>>,
     tx: watch::Sender<ShortcutsSnapshot>,
     scratch: Arc<RwLock<Option<ScratchController>>>,
+    terminal_commands_tx: watch::Sender<TerminalCommandQueue>,
 }
 
 impl ShortcutsController {
@@ -343,9 +363,11 @@ impl ShortcutsController {
                 snapshot,
                 space_visit_order: Vec::new(),
                 scratch_enabled: true,
+                terminal_command_sequence: 0,
             })),
             tx,
             scratch: Arc::new(RwLock::new(None)),
+            terminal_commands_tx: watch::Sender::new(TerminalCommandQueue::default()),
         }
     }
 
@@ -382,6 +404,58 @@ impl ShortcutsController {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<ShortcutsSnapshot> {
         self.tx.subscribe()
+    }
+
+    /// Decides what a focused native terminal does with `keystroke` (canonical NSH order).
+    #[must_use]
+    pub fn terminal_key_route(&self, keystroke: &str) -> TerminalKeyRoute {
+        let guard = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        resolve_terminal_key(
+            keystroke,
+            &guard.snapshot.registered_bindings,
+            &guard.snapshot.terminal_pass_chords,
+        )
+    }
+
+    /// Queues a workbench command for TSX, which owns workbench command execution.
+    pub fn request_terminal_command(&self, action: String) {
+        let sequence = {
+            let mut guard = self
+                .inner
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.terminal_command_sequence = guard.terminal_command_sequence.saturating_add(1);
+            guard.terminal_command_sequence
+        };
+        self.terminal_commands_tx.send_modify(|queue| {
+            queue
+                .requests
+                .push(TerminalCommandRequest { sequence, action });
+        });
+    }
+
+    /// Returns workbench commands TSX has not run yet.
+    #[must_use]
+    pub fn terminal_commands(&self) -> TerminalCommandQueue {
+        self.terminal_commands_tx.borrow().clone()
+    }
+
+    /// Subscribes to queued workbench commands.
+    #[must_use]
+    pub fn subscribe_terminal_commands(&self) -> watch::Receiver<TerminalCommandQueue> {
+        self.terminal_commands_tx.subscribe()
+    }
+
+    /// Drops commands up to `sequence`.
+    pub fn ack_terminal_commands(&self, sequence: u64) {
+        self.terminal_commands_tx.send_if_modified(|queue| {
+            let before = queue.requests.len();
+            queue.requests.retain(|request| request.sequence > sequence);
+            queue.requests.len() != before
+        });
     }
 
     /// Returns the file path of the persisted `0600` keyboard preferences JSON file.
@@ -1790,7 +1864,7 @@ fn find_matching_binding(
         if normalize_keystroke(&binding.keystroke) != keystroke {
             return None;
         }
-        if is_editing && binding.when == "notEditing" {
+        if binding.when == TERMINAL_ONLY_WHEN || (is_editing && binding.when == "notEditing") {
             return None;
         }
         let scope_ok = match binding.scope.as_str() {

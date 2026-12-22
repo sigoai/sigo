@@ -572,6 +572,26 @@ impl TerminalPane {
         self.send_key(input, opt)
     }
 
+    /// Sends a line-editing shortcut: `legacy` readline bytes while the program keeps the legacy
+    /// keyboard protocol, or the encoded key once it negotiated Kitty keyboard flags.
+    pub fn send_edit_key(&self, legacy: &[u8], input: &KeyInput<'_>) -> usize {
+        let kitty_flags = {
+            let mut core = self.lock_core();
+            let flags = core
+                .vt
+                .capture(false)
+                .map_or(0, |state| state.kitty_keyboard_flags);
+            // The capture consumed dirty rows, so the render thread needs a full frame.
+            core.needs_full_render = true;
+            flags
+        };
+        if kitty_flags == 0 {
+            self.send_raw_bytes(legacy)
+        } else {
+            self.send_key_with_pane_option(input)
+        }
+    }
+
     /// Sends UTF-8 text bytes directly to the terminal (committed IME text and automation).
     pub fn send_text(&self, text: &str) -> usize {
         self.send_raw_bytes(text.as_bytes())

@@ -43,6 +43,7 @@ pub mod self_host;
 pub mod shortcuts;
 pub mod state;
 pub mod terminal_interactions;
+pub mod terminal_keys;
 pub mod updater;
 pub mod web_surface;
 pub mod window;
@@ -107,7 +108,8 @@ pub use crate::scratch::{
 pub use crate::shortcuts::{
     DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
     PaletteStateUpdate, RegisteredKeyBindingVm, RuntimeSyncPayload, ShortcutError,
-    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot,
+    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot, TerminalCommandQueue,
+    TerminalCommandRequest,
 };
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
@@ -379,6 +381,11 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
     let active = root()?;
     Ok((active.runtime.spawner(), active.layout.clone()))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn shortcuts_handle() -> Result<ShortcutsController, ShellError> {
+    Ok(root()?.shortcuts.clone())
 }
 
 #[cfg(target_os = "macos")]
@@ -1746,6 +1753,24 @@ impl SigoShortcuts {
             }
             Err(_) => signal(ShortcutsSnapshot::default()),
         }
+    }
+
+    /// Returns workbench commands pressed while a native terminal owned the keyboard.
+    pub fn terminal_commands(_cx: &mut ModuleCx) -> Signal<TerminalCommandQueue> {
+        match root() {
+            Ok(active) => watch_signal(
+                active.shortcuts.terminal_commands(),
+                active.shortcuts.subscribe_terminal_commands(),
+            ),
+            Err(_) => signal(TerminalCommandQueue::default()),
+        }
+    }
+
+    /// Drops terminal commands up to `sequence` once TSX has run them.
+    pub fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        active.shortcuts.ack_terminal_commands(sequence);
+        Ok(())
     }
 
     /// Validates and persists keyboard preferences JSON (`0600`).

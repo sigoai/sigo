@@ -1159,6 +1159,13 @@ impl WorkbenchManager {
                 let _ = pane.scroll_to_bottom();
                 self.sync_store_snapshot()
             }
+            ShellIntent::ScrollPane { pane_id, target } => {
+                let Some(pane) = self.terminal_pane(&pane_id) else {
+                    return Err(ShellError::PaneNotFound(pane_id));
+                };
+                target.apply(&pane);
+                self.sync_store_snapshot()
+            }
             ShellIntent::SetTerminalFont { family, size_px } => {
                 self.set_terminal_font(family, size_px.map(f32::from))
             }

@@ -1,6 +1,7 @@
 import { expect, test } from "nsh/test";
 
 import { buildRustCommandInputs } from "../palette/palette-model.ts";
+import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   desktopCommandTitle,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
@@ -8,6 +9,8 @@ import {
 } from "./desktop-command-routing.ts";
 import {
   buildDesktopMenuItems,
+  buildNshKeymapSpecs,
+  buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
@@ -106,4 +109,56 @@ test("native View menu Scratch item follows open state, availability, and hidden
   expect(offline?.title).toBe("Toggle Scratch");
   expect(offline?.enabled).toBe(false);
   expect(offline?.statusDot).toBe(false);
+});
+
+test("default bindings reach a focused terminal without taking a text field's keys", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const specs = buildNshKeymapSpecs(effective);
+  const binding = (keystroke: string) => specs.find((spec) => spec.keystroke === keystroke);
+
+  expect(binding("cmd+b")?.when).toBe("notEditing");
+  expect(binding("cmd+f")?.action).toBe("terminal-search");
+  expect(binding("shift+cmd+e")?.action).toBe("toggle-files");
+  // Holding a key steps through tabs but creates one Space.
+  expect(binding("shift+cmd+]")?.repeat).toBe(true);
+  expect(binding("cmd+n")?.repeat).toBe(false);
+  // Line editing belongs to the terminal alone, so NSH never binds it.
+  expect(binding("cmd+left")).toBe(undefined);
+  const edits = buildTerminalEditBindings(effective).map(({ action, keystroke, when }) => ({
+    action,
+    keystroke,
+    when,
+  }));
+  expect(edits).toEqual([
+    { action: "word-left", keystroke: "alt+left", when: "terminal" },
+    { action: "word-right", keystroke: "alt+right", when: "terminal" },
+    { action: "delete-word", keystroke: "alt+backspace", when: "terminal" },
+    { action: "line-start", keystroke: "cmd+left", when: "terminal" },
+    { action: "line-end", keystroke: "cmd+right", when: "terminal" },
+    { action: "delete-line", keystroke: "cmd+backspace", when: "terminal" },
+  ]);
+});
+
+test("a Command without an implementation has no key and a disabled menu item", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const specs = buildNshKeymapSpecs(effective);
+  expect(specs.some((spec) => spec.action === "open-ready-explainer")).toBe(false);
+  const command = buildRustCommandInputs(undefined, effective, false).find(
+    ({ targetId }) => targetId === "open-ready-explainer",
+  );
+  expect(command?.disabled).toBe(true);
+});
+
+test("a component command runs in the component that owns the target", () => {
+  const ran: string[] = [];
+  const disposeOther = registerComponentCommand("rename-pane", () => false);
+  const dispose = registerComponentCommand("rename-pane", () => {
+    ran.push("focused");
+    return true;
+  });
+  expect(runComponentCommand("rename-pane")).toBe(true);
+  expect(ran).toEqual(["focused"]);
+  dispose();
+  expect(runComponentCommand("rename-pane")).toBe(false);
+  disposeOther();
 });

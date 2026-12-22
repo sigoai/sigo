@@ -8,6 +8,8 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::watch;
 
+use crate::terminal_keys::TerminalScrollTarget;
+
 /// Typed failure categories for native `Open as pane` split placement so UI recovery copy never
 /// depends on matching error text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -333,6 +335,12 @@ pub enum ShellIntent {
     ScrollPaneToBottom {
         #[serde(rename = "paneId")]
         pane_id: String,
+    },
+    /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
+    ScrollPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        target: TerminalScrollTarget,
     },
     /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
     SetTerminalFont {
@@ -725,6 +733,7 @@ impl ShellStore {
             | ShellIntent::SetTerminalOptionAsAlt { .. }
             | ShellIntent::SetSecureKeyboardEntry { .. }
             | ShellIntent::RedrawPane { .. }
+            | ShellIntent::ScrollPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }
             | ShellIntent::CloseFilePeek
             | ShellIntent::OpenFilePeekExternally

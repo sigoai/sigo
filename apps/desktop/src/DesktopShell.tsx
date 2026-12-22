@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, effect, keymap, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
@@ -45,6 +45,7 @@ import {
   type MainStageMode,
   resolveNarrowWindowLayout,
 } from "./shell/index.ts";
+import { registerComponentCommand } from "./shortcuts/index.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 
 export interface DesktopShellProps {
@@ -253,10 +254,13 @@ export function DesktopShell(props: DesktopShellProps) {
     if (!webSurfaceActive()) setRightRailOpenState(!rightRailOpen());
   };
 
-  const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
-    overFocused: true,
-  });
-  cleanup(unbindFilesShortcut);
+  // Files is the only right rail surface, so both commands toggle it.
+  const toggleRightRailCommand = () => {
+    handleToggleRightRail();
+    return true;
+  };
+  cleanup(registerComponentCommand("toggle-files", toggleRightRailCommand));
+  cleanup(registerComponentCommand("toggle-right-panel", toggleRightRailCommand));
 
   const handleOpenAddPhone = () => {
     addPhoneOpen.set(true);
