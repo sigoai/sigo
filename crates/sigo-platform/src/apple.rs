@@ -96,13 +96,10 @@ impl CoreFoundation {
         LOADED
             .get_or_init(|| {
                 let library = Library::open(CORE_FOUNDATION)?;
-                // SAFETY: the field types match the signatures in CFString.h and CFBase.h.
-                let (string_create, release) = unsafe {
-                    (
-                        library.function(c"CFStringCreateWithBytes")?,
-                        library.function(c"CFRelease")?,
-                    )
-                };
+                // SAFETY: the field type matches the signature in CFString.h.
+                let string_create = unsafe { library.function(c"CFStringCreateWithBytes")? };
+                // SAFETY: the field type matches the signature in CFBase.h.
+                let release = unsafe { library.function(c"CFRelease")? };
                 Ok(Self {
                     library,
                     string_create,
@@ -134,17 +131,18 @@ impl CoreFoundation {
 
     pub(crate) fn string(&self, value: &str) -> Result<CfObject, AppleError> {
         // SAFETY: `value` is UTF-8 of the length passed and is copied; a null allocator selects the
-        // default one. The result is owned by this function.
-        unsafe {
-            let string = (self.string_create)(
+        // default one.
+        let string = unsafe {
+            (self.string_create)(
                 ptr::null(),
                 value.as_ptr(),
                 value.len().cast_signed(),
                 K_CF_STRING_ENCODING_UTF8,
                 0,
-            );
-            self.own(string, c"CFString")
-        }
+            )
+        };
+        // SAFETY: a `Create` result is owned by this function and released only by the `CfObject`.
+        unsafe { self.own(string, c"CFString") }
     }
 }
 

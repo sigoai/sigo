@@ -161,7 +161,7 @@ impl Systemd {
 
 impl Launchd {
     /// Returns what `launchctl print` reports, or `None` when the service is not loaded.
-    fn print(&self, unit: &ServiceUnit) -> Result<Option<String>, ServiceControlError> {
+    fn print(self, unit: &ServiceUnit) -> Result<Option<String>, ServiceControlError> {
         let output = self
             .run
             .call(LAUNCHCTL, &["print", &service_target(unit)])?;
@@ -177,7 +177,7 @@ impl Launchd {
         Err(ServiceControlError::NoUserSession)
     }
 
-    fn require(&self, args: &[&str], action: ServiceAction) -> Result<(), ServiceControlError> {
+    fn require(self, args: &[&str], action: ServiceAction) -> Result<(), ServiceControlError> {
         self.run.require(LAUNCHCTL, args, action)
     }
 }
@@ -289,11 +289,11 @@ fn wait_for_exit(pid: u32) -> Result<(), ServiceControlError> {
 }
 
 impl Systemd {
-    fn require(&self, args: &[&str], action: ServiceAction) -> Result<(), ServiceControlError> {
+    fn require(self, args: &[&str], action: ServiceAction) -> Result<(), ServiceControlError> {
         self.run.require(SYSTEMCTL, args, action)
     }
 
-    fn reload_if_needed(&self, unit: &str) -> Result<(), ServiceControlError> {
+    fn reload_if_needed(self, unit: &str) -> Result<(), ServiceControlError> {
         let query = [
             "--user",
             "show",
@@ -583,6 +583,10 @@ mod tests {
         SCRIPT.with_borrow_mut(|script| script.extend(calls));
     }
 
+    #[expect(
+        clippy::unnecessary_wraps,
+        reason = "stands in for a real tool through the `RunTool` function pointer, which returns `io::Result`"
+    )]
     fn scripted(program: &str, args: &[&str]) -> io::Result<ToolOutput> {
         let tool = program.rsplit('/').next().unwrap();
         let actual = format!("{tool} {}", args.join(" "));

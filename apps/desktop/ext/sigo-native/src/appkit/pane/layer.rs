@@ -149,8 +149,9 @@ impl SigoPaneSurfaceView {
         };
         let center = NSNotificationCenter::defaultCenter();
         let selector: Sel = sel!(sigoWindowVisibilityChanged:);
-        // SAFETY: `self` implements `sigoWindowVisibilityChanged:` and unregisters in
-        // `viewWillMoveToWindow:` and `PaneComponent::drop` before deallocation.
+        // `self` implements every selector below and unregisters in `viewWillMoveToWindow:` and
+        // `PaneComponent::drop` before deallocation.
+        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
         unsafe {
             center.addObserver_selector_name_object(
                 self,
@@ -158,24 +159,36 @@ impl SigoPaneSurfaceView {
                 Some(NSWindowDidChangeOcclusionStateNotification),
                 Some(&*window),
             );
+        }
+        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
+        unsafe {
             center.addObserver_selector_name_object(
                 self,
                 selector,
                 Some(NSWindowDidMiniaturizeNotification),
                 Some(&*window),
             );
+        }
+        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
+        unsafe {
             center.addObserver_selector_name_object(
                 self,
                 selector,
                 Some(NSWindowDidDeminiaturizeNotification),
                 Some(&*window),
             );
+        }
+        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
+        unsafe {
             center.addObserver_selector_name_object(
                 self,
                 sel!(sigoWindowDidEnterFullScreen:),
                 Some(NSWindowDidEnterFullScreenNotification),
                 Some(&*window),
             );
+        }
+        // SAFETY: `self` responds to the selector and is removed as observer before it is freed.
+        unsafe {
             center.addObserver_selector_name_object(
                 self,
                 sel!(sigoWindowDidExitFullScreen:),

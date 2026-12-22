@@ -314,6 +314,10 @@ impl RelayCredentialPort for AccountRelayCredentials {
 }
 
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "each field identifies a different entity (environment, Space, pane, terminal); the `_id` suffix keeps them apart from the entities themselves"
+)]
 struct ComputerHistoryEntry {
     environment_id: String,
     space_id: String,
@@ -1121,7 +1125,7 @@ impl ComputersManager {
     }
 
     /// Sets and persists the sidebar computer filter (`"this"`, `"all"`, or an `environment_id`).
-    pub fn set_filter(&self, filter: String) -> ComputersSnapshot {
+    pub fn set_filter(&self, filter: &str) -> ComputersSnapshot {
         let normalized = if filter.trim().is_empty() {
             "this".to_owned()
         } else {

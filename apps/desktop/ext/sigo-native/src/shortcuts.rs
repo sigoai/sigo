@@ -391,8 +391,8 @@ impl ShortcutsController {
     }
 
     /// Validates and persists keyboard preferences JSON with `0600` permissions on Unix.
-    pub fn save_preferences(&self, raw_json: String) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_preferences_json(&raw_json)?;
+    pub fn save_preferences(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let normalized = validate_preferences_json(raw_json)?;
         let path = self.preferences_path();
         write_private_file(&path, &normalized)?;
         Ok(self.commit(|inner| {
@@ -402,15 +402,12 @@ impl ShortcutsController {
 
     /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
     pub fn reset_all_preferences(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.save_preferences(String::from(DEFAULT_PREFERENCES_JSON))
+        self.save_preferences(DEFAULT_PREFERENCES_JSON)
     }
 
     /// Persists `@sigo/commands` palette memory JSON (`0600`).
-    pub fn save_palette_memory(
-        &self,
-        raw_json: String,
-    ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(&raw_json, "palette memory")?;
+    pub fn save_palette_memory(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let normalized = validate_json_object(raw_json, "palette memory")?;
         let path = self
             .inner
             .read()
@@ -426,9 +423,9 @@ impl ShortcutsController {
     /// Persists `@sigo/commands` favorites JSON (`0600`).
     pub fn save_palette_favorites(
         &self,
-        raw_json: String,
+        raw_json: &str,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(&raw_json, "palette favorites")?;
+        let normalized = validate_json_object(raw_json, "palette favorites")?;
         let path = self
             .inner
             .read()
@@ -569,16 +566,16 @@ impl ShortcutsController {
     }
 
     /// Opens the native Command palette with an optional initial scope (`""`, `"commands"`, `"spaces"`).
-    pub fn open_palette(&self, scope: String, restore_pane_id: String) -> ShortcutsSnapshot {
+    pub fn open_palette(&self, scope: &str, restore_pane_id: String) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.palette_open = true;
-            inner.snapshot.palette_initial_scope = scope.clone();
+            inner.snapshot.palette_initial_scope = scope.to_owned();
             inner.snapshot.palette_query.clear();
             inner.snapshot.palette_actions_open = false;
             inner.snapshot.palette_scope_stack = if scope.is_empty() {
                 Vec::new()
             } else {
-                vec![scope.clone()]
+                vec![scope.to_owned()]
             };
             inner.snapshot.palette_quick_switch_phase = if scope == "spaces" {
                 String::from("held")
@@ -1345,17 +1342,17 @@ impl ShortcutsController {
         let layout_snap = layout.snapshot();
         match action {
             "command-palette" => {
-                let _ = self.open_palette(String::new(), layout_snap.focused_pane_id);
+                let _ = self.open_palette("", layout_snap.focused_pane_id);
                 Ok(true)
             }
             "search-commands" => {
-                let _ = self.open_palette(String::from("commands"), layout_snap.focused_pane_id);
+                let _ = self.open_palette("commands", layout_snap.focused_pane_id);
                 Ok(true)
             }
             "search-spaces" => {
                 let ordered = self.ordered_spaces(layout);
                 let first = ordered.first().cloned().unwrap_or_default();
-                let _ = self.open_palette(String::from("spaces"), layout_snap.focused_pane_id);
+                let _ = self.open_palette("spaces", layout_snap.focused_pane_id);
                 let _ = self.commit(|inner| {
                     inner.snapshot.palette_selected_id = first;
                 });
@@ -1757,9 +1754,9 @@ fn find_matching_binding(
             return None;
         }
         let scope_ok = match binding.scope.as_str() {
-            "application" => true,
             "workbench" => focus != "terminal",
             "terminal" => focus == "terminal",
+            // "application" and unknown scopes.
             _ => true,
         };
         if !scope_ok {
@@ -2050,7 +2047,7 @@ mod tests {
         let dir = temp_dir("persist");
         let controller = ShortcutsController::new(dir.clone());
         let custom = r#"{"version":3,"host":"desktop","platform":"macos","autoCopy":true,"bindings":[{"action":"toggle-sidebar","scope":"terminal","kind":"bind","trigger":{"kind":"physical","code":"KeyY","modifiers":["Control","Shift"]}}]}"#;
-        let saved = controller.save_preferences(custom.to_owned()).unwrap();
+        let saved = controller.save_preferences(custom).unwrap();
         assert!(saved.preferences_json.contains("\"autoCopy\":true"));
 
         #[cfg(unix)]

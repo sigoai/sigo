@@ -513,11 +513,14 @@ fn partial_row_scroll_draws_the_row_above_and_reports_the_shift() {
     // The row above is drawn one cell above the viewport (exposing its bottom 5px after shifting down 5px).
     let above = &cells[scene.above_range()];
     assert_eq!(above.len(), 3);
-    assert!(
-        above
-            .iter()
-            .all(|cell| cell.rect[1] == -20.0 && cell.rect[3] == 20.0)
-    );
+    #[expect(
+        clippy::float_cmp,
+        reason = "row offsets are whole pixel multiples of the 20 px cell, exact in f32"
+    )]
+    let above_at_row_offset = above
+        .iter()
+        .all(|cell| cell.rect[1] == -20.0 && cell.rect[3] == 20.0);
+    assert!(above_at_row_offset);
     let above_glyphs = scene
         .glyphs()
         .iter()

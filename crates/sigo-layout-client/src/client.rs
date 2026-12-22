@@ -2172,8 +2172,10 @@ mod tests {
             Box::pin(async move {
                 match self.rx.recv().await {
                     Ok(frame) => Ok(Some(frame)),
-                    Err(broadcast::error::RecvError::Closed) => Ok(None),
-                    Err(broadcast::error::RecvError::Lagged(_)) => Ok(None),
+                    Err(
+                        broadcast::error::RecvError::Closed
+                        | broadcast::error::RecvError::Lagged(_),
+                    ) => Ok(None),
                 }
             })
         }

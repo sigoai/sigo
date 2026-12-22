@@ -158,6 +158,12 @@ pub fn group_spaces_by_worktree(
     places: &BTreeMap<String, String>,
     home: Option<&str>,
 ) -> Vec<GroupedSpaceEntry> {
+    struct Classified {
+        item: Prepared,
+        group: Option<String>,
+        child: bool,
+    }
+
     struct Prepared {
         space_id: String,
         display_name: String,
@@ -223,12 +229,6 @@ pub fn group_spaces_by_worktree(
         } else if let Some(own_key) = &item.own_key {
             aliases.insert(own_key.clone(), own_key.clone());
         }
-    }
-
-    struct Classified {
-        item: Prepared,
-        group: Option<String>,
-        child: bool,
     }
 
     let classified: Vec<Classified> = prepared

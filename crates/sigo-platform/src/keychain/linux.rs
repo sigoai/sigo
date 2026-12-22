@@ -30,7 +30,7 @@ where
     })
 }
 
-fn classify_ss_error(err: SsError) -> KeychainError {
+fn classify_ss_error(err: &SsError) -> KeychainError {
     let message = err.to_string();
     match err {
         SsError::Unavailable => KeychainError::Unavailable(message),
@@ -76,20 +76,20 @@ pub(super) fn get(service: &str, name: &str) -> Result<Option<SecretString>, Key
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         let search = ss
             .search_items(attrs(service, name))
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         let item = if let Some(item) = search.unlocked.into_iter().next() {
             item
         } else if let Some(item) = search.locked.into_iter().next() {
-            item.unlock().await.map_err(classify_ss_error)?;
+            item.unlock().await.map_err(|err| classify_ss_error(&err))?;
             item
         } else {
             return Ok(None);
         };
-        let bytes = item.get_secret().await.map_err(classify_ss_error)?;
+        let bytes = item.get_secret().await.map_err(|err| classify_ss_error(&err))?;
         String::from_utf8(bytes)
             .map(|value| Some(SecretString::new(value)))
             .map_err(|_| KeychainError::Other("secret item is not valid UTF-8".to_owned()))
@@ -100,13 +100,13 @@ pub(super) fn set(service: &str, name: &str, value: &str) -> Result<(), Keychain
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         let collection = ss
             .get_default_collection()
             .await
-            .map_err(classify_ss_error)?;
-        if collection.is_locked().await.map_err(classify_ss_error)? {
-            collection.unlock().await.map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
+        if collection.is_locked().await.map_err(|err| classify_ss_error(&err))? {
+            collection.unlock().await.map_err(|err| classify_ss_error(&err))?;
         }
         collection
             .create_item(
@@ -117,7 +117,7 @@ pub(super) fn set(service: &str, name: &str, value: &str) -> Result<(), Keychain
                 "application/json",
             )
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         Ok(())
     })
 }
@@ -126,17 +126,17 @@ pub(super) fn delete(service: &str, name: &str) -> Result<bool, KeychainError> {
     run_async(async {
         let ss = SecretService::connect(EncryptionType::Dh)
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         let search = ss
             .search_items(attrs(service, name))
             .await
-            .map_err(classify_ss_error)?;
+            .map_err(|err| classify_ss_error(&err))?;
         let mut deleted = false;
         for item in search.unlocked.into_iter().chain(search.locked) {
-            if item.is_locked().await.map_err(classify_ss_error)? {
-                item.unlock().await.map_err(classify_ss_error)?;
+            if item.is_locked().await.map_err(|err| classify_ss_error(&err))? {
+                item.unlock().await.map_err(|err| classify_ss_error(&err))?;
             }
-            item.delete().await.map_err(classify_ss_error)?;
+            item.delete().await.map_err(|err| classify_ss_error(&err))?;
             deleted = true;
         }
         Ok(deleted)

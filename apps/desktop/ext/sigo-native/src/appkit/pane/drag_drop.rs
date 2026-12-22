@@ -20,12 +20,11 @@ pub(crate) const NS_DRAG_OPERATION_NONE: usize = 0;
 /// dropped straight onto the native terminal pane.
 pub(crate) fn register_file_drag_types(view: &NSView) {
     let file_url_type = NSString::from_str("public.file-url");
+    // SAFETY: `+[NSArray arrayWithObject:]` takes a live object and returns a retained array.
+    let types: Retained<AnyObject> =
+        unsafe { msg_send![class!(NSArray), arrayWithObject: &*file_url_type] };
     // SAFETY: `registerForDraggedTypes:` accepts an `NSArray<NSPasteboardType>` on `NSView`.
-    unsafe {
-        let types: Retained<AnyObject> =
-            msg_send![class!(NSArray), arrayWithObject: &*file_url_type];
-        let _: () = msg_send![view, registerForDraggedTypes: &*types];
-    }
+    let _: () = unsafe { msg_send![view, registerForDraggedTypes: &*types] };
 }
 
 /// Extracts local file paths from an `id<NSDraggingInfo>` passed to `draggingEntered:` or

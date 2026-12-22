@@ -92,20 +92,25 @@ fn audit_storage_enabled() -> bool {
 /// Must be called on the macOS AppKit main thread with a valid `WKUserContentController`.
 unsafe fn install_bridge_user_script(content_controller: &AnyObject, service_origin: Option<&str>) {
     let bridge_js = build_bridge_user_script(service_origin, audit_storage_enabled());
-    // SAFETY: Caller guarantees main thread and valid `WKUserContentController`.
-    unsafe {
-        let _: () = msg_send![content_controller, removeAllUserScripts];
-        if let Some(script_cls) = AnyClass::get(c"WKUserScript") {
-            let alloc: Allocated<AnyObject> = msg_send![script_cls, alloc];
-            // WKUserScriptInjectionTimeAtDocumentStart = 0, forMainFrameOnly = YES.
-            let script: Retained<AnyObject> = msg_send![
+    // The caller guarantees the main thread and a valid `WKUserContentController`.
+    // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
+    let _: () = unsafe { msg_send![content_controller, removeAllUserScripts] };
+    if let Some(script_cls) = AnyClass::get(c"WKUserScript") {
+        // SAFETY: `+alloc` on the `WKUserScript` class returns an uninitialized instance.
+        let alloc: Allocated<AnyObject> = unsafe { msg_send![script_cls, alloc] };
+        // WKUserScriptInjectionTimeAtDocumentStart = 0, forMainFrameOnly = YES.
+        // SAFETY: `initWithSource:injectionTime:forMainFrameOnly:` takes an NSString, an
+        // NSInteger and a BOOL and returns the initialized script.
+        let script: Retained<AnyObject> = unsafe {
+            msg_send![
                 alloc,
                 initWithSource: &*NSString::from_str(&bridge_js),
                 injectionTime: 0isize,
                 forMainFrameOnly: Bool::YES
-            ];
-            let _: () = msg_send![content_controller, addUserScript: &*script];
-        }
+            ]
+        };
+        // SAFETY: `addUserScript:` takes a live `WKUserScript` and returns void.
+        let _: () = unsafe { msg_send![content_controller, addUserScript: &*script] };
     }
 }
 
@@ -155,21 +160,32 @@ impl LiveWebView {
         if let Some(handler) = &self.scheme_handler {
             handler.cancel_all();
         }
-        // SAFETY: Breaks WKWebView -> WKUserContentController -> delegate retain cycles on main thread.
+        // Breaks WKWebView -> WKUserContentController -> delegate retain cycles on the main thread.
+        // SAFETY: `self.web` is a live WKWebView; `stopLoading` returns void.
+        let _: () = unsafe { msg_send![&self.web, stopLoading] };
+        // SAFETY: `setNavigationDelegate:` accepts nil and returns void.
+        let _: () =
+            unsafe { msg_send![&self.web, setNavigationDelegate: std::ptr::null::<AnyObject>()] };
+        // SAFETY: `setUIDelegate:` accepts nil and returns void.
+        let _: () = unsafe { msg_send![&self.web, setUIDelegate: std::ptr::null::<AnyObject>()] };
+        // SAFETY: `self.config` is a live WKWebViewConfiguration; `userContentController` returns
+        // a retained controller.
+        let content: Retained<AnyObject> =
+            unsafe { msg_send![&self.config, userContentController] };
+        // SAFETY: `removeScriptMessageHandlerForName:` takes an NSString and returns void.
         unsafe {
-            let _: () = msg_send![&self.web, stopLoading];
-            let _: () = msg_send![&self.web, setNavigationDelegate: std::ptr::null::<AnyObject>()];
-            let _: () = msg_send![&self.web, setUIDelegate: std::ptr::null::<AnyObject>()];
-            let content: Retained<AnyObject> = msg_send![&self.config, userContentController];
             let _: () = msg_send![
                 &content,
                 removeScriptMessageHandlerForName: &*NSString::from_str(BRIDGE_HANDLER_NAME)
             ];
-            let _: () = msg_send![&content, removeAllUserScripts];
-            let _: () = msg_send![&content, removeAllContentRuleLists];
-            let view_ref: &NSView = &*(Retained::as_ptr(&self.web).cast::<NSView>());
-            view_ref.removeFromSuperview();
         }
+        // SAFETY: `removeAllUserScripts` takes no arguments and returns void.
+        let _: () = unsafe { msg_send![&content, removeAllUserScripts] };
+        // SAFETY: `removeAllContentRuleLists` takes no arguments and returns void.
+        let _: () = unsafe { msg_send![&content, removeAllContentRuleLists] };
+        // SAFETY: WKWebView is an NSView subclass and `self.web` keeps it alive for this borrow.
+        let view_ref: &NSView = unsafe { &*(Retained::as_ptr(&self.web).cast::<NSView>()) };
+        view_ref.removeFromSuperview();
     }
 }
 
@@ -198,11 +214,11 @@ fn load_url(web: &AnyObject, url: &str) {
     let Some(req_cls) = AnyClass::get(c"NSURLRequest") else {
         return;
     };
-    // SAFETY: Standard WKWebView.loadRequest: on the main thread.
-    unsafe {
-        let req: Retained<AnyObject> = msg_send![req_cls, requestWithURL: &*ns_url];
-        let _: Option<Retained<AnyObject>> = msg_send![web, loadRequest: &*req];
-    }
+    // SAFETY: `+requestWithURL:` takes a live NSURL and returns a retained NSURLRequest.
+    let req: Retained<AnyObject> = unsafe { msg_send![req_cls, requestWithURL: &*ns_url] };
+    // SAFETY: Standard WKWebView `loadRequest:` on the main thread; it returns a nullable
+    // WKNavigation.
+    let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadRequest: &*req] };
 }
 
 fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<bool>>) {
@@ -250,21 +266,30 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     let delegate = SigoWebDelegate::new(mtm, cx, origin_mode);
     let account_id = props.account_id.clone().unwrap_or_default();
 
-    // SAFETY: All WebKit configuration and WKWebView initialization happens on the AppKit main thread.
-    let (config, web, content_controller, store_uuid) = unsafe {
-        let config: Retained<AnyObject> = msg_send![config_cls, new];
-        let store_uuid = configure_website_data_store(&config, props.account_id.as_deref());
+    // All WebKit configuration and WKWebView initialization happens on the AppKit main thread.
+    // SAFETY: `+new` on WKWebViewConfiguration returns a retained configuration.
+    let config: Retained<AnyObject> = unsafe { msg_send![config_cls, new] };
+    // SAFETY: main thread, and `config` is a live WKWebViewConfiguration.
+    let store_uuid = unsafe { configure_website_data_store(&config, props.account_id.as_deref()) };
 
-        let preferences: Retained<AnyObject> = msg_send![&config, preferences];
-        let _: () = msg_send![&preferences, setElementFullscreenEnabled: Bool::YES];
-        let page_prefs: Retained<AnyObject> = msg_send![&config, defaultWebpagePreferences];
-        let _: () = msg_send![&page_prefs, setAllowsContentJavaScript: Bool::YES];
+    // SAFETY: `preferences` returns the configuration's retained WKPreferences.
+    let preferences: Retained<AnyObject> = unsafe { msg_send![&config, preferences] };
+    // SAFETY: `setElementFullscreenEnabled:` takes a BOOL and returns void.
+    let _: () = unsafe { msg_send![&preferences, setElementFullscreenEnabled: Bool::YES] };
+    // SAFETY: `defaultWebpagePreferences` returns the retained WKWebpagePreferences.
+    let page_prefs: Retained<AnyObject> = unsafe { msg_send![&config, defaultWebpagePreferences] };
+    // SAFETY: `setAllowsContentJavaScript:` takes a BOOL and returns void.
+    let _: () = unsafe { msg_send![&page_prefs, setAllowsContentJavaScript: Bool::YES] };
 
-        // Register custom `sigo-app` WKURLSchemeHandler BEFORE creating WKWebView.
-        if let Some(handler) = &scheme_handler {
-            let scheme_ns = NSString::from_str(BUNDLED_SCHEME);
-            let handled: Bool = msg_send![web_cls, handlesURLScheme: &*scheme_ns];
-            if !handled.as_bool() {
+    // Register custom `sigo-app` WKURLSchemeHandler BEFORE creating WKWebView.
+    if let Some(handler) = &scheme_handler {
+        let scheme_ns = NSString::from_str(BUNDLED_SCHEME);
+        // SAFETY: `+handlesURLScheme:` takes an NSString and returns a BOOL.
+        let handled: Bool = unsafe { msg_send![web_cls, handlesURLScheme: &*scheme_ns] };
+        if !handled.as_bool() {
+            // SAFETY: `setURLSchemeHandler:forURLScheme:` takes a live WKURLSchemeHandler and an
+            // NSString and returns void.
+            unsafe {
                 let _: () = msg_send![
                     &config,
                     setURLSchemeHandler: &**handler,
@@ -272,51 +297,66 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
                 ];
             }
         }
+    }
 
-        let content: Retained<AnyObject> = msg_send![&config, userContentController];
+    // SAFETY: `userContentController` returns the configuration's retained controller.
+    let content: Retained<AnyObject> = unsafe { msg_send![&config, userContentController] };
+    // SAFETY: `addScriptMessageHandler:name:` takes a live WKScriptMessageHandler and an NSString
+    // and returns void.
+    unsafe {
         let _: () = msg_send![
             &content,
             addScriptMessageHandler: &*delegate,
             name: &*NSString::from_str(BRIDGE_HANDLER_NAME)
         ];
+    }
 
-        install_bridge_user_script(&content, props.service_origin.as_deref());
+    // SAFETY: main thread, and `content` is a live WKUserContentController.
+    unsafe { install_bridge_user_script(&content, props.service_origin.as_deref()) };
 
-        let alloc: Allocated<AnyObject> = msg_send![web_cls, alloc];
-        let web: Retained<AnyObject> = msg_send![
+    // SAFETY: `+alloc` on the WKWebView class returns an uninitialized instance.
+    let alloc: Allocated<AnyObject> = unsafe { msg_send![web_cls, alloc] };
+    // SAFETY: `initWithFrame:configuration:` takes an NSRect and a live configuration and returns
+    // the initialized WKWebView.
+    let web: Retained<AnyObject> = unsafe {
+        msg_send![
             alloc,
             initWithFrame: container.bounds(),
             configuration: &*config
-        ];
-        let _: () = msg_send![&web, setNavigationDelegate: &*delegate];
-        let _: () = msg_send![&web, setUIDelegate: &*delegate];
-
-        let responds_inspect: Bool = msg_send![&web, respondsToSelector: sel!(setInspectable:)];
-        if responds_inspect.as_bool() {
-            let inspectable = {
-                #[cfg(any(debug_assertions, feature = "automation"))]
-                {
-                    props.inspectable
-                }
-                #[cfg(not(any(debug_assertions, feature = "automation")))]
-                {
-                    false
-                }
-            };
-            let _: () = msg_send![&web, setInspectable: Bool::new(inspectable)];
-        }
-
-        let web_view_ref: &NSView = &*(Retained::as_ptr(&web).cast::<NSView>());
-        web_view_ref.setFrame(container.bounds());
-        web_view_ref.setAutoresizingMask(
-            NSAutoresizingMaskOptions::ViewWidthSizable
-                | NSAutoresizingMaskOptions::ViewHeightSizable,
-        );
-        container.setHidden(!props.visible);
-        container.addSubview(web_view_ref);
-
-        (config, web, content, store_uuid)
+        ]
     };
+    // SAFETY: `setNavigationDelegate:` takes the live delegate (retained in `LiveWebView`).
+    let _: () = unsafe { msg_send![&web, setNavigationDelegate: &*delegate] };
+    // SAFETY: `setUIDelegate:` takes the live delegate (retained in `LiveWebView`).
+    let _: () = unsafe { msg_send![&web, setUIDelegate: &*delegate] };
+
+    // SAFETY: `respondsToSelector:` takes a selector and returns a BOOL.
+    let responds_inspect: Bool =
+        unsafe { msg_send![&web, respondsToSelector: sel!(setInspectable:)] };
+    if responds_inspect.as_bool() {
+        let inspectable = {
+            #[cfg(any(debug_assertions, feature = "automation"))]
+            {
+                props.inspectable
+            }
+            #[cfg(not(any(debug_assertions, feature = "automation")))]
+            {
+                false
+            }
+        };
+        // SAFETY: the WKWebView responds to `setInspectable:`, which takes a BOOL.
+        let _: () = unsafe { msg_send![&web, setInspectable: Bool::new(inspectable)] };
+    }
+
+    // SAFETY: WKWebView is an NSView subclass and `web` keeps it alive for this borrow.
+    let web_view_ref: &NSView = unsafe { &*(Retained::as_ptr(&web).cast::<NSView>()) };
+    web_view_ref.setFrame(container.bounds());
+    web_view_ref.setAutoresizingMask(
+        NSAutoresizingMaskOptions::ViewWidthSizable | NSAutoresizingMaskOptions::ViewHeightSizable,
+    );
+    container.setHidden(!props.visible);
+    container.addSubview(web_view_ref);
+    let content_controller = content;
 
     tracing::info!(
         url = %target_url,
@@ -578,15 +618,14 @@ impl NativeComponent for SigoWebViewComponent {
                     if let Some(b) = value.and_then(JsonValue::as_bool) {
                         st.props.inspectable = b;
                         if let Some(live) = &st.live {
-                            // SAFETY: macOS 13.3+ WKWebView.setInspectable:.
-                            unsafe {
-                                let responds: Bool = msg_send![
-                                    &live.web,
-                                    respondsToSelector: sel!(setInspectable:)
-                                ];
-                                if responds.as_bool() {
-                                    let _: () = msg_send![&live.web, setInspectable: Bool::new(b)];
-                                }
+                            // SAFETY: `respondsToSelector:` takes a selector and returns a BOOL.
+                            let responds: Bool = unsafe {
+                                msg_send![&live.web, respondsToSelector: sel!(setInspectable:)]
+                            };
+                            if responds.as_bool() {
+                                // SAFETY: macOS 13.3+ WKWebView `setInspectable:` takes a BOOL.
+                                let _: () =
+                                    unsafe { msg_send![&live.web, setInspectable: Bool::new(b)] };
                             }
                         }
                     }
@@ -597,9 +636,10 @@ impl NativeComponent for SigoWebViewComponent {
             }
         }
         if let Some((web, content_controller, next_origin)) = live_service_origin_update {
-            // SAFETY: Main-thread WKUserContentController script + rule-list replacement and reload.
+            // SAFETY: Main-thread WKUserContentController script replacement.
+            unsafe { install_bridge_user_script(&content_controller, next_origin.as_deref()) };
+            // SAFETY: Main-thread WKUserContentController rule-list replacement and reload.
             unsafe {
-                install_bridge_user_script(&content_controller, next_origin.as_deref());
                 compile_and_attach_content_rules(
                     content_controller,
                     next_origin.as_deref(),
@@ -670,7 +710,7 @@ pub(crate) fn deliver_bridge_frame_b64(frame_b64: String) {
 /// Dynamically updates the active Service origin's CSP header, compiled `WKContentRuleList`,
 /// and `window.sigoDesktopBridge.serviceOrigin` on the live bundled `sigo.webview` (supports
 /// self-host Service switches without stale rules or app restart, `DP-047`).
-pub(crate) fn update_service_origin(service_origin: String) {
+pub(crate) fn update_service_origin(service_origin: &str) {
     let trimmed = service_origin.trim().to_owned();
     let next_origin = (!trimmed.is_empty()).then_some(trimmed);
     DispatchQueue::main().exec_async(move || {
@@ -715,9 +755,10 @@ pub(crate) fn update_service_origin(service_origin: String) {
                 let web_for_reload = web;
                 // Update document-start bridge script, recompile WKContentRuleList, then reload
                 // the bundled document so its CSP `connect-src` immediately allows the new origin.
-                // SAFETY: Main-thread WKUserContentController update + rule-list recompilation.
+                // SAFETY: Main-thread WKUserContentController script update.
+                unsafe { install_bridge_user_script(&content_controller, next_origin.as_deref()) };
+                // SAFETY: Main-thread WKUserContentController rule-list recompilation.
                 unsafe {
-                    install_bridge_user_script(&content_controller, next_origin.as_deref());
                     compile_and_attach_content_rules(
                         content_controller,
                         next_origin.as_deref(),
@@ -801,7 +842,7 @@ pub(crate) fn recreate_for_account(
         let Some((state, alive)) = entry else {
             if let Some(wipe_acct) = wipe_account_id.filter(|s| !s.is_empty() && s != "ephemeral") {
                 let uuid = account_store_uuid(&wipe_acct);
-                remove_data_store_with_retry(spawner, wipe_acct, uuid, 0, on_store_wiped);
+                remove_data_store_with_retry(&spawner, wipe_acct, uuid, 0, on_store_wiped);
             }
             return;
         };
@@ -854,7 +895,7 @@ pub(crate) fn recreate_for_account(
                     });
                 },
             );
-            remove_data_store_with_retry(spawner, acct, uuid, 0, on_done);
+            remove_data_store_with_retry(&spawner, acct, uuid, 0, on_done);
         } else if alive.get() {
             build_live_webview(&state, &alive);
         }
@@ -898,8 +939,7 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
                 // SAFETY: Non-null NSError passed by WebKit completion handler.
                 let desc: Retained<NSString> = unsafe { msg_send![error, localizedDescription] };
                 let _ = sender.send(Err(ShellError::InvalidIntent(format!(
-                    "webview.eval failed: {}",
-                    desc
+                    "webview.eval failed: {desc}"
                 ))));
                 return;
             }
@@ -935,17 +975,23 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
             }
         });
 
-        // SAFETY: Main-thread WKWebView.callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:
+        // Main-thread WKWebView.callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:
         // (macOS 11+), falling back to evaluateJavaScript:completionHandler: if unavailable.
-        unsafe {
-            let responds_async: Bool = msg_send![
+        // SAFETY: `respondsToSelector:` is an NSObject method that takes any selector.
+        let responds_async: Bool = unsafe {
+            msg_send![
                 &web,
                 respondsToSelector: sel!(callAsyncJavaScript:arguments:inFrame:inContentWorld:completionHandler:)
-            ];
-            if responds_async.as_bool()
-                && let Some(world_cls) = AnyClass::get(c"WKContentWorld")
-            {
-                let page_world: Retained<AnyObject> = msg_send![world_cls, pageWorld];
+            ]
+        };
+        if responds_async.as_bool()
+            && let Some(world_cls) = AnyClass::get(c"WKContentWorld")
+        {
+            // SAFETY: `WKContentWorld` (macOS 11+) has the class method `pageWorld`.
+            let page_world: Retained<AnyObject> = unsafe { msg_send![world_cls, pageWorld] };
+            // SAFETY: `web` responds to the selector (checked above); the arguments match its
+            // signature and `block` is a completion handler taking `(id, NSError *)`.
+            unsafe {
                 let _: () = msg_send![
                     &web,
                     callAsyncJavaScript: &*NSString::from_str(&async_body),
@@ -954,7 +1000,11 @@ pub(crate) async fn evaluate_js_json(script: String) -> Result<serde_json::Value
                     inContentWorld: &*page_world,
                     completionHandler: &*block
                 ];
-            } else {
+            }
+        } else {
+            // SAFETY: `evaluateJavaScript:completionHandler:` exists on every supported WKWebView;
+            // `block` is a completion handler taking `(id, NSError *)`.
+            unsafe {
                 let _: () = msg_send![
                     &web,
                     evaluateJavaScript: &*NSString::from_str(&sync_fallback),

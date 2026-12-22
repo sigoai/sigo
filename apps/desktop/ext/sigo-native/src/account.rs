@@ -329,7 +329,7 @@ impl AccountController {
         Ok(Self::with_ports_and_official(
             runtime,
             store,
-            service_origin,
+            &service_origin,
             official_origin,
             official,
             service_origin_file,
@@ -365,7 +365,7 @@ impl AccountController {
         Self::with_ports_and_official(
             runtime,
             store,
-            service_origin.clone(),
+            &service_origin.clone(),
             service_origin,
             official,
             service_origin_file,
@@ -384,7 +384,7 @@ impl AccountController {
     fn with_ports_and_official(
         runtime: &ShellRuntime,
         store: ShellStore,
-        service_origin: ServiceOrigin,
+        service_origin: &ServiceOrigin,
         official_origin: ServiceOrigin,
         official: bool,
         service_origin_file: PathBuf,
@@ -415,7 +415,7 @@ impl AccountController {
         }));
 
         let revision = Arc::new(AtomicU64::new(0));
-        let initial_notice = read_cli_linked_notice(state_dir.as_deref(), &service_origin);
+        let initial_notice = read_cli_linked_notice(state_dir.as_deref(), service_origin);
         if let Some(notice) = initial_notice {
             let client_init = Arc::clone(&client);
             runtime.handle().block_on(async move {

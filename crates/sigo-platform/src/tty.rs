@@ -172,11 +172,9 @@ pub fn open_pseudo_terminal() -> io::Result<(std::os::fd::OwnedFd, std::os::fd::
             null_mut(),
         )
     })?;
-    // SAFETY: `openpty` succeeded, so both descriptors are open and have no other owner.
-    Ok(unsafe {
-        (
-            OwnedFd::from_raw_fd(controller),
-            OwnedFd::from_raw_fd(terminal),
-        )
-    })
+    // SAFETY: `openpty` succeeded, so `controller` is open and has no other owner.
+    let controller = unsafe { OwnedFd::from_raw_fd(controller) };
+    // SAFETY: `openpty` succeeded, so `terminal` is open and has no other owner.
+    let terminal = unsafe { OwnedFd::from_raw_fd(terminal) };
+    Ok((controller, terminal))
 }

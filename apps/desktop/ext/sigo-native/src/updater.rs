@@ -302,9 +302,8 @@ impl UpdaterConfig {
                 .unwrap_or_else(|| OFFICIAL_UPDATE_FEED_URL.to_owned());
             let public_key = non_empty_env("SIGO_TEST_UPDATE_PUBLIC_KEY")
                 .or_else(|| OFFICIAL_UPDATE_PUBLIC_KEY.map(ToOwned::to_owned));
-            let data_dir = non_empty_env("SIGO_TEST_UPDATE_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(default_data_dir);
+            let data_dir =
+                non_empty_env("SIGO_TEST_UPDATE_DATA_DIR").map_or(default_data_dir, PathBuf::from);
             Self {
                 current_version,
                 feed_url,

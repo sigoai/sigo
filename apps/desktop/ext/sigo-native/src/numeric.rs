@@ -60,6 +60,27 @@ pub(crate) fn saturating_u32(value: f64) -> u32 {
     value as u32
 }
 
+/// `value` as `f64` screenshot pixel geometry.
+#[cfg(feature = "automation")]
+#[expect(
+    clippy::cast_precision_loss,
+    reason = "screenshot pixel sizes stay far below 2^53, where f64 is exact"
+)]
+pub(crate) fn f64_from_usize(value: usize) -> f64 {
+    value as f64
+}
+
+/// `value` as `usize`, saturating at the bounds; NaN becomes 0.
+#[cfg(feature = "automation")]
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "float-to-int `as` saturates and maps NaN to 0, the intended clamp"
+)]
+pub(crate) fn saturating_usize(value: f64) -> usize {
+    value as usize
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

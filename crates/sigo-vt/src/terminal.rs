@@ -87,9 +87,9 @@ impl CursorStyle {
     fn from_raw(value: u32) -> Self {
         match value {
             0 => Self::Bar,
-            1 => Self::Block,
             2 => Self::Underline,
             3 => Self::BlockHollow,
+            // 1 and unknown values.
             _ => Self::Block,
         }
     }
@@ -390,7 +390,7 @@ pub struct RenderState<'a> {
 }
 
 impl<'a> RenderState<'a> {
-    fn from_raw(raw: RawCapture<'a>) -> Self {
+    fn from_raw(raw: &RawCapture<'a>) -> Self {
         let info = raw.info;
         let cols = u16::try_from(info[ffi::INFO_COLS]).unwrap_or(0);
         let rows = u16::try_from(info[ffi::INFO_ROWS]).unwrap_or(0);
@@ -537,7 +537,7 @@ pub struct HistoryChunk<'a> {
 }
 
 impl<'a> HistoryChunk<'a> {
-    fn from_raw(raw: RawHistory<'a>) -> Self {
+    fn from_raw(raw: &RawHistory<'a>) -> Self {
         Self {
             cols: raw.cols,
             rows: raw.rows,
@@ -685,7 +685,7 @@ impl Terminal {
     /// Capture dirty rows (or all rows when `force_full`) into the renderer-packed snapshot.
     pub fn capture(&mut self, force_full: bool) -> Result<RenderState<'_>, VtError> {
         let raw = self.raw.capture(force_full).ok_or(VtError::CaptureFailed)?;
-        Ok(RenderState::from_raw(raw))
+        Ok(RenderState::from_raw(&raw))
     }
 
     /// True once scrollback history capture state has been lazily allocated.
@@ -699,7 +699,7 @@ impl Terminal {
             .raw
             .read_history(start, count)
             .ok_or(VtError::HistoryReadFailed)?;
-        Ok(HistoryChunk::from_raw(raw))
+        Ok(HistoryChunk::from_raw(&raw))
     }
 
     /// Search active screen and scrollback for `needle`. Empty `needle` clears active search.

@@ -20,28 +20,35 @@ pub fn send_descriptors(socket: impl AsFd, descriptors: &[BorrowedFd<'_>]) -> io
     let mut message = Message::new(descriptors.len())?;
     let header = message.header();
     let payload = payload_bytes(descriptors.len())?;
-    // SAFETY: the control buffer has room for one header with `payload` bytes, so the header and
-    // its data are inside it. `BorrowedFd` has the layout of a raw descriptor, and the source and
-    // the buffer do not overlap.
+    // The control buffer has room for one header with `payload` bytes, so the header and its data
+    // are inside it.
+    // SAFETY: `header` points to the live control buffer of `message`.
+    let control = unsafe { libc::CMSG_FIRSTHDR(&raw const header) };
+    if control.is_null() {
+        return Err(io::Error::other("control buffer is too small"));
+    }
+    #[cfg_attr(
+        any(target_os = "macos", target_env = "musl"),
+        expect(
+            trivial_numeric_casts,
+            reason = "cmsg_len is u32 on macOS and musl but usize on glibc, so the cast is identity here"
+        )
+    )]
+    // SAFETY: `CMSG_LEN` only computes a length from its argument.
+    let cmsg_len = unsafe { libc::CMSG_LEN(payload) } as _;
+    // SAFETY: `control` is a non-null header inside the control buffer and nothing else aliases it.
+    let control_header = unsafe { &mut *control };
+    control_header.cmsg_level = libc::SOL_SOCKET;
+    control_header.cmsg_type = libc::SCM_RIGHTS;
+    control_header.cmsg_len = cmsg_len;
+    // SAFETY: `control` is a header inside the control buffer, so its data pointer is too.
+    let data = unsafe { libc::CMSG_DATA(control) };
+    // SAFETY: `BorrowedFd` has the layout of a raw descriptor, the buffer has `payload` data bytes
+    // after the header, and the source and the buffer do not overlap.
     unsafe {
-        let control = libc::CMSG_FIRSTHDR(&raw const header);
-        if control.is_null() {
-            return Err(io::Error::other("control buffer is too small"));
-        }
-        (*control).cmsg_level = libc::SOL_SOCKET;
-        (*control).cmsg_type = libc::SCM_RIGHTS;
-        #[cfg_attr(
-            any(target_os = "macos", target_env = "musl"),
-            expect(
-                trivial_numeric_casts,
-                reason = "cmsg_len is u32 on macOS and musl but usize on glibc, so the cast is identity here"
-            )
-        )]
-        let cmsg_len = libc::CMSG_LEN(payload) as _;
-        (*control).cmsg_len = cmsg_len;
         ptr::copy_nonoverlapping(
             descriptors.as_ptr().cast::<u8>(),
-            libc::CMSG_DATA(control),
+            data,
             size_of_val(descriptors),
         );
     }
@@ -66,29 +73,39 @@ pub fn receive_descriptors(socket: impl AsFd, max: usize) -> io::Result<Vec<Owne
     }
 
     let mut received = Vec::new();
-    // SAFETY: the kernel filled the control buffer and `msg_controllen`, so the `CMSG` macros stay
-    // inside it. Each descriptor in an `SCM_RIGHTS` message is open and owned by the receiver.
-    unsafe {
-        let mut control = libc::CMSG_FIRSTHDR(&raw const header);
-        while let Some(current) = control.as_ref() {
-            if current.cmsg_level == libc::SOL_SOCKET && current.cmsg_type == libc::SCM_RIGHTS {
-                // `cmsg_len` is `usize` on Linux glibc and `u32` on macOS and Linux musl.
-                #[cfg_attr(
-                    all(target_os = "linux", target_env = "gnu"),
-                    expect(
-                        clippy::unnecessary_cast,
-                        reason = "`cmsg_len` is already `usize` on glibc"
-                    )
-                )]
-                let cmsg_len = current.cmsg_len as usize;
-                let payload = cmsg_len.saturating_sub(libc::CMSG_LEN(0) as usize);
-                let data = libc::CMSG_DATA(control).cast::<libc::c_int>();
-                for index in 0..payload / size_of::<libc::c_int>() {
-                    received.push(OwnedFd::from_raw_fd(data.add(index).read_unaligned()));
-                }
+    // The kernel filled the control buffer and `msg_controllen`, so the `CMSG` macros stay inside
+    // it. Each descriptor in an `SCM_RIGHTS` message is open and owned by the receiver.
+    // SAFETY: `header` points to the control buffer of `message` (see above).
+    let mut control = unsafe { libc::CMSG_FIRSTHDR(&raw const header) };
+    // SAFETY: `control` is null or a header inside the filled control buffer.
+    while let Some(current) = unsafe { control.as_ref() } {
+        if current.cmsg_level == libc::SOL_SOCKET && current.cmsg_type == libc::SCM_RIGHTS {
+            // `cmsg_len` is `usize` on Linux glibc and `u32` on macOS and Linux musl.
+            #[cfg_attr(
+                all(target_os = "linux", target_env = "gnu"),
+                expect(
+                    clippy::unnecessary_cast,
+                    reason = "`cmsg_len` is already `usize` on glibc"
+                )
+            )]
+            let cmsg_len = current.cmsg_len as usize;
+            // SAFETY: `CMSG_LEN` only computes a length from its argument.
+            let header_len = unsafe { libc::CMSG_LEN(0) } as usize;
+            let payload = cmsg_len.saturating_sub(header_len);
+            // SAFETY: `control` is a header inside the filled control buffer.
+            let data = unsafe { libc::CMSG_DATA(control) };
+            for index in 0..payload / size_of::<libc::c_int>() {
+                // SAFETY: descriptor `index` lies within the `payload` bytes after the header.
+                let slot = unsafe { data.add(index * size_of::<libc::c_int>()) };
+                // SAFETY: `slot` holds one descriptor; the read is unaligned because control data
+                // has only byte alignment.
+                let raw = unsafe { slot.cast::<libc::c_int>().read_unaligned() };
+                // SAFETY: each `SCM_RIGHTS` descriptor is open and owned by the receiver.
+                received.push(unsafe { OwnedFd::from_raw_fd(raw) });
             }
-            control = libc::CMSG_NXTHDR(&raw const header, control);
         }
+        // SAFETY: `header` and `control` point into the filled control buffer.
+        control = unsafe { libc::CMSG_NXTHDR(&raw const header, control) };
     }
     for descriptor in &received {
         set_close_on_exec(descriptor.as_fd(), true)?;

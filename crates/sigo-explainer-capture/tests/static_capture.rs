@@ -9,7 +9,7 @@ struct Fixture {
 }
 
 impl ResourceSource for Fixture {
-    async fn fetch(&self, url: Url) -> Result<Resource, CaptureError> {
+    fn fetch(&self, url: Url) -> impl Future<Output = Result<Resource, CaptureError>> {
         self.requests.borrow_mut().push(url.path().to_owned());
         let (mime, bytes): (&str, &[u8]) = match url.path() {
             "/script.js" => ("text/javascript", b"console.log('test')"),
@@ -26,11 +26,11 @@ impl ResourceSource for Fixture {
             "/cjk.woff2" => ("font/woff2", b"wOF2fixture"),
             _ => panic!("Unexpected resource"),
         };
-        Ok(Resource {
+        std::future::ready(Ok(Resource {
             url,
             mime: mime.to_owned(),
             bytes: bytes.to_vec(),
-        })
+        }))
     }
 }
 
@@ -137,12 +137,12 @@ async fn names_a_resource_with_bad_integrity_without_leaking_query_parameters() 
 async fn measures_encoded_html_against_the_publication_limit() {
     struct LargeImage;
     impl ResourceSource for LargeImage {
-        async fn fetch(&self, url: Url) -> Result<Resource, CaptureError> {
-            Ok(Resource {
+        fn fetch(&self, url: Url) -> impl Future<Output = Result<Resource, CaptureError>> {
+            std::future::ready(Ok(Resource {
                 url,
                 mime: "image/png".into(),
                 bytes: vec![b'x'; 7 * 1024 * 1024],
-            })
+            }))
         }
     }
     let error = capture(

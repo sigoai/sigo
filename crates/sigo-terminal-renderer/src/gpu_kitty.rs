@@ -150,8 +150,8 @@ pub struct ImageStamp {
 
 /// Which cached images to drop after reading placements of `frame`: those not referenced whose pixels were sent for a frame
 /// no newer than `frame` (pixels for a newer frame belong to a snapshot not read yet).
-pub fn stale_images(
-    cached: &FxHashMap<u32, ImageStamp>,
+pub fn stale_images<S>(
+    cached: &std::collections::HashMap<u32, ImageStamp, S>,
     placements: &[KittyPlacement],
     frame: u32,
 ) -> Vec<u32> {

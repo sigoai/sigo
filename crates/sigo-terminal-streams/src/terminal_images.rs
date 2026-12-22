@@ -241,6 +241,13 @@ async fn put_machine_terminal_file(
     name: &str,
     bytes: &[u8],
 ) -> Result<LandedTerminalFile, FileLandingError> {
+    struct CloseSessionOnDrop(CoreSession);
+    impl Drop for CloseSessionOnDrop {
+        fn drop(&mut self) {
+            self.0.close("machine file transfer closed");
+        }
+    }
+
     let opts = CoreSessionOptions {
         framed: true,
         require_framed: true,
@@ -250,12 +257,6 @@ async fn put_machine_terminal_file(
         ..Default::default()
     };
     let session = CoreSession::connect(&route.socket_path, opts).await?;
-    struct CloseSessionOnDrop(CoreSession);
-    impl Drop for CloseSessionOnDrop {
-        fn drop(&mut self) {
-            self.0.close("machine file transfer closed");
-        }
-    }
     let _close_session = CloseSessionOnDrop(session.clone());
     let terminal_param = format!("{}/{}", route.core_id, route.address);
     let expected_address = format!("{}/{}", machine.machine_name, route.address);

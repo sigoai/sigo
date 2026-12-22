@@ -482,7 +482,7 @@ impl TerminalStreams {
                             now_ms().saturating_add(HIDDEN_SETTLE_MS)
                         };
                         let forwarder = spawn_mount_forwarder(
-                            self.inner.tasks.clone(),
+                            &self.inner.tasks,
                             mount_id,
                             Arc::clone(&shared),
                             out_tx.clone(),

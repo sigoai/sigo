@@ -288,27 +288,25 @@ fn finish_scheme_task(key: usize, id: u64, response_data: SchemeResponse) {
     };
 
     let data = shared_ns_data(response_data.bytes);
-    // SAFETY: `task` was just removed from `SCHEME_TASKS` on the main thread, so it is live and
-    // answered exactly once.
-    unsafe {
-        let _: () = msg_send![task, didReceiveResponse: &*response];
-        if data.length() > 0 {
-            let _: () = msg_send![task, didReceiveData: &*data];
-        }
-        let _: () = msg_send![task, didFinish];
+    // `task` was just removed from `SCHEME_TASKS` on the main thread, so it is live and answered
+    // exactly once.
+    // SAFETY: `didReceiveResponse:` takes a live NSURLResponse on the live task.
+    let _: () = unsafe { msg_send![task, didReceiveResponse: &*response] };
+    if data.length() > 0 {
+        // SAFETY: `didReceiveData:` takes live NSData after the response.
+        let _: () = unsafe { msg_send![task, didReceiveData: &*data] };
     }
+    // SAFETY: `didFinish` completes the live task once.
+    let _: () = unsafe { msg_send![task, didFinish] };
 }
 
 fn fail_scheme_task(task: &AnyObject) {
-    // SAFETY: Standard Foundation NSError + WebKit WKURLSchemeTask.didFailWithError: on main thread.
-    unsafe {
-        let error = NSError::errorWithDomain_code_userInfo(
-            NSURLErrorDomain,
-            NSURLErrorFileDoesNotExist,
-            None,
-        );
-        let _: () = msg_send![task, didFailWithError: &*error];
-    }
+    // SAFETY: `NSURLErrorDomain` is a Foundation constant and a nil userInfo is allowed.
+    let error = unsafe {
+        NSError::errorWithDomain_code_userInfo(NSURLErrorDomain, NSURLErrorFileDoesNotExist, None)
+    };
+    // SAFETY: `didFailWithError:` completes the live WKURLSchemeTask once on the main thread.
+    let _: () = unsafe { msg_send![task, didFailWithError: &*error] };
 }
 
 #[cfg(test)]

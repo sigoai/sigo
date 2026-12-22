@@ -1033,17 +1033,17 @@ mod tests {
     }
 
     impl ResourceSource for MapSource {
-        async fn fetch(&self, url: Url) -> Result<Resource, CaptureError> {
+        fn fetch(&self, url: Url) -> impl Future<Output = Result<Resource, CaptureError>> {
             self.requests.borrow_mut().push(url.path().to_owned());
             let (mime, bytes) = self
                 .entries
                 .get(url.path())
                 .unwrap_or_else(|| panic!("unexpected fetch: {}", url.as_str()));
-            Ok(Resource {
+            std::future::ready(Ok(Resource {
                 url,
                 mime: mime.clone(),
                 bytes: bytes.clone(),
-            })
+            }))
         }
     }
 

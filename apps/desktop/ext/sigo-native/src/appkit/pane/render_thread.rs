@@ -329,7 +329,7 @@ impl PaneRenderHandle {
         )]
         let handle = std::thread::Builder::new()
             .name(thread_name)
-            .spawn(move || render_loop(thread_pane, thread_shared, metrics, layer, rt_handle))
+            .spawn(move || render_loop(&thread_pane, &thread_shared, &metrics, &layer, &rt_handle))
             .map_err(|err| PaneRenderError::ThreadSpawn(err.to_string()))?;
         Ok(Self {
             pane,
@@ -403,20 +403,20 @@ fn aligned_pacing_deadline(
 }
 
 fn render_loop(
-    pane: Arc<TerminalPane>,
-    shared: Arc<PaneRenderShared>,
-    metrics_sink: Arc<PaneRenderMetrics>,
-    layer: LayerHandle,
-    rt_handle: tokio::runtime::Handle,
+    pane: &Arc<TerminalPane>,
+    shared: &Arc<PaneRenderShared>,
+    metrics_sink: &Arc<PaneRenderMetrics>,
+    layer: &LayerHandle,
+    rt_handle: &tokio::runtime::Handle,
 ) {
     metrics_sink.record_thread_spawn();
     metrics_sink.set_thread_alive(true);
-    let _alive = AliveGuard(Arc::clone(&metrics_sink));
+    let _alive = AliveGuard(Arc::clone(metrics_sink));
 
     let mut last_qos_focused = pane.is_focused();
     set_current_thread_qos(last_qos_focused);
 
-    let gpu = match GpuContext::global(&rt_handle) {
+    let gpu = match GpuContext::global(rt_handle) {
         Ok(ctx) => ctx,
         Err(err) => {
             tracing::error!(pane_id = pane.pane_id(), error = %err, "failed to initialize Metal GPU context");
@@ -446,7 +446,7 @@ fn render_loop(
     let initial_metrics =
         measure_cell_metrics(&initial_font.family, initial_font.size_px, initial_dpr);
     let (init_cell_w, init_cell_h) = initial_metrics.slot();
-    let wake_shared = Arc::clone(&shared);
+    let wake_shared = Arc::clone(shared);
     let mut rasterizer = AsyncGlyphCache::global().pane_rasterizer(
         GlyphFontMetrics {
             size_px: initial_font.size_px * initial_metrics.dpr,
@@ -482,7 +482,7 @@ fn render_loop(
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             while !shared.quit.load(Ordering::Acquire) {
-                let visible = shared.effective_visible(&pane);
+                let visible = shared.effective_visible(pane);
                 let glyphs_batch_ready = shared.glyphs_ready.load(Ordering::Acquire)
                     && shared.glyphs_pending.load(Ordering::Acquire) == 0;
                 let dirty = pane.dirty_generation() != last_rendered_gen
@@ -508,7 +508,7 @@ fn render_loop(
         if shared.quit.load(Ordering::Acquire) {
             break;
         }
-        if !shared.effective_visible(&pane) {
+        if !shared.effective_visible(pane) {
             was_hidden = true;
             continue;
         }
@@ -543,7 +543,7 @@ fn render_loop(
                 if now >= deadline
                     || shared.viewport_frame_pending()
                     || shared.quit.load(Ordering::Acquire)
-                    || !shared.effective_visible(&pane)
+                    || !shared.effective_visible(pane)
                     || (!focused && pane.is_focused())
                     || (focused
                         && (pane.has_pending_key_echo()
@@ -566,7 +566,7 @@ fn render_loop(
             if shared.quit.load(Ordering::Acquire) {
                 break;
             }
-            if !shared.effective_visible(&pane) {
+            if !shared.effective_visible(pane) {
                 was_hidden = true;
                 continue;
             }
@@ -987,9 +987,9 @@ fn render_loop(
             frame,
             ack: Arc::clone(&ack),
             immediate: focused || viewport_changed,
-            viewport: viewport_changed.then(|| (Arc::clone(&shared), viewport_generation)),
+            viewport: viewport_changed.then(|| (Arc::clone(shared), viewport_generation)),
             started_at: t0,
-            metrics: Arc::clone(&metrics_sink),
+            metrics: Arc::clone(metrics_sink),
         };
         submitted_frames = submitted_frames.saturating_add(1);
         if !gpu.enqueue(job) {

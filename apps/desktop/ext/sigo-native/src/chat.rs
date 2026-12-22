@@ -917,14 +917,14 @@ pub async fn handle_automation_method(
                     .flatten()
                     .map(|p| p.address().terminal_id.clone())
             });
-            let (persisted_mode, persisted) = terminal_id
-                .as_deref()
-                .map(|tid| chat.view_mode_for_terminal(tid))
-                .unwrap_or_else(|| (String::from("terminal"), false));
-            let mode = if !pane_id.is_empty() {
-                chat.view_mode_for_pane(&pane_id, terminal_id.as_deref())
-            } else {
+            let (persisted_mode, persisted) = terminal_id.as_deref().map_or_else(
+                || (String::from("terminal"), false),
+                |tid| chat.view_mode_for_terminal(tid),
+            );
+            let mode = if pane_id.is_empty() {
                 persisted_mode
+            } else {
+                chat.view_mode_for_pane(&pane_id, terminal_id.as_deref())
             };
             Ok(json!({
                 "mode": mode,

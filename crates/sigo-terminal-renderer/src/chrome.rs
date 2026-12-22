@@ -10,6 +10,8 @@
 //! Icon sprites are packed into one RGBA page with the glyph atlas shelf packer ([`crate::atlas`]); a full page is evicted and the frame's
 //! sprites are rebuilt, like the glyph atlas. Everything here is CPU-only and native-testable; [`crate::gpu_chrome`] uploads and draws it.
 
+use std::hash::BuildHasher;
+
 use rustc_hash::FxHashMap as HashMap;
 use swash::zeno::{self, Cap, Fill, Join, Mask, Stroke, Transform};
 
@@ -532,10 +534,10 @@ fn sprite_instance(placed: Placed, x: f32, y: f32, clip: [f32; 4]) -> ChromeInst
 pub type OwnedInstances = Vec<(usize, ChromeInstance)>;
 
 /// Resolve ops into instances; on a full page either fail (`partial == false`) or return what was resolved so far.
-fn instances_once(
+fn instances_once<S: BuildHasher>(
     ops: &[ChromeOp],
     atlas: &mut SpriteAtlas,
-    icons: &HashMap<u32, VectorIcon>,
+    icons: &std::collections::HashMap<u32, VectorIcon, S>,
     partial: bool,
 ) -> Result<OwnedInstances, AtlasFull> {
     let mut instances = Vec::with_capacity(ops.len());
@@ -550,10 +552,10 @@ fn instances_once(
     Ok(instances)
 }
 
-fn resolve(
+fn resolve<S: BuildHasher>(
     op: &ChromeOp,
     atlas: &mut SpriteAtlas,
-    icons: &HashMap<u32, VectorIcon>,
+    icons: &std::collections::HashMap<u32, VectorIcon, S>,
 ) -> Result<Option<ChromeInstance>, AtlasFull> {
     match op {
         ChromeOp::Rect {
@@ -604,10 +606,10 @@ fn resolve(
 /// Resolve the frame's ops into instances, rasterizing and packing sprites on first use. A full page is grown (or evicted at the cap) and
 /// the frame rebuilt; when even an empty page at the cap cannot hold the frame, the ops that do not fit are dropped.
 /// Text ops resolve to nothing here (see [`crate::chrome_text`]).
-pub fn build_instances(
+pub fn build_instances<S: BuildHasher>(
     ops: &[ChromeOp],
     atlas: &mut SpriteAtlas,
-    icons: &HashMap<u32, VectorIcon>,
+    icons: &std::collections::HashMap<u32, VectorIcon, S>,
 ) -> OwnedInstances {
     for _ in 0..4 {
         if let Ok(instances) = instances_once(ops, atlas, icons, false) {

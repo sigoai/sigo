@@ -313,7 +313,7 @@ impl TerminalSession {
     }
 
     /// Applies updated font family & size immediately to every mounted pane (`NT-08`, `DP-080`).
-    pub fn set_font_all(&self, settings: crate::types::TerminalFontSettings) {
+    pub fn set_font_all(&self, settings: &crate::types::TerminalFontSettings) {
         for pane in self.panes() {
             pane.set_font(settings.clone());
         }

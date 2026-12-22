@@ -36,28 +36,32 @@ pub(crate) unsafe fn configure_website_data_store(
         .filter(|acct| *acct != "ephemeral")
         .map(policy::account_store_uuid);
 
-    // SAFETY: Caller guarantees main thread and valid `WKWebViewConfiguration`.
-    unsafe {
-        let store: Option<Retained<AnyObject>> = if let Some(uuid) = &store_uuid {
-            let responds: Bool =
-                msg_send![store_cls, respondsToSelector: sel!(dataStoreForIdentifier:)];
-            if responds.as_bool() {
-                AnyClass::get(c"NSUUID").and_then(|uuid_cls| {
-                    let alloc: Allocated<AnyObject> = msg_send![uuid_cls, alloc];
-                    let ns_uuid: Option<Retained<AnyObject>> =
-                        msg_send![alloc, initWithUUIDString: &*NSString::from_str(uuid)];
-                    ns_uuid.map(|u| msg_send![store_cls, dataStoreForIdentifier: &*u])
-                })
-            } else {
-                None
-            }
+    // The caller guarantees the main thread and a valid `WKWebViewConfiguration`.
+    let store: Option<Retained<AnyObject>> = if let Some(uuid) = &store_uuid {
+        // SAFETY: `respondsToSelector:` takes a selector and returns a BOOL.
+        let responds: Bool =
+            unsafe { msg_send![store_cls, respondsToSelector: sel!(dataStoreForIdentifier:)] };
+        if responds.as_bool() {
+            AnyClass::get(c"NSUUID").and_then(|uuid_cls| {
+                // SAFETY: `+alloc` on NSUUID returns an uninitialized instance.
+                let alloc: Allocated<AnyObject> = unsafe { msg_send![uuid_cls, alloc] };
+                // SAFETY: `initWithUUIDString:` takes an NSString and returns nil when invalid.
+                let ns_uuid: Option<Retained<AnyObject>> =
+                    unsafe { msg_send![alloc, initWithUUIDString: &*NSString::from_str(uuid)] };
+                // SAFETY: macOS 14+ `+dataStoreForIdentifier:` (checked above) takes an NSUUID.
+                ns_uuid.map(|u| unsafe { msg_send![store_cls, dataStoreForIdentifier: &*u] })
+            })
         } else {
-            Some(msg_send![store_cls, nonPersistentDataStore])
-        };
-
-        if let Some(store) = store {
-            let _: () = msg_send![config, setWebsiteDataStore: &*store];
+            None
         }
+    } else {
+        // SAFETY: `+nonPersistentDataStore` returns a retained data store.
+        Some(unsafe { msg_send![store_cls, nonPersistentDataStore] })
+    };
+
+    if let Some(store) = store {
+        // SAFETY: `setWebsiteDataStore:` takes a live WKWebsiteDataStore and returns void.
+        let _: () = unsafe { msg_send![config, setWebsiteDataStore: &*store] };
     }
 
     store_uuid
@@ -66,7 +70,7 @@ pub(crate) unsafe fn configure_website_data_store(
 /// Removes the persistent per-account `WKWebsiteDataStore` on sign-out after the `WKWebView` has
 /// been destroyed, retrying with short Tokio delays if WebKit's NetworkProcess is still closing.
 pub(crate) fn remove_data_store_with_retry(
-    spawner: crate::runtime::RuntimeSpawner,
+    spawner: &crate::runtime::RuntimeSpawner,
     account_id: String,
     uuid: String,
     attempt: u8,
@@ -95,13 +99,16 @@ pub(crate) fn remove_data_store_with_retry(
                 return;
             };
 
-            // SAFETY: macOS 14+ WKWebsiteDataStore.removeDataStoreForIdentifier:completionHandler:
-            // invoked on the main queue.
-            unsafe {
-                let responds: Bool = msg_send![
-                    store_cls,
-                    respondsToSelector: sel!(removeDataStoreForIdentifier:completionHandler:)
-                ];
+            // macOS 14+ WKWebsiteDataStore.removeDataStoreForIdentifier:completionHandler: invoked
+            // on the main queue.
+            {
+                // SAFETY: `respondsToSelector:` takes a selector and returns a BOOL.
+                let responds: Bool = unsafe {
+                    msg_send![
+                        store_cls,
+                        respondsToSelector: sel!(removeDataStoreForIdentifier:completionHandler:)
+                    ]
+                };
                 if !responds.as_bool() {
                     on_complete(
                         account_id,
@@ -111,9 +118,11 @@ pub(crate) fn remove_data_store_with_retry(
                     );
                     return;
                 }
-                let alloc: Allocated<AnyObject> = msg_send![uuid_cls, alloc];
+                // SAFETY: `+alloc` on NSUUID returns an uninitialized instance.
+                let alloc: Allocated<AnyObject> = unsafe { msg_send![uuid_cls, alloc] };
+                // SAFETY: `initWithUUIDString:` takes an NSString and returns nil when invalid.
                 let ns_uuid: Option<Retained<AnyObject>> =
-                    msg_send![alloc, initWithUUIDString: &*NSString::from_str(&uuid)];
+                    unsafe { msg_send![alloc, initWithUUIDString: &*NSString::from_str(&uuid)] };
                 let Some(ns_uuid) = ns_uuid else {
                     on_complete(account_id, uuid, false, Some("invalid NSUUID".into()));
                     return;
@@ -134,7 +143,8 @@ pub(crate) fn remove_data_store_with_retry(
                         done_cb(acct_cb.clone(), uuid_cb.clone(), true, None);
                     } else {
                         // SAFETY: Non-null NSError passed by WebKit completion handler.
-                        let desc: Retained<NSString> = msg_send![error, localizedDescription];
+                        let desc: Retained<NSString> =
+                            unsafe { msg_send![error, localizedDescription] };
                         let msg = desc.to_string();
                         tracing::warn!(
                             account_id = %acct_cb,
@@ -145,7 +155,7 @@ pub(crate) fn remove_data_store_with_retry(
                         );
                         if attempt < MAX_REMOVE_ATTEMPTS {
                             remove_data_store_with_retry(
-                                spawner_retry.clone(),
+                                &spawner_retry,
                                 acct_cb.clone(),
                                 uuid_cb.clone(),
                                 attempt + 1,
@@ -157,11 +167,15 @@ pub(crate) fn remove_data_store_with_retry(
                     }
                 });
 
-                let _: () = msg_send![
-                    store_cls,
-                    removeDataStoreForIdentifier: &*ns_uuid,
-                    completionHandler: &*block
-                ];
+                // SAFETY: the class responds to the selector (checked above), which takes a live
+                // NSUUID and a completion block and returns void.
+                unsafe {
+                    let _: () = msg_send![
+                        store_cls,
+                        removeDataStoreForIdentifier: &*ns_uuid,
+                        completionHandler: &*block
+                    ];
+                }
             }
         });
     });

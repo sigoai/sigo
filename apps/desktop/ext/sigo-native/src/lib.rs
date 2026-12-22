@@ -556,6 +556,10 @@ impl SigoMenuProbe {
     }
 
     /// Records the most recently opened popup menu model when `automation` is enabled.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn record_popup(payload_json: String) -> Result<u64, ShellError> {
         #[cfg(feature = "automation")]
         {
@@ -629,6 +633,10 @@ impl SigoLayout {
 
     /// Synchronously resolves a pane drag drop zone with 8px hysteresis via `sigo-layout-machine`
     /// (`SIGO-1110`, Decision 0082).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn resolve_drop_zone(query_json: String) -> String {
         let Ok(query) = serde_json::from_str::<sigo_layout_client::PaneDropQuery>(&query_json)
         else {
@@ -1242,9 +1250,13 @@ impl SigoComputers {
     }
 
     /// Updates and persists the sidebar computer filter (`"this"`, `"all"`, or an environment ID).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_filter(filter: String, _cx: &mut ModuleCx) -> Result<ComputersSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computers.set_filter(filter);
+        let updated = active.computers.set_filter(&filter);
         Ok(updated)
     }
 
@@ -1264,6 +1276,10 @@ impl SigoComputers {
     }
 
     /// Opens the confirmation prompt to remove an offline non-self computer (`DP-045`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn request_remove_computer(
         environment_id: String,
         _cx: &mut ModuleCx,
@@ -1609,12 +1625,16 @@ impl SigoShortcuts {
     }
 
     /// Validates and persists keyboard preferences JSON (`0600`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn save_preferences(
         preferences_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_preferences(preferences_json)?;
+        let updated = active.shortcuts.save_preferences(&preferences_json)?;
         Ok(updated)
     }
 
@@ -1626,26 +1646,38 @@ impl SigoShortcuts {
     }
 
     /// Persists `@sigo/commands` palette memory JSON (`0600`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn save_palette_memory(
         memory_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_memory(memory_json)?;
+        let updated = active.shortcuts.save_palette_memory(&memory_json)?;
         Ok(updated)
     }
 
     /// Persists `@sigo/commands` palette favorites JSON (`0600`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn save_palette_favorites(
         favorites_json: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.save_palette_favorites(favorites_json)?;
+        let updated = active.shortcuts.save_palette_favorites(&favorites_json)?;
         Ok(updated)
     }
 
     /// Synchronizes live NSH `keymap.bind(...)` registrations and native menu items from TSX.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn sync_runtime_bindings(
         payload_json: String,
         _cx: &mut ModuleCx,
@@ -1658,6 +1690,10 @@ impl SigoShortcuts {
     }
 
     /// Mirrors TSX Command palette UI state into `ShortcutsSnapshot`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn sync_palette_state(
         update_json: String,
         _cx: &mut ModuleCx,
@@ -1681,6 +1717,10 @@ impl SigoShortcuts {
     }
 
     /// Syncs Shortcut Diagnostic capture field state (`DP-117`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn sync_diagnostic_state(
         update_json: String,
         _cx: &mut ModuleCx,
@@ -1693,18 +1733,26 @@ impl SigoShortcuts {
     }
 
     /// Opens the native Command palette (`scope`: `""`, `"commands"`, `"spaces"`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_palette(
         scope: String,
         restore_pane_id: String,
         _cx: &mut ModuleCx,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let updated = active.shortcuts.open_palette(scope, restore_pane_id);
+        let updated = active.shortcuts.open_palette(&scope, restore_pane_id);
         Ok(updated)
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
     /// menu, and Command palette `New terminal...`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_new_terminal_dialog_state(
         open: bool,
         target_space_id: String,
@@ -1739,6 +1787,10 @@ impl SigoShortcuts {
     }
 
     /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn record_space_visit(space_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         active.shortcuts.record_space_visit(&space_id);
@@ -1746,6 +1798,10 @@ impl SigoShortcuts {
     }
 
     /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         if !pane_id.is_empty() {
@@ -1776,6 +1832,10 @@ impl SigoChat {
     }
 
     /// Returns the active view mode (`"terminal"` by default on Desktop) for `pane_id`/`terminal_id`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn get_view_mode(pane_id: String, terminal_id: String) -> Result<String, ShellError> {
         let active = root()?;
         let tid = (!terminal_id.trim().is_empty()).then_some(terminal_id.as_str());
@@ -1783,6 +1843,10 @@ impl SigoChat {
     }
 
     /// Toggles same-pane Terminal <-> Chat visibility without unmounting the terminal surface.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_view_mode(
         pane_id: String,
         terminal_id: String,
@@ -1796,6 +1860,10 @@ impl SigoChat {
     }
 
     /// Opens (or reuses) a live conversation session for `pane_id` and returns its opaque session id.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open(
         pane_id: String,
         terminal_id: String,
@@ -1812,6 +1880,10 @@ impl SigoChat {
     }
 
     /// Returns the latest JSON-encoded `ConversationSnapshot` for `session_id`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn snapshot(session_id: String) -> Result<String, ShellError> {
         let active = root()?;
         let snap = active.chat.snapshot(&session_id)?;
@@ -1911,6 +1983,10 @@ impl SigoChat {
     }
 
     /// Clears a `HasDraft` conflict banner without sending.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn clear_draft_conflict(session_id: String) -> Result<bool, ShellError> {
         let active = root()?;
         active.chat.clear_draft_conflict(&session_id)?;
@@ -1918,6 +1994,10 @@ impl SigoChat {
     }
 
     /// Forces an immediate channel reopen ("Try again").
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn retry(session_id: String) -> Result<bool, ShellError> {
         let active = root()?;
         active.chat.retry(&session_id)?;
@@ -1925,6 +2005,10 @@ impl SigoChat {
     }
 
     /// Closes an active Chat session.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn close(session_id: String) -> bool {
         if let Ok(active) = root() {
             active.chat.close_session(&session_id);
@@ -2036,6 +2120,10 @@ impl SigoInbox {
     }
 
     /// Toggles collapse state for one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn toggle_group(group: String, _cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
         let active = root()?;
         let updated = active.inbox.toggle_group(&group);
@@ -2074,12 +2162,20 @@ impl SigoWebSurface {
 
     /// Sends a `PaletteSearchRequest` to the embedded Web SPA when ready; returns `false` when
     /// the SPA is not yet ready.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn request_palette_search(query: String, limit: u32) -> Result<bool, ShellError> {
         let active = root()?;
         Ok(active.web_surface.request_palette_search(&query, limit))
     }
 
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_tab(
         tab_id: String,
         route: String,
@@ -2089,11 +2185,15 @@ impl SigoWebSurface {
         let active = root()?;
         let tid = (!tab_id.trim().is_empty()).then_some(tab_id);
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_tab(tid, route, ttl);
+        let updated = active.web_surface.open_tab(tid, &route, ttl);
         Ok(updated)
     }
 
     /// Activates an existing Web tab without unmounting other tabs.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn select_tab(
         tab_id: String,
         _cx: &mut ModuleCx,
@@ -2104,6 +2204,10 @@ impl SigoWebSurface {
     }
 
     /// Closes a Web tab and evicts its mounted subtree from the Web SPA tab pool.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn close_tab(tab_id: String, _cx: &mut ModuleCx) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let updated = active.web_surface.close_tab(&tab_id);
@@ -2118,6 +2222,10 @@ impl SigoWebSurface {
     }
 
     /// Opens an Explainer Peek floating above the native terminal pane grid (`DP-132`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_explainer_peek(
         route: String,
         title: String,
@@ -2125,7 +2233,7 @@ impl SigoWebSurface {
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ttl = (!title.trim().is_empty()).then_some(title);
-        let updated = active.web_surface.open_explainer_peek(route, ttl);
+        let updated = active.web_surface.open_explainer_peek(&route, ttl);
         Ok(updated)
     }
 
@@ -2222,6 +2330,10 @@ impl SigoScratch {
     }
 
     /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_focus(target: String, _cx: &mut ModuleCx) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         let updated = active.scratch.set_focus(&target)?;
@@ -2301,6 +2413,10 @@ impl SigoProjection {
     }
 
     /// Hides a Bot from the native sidebar (local UI preference; never mutates daemon state).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn hide_bot_from_sidebar(bot_id: String) -> Result<(), ShellError> {
         let active = root()?;
         active.projection.hide_bot_from_sidebar(&bot_id);
@@ -2342,6 +2458,10 @@ impl SigoProjection {
     }
 
     /// Returns a read-only equality-checked accessor for one pane's chrome slice keyed by `pane_id`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn pane_chrome(pane_id: String, _cx: &mut ModuleCx) -> Signal<PaneChromeSliceVm> {
         let initial = root().map_or_else(
             |_| PaneChromeSliceVm {
@@ -2382,6 +2502,10 @@ impl SigoProjection {
     }
 
     /// Executes a cross-type Command palette query against the Rust `sigo-shell-client` index.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn query_palette(request_json: String) -> Result<String, ShellError> {
         let active = root()?;
         active.projection.query_palette_json(&request_json)
@@ -2438,6 +2562,10 @@ impl SigoFiles {
     }
 
     /// Switches the active right rail tab (`"files"` | `"changes"`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_rail_tab(tab: String) -> Result<(), ShellError> {
         let active = root()?;
         active.files.set_rail_tab(&tab);
@@ -2452,6 +2580,10 @@ impl SigoFiles {
     }
 
     /// Selects a path in the Files rail.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn select_path(path: Option<String>) -> Result<(), ShellError> {
         let active = root()?;
         active.files.select_path(path.as_deref());
@@ -2487,6 +2619,10 @@ impl SigoFiles {
     }
 
     /// Switches `FilePeek` view mode (`"file"` | `"diff"` | `"preview"`).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn set_peek_view_mode(mode: String) -> Result<(), ShellError> {
         let active = root()?;
         active.files.set_peek_view_mode(&mode);
@@ -2507,6 +2643,10 @@ impl SigoFiles {
     }
 
     /// Reveals a local file path in Finder.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn reveal_in_finder(path: String) -> Result<(), ShellError> {
         let active = root()?;
         active.files.reveal_in_finder(&path)

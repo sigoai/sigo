@@ -126,6 +126,13 @@ impl PaneComponent {
         }
     }
 
+    #[cfg_attr(
+        not(feature = "automation"),
+        expect(
+            clippy::unused_self,
+            reason = "only the `automation` build reads `self` to unregister the IME bridge"
+        )
+    )]
     fn detach_ime_automation(&self) {
         #[cfg(feature = "automation")]
         if let Some(id) = &self.pane_id {
@@ -133,8 +140,8 @@ impl PaneComponent {
         }
     }
 
-    fn attach_pane(&mut self, pane_id: String) {
-        if self.pane_id.as_deref() == Some(pane_id.as_str()) && self.render_handle.is_some() {
+    fn attach_pane(&mut self, pane_id: &str) {
+        if self.pane_id.as_deref() == Some(pane_id) && self.render_handle.is_some() {
             return;
         }
         // Drop and join any previous render thread before attaching the new pane.
@@ -148,24 +155,24 @@ impl PaneComponent {
         self.render_handle = None;
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);
-        self.pane_id = Some(pane_id.clone());
+        self.pane_id = Some(pane_id.to_owned());
         let Ok((rt_handle, workbench)) = crate::workbench_handles() else {
             return;
         };
-        let Some(pane) = workbench.terminal_pane(&pane_id) else {
+        let Some(pane) = workbench.terminal_pane(pane_id) else {
             tracing::debug!(pane_id, "sigo.pane mounted before terminal pane registered");
             return;
         };
-        let metrics = workbench.render_metrics(&pane_id);
+        let metrics = workbench.render_metrics(pane_id);
         metrics.record_mount();
         self.input_view.set_pane(Some(Arc::clone(&pane)));
         self.ime_view.set_pane(Some(Arc::clone(&pane)));
         #[cfg(feature = "automation")]
-        ime::automation_bridge::register(&pane_id, &self.ime_view);
-        resize_tx::register_surface(&pane_id, self.surface_view.clone());
+        ime::automation_bridge::register(pane_id, &self.ime_view);
+        resize_tx::register_surface(pane_id, self.surface_view.clone());
         LIVE_PANE_RESPONDERS.with(|cell| {
             cell.borrow_mut()
-                .insert(pane_id.clone(), self.ime_view.clone());
+                .insert(pane_id.to_owned(), self.ime_view.clone());
         });
 
         self.surface_view.sync_geometry();
@@ -224,7 +231,7 @@ impl NativeComponent for PaneComponent {
         match name {
             "paneId" => {
                 if let Some(id) = value.and_then(JsonValue::as_str) {
-                    self.attach_pane(id.to_owned());
+                    self.attach_pane(id);
                 } else {
                     self.detach_ime_automation();
                     self.input_view.set_pane(None);

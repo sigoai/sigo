@@ -75,40 +75,53 @@ impl Symbols {
         let core = CoreFoundation::load()?;
         let cf = &core.library;
         let security = Library::open(SECURITY)?;
-        // SAFETY: the field types match the signatures in CFData.h, CFDictionary.h, and SecItem.h,
-        // and every `constant` is a CFStringRef or CFBooleanRef.
-        unsafe {
-            Ok(Self {
-                core,
-                data_create: cf.function(c"CFDataCreate")?,
-                data_get_length: cf.function(c"CFDataGetLength")?,
-                data_get_byte_ptr: cf.function(c"CFDataGetBytePtr")?,
-                dictionary_create: cf.function(c"CFDictionaryCreate")?,
-                dictionary_key_callbacks: cf.address(c"kCFTypeDictionaryKeyCallBacks")?,
-                dictionary_value_callbacks: cf.address(c"kCFTypeDictionaryValueCallBacks")?,
-                boolean_true: cf.constant(c"kCFBooleanTrue")?,
-                item_copy_matching: security.function(c"SecItemCopyMatching")?,
-                item_add: security.function(c"SecItemAdd")?,
-                item_update: security.function(c"SecItemUpdate")?,
-                item_delete: security.function(c"SecItemDelete")?,
-                class: security.constant(c"kSecClass")?,
-                class_generic_password: security.constant(c"kSecClassGenericPassword")?,
-                attr_service: security.constant(c"kSecAttrService")?,
-                attr_account: security.constant(c"kSecAttrAccount")?,
-                value_data: security.constant(c"kSecValueData")?,
-                return_data: security.constant(c"kSecReturnData")?,
-                match_limit: security.constant(c"kSecMatchLimit")?,
-                match_limit_one: security.constant(c"kSecMatchLimitOne")?,
-            })
-        }
+        Ok(Self {
+            core,
+            // SAFETY: the field type matches the C signature of `CFDataCreate`.
+            data_create: unsafe { cf.function(c"CFDataCreate") }?,
+            // SAFETY: the field type matches the C signature of `CFDataGetLength`.
+            data_get_length: unsafe { cf.function(c"CFDataGetLength") }?,
+            // SAFETY: the field type matches the C signature of `CFDataGetBytePtr`.
+            data_get_byte_ptr: unsafe { cf.function(c"CFDataGetBytePtr") }?,
+            // SAFETY: the field type matches the C signature of `CFDictionaryCreate`.
+            dictionary_create: unsafe { cf.function(c"CFDictionaryCreate") }?,
+            dictionary_key_callbacks: cf.address(c"kCFTypeDictionaryKeyCallBacks")?,
+            dictionary_value_callbacks: cf.address(c"kCFTypeDictionaryValueCallBacks")?,
+            // SAFETY: `kCFBooleanTrue` is a CFStringRef or CFBooleanRef constant.
+            boolean_true: unsafe { cf.constant(c"kCFBooleanTrue") }?,
+            // SAFETY: the field type matches the C signature of `SecItemCopyMatching`.
+            item_copy_matching: unsafe { security.function(c"SecItemCopyMatching") }?,
+            // SAFETY: the field type matches the C signature of `SecItemAdd`.
+            item_add: unsafe { security.function(c"SecItemAdd") }?,
+            // SAFETY: the field type matches the C signature of `SecItemUpdate`.
+            item_update: unsafe { security.function(c"SecItemUpdate") }?,
+            // SAFETY: the field type matches the C signature of `SecItemDelete`.
+            item_delete: unsafe { security.function(c"SecItemDelete") }?,
+            // SAFETY: `kSecClass` is a CFStringRef or CFBooleanRef constant.
+            class: unsafe { security.constant(c"kSecClass") }?,
+            // SAFETY: `kSecClassGenericPassword` is a CFStringRef or CFBooleanRef constant.
+            class_generic_password: unsafe { security.constant(c"kSecClassGenericPassword") }?,
+            // SAFETY: `kSecAttrService` is a CFStringRef or CFBooleanRef constant.
+            attr_service: unsafe { security.constant(c"kSecAttrService") }?,
+            // SAFETY: `kSecAttrAccount` is a CFStringRef or CFBooleanRef constant.
+            attr_account: unsafe { security.constant(c"kSecAttrAccount") }?,
+            // SAFETY: `kSecValueData` is a CFStringRef or CFBooleanRef constant.
+            value_data: unsafe { security.constant(c"kSecValueData") }?,
+            // SAFETY: `kSecReturnData` is a CFStringRef or CFBooleanRef constant.
+            return_data: unsafe { security.constant(c"kSecReturnData") }?,
+            // SAFETY: `kSecMatchLimit` is a CFStringRef or CFBooleanRef constant.
+            match_limit: unsafe { security.constant(c"kSecMatchLimit") }?,
+            // SAFETY: `kSecMatchLimitOne` is a CFStringRef or CFBooleanRef constant.
+            match_limit_one: unsafe { security.constant(c"kSecMatchLimitOne") }?,
+        })
     }
 
     fn data(&self, bytes: &[u8]) -> Result<CfObject, AppleError> {
-        // SAFETY: `bytes` is readable for the length passed and is copied. The result is owned.
-        unsafe {
-            let data = (self.data_create)(ptr::null(), bytes.as_ptr(), bytes.len().cast_signed());
-            self.core.own(data, c"CFData")
-        }
+        // SAFETY: `bytes` is readable for the length passed and is copied.
+        let data =
+            unsafe { (self.data_create)(ptr::null(), bytes.as_ptr(), bytes.len().cast_signed()) };
+        // SAFETY: a `Create` result is owned by this function and released only by the `CfObject`.
+        unsafe { self.core.own(data, c"CFData") }
     }
 
     /// Builds a dictionary that retains the live CoreFoundation objects in `entries`.
@@ -118,19 +131,19 @@ impl Symbols {
     ) -> Result<CfObject, AppleError> {
         let keys = entries.map(|(key, _)| key);
         let values = entries.map(|(_, value)| value);
-        // SAFETY: both arrays hold `N` live objects, and the callbacks retain them. The result is
-        // owned.
-        unsafe {
-            let dictionary = (self.dictionary_create)(
+        // SAFETY: both arrays hold `N` live objects, and the callbacks retain them.
+        let dictionary = unsafe {
+            (self.dictionary_create)(
                 ptr::null(),
                 keys.as_ptr(),
                 values.as_ptr(),
                 N.cast_signed(),
                 self.dictionary_key_callbacks,
                 self.dictionary_value_callbacks,
-            );
-            self.core.own(dictionary, c"CFDictionary")
-        }
+            )
+        };
+        // SAFETY: a `Create` result is owned by this function and released only by the `CfObject`.
+        unsafe { self.core.own(dictionary, c"CFDictionary") }
     }
 }
 

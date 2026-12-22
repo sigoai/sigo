@@ -27,7 +27,7 @@ fn parse_optional_slot_target(raw: &str) -> Result<Option<ModelSlotTargetInfo>, 
         .map_err(|err| ShellError::InvalidIntent(format!("invalid model slot target JSON: {err}")))
 }
 
-fn optional_secret(raw: String) -> Option<SecretString> {
+fn optional_secret(raw: &str) -> Option<SecretString> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         None
@@ -87,7 +87,7 @@ pub(crate) async fn connect_credential(
     model_id: &str,
     bot_id: &str,
 ) -> Result<ConnectModelCredentialInfo, ShellError> {
-    let key = optional_secret(api_key)
+    let key = optional_secret(&api_key)
         .ok_or_else(|| ShellError::InvalidIntent("API key is required".into()))?;
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = ConnectModelCredentialSpec {
@@ -115,7 +115,7 @@ pub(crate) async fn connect_custom_endpoint(
     let spec = ConnectCustomEndpointSpec {
         base_url: base_url.trim().to_owned(),
         protocol: protocol.trim().to_owned(),
-        api_key: optional_secret(api_key),
+        api_key: optional_secret(&api_key),
         model_id: model_id.trim().to_owned(),
         bot_id: bot_id.trim().to_owned(),
     };
@@ -132,7 +132,7 @@ pub(crate) async fn replace_credential(
     api_key: String,
     model_id: &str,
 ) -> Result<ReplaceModelCredentialInfo, ShellError> {
-    let key = optional_secret(api_key)
+    let key = optional_secret(&api_key)
         .ok_or_else(|| ShellError::InvalidIntent("New API key is required".into()))?;
     let (client, _) = computers.resolve_environment_client(environment_id).await?;
     let spec = ReplaceModelCredentialSpec {
@@ -195,7 +195,7 @@ pub(crate) async fn discover_custom_models(
     let spec = DiscoverCustomModelsSpec {
         base_url: base_url.trim().to_owned(),
         protocol: protocol.trim().to_owned(),
-        api_key: optional_secret(api_key),
+        api_key: optional_secret(&api_key),
     };
     client
         .discover_custom_models(&spec)
@@ -236,7 +236,7 @@ mod tests {
         let api_key = "sk-ant-api03-TESTSECRETVALUE1234567890";
         let pat = "sigo_pat_Ab3xK9mQ2vLr7TzW4nYp8sHc1dFg6j0eXq2B";
 
-        let secret_opt = optional_secret(api_key.to_owned()).unwrap();
+        let secret_opt = optional_secret(api_key).unwrap();
         assert!(!format!("{secret_opt:?}").contains(api_key));
 
         let acct_json = serde_json::to_string(&AccountSnapshot::default()).unwrap();

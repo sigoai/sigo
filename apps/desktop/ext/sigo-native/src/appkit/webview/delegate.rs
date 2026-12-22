@@ -44,31 +44,36 @@ define_class!(
     impl SigoWebDelegate {
         #[unsafe(method(userContentController:didReceiveScriptMessage:))]
         fn did_receive_script_message(&self, _controller: &AnyObject, message: &AnyObject) {
-            // SAFETY: Standard WebKit WKScriptMessage properties on the main thread.
-            let (msg_name, is_main, protocol, host, port, body_str) = unsafe {
-                let name_ns: Retained<NSString> = msg_send![message, name];
-                let frame_info: Retained<AnyObject> = msg_send![message, frameInfo];
-                let is_main: Bool = msg_send![&frame_info, isMainFrame];
-                let origin: Retained<AnyObject> = msg_send![&frame_info, securityOrigin];
-                let protocol: Retained<NSString> = msg_send![&origin, protocol];
-                let host: Retained<NSString> = msg_send![&origin, host];
-                let port: isize = msg_send![&origin, port];
-                let body: Option<Retained<AnyObject>> = msg_send![message, body];
-                let body_str = body
-                    .map(|b| {
-                        let desc: Retained<NSString> = msg_send![&b, description];
-                        desc.to_string()
-                    })
-                    .unwrap_or_default();
-                (
-                    name_ns.to_string(),
-                    is_main.as_bool(),
-                    protocol.to_string(),
-                    host.to_string(),
-                    port,
-                    body_str,
-                )
-            };
+            // Standard WebKit WKScriptMessage properties on the main thread.
+            // SAFETY: `WKScriptMessage.name` returns a retained NSString.
+            let name_ns: Retained<NSString> = unsafe { msg_send![message, name] };
+            // SAFETY: `WKScriptMessage.frameInfo` returns a retained WKFrameInfo.
+            let frame_info: Retained<AnyObject> = unsafe { msg_send![message, frameInfo] };
+            // SAFETY: `WKFrameInfo.isMainFrame` returns a BOOL.
+            let is_main: Bool = unsafe { msg_send![&frame_info, isMainFrame] };
+            // SAFETY: `WKFrameInfo.securityOrigin` returns a retained WKSecurityOrigin.
+            let origin: Retained<AnyObject> = unsafe { msg_send![&frame_info, securityOrigin] };
+            // SAFETY: `WKSecurityOrigin.protocol` returns a retained NSString.
+            let protocol: Retained<NSString> = unsafe { msg_send![&origin, protocol] };
+            // SAFETY: `WKSecurityOrigin.host` returns a retained NSString.
+            let host: Retained<NSString> = unsafe { msg_send![&origin, host] };
+            // SAFETY: `WKSecurityOrigin.port` returns an NSInteger.
+            let port: isize = unsafe { msg_send![&origin, port] };
+            // SAFETY: `WKScriptMessage.body` returns a nullable retained object.
+            let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
+            let body_str = body
+                .map(|b| {
+                    // SAFETY: every NSObject answers `description` with a retained NSString.
+                    let desc: Retained<NSString> = unsafe { msg_send![&b, description] };
+                    desc.to_string()
+                })
+                .unwrap_or_default();
+            let (msg_name, is_main, protocol, host) = (
+                name_ns.to_string(),
+                is_main.as_bool(),
+                protocol.to_string(),
+                host.to_string(),
+            );
 
             let mode = self.ivars().origin_mode.borrow().clone();
             if !policy::is_trusted_bridge_origin(is_main, &protocol, &host, port, &mode) {
@@ -99,22 +104,23 @@ define_class!(
             action: &AnyObject,
             decide: &Block<dyn Fn(isize)>,
         ) {
-            // SAFETY: Standard WebKit WKNavigationAction properties on the main thread.
-            let (is_main, is_new_window, url) = unsafe {
-                let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
-                let is_new_window = frame.is_none();
-                let is_main = frame.is_none_or(|f| {
-                    let b: Bool = msg_send![&*f, isMainFrame];
-                    b.as_bool()
-                });
-                let request: Retained<AnyObject> = msg_send![action, request];
-                let ns_url: Option<Retained<NSURL>> = msg_send![&request, URL];
-                let url = ns_url
-                    .and_then(|u| u.absoluteString())
-                    .map(|s| s.to_string())
-                    .unwrap_or_default();
-                (is_main, is_new_window, url)
-            };
+            // Standard WebKit WKNavigationAction properties on the main thread.
+            // SAFETY: `WKNavigationAction.targetFrame` returns a nullable retained WKFrameInfo.
+            let frame: Option<Retained<AnyObject>> = unsafe { msg_send![action, targetFrame] };
+            let is_new_window = frame.is_none();
+            let is_main = frame.is_none_or(|f| {
+                // SAFETY: `WKFrameInfo.isMainFrame` returns a BOOL.
+                let b: Bool = unsafe { msg_send![&*f, isMainFrame] };
+                b.as_bool()
+            });
+            // SAFETY: `WKNavigationAction.request` returns a retained NSURLRequest.
+            let request: Retained<AnyObject> = unsafe { msg_send![action, request] };
+            // SAFETY: `NSURLRequest.URL` returns a nullable retained NSURL.
+            let ns_url: Option<Retained<NSURL>> = unsafe { msg_send![&request, URL] };
+            let url = ns_url
+                .and_then(|u| u.absoluteString())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
 
             let mode = self.ivars().origin_mode.borrow().clone();
             match policy::classify_navigation(&url, is_main, is_new_window, &mode) {
@@ -200,15 +206,14 @@ define_class!(
             action: &AnyObject,
             _features: &AnyObject,
         ) -> *mut AnyObject {
-            // SAFETY: WKNavigationAction.request.URL on the main thread.
-            let url = unsafe {
-                let request: Retained<AnyObject> = msg_send![action, request];
-                let ns_url: Option<Retained<NSURL>> = msg_send![&request, URL];
-                ns_url
-                    .and_then(|u| u.absoluteString())
-                    .map(|s| s.to_string())
-                    .unwrap_or_default()
-            };
+            // SAFETY: `WKNavigationAction.request` returns a retained NSURLRequest (main thread).
+            let request: Retained<AnyObject> = unsafe { msg_send![action, request] };
+            // SAFETY: `NSURLRequest.URL` returns a nullable retained NSURL.
+            let ns_url: Option<Retained<NSURL>> = unsafe { msg_send![&request, URL] };
+            let url = ns_url
+                .and_then(|u| u.absoluteString())
+                .map(|s| s.to_string())
+                .unwrap_or_default();
             let mode = self.ivars().origin_mode.borrow().clone();
             match policy::classify_navigation(&url, true, true, &mode) {
                 NavigationDecision::Allow => {
@@ -216,12 +221,14 @@ define_class!(
                         NSURL::URLWithString(&NSString::from_str(&url)),
                         AnyClass::get(c"NSURLRequest"),
                     ) {
-                        // SAFETY: Load trusted same-origin popup in-place in the single WKWebView.
-                        unsafe {
-                            let req: Retained<AnyObject> =
-                                msg_send![req_cls, requestWithURL: &*ns_url];
-                            let _: Option<Retained<AnyObject>> = msg_send![web, loadRequest: &*req];
-                        }
+                        // Load the trusted same-origin popup in place in the single WKWebView.
+                        // SAFETY: `+requestWithURL:` takes a live NSURL and returns a request.
+                        let req: Retained<AnyObject> =
+                            unsafe { msg_send![req_cls, requestWithURL: &*ns_url] };
+                        // SAFETY: `loadRequest:` takes the request and returns a nullable
+                        // WKNavigation.
+                        let _: Option<Retained<AnyObject>> =
+                            unsafe { msg_send![web, loadRequest: &*req] };
                     }
                 }
                 NavigationDecision::CancelAndOpenExternal => {
@@ -312,22 +319,28 @@ define_class!(
                 complete.call((std::ptr::null_mut(),));
                 return;
             };
-            // SAFETY: Standard AppKit NSOpenPanel modal on the main thread.
-            unsafe {
-                let allows_multiple: Bool = msg_send![params, allowsMultipleSelection];
-                let allows_dirs: Bool = msg_send![params, allowsDirectories];
-                let panel: Retained<AnyObject> = msg_send![panel_cls, openPanel];
-                let _: () = msg_send![&panel, setCanChooseFiles: Bool::YES];
-                let _: () = msg_send![&panel, setCanChooseDirectories: allows_dirs];
-                let _: () = msg_send![&panel, setAllowsMultipleSelection: allows_multiple];
-                // NSModalResponseOK = 1.
-                let response: isize = msg_send![&panel, runModal];
-                if response == 1 {
-                    let urls: Retained<NSArray<NSURL>> = msg_send![&panel, URLs];
-                    complete.call((Retained::as_ptr(&urls).cast_mut(),));
-                } else {
-                    complete.call((std::ptr::null_mut(),));
-                }
+            // Standard AppKit NSOpenPanel modal on the main thread.
+            // SAFETY: `WKOpenPanelParameters.allowsMultipleSelection` returns a BOOL.
+            let allows_multiple: Bool = unsafe { msg_send![params, allowsMultipleSelection] };
+            // SAFETY: `WKOpenPanelParameters.allowsDirectories` returns a BOOL.
+            let allows_dirs: Bool = unsafe { msg_send![params, allowsDirectories] };
+            // SAFETY: `+[NSOpenPanel openPanel]` returns a retained panel.
+            let panel: Retained<AnyObject> = unsafe { msg_send![panel_cls, openPanel] };
+            // SAFETY: `setCanChooseFiles:` takes a BOOL and returns void.
+            let _: () = unsafe { msg_send![&panel, setCanChooseFiles: Bool::YES] };
+            // SAFETY: `setCanChooseDirectories:` takes a BOOL and returns void.
+            let _: () = unsafe { msg_send![&panel, setCanChooseDirectories: allows_dirs] };
+            // SAFETY: `setAllowsMultipleSelection:` takes a BOOL and returns void.
+            let _: () = unsafe { msg_send![&panel, setAllowsMultipleSelection: allows_multiple] };
+            // NSModalResponseOK = 1.
+            // SAFETY: `runModal` returns an NSModalResponse (NSInteger).
+            let response: isize = unsafe { msg_send![&panel, runModal] };
+            if response == 1 {
+                // SAFETY: `URLs` returns the retained array of chosen file URLs.
+                let urls: Retained<NSArray<NSURL>> = unsafe { msg_send![&panel, URLs] };
+                complete.call((Retained::as_ptr(&urls).cast_mut(),));
+            } else {
+                complete.call((std::ptr::null_mut(),));
             }
         }
     }
@@ -359,13 +372,13 @@ impl SigoWebDelegate {
     }
 
     fn emit_nav_error(&self, error: &AnyObject) {
-        // SAFETY: NSError domain, code, and localizedDescription on main thread.
-        let (domain, code, message) = unsafe {
-            let domain: Retained<NSString> = msg_send![error, domain];
-            let code: isize = msg_send![error, code];
-            let message: Retained<NSString> = msg_send![error, localizedDescription];
-            (domain.to_string(), code, message.to_string())
-        };
+        // SAFETY: `NSError.domain` returns a retained NSString.
+        let domain: Retained<NSString> = unsafe { msg_send![error, domain] };
+        // SAFETY: `NSError.code` returns an NSInteger.
+        let code: isize = unsafe { msg_send![error, code] };
+        // SAFETY: `NSError.localizedDescription` returns a retained NSString.
+        let message: Retained<NSString> = unsafe { msg_send![error, localizedDescription] };
+        let (domain, message) = (domain.to_string(), message.to_string());
         // Ignore deliberate navigation cancellations (-999 NSURLErrorCancelled, 102 WebKit frame load interrupted).
         if (domain == "NSURLErrorDomain" && code == -999)
             || (domain == "WebKitErrorDomain" && code == 102)
@@ -392,37 +405,45 @@ fn show_ns_alert(
     let Some(alert_cls) = AnyClass::get(c"NSAlert") else {
         return (false, None);
     };
-    // SAFETY: Standard AppKit NSAlert modal on the main thread.
-    unsafe {
-        let alert: Retained<AnyObject> = msg_send![alert_cls, new];
-        let _: () = msg_send![&alert, setMessageText: &*NSString::from_str(message)];
+    // Standard AppKit NSAlert modal on the main thread.
+    // SAFETY: `+[NSAlert new]` returns a retained alert.
+    let alert: Retained<AnyObject> = unsafe { msg_send![alert_cls, new] };
+    // SAFETY: `setMessageText:` takes an NSString and returns void.
+    let _: () = unsafe { msg_send![&alert, setMessageText: &*NSString::from_str(message)] };
+    // SAFETY: `addButtonWithTitle:` takes an NSString and returns the new NSButton.
+    let _: Option<Retained<AnyObject>> =
+        unsafe { msg_send![&alert, addButtonWithTitle: ns_string!("OK")] };
+    if has_cancel {
+        // SAFETY: `addButtonWithTitle:` takes an NSString and returns the new NSButton.
         let _: Option<Retained<AnyObject>> =
-            msg_send![&alert, addButtonWithTitle: ns_string!("OK")];
-        if has_cancel {
-            let _: Option<Retained<AnyObject>> =
-                msg_send![&alert, addButtonWithTitle: ns_string!("Cancel")];
-        }
-        let field: Option<Retained<AnyObject>> = if let Some(def) = prompt_default {
-            AnyClass::get(c"NSTextField").map(|tf_cls| {
-                let alloc: Allocated<AnyObject> = msg_send![tf_cls, alloc];
-                let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(260.0, 24.0));
-                let tf: Retained<AnyObject> = msg_send![alloc, initWithFrame: rect];
-                let _: () = msg_send![&tf, setStringValue: &*NSString::from_str(def)];
-                let _: () = msg_send![&alert, setAccessoryView: &*tf];
-                tf
-            })
-        } else {
-            None
-        };
-        // NSAlertFirstButtonReturn = 1000.
-        let response: isize = msg_send![&alert, runModal];
-        let accepted = response == 1000;
-        let text = field.map(|tf| {
-            let s: Retained<NSString> = msg_send![&tf, stringValue];
-            s.to_string()
-        });
-        (accepted, text)
+            unsafe { msg_send![&alert, addButtonWithTitle: ns_string!("Cancel")] };
     }
+    let field: Option<Retained<AnyObject>> = if let Some(def) = prompt_default {
+        AnyClass::get(c"NSTextField").map(|tf_cls| {
+            // SAFETY: `+alloc` on NSTextField returns an uninitialized instance.
+            let alloc: Allocated<AnyObject> = unsafe { msg_send![tf_cls, alloc] };
+            let rect = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(260.0, 24.0));
+            // SAFETY: `initWithFrame:` takes an NSRect and returns the initialized field.
+            let tf: Retained<AnyObject> = unsafe { msg_send![alloc, initWithFrame: rect] };
+            // SAFETY: `setStringValue:` takes an NSString and returns void.
+            let _: () = unsafe { msg_send![&tf, setStringValue: &*NSString::from_str(def)] };
+            // SAFETY: `setAccessoryView:` takes a live NSView and returns void.
+            let _: () = unsafe { msg_send![&alert, setAccessoryView: &*tf] };
+            tf
+        })
+    } else {
+        None
+    };
+    // NSAlertFirstButtonReturn = 1000.
+    // SAFETY: `runModal` returns an NSModalResponse (NSInteger).
+    let response: isize = unsafe { msg_send![&alert, runModal] };
+    let accepted = response == 1000;
+    let text = field.map(|tf| {
+        // SAFETY: `stringValue` returns a retained NSString.
+        let s: Retained<NSString> = unsafe { msg_send![&tf, stringValue] };
+        s.to_string()
+    });
+    (accepted, text)
 }
 
 fn web_url_string(web: &AnyObject) -> String {

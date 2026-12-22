@@ -57,7 +57,10 @@ fn wait_for(events: &Receiver<FsEvent>, path: &Path, change: FsChange) -> Vec<Pa
                 others.push(changed);
             }
             Ok(FsEvent::Overflow) => {}
-            Err(error) => panic!("no {change:?} of {path:?}: {error}; saw {others:?}"),
+            Err(error) => panic!(
+                "no {change:?} of {}: {error}; saw {others:?}",
+                path.display()
+            ),
         }
     }
 }

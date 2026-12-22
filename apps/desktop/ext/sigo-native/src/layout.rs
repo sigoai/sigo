@@ -1540,14 +1540,16 @@ impl LayoutController {
                     .connected_core()
                     .map(|core| core.env.snapshot().environment_id);
                 let result = client
-                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |_id| {
+                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
                         {
                             registration = Some(pending_input::SplitRegistration::new(
                                 &self.inner.pending_input,
-                                _id,
+                                id,
                             ));
                         }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = id;
                     })
                     .await;
                 #[cfg(target_os = "macos")]
@@ -1588,14 +1590,16 @@ impl LayoutController {
                     .connected_core()
                     .map(|core| core.env.snapshot().environment_id);
                 let result = client
-                    .split_existing_terminal((sp, tb, pn), terminal, direction, title, |_id| {
+                    .split_existing_terminal((sp, tb, pn), terminal, direction, title, |id| {
                         #[cfg(target_os = "macos")]
                         {
                             registration = Some(pending_input::SplitRegistration::new(
                                 &self.inner.pending_input,
-                                _id,
+                                id,
                             ));
                         }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = id;
                     })
                     .await;
                 #[cfg(target_os = "macos")]

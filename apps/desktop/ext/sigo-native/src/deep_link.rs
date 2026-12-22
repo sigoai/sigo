@@ -234,7 +234,7 @@ pub async fn handle_workbench_deep_link(
         WorkbenchDeepLink::Computer { environment_id } => {
             let is_local = local_env_id.as_deref() == Some(environment_id.as_str());
             if !is_local {
-                let _ = computers.set_filter(environment_id.clone());
+                let _ = computers.set_filter(environment_id);
             }
         }
         WorkbenchDeepLink::Space {
@@ -251,7 +251,7 @@ pub async fn handle_workbench_deep_link(
                     })
                     .await;
             } else {
-                let _ = computers.set_filter(environment_id.clone());
+                let _ = computers.set_filter(environment_id);
                 let _ = computers
                     .open_terminal(OpenComputerTerminalRequest {
                         environment_id: environment_id.clone(),
@@ -281,7 +281,7 @@ pub async fn handle_workbench_deep_link(
                     })
                     .await;
             } else {
-                let _ = computers.set_filter(environment_id.clone());
+                let _ = computers.set_filter(environment_id);
                 let _ = computers
                     .open_terminal(OpenComputerTerminalRequest {
                         environment_id: environment_id.clone(),
@@ -389,7 +389,7 @@ mod tests {
             shortcuts,
         );
 
-        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces".into(), None);
+        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces", None);
         assert!(web_surface.snapshot().visible);
 
         let open_outcome = runtime

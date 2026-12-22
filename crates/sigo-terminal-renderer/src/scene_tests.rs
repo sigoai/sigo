@@ -421,7 +421,7 @@ fn full_atlas_is_recycled_and_the_screen_rebuilt() {
 
 /// Rough benchmark (excluded from CI): time for one full rebuild of a 240x70 colored text screen. `cargo test --release -- --ignored --nocapture bench`
 #[test]
-#[ignore]
+#[ignore = "benchmark: run with `cargo test --release -- --ignored --nocapture bench`"]
 fn bench_full_rebuild_240x70() {
     let line: Vec<(u8, String)> = (0..240)
         .map(|index| {

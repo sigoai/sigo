@@ -1120,8 +1120,7 @@ impl FilesProjection {
                 let total_line_count = file.meta.total_line_count.unwrap_or(line_count);
                 let view_mode = match preferred_mode {
                     Some("diff") if has_diff => "diff",
-                    Some("preview") if is_markdown => "preview",
-                    None if is_markdown => "preview",
+                    Some("preview") | None if is_markdown => "preview",
                     _ => "file",
                 };
                 FilePeekSlice {
@@ -1543,8 +1542,11 @@ pub fn build_local_pane_file_slice(path: &str, content: String) -> FilePeekSlice
 }
 
 fn is_markdown_path(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".md") || lower.ends_with(".mdx") || lower.ends_with(".markdown")
+    std::path::Path::new(path).extension().is_some_and(|ext| {
+        ["md", "mdx", "markdown"]
+            .iter()
+            .any(|markdown| ext.eq_ignore_ascii_case(markdown))
+    })
 }
 
 fn count_patch_lines(patch: &str) -> (u64, u64) {

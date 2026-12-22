@@ -696,7 +696,7 @@ pub(crate) mod automation_bridge {
         let ptr_addr = ptr::from_ref(view) as usize;
         LIVE_IME_VIEWS
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .insert(pane_id.to_owned(), ptr_addr);
     }
 
@@ -705,7 +705,7 @@ pub(crate) mod automation_bridge {
         let ptr_addr = ptr::from_ref(view) as usize;
         let mut map = LIVE_IME_VIEWS
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if map.get(pane_id).copied() == Some(ptr_addr) {
             map.remove(pane_id);
         }
@@ -783,9 +783,6 @@ pub(crate) mod automation_bridge {
     }
 
     fn run_on_main_thread<F: FnOnce() -> R + Send, R: Send>(f: F) -> Option<R> {
-        if MainThreadMarker::new().is_some() {
-            return Some(f());
-        }
         unsafe extern "C" {
             static _dispatch_main_q: c_void;
             fn dispatch_sync_f(
@@ -804,6 +801,9 @@ pub(crate) mod automation_bridge {
             if let Some(f) = state.func.take() {
                 state.result = Some(f());
             }
+        }
+        if MainThreadMarker::new().is_some() {
+            return Some(f());
         }
         let mut ctx = Context {
             func: Some(f),
@@ -837,7 +837,7 @@ pub(crate) mod automation_bridge {
         run_on_main_thread(move || {
             let ptr_addr = LIVE_IME_VIEWS
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .get(&pane_id)
                 .copied()?;
             let view_ptr = ptr_addr as *const SigoPaneImeView;
@@ -894,14 +894,15 @@ pub(crate) mod automation_bridge {
                     }
                     let ns = NSString::from_str(&text);
                     let any: &AnyObject = &ns;
-                    // SAFETY: `any` is a valid `NSString` and `sel!(insertNewline:)` is a valid selector.
+                    // SAFETY: `any` is a valid `NSString` matching `NSTextInputClient`.
                     unsafe {
                         view.insertText_replacementRange(
                             any,
                             NSRange::new(NSNotFound.cast_unsigned(), 0),
                         );
-                        view.doCommandBySelector(sel!(insertNewline:));
                     }
+                    // SAFETY: `sel!(insertNewline:)` is a valid `NSResponder` command selector.
+                    unsafe { view.doCommandBySelector(sel!(insertNewline:)) };
                     view.ivars().session.borrow_mut().end_key_down();
                 }
                 ImeAutomationCommand::CancelPreeditKey => {
@@ -917,15 +918,16 @@ pub(crate) mod automation_bridge {
                         });
                     let empty = NSString::from_str("");
                     let any: &AnyObject = &empty;
-                    // SAFETY: `any` is a valid `NSString` and `sel!(cancelOperation:)` is a valid selector.
+                    // SAFETY: `any` is a valid `NSString` matching `NSTextInputClient`.
                     unsafe {
                         view.setMarkedText_selectedRange_replacementRange(
                             any,
                             NSRange::new(0, 0),
                             NSRange::new(NSNotFound.cast_unsigned(), 0),
                         );
-                        view.doCommandBySelector(sel!(cancelOperation:));
                     }
+                    // SAFETY: `sel!(cancelOperation:)` is a valid `NSResponder` command selector.
+                    unsafe { view.doCommandBySelector(sel!(cancelOperation:)) };
                     view.ivars().session.borrow_mut().end_key_down();
                 }
                 ImeAutomationCommand::FirstRect { location, length } => {

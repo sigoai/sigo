@@ -656,10 +656,9 @@ pub fn apply_layout_intent(
                 };
                 let direction = match target.zone {
                     MovePaneZone::Left => SplitDirection::Left,
-                    MovePaneZone::Right => SplitDirection::Right,
+                    MovePaneZone::Right | MovePaneZone::Center => SplitDirection::Right,
                     MovePaneZone::Top => SplitDirection::Up,
                     MovePaneZone::Bottom => SplitDirection::Down,
-                    MovePaneZone::Center => SplitDirection::Right,
                 };
                 let group_id = id
                     .as_deref()

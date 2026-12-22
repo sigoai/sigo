@@ -186,11 +186,11 @@ pub(crate) unsafe fn compile_and_attach_content_rules<F>(
             );
             return;
         }
-        // SAFETY: Main-thread WKUserContentController rule-list replacement with compiled rule list.
-        unsafe {
-            let _: () = msg_send![&content_cb, removeAllContentRuleLists];
-            let _: () = msg_send![&content_cb, addContentRuleList: rule_list];
-        }
+        // Main-thread WKUserContentController rule-list replacement with the compiled rule list.
+        // SAFETY: `removeAllContentRuleLists` takes no arguments and returns void.
+        let _: () = unsafe { msg_send![&content_cb, removeAllContentRuleLists] };
+        // SAFETY: `rule_list` is the non-null WKContentRuleList WebKit passed to this completion.
+        let _: () = unsafe { msg_send![&content_cb, addContentRuleList: rule_list] };
         tracing::info!(
             rule_id = %id_for_log,
             "sigo.webview WKContentRuleList compiled and attached"
@@ -200,9 +200,11 @@ pub(crate) unsafe fn compile_and_attach_content_rules<F>(
         }
     });
 
-    // SAFETY: Main-thread WKContentRuleListStore.defaultStore + compileContentRuleListForIdentifier:.
+    // SAFETY: Main-thread `+[WKContentRuleListStore defaultStore]` returns a retained store.
+    let store: Retained<AnyObject> = unsafe { msg_send![store_cls, defaultStore] };
+    // SAFETY: `compileContentRuleListForIdentifier:encodedContentRuleList:completionHandler:` takes
+    // two NSStrings and a live completion block and returns void.
     unsafe {
-        let store: Retained<AnyObject> = msg_send![store_cls, defaultStore];
         let _: () = msg_send![
             &store,
             compileContentRuleListForIdentifier: &*NSString::from_str(&rule_id),

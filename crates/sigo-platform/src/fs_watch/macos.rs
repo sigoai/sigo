@@ -94,24 +94,34 @@ impl Symbols {
     fn resolve() -> Result<Self, AppleError> {
         let core = CoreFoundation::load()?;
         let services = Library::open(CORE_SERVICES)?;
-        // SAFETY: the field types match the signatures in CFArray.h, FSEvents.h, and
-        // dispatch/queue.h.
-        unsafe {
-            Ok(Self {
-                core,
-                array_create: core.library.function(c"CFArrayCreate")?,
-                array_callbacks: core.library.address(c"kCFTypeArrayCallBacks")?,
-                stream_create: services.function(c"FSEventStreamCreate")?,
-                stream_set_exclusion_paths: services.function(c"FSEventStreamSetExclusionPaths")?,
-                stream_set_dispatch_queue: services.function(c"FSEventStreamSetDispatchQueue")?,
-                stream_start: services.function(c"FSEventStreamStart")?,
-                stream_stop: services.function(c"FSEventStreamStop")?,
-                stream_invalidate: services.function(c"FSEventStreamInvalidate")?,
-                stream_release: services.function(c"FSEventStreamRelease")?,
-                queue_create: Library::LOADED.function(c"dispatch_queue_create")?,
-                queue_release: Library::LOADED.function(c"dispatch_release")?,
-            })
-        }
+        Ok(Self {
+            core,
+            // SAFETY: the field type matches the C signature of `CFArrayCreate`.
+            array_create: unsafe { core.library.function(c"CFArrayCreate") }?,
+            array_callbacks: core.library.address(c"kCFTypeArrayCallBacks")?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamCreate`.
+            stream_create: unsafe { services.function(c"FSEventStreamCreate") }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamSetExclusionPaths`.
+            stream_set_exclusion_paths: unsafe {
+                services.function(c"FSEventStreamSetExclusionPaths")
+            }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamSetDispatchQueue`.
+            stream_set_dispatch_queue: unsafe {
+                services.function(c"FSEventStreamSetDispatchQueue")
+            }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamStart`.
+            stream_start: unsafe { services.function(c"FSEventStreamStart") }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamStop`.
+            stream_stop: unsafe { services.function(c"FSEventStreamStop") }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamInvalidate`.
+            stream_invalidate: unsafe { services.function(c"FSEventStreamInvalidate") }?,
+            // SAFETY: the field type matches the C signature of `FSEventStreamRelease`.
+            stream_release: unsafe { services.function(c"FSEventStreamRelease") }?,
+            // SAFETY: the field type matches the C signature of `dispatch_queue_create`.
+            queue_create: unsafe { Library::LOADED.function(c"dispatch_queue_create") }?,
+            // SAFETY: the field type matches the C signature of `dispatch_release`.
+            queue_release: unsafe { Library::LOADED.function(c"dispatch_release") }?,
+        })
     }
 
     fn path_array<'a>(
@@ -122,16 +132,17 @@ impl Symbols {
             .map(|path| self.core.string(&path.to_string_lossy()))
             .collect::<Result<Vec<_>, _>>()?;
         let references: Vec<CFTypeRef> = strings.iter().map(CfObject::as_ptr).collect();
-        // SAFETY: `references` holds live strings, which the callbacks retain. The result is owned.
-        unsafe {
-            let array = (self.array_create)(
+        // SAFETY: `references` holds live strings, which the callbacks retain.
+        let array = unsafe {
+            (self.array_create)(
                 ptr::null(),
                 references.as_ptr(),
                 references.len().cast_signed(),
                 self.array_callbacks,
-            );
-            self.core.own(array, c"CFArray")
-        }
+            )
+        };
+        // SAFETY: a `Create` result is owned by this function and released only by the `CfObject`.
+        unsafe { self.core.own(array, c"CFArray") }
     }
 }
 
@@ -237,12 +248,11 @@ unsafe impl Sync for Subscription {}
 impl Drop for Subscription {
     fn drop(&mut self) {
         let Stream { symbols, stream } = self.stream;
-        // SAFETY: the stream was scheduled and started. Invalidation detaches it from the queue;
+        // SAFETY: the stream was scheduled and started, so it can be stopped.
+        unsafe { (symbols.stream_stop)(stream) };
+        // SAFETY: the stopped stream is still scheduled; invalidation detaches it from the queue, and
         // the fields then release both.
-        unsafe {
-            (symbols.stream_stop)(stream);
-            (symbols.stream_invalidate)(stream);
-        }
+        unsafe { (symbols.stream_invalidate)(stream) };
     }
 }
 

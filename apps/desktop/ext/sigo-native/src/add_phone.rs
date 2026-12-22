@@ -324,9 +324,8 @@ impl PhonePairing {
                     };
                     Some((scope, target.clone()))
                 }
-                (Intent::Create, _) => return,
                 (Intent::Link, PhonePairingSnapshot::LinkRequired) | (Intent::Refresh, _) => None,
-                (Intent::Link, _) => return,
+                (Intent::Create | Intent::Link, _) => return,
             };
             active.stop.cancel();
             active.generation += 1;
@@ -406,7 +405,7 @@ impl PhonePairing {
         let signed_in = client
             .get_session(bearer.expose_secret())
             .await
-            .map_err(account_failure)?
+            .map_err(|error| account_failure(&error))?
             .filter(|session| session.user.id == snapshot.account_id)
             .ok_or(PairingFailure::SessionExpired)?;
         Ok(AccountSession {
@@ -528,7 +527,7 @@ impl PhonePairing {
         {
             Ok(login) => login,
             Err(error) => {
-                self.publish(generation, account_failure(error).into(), None);
+                self.publish(generation, account_failure(&error).into(), None);
                 return;
             }
         };
@@ -755,7 +754,7 @@ async fn reconnect_host(scope: &Scope) -> Option<PairingHost> {
         .then_some(host)
 }
 
-fn account_failure(error: ServiceError) -> PairingFailure {
+fn account_failure(error: &ServiceError) -> PairingFailure {
     match error {
         ServiceError::Unauthorized => PairingFailure::SessionExpired,
         ServiceError::Http(_)
