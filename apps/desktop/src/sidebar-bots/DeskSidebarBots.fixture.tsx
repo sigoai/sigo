@@ -109,7 +109,7 @@ function activateWebRoute(route: string, title: string) {
   webSurfaceSnap.set({
     ...webSurfaceSnap(),
     presentation: { kind: "page" },
-    ready: true,
+    host: { kind: "ready" },
     activeTabId: `tab:${route}`,
     activeRoute: route,
     activeTitle: title,

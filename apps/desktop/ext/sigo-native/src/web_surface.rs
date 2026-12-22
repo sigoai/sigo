@@ -9,6 +9,7 @@ use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -26,9 +27,12 @@ use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::projection::ShellProjectionController;
-use crate::runtime::ShellRuntime;
+use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
+use crate::web_host::{
+    SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostFailure, WebHostPhase,
+};
 use crate::window::WindowWorkGate;
 
 /// Maximum mounted Web tabs tracked in the bounded SPA tab pool (ADR-0087 §5).
@@ -61,8 +65,7 @@ pub enum WebSurfacePresentation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSurfaceSnapshot {
-    pub mounted: bool,
-    pub ready: bool,
+    pub host: WebHostPhase,
     pub presentation: WebSurfacePresentation,
     pub active_tab_id: String,
     pub active_route: String,
@@ -90,8 +93,7 @@ pub struct WebSurfaceSnapshot {
 impl Default for WebSurfaceSnapshot {
     fn default() -> Self {
         Self {
-            mounted: false,
-            ready: false,
+            host: WebHostPhase::Dormant,
             presentation: WebSurfacePresentation::Workbench,
             active_tab_id: String::new(),
             active_route: "/".into(),
@@ -126,6 +128,9 @@ struct PersistedAppearance {
 }
 
 struct WebSurfaceInner {
+    host: WebHost,
+    /// Set once by `start_watchers`; runs the host's timers.
+    spawner: Option<RuntimeSpawner>,
     snapshot: WebSurfaceSnapshot,
     focus_generation: u64,
     navigation_epoch: u64,
@@ -139,6 +144,29 @@ struct WebSurfaceInner {
     next_search_seq: u64,
     launch_system_browser: bool,
     projection: Option<ShellProjectionController>,
+}
+
+/// Persistent Web storage to delete because its account signed out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct StoreWipe {
+    pub(crate) account_id: String,
+    pub(crate) store_uuid: String,
+}
+
+impl StoreWipe {
+    #[cfg(target_os = "macos")]
+    fn for_account(account_id: &str) -> Option<Self> {
+        let store_uuid = crate::launch::current().web_data.store_uuid(account_id)?;
+        Some(Self {
+            account_id: account_id.to_owned(),
+            store_uuid,
+        })
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn for_account(_account_id: &str) -> Option<Self> {
+        None
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -159,7 +187,7 @@ impl WebSurfaceInner {
     }
 
     fn enqueue_frame(&mut self, frame: String) {
-        if self.snapshot.ready && self.snapshot.presentation != WebSurfacePresentation::Workbench {
+        if self.host.is_ready() && self.snapshot.presentation != WebSurfacePresentation::Workbench {
             self.flush_pending_frames();
             deliver_b64(frame);
         } else {
@@ -357,6 +385,8 @@ impl WebSurfaceController {
 
         Self {
             inner: Arc::new(Mutex::new(WebSurfaceInner {
+                host: WebHost::default(),
+                spawner: None,
                 snapshot: initial,
                 focus_generation: 0,
                 navigation_epoch: 0,
@@ -405,10 +435,13 @@ impl WebSurfaceController {
                 .await;
         });
 
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.spawner = Some(runtime.spawner());
+        }
+
         // Watch account sign-in / sign-out transitions.
         let controller_acct = self.clone();
         let mut account_rx = self.account.subscribe();
-        let spawner = runtime.spawner();
         let shutdown_acct = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
@@ -436,14 +469,11 @@ impl WebSurfaceController {
                 last_service_origin = next.service_origin.clone();
 
                 if became_signed_out {
-                    controller_acct.handle_account_signed_out(
-                        &spawner,
-                        &next.service_origin,
-                        &prev_account_id,
-                    );
+                    controller_acct
+                        .handle_account_signed_out(&next.service_origin, &prev_account_id);
                 } else if became_signed_in {
                     controller_acct
-                        .handle_account_signed_in(&spawner, &next.service_origin, &next.account_id)
+                        .handle_account_signed_in(&next.service_origin, &next.account_id)
                         .await;
                 }
                 if service_origin_changed {
@@ -511,17 +541,113 @@ impl WebSurfaceController {
         self.snapshot_tx.subscribe()
     }
 
-    /// Updates native mount tracking (synchronized with `ShellStore::web_surface_mounted`).
-    pub fn set_native_mounted(&self, mounted: bool) {
+    /// Tracks whether a `WKWebView` exists for the automation endpoint.
+    pub(crate) fn set_native_mounted(&self, mounted: bool) {
         let _ = self.store.with_hooks_mut(|hooks| {
             hooks.web_surface_mounted = mounted;
         });
-        self.update_snapshot(|snap| {
-            snap.mounted = mounted;
-            if !mounted {
-                snap.ready = false;
+    }
+
+    /// Loads the Web surface host again at the user's request.
+    pub fn retry_load(&self) {
+        self.apply_host_event(None, WebHostEvent::RetryRequested);
+    }
+
+    /// Reports that a Web surface or palette search needs the Web surface host.
+    pub(crate) fn demand_host(&self) {
+        self.apply_host_event(None, WebHostEvent::Demanded);
+    }
+
+    /// Reports that the window's Web surface host view is gone.
+    pub(crate) fn on_host_unmounted(&self) {
+        self.set_native_mounted(false);
+        self.apply_host_event(None, WebHostEvent::Unmounted);
+    }
+
+    pub(crate) fn on_load_failed(&self, generation: u64, reason: WebHostFailure) {
+        self.apply_host_event(Some(generation), WebHostEvent::LoadFailed(reason));
+    }
+
+    pub(crate) fn on_content_process_terminated(&self, generation: u64) {
+        let at = Instant::now();
+        self.apply_host_event(Some(generation), WebHostEvent::ProcessCrashed { at });
+    }
+
+    pub(crate) fn is_current_host(&self, generation: u64) -> bool {
+        self.inner
+            .lock()
+            .is_ok_and(|guard| guard.host.generation() == generation)
+    }
+
+    /// Applies `event`, publishes the phase and performs the effect. `generation` is the view that
+    /// raised the event, or `None` for events about the host itself.
+    fn apply_host_event(&self, generation: Option<u64>, event: WebHostEvent) {
+        let (effect, current, spawner) = self.transition_host(generation, event);
+        if effect == WebHostEffect::Build {
+            self.build_host(current, None);
+        } else if let (WebHostEffect::RetryAfter(delay), Some(spawner)) = (effect, spawner) {
+            let controller = self.clone();
+            let shutdown = spawner.shutdown_token();
+            let mut snapshots = self.subscribe();
+            spawner.spawn_tracked(async move {
+                // A hidden Web surface waits until it is shown again.
+                let due = async {
+                    tokio::time::sleep(delay).await;
+                    snapshots
+                        .wait_for(|snap| snap.presentation != WebSurfacePresentation::Workbench)
+                        .await
+                        .is_ok()
+                };
+                tokio::select! {
+                    () = shutdown.cancelled() => {}
+                    shown = due => if shown {
+                        controller
+                            .apply_host_event(Some(current), WebHostEvent::RetryTimerElapsed);
+                    }
+                }
+            });
+        }
+    }
+
+    fn transition_host(
+        &self,
+        generation: Option<u64>,
+        event: WebHostEvent,
+    ) -> (WebHostEffect, u64, Option<RuntimeSpawner>) {
+        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let effect = match generation {
+            Some(generation) => guard.host.apply_from(generation, event),
+            None => guard.host.apply(event),
+        };
+        if guard.snapshot.host != guard.host.phase() {
+            self.publish_locked(&mut guard);
+        }
+        (effect, guard.host.generation(), guard.spawner.clone())
+    }
+
+    /// Replaces the native view, first removing the storage of a signed-out account.
+    fn build_host(&self, generation: u64, wipe: Option<StoreWipe>) {
+        // Streams opened by the replaced document have no reader any more.
+        self.carrier.reset_all("web_host_replaced");
+        let spawner = self.inner.lock().ok().and_then(|g| g.spawner.clone());
+        let Some(spawner) = spawner else {
+            return;
+        };
+        let controller = self.clone();
+        let shutdown = spawner.shutdown_token();
+        spawner.spawn_tracked(async move {
+            tokio::select! {
+                () = shutdown.cancelled() => {}
+                () = tokio::time::sleep(SLOW_AFTER) => {
+                    controller
+                        .apply_host_event(Some(generation), WebHostEvent::SlowTimerElapsed);
+                }
             }
         });
+        #[cfg(target_os = "macos")]
+        crate::appkit::webview::replace(Some(generation), wipe, self.clone(), spawner);
+        #[cfg(not(target_os = "macos"))]
+        let _ = wipe;
     }
 
     /// Attaches the unified `ShellProjectionController` so validated bridge messages
@@ -552,14 +678,13 @@ impl WebSurfaceController {
                     limit: limit.clamp(1, 50),
                 },
             ));
-            if guard.snapshot.ready {
+            if guard.host.is_ready() {
                 deliver_b64(frame);
             } else {
                 guard.pending_palette_search = Some(frame);
             }
         }
-        #[cfg(target_os = "macos")]
-        crate::appkit::webview::prepare_for_palette_search();
+        self.demand_host();
         true
     }
 
@@ -583,13 +708,6 @@ impl WebSurfaceController {
             if snap.active_title.is_empty() {
                 snap.active_title = title.to_owned();
             }
-        });
-    }
-
-    pub fn on_content_process_terminated(&self) {
-        self.carrier.reset_all("web_content_process_terminated");
-        self.update_snapshot(|snap| {
-            snap.ready = false;
         });
     }
 
@@ -809,7 +927,7 @@ impl WebSurfaceController {
             WebSurfacePresentation::Workbench => false,
             WebSurfacePresentation::Page => {
                 #[cfg(target_os = "macos")]
-                if snap.ready {
+                if snap.host == WebHostPhase::Ready {
                     let controller = self.clone();
                     if !crate::appkit::webview::can_close_active_webview(
                         snap.active_tab_id.clone(),
@@ -1147,9 +1265,13 @@ impl WebSurfaceController {
     /// directly from `WKScriptMessageHandler` (never crossing TSX).
     pub fn handle_incoming_bridge_frame_b64(
         &self,
-        spawner: &crate::runtime::RuntimeSpawner,
+        spawner: &RuntimeSpawner,
+        generation: u64,
         frame_b64: String,
     ) {
+        if !self.is_current_host(generation) {
+            return;
+        }
         // Fast-path synchronous FIFO dispatch for carrier stream data/close/reset frames so
         // Tokio's multi-threaded scheduler can never reorder a request frame past `close_stream`.
         if let Ok(raw) = BASE64_STD.decode(frame_b64.trim())
@@ -1182,7 +1304,10 @@ impl WebSurfaceController {
 
         let controller = self.clone();
         spawner.spawn_tracked(async move {
-            if let Err(err) = controller.dispatch_incoming_bridge_b64(&frame_b64).await {
+            if let Err(err) = controller
+                .dispatch_bridge_frame(generation, &frame_b64)
+                .await
+            {
                 tracing::warn!(error = %err, "failed to dispatch WebToNative bridge frame");
             }
         });
@@ -1192,6 +1317,18 @@ impl WebSurfaceController {
     /// `WKWebView`, returning the optional base64-encoded reply for automation/unit tests.
     pub async fn dispatch_incoming_bridge_b64(
         &self,
+        frame_b64: &str,
+    ) -> Result<Option<String>, ShellError> {
+        let generation = {
+            let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            guard.host.generation()
+        };
+        self.dispatch_bridge_frame(generation, frame_b64).await
+    }
+
+    async fn dispatch_bridge_frame(
+        &self,
+        generation: u64,
         frame_b64: &str,
     ) -> Result<Option<String>, ShellError> {
         let raw = BASE64_STD.decode(frame_b64.trim()).map_err(|err| {
@@ -1340,13 +1477,16 @@ impl WebSurfaceController {
                 mounted_tabs,
                 ..
             } => {
+                if !self.is_current_host(generation) {
+                    return Ok(None);
+                }
                 #[cfg(target_os = "macos")]
                 crate::appkit::webview::sync_active_visibility();
                 let snap = {
                     let Ok(mut guard) = self.inner.lock() else {
                         return Ok(None);
                     };
-                    guard.snapshot.ready = true;
+                    guard.host.apply_from(generation, WebHostEvent::BridgeReady);
                     if !route.is_empty() && guard.snapshot.open_tabs.is_empty() {
                         guard.snapshot.active_route = route;
                     }
@@ -1413,13 +1553,13 @@ impl WebSurfaceController {
                     guard.enqueue_frame(prefs_b64);
                     guard.enqueue_frame(sc_b64);
                     if let Some(jwt) = jwt_b64 {
-                        if guard.pending_palette_search.is_some() && guard.snapshot.ready {
+                        if guard.pending_palette_search.is_some() && guard.host.is_ready() {
                             deliver_b64(jwt);
                         } else {
                             guard.enqueue_frame(jwt);
                         }
                     }
-                    if guard.snapshot.ready
+                    if guard.host.is_ready()
                         && let Some(frame) = guard.pending_palette_search.take()
                     {
                         deliver_b64(frame);
@@ -1525,41 +1665,14 @@ impl WebSurfaceController {
         }
     }
 
-    async fn handle_account_signed_in(
-        &self,
-        spawner: &crate::runtime::RuntimeSpawner,
-        service_origin: &str,
-        account_id: &str,
-    ) {
+    async fn handle_account_signed_in(&self, service_origin: &str, account_id: &str) {
         let previous_account = self.snapshot().account_id;
-        let will_recreate = previous_account != account_id && !account_id.is_empty();
         self.update_snapshot(|snap| {
             snap.service_origin = service_origin.to_owned();
             snap.account_id = account_id.to_owned();
-            if will_recreate {
-                // Hold outgoing bridge frames until the recreated per-account WKWebView emits WebSurfaceReady.
-                snap.ready = false;
-            }
         });
-
-        if will_recreate {
-            #[cfg(target_os = "macos")]
-            {
-                let controller_cb = self.clone();
-                crate::appkit::webview::recreate_for_account(
-                    account_id.to_owned(),
-                    service_origin.to_owned(),
-                    None,
-                    spawner.clone(),
-                    Arc::new(move |acct, uuid, removed, _| {
-                        if removed {
-                            controller_cb.record_store_wiped(acct, uuid);
-                        }
-                    }),
-                );
-            }
-            #[cfg(not(target_os = "macos"))]
-            let _ = spawner;
+        if previous_account != account_id && !account_id.is_empty() {
+            self.apply_host_event(None, WebHostEvent::Replaced);
         }
 
         if let Ok(frame_b64) = self.account.account_jwt_push_frame_b64(false).await {
@@ -1567,19 +1680,14 @@ impl WebSurfaceController {
         }
     }
 
-    fn handle_account_signed_out(
-        &self,
-        spawner: &crate::runtime::RuntimeSpawner,
-        service_origin: &str,
-        previous_account_id: &str,
-    ) {
+    fn handle_account_signed_out(&self, service_origin: &str, previous_account_id: &str) {
         self.carrier.reset_all("signed_out");
         let cleared = AccountClient::encode_session_cleared_frame(service_origin, "signed_out");
         deliver_b64(BASE64_STD.encode(cleared));
 
         if let Ok(mut guard) = self.inner.lock() {
             guard.snapshot.account_id.clear();
-            guard.snapshot.ready = false;
+            guard.snapshot.service_origin = service_origin.to_owned();
             guard.pending_palette_search = None;
             self.publish_locked(&mut guard);
             if let Some(proj) = &guard.projection {
@@ -1587,27 +1695,15 @@ impl WebSurfaceController {
             }
         }
 
-        let wipe_target =
-            (!previous_account_id.trim().is_empty()).then(|| previous_account_id.to_owned());
-
-        #[cfg(target_os = "macos")]
-        {
-            let controller_cb = self.clone();
-            crate::appkit::webview::recreate_for_account(
-                String::new(),
-                service_origin.to_owned(),
-                wipe_target,
-                spawner.clone(),
-                Arc::new(move |acct, uuid, removed, _| {
-                    if removed {
-                        controller_cb.record_store_wiped(acct, uuid);
-                    }
-                }),
-            );
-        }
-        #[cfg(not(target_os = "macos"))]
-        {
-            let _ = (spawner, wipe_target);
+        let wipe = StoreWipe::for_account(previous_account_id);
+        let (effect, generation, spawner) = self.transition_host(None, WebHostEvent::Replaced);
+        if effect == WebHostEffect::Build {
+            self.build_host(generation, wipe);
+        } else if let Some(spawner) = spawner {
+            #[cfg(target_os = "macos")]
+            crate::appkit::webview::replace(None, wipe, self.clone(), spawner);
+            #[cfg(not(target_os = "macos"))]
+            let _ = (spawner, wipe);
         }
     }
 
@@ -1656,7 +1752,7 @@ impl WebSurfaceController {
     }
 
     fn publish_locked(&self, guard: &mut WebSurfaceInner) -> WebSurfaceSnapshot {
-        if guard.snapshot.ready && guard.snapshot.presentation != WebSurfacePresentation::Workbench
+        if guard.host.is_ready() && guard.snapshot.presentation != WebSurfacePresentation::Workbench
         {
             guard.flush_pending_frames();
         }
@@ -1664,6 +1760,7 @@ impl WebSurfaceController {
             .revision
             .fetch_add(1, Ordering::AcqRel)
             .saturating_add(1);
+        guard.snapshot.host = guard.host.phase();
         guard.snapshot.revision = rev;
         let snap = guard.snapshot.clone();
         let _ = self.snapshot_tx.send_replace(snap.clone());

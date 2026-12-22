@@ -45,6 +45,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
+pub mod web_host;
 pub mod web_surface;
 pub mod window;
 pub mod workbench;
@@ -119,6 +120,7 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
+pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
@@ -2253,6 +2255,12 @@ impl SigoWebSurface {
     pub fn request_palette_search(query: String, limit: u32) -> Result<bool, ShellError> {
         let active = root()?;
         Ok(active.web_surface.request_palette_search(&query, limit))
+    }
+
+    /// Loads the Web surface host again after a slow or failed load.
+    pub fn retry_load() -> Result<(), ShellError> {
+        root()?.web_surface.retry_load();
+        Ok(())
     }
 
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.

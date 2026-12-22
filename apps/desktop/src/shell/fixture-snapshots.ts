@@ -311,8 +311,7 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
 
 export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapshot {
   return {
-    mounted: true,
-    ready: true,
+    host: { kind: "ready" },
     presentation: { kind: "workbench" },
     activeTabId: "tab-workspaces",
     activeRoute: "/?workspaces=ws-1",

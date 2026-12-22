@@ -7,9 +7,19 @@ export interface WebTabVm {
   readonly active: boolean;
 }
 
+export interface WebHostFailure {
+  readonly kind: "originMissing" | "bundleMissing" | "unreachable" | "crashed";
+}
+
+/** What the one WebKit view per window that carries every Web surface is doing. */
+export type WebHostPhase =
+  | { readonly kind: "dormant" }
+  | { readonly kind: "loading"; readonly slow: boolean }
+  | { readonly kind: "ready" }
+  | { readonly kind: "failed"; readonly reason: WebHostFailure };
+
 export interface WebSurfaceSnapshot {
-  readonly mounted: boolean;
-  readonly ready: boolean;
+  readonly host: WebHostPhase;
   readonly presentation: { readonly kind: "workbench" | "page" | "peek" };
   readonly activeTabId: string;
   readonly activeRoute: string;
@@ -36,6 +46,7 @@ export interface WebSurfaceSnapshot {
 
 export interface SigoWebSurfaceModule {
   snapshot(): Promise<Accessor<WebSurfaceSnapshot>>;
+  retryLoad(): void;
   openTab(tabId: string, route: string, title: string): Promise<WebSurfaceSnapshot>;
   selectTab(tabId: string): Promise<WebSurfaceSnapshot>;
   closeTab(tabId: string): Promise<WebSurfaceSnapshot>;

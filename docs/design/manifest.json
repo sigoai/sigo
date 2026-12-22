@@ -117,6 +117,18 @@
       ]
     },
     {
+      "board": "DeskWebSurfaceHost",
+      "state": {
+        "state": "loading|slow|unreachable|crashed|bundleMissing|originMissing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/web-surface/WebHostStatus.tsx#WebHostStatus"
+      },
+      "fixture": "desktop-native:apps/desktop/src/web-surface/WebSurfaceView.fixture.tsx",
+      "status": "implemented"
+    },
+    {
       "board": "Foundations",
       "state": {},
       "platform": "desktop",

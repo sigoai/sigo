@@ -197,7 +197,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -457,7 +457,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -475,7 +475,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -732,13 +732,13 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     });
     await session.client.webviewOpenTab({ route: "/" });
 
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )

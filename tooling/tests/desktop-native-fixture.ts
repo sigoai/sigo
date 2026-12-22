@@ -695,6 +695,14 @@ export class NativeDesktopClient {
     return res.attempts;
   }
 
+  /** Process id of this app's own WebKit content process; null while there is none. */
+  async webviewProcessId(): Promise<number | null> {
+    const result = z
+      .object({ pid: z.number().int().positive().nullable() })
+      .parse(await this.call("webview.processId"));
+    return result.pid;
+  }
+
   async webviewState(): Promise<WebSurfaceSnapshot> {
     return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
   }

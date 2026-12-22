@@ -277,9 +277,20 @@ export const webTabSchema = z.object({
   active: z.boolean(),
 });
 
+const webHostPhaseSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("dormant") }),
+  z.object({ kind: z.literal("loading"), slow: z.boolean() }),
+  z.object({ kind: z.literal("ready") }),
+  z.object({
+    kind: z.literal("failed"),
+    reason: z.object({
+      kind: z.enum(["originMissing", "bundleMissing", "unreachable", "crashed"]),
+    }),
+  }),
+]);
+
 export const webSurfaceSnapshotSchema = z.object({
-  mounted: z.boolean(),
-  ready: z.boolean(),
+  host: webHostPhaseSchema,
   presentation: z.object({ kind: z.enum(["workbench", "page", "peek"]) }),
   activeTabId: z.string(),
   activeRoute: z.string(),

@@ -93,6 +93,7 @@ const CAPABILITIES: &[&str] = &[
     "core.power",
     "webview.eval",
     "webview.state",
+    "webview.processId",
     "webview.tabs",
     "webview.focus",
     "webview.appearance",
@@ -830,6 +831,13 @@ async fn dispatch_method(
         }
         "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
         "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "webview.processId" => {
+            #[cfg(target_os = "macos")]
+            let pid = crate::appkit::webview::content_process_id().await;
+            #[cfg(not(target_os = "macos"))]
+            let pid = None::<i32>;
+            RpcResponse::ok(id, json!({ "pid": pid }))
+        }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
             let tab_id = params
@@ -2149,14 +2157,11 @@ async fn handle_webview_eval(
     if script.trim().is_empty() {
         return RpcResponse::err(id, -32602, "script must not be empty", None);
     }
-    if web_surface.snapshot().mounted {
-        return match web_surface.eval_js(script.to_owned()).await {
+    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
+        Ok(true) => match web_surface.eval_js(script.to_owned()).await {
             Ok(value) => RpcResponse::ok(id, json!({ "value": value })),
             Err(err) => rpc_shell_error(id, err),
-        };
-    }
-    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
-        Ok(true) => RpcResponse::ok(id, json!({ "value": Value::Null })),
+        },
         Ok(false) => rpc_shell_error(id, ShellError::WebViewNotMounted),
         Err(err) => rpc_shell_error(id, err),
     }

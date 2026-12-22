@@ -1054,6 +1054,13 @@
       "w": 400,
       "h": 720,
       "title": "Component · StatusPicker status picker"
+    },
+    "DeskWebSurfaceHost.dc.html": {
+      "title": "Desktop · Web surface loading",
+      "w": 1176,
+      "h": 900,
+      "x": 0,
+      "y": 14400
     }
   },
   "createdOnFiles": {

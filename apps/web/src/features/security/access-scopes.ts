@@ -20,6 +20,7 @@ import { eraseSyncReplicas } from "@sigo/sync-client";
 import { deleteWorkspaceSyncReplica, workspacesCleanup } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
+import { forgetBotDrafts } from "../bots/bot-draft-storage.ts";
 import {
   eraseAllDocumentOfflineReasons,
   eraseWorkspaceDocumentOfflineReasons,
@@ -138,6 +139,7 @@ export const webAccess = createAccessScopeCoordinator((scope, affected) =>
       Promise.resolve().then(() => eraseSnapshotKeys(scope, affected)),
       Promise.resolve().then(() => erasePaletteMemory(scope, affected)),
       Promise.resolve().then(() => forgetPaletteFavorites(scope)),
+      Promise.resolve().then(() => forgetBotDrafts(scope)),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }),

@@ -103,8 +103,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
 
     const cold = await session.client.webviewState();
     expect(cold).toMatchObject({
-      mounted: false,
-      ready: false,
+      host: { kind: "dormant" },
       presentation: { kind: "workbench" },
       openTabs: [],
     });
@@ -122,7 +121,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
     // Native sign-in does not allocate WebKit; the first Web open binds the signed-in store.
     const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     expect(newHelperPids(baselineHelpers)).toEqual([]);
 
     // First explicit open: visible state flips synchronously for immediate loading feedback, then
@@ -136,7 +135,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
     // renders the native loading skeleton immediately before any WebKit load completes.
     expect(openedA).toMatchObject({
       presentation: { kind: "page" },
-      ready: false,
+      host: { kind: "dormant" },
       activeTabId: "tab-a",
     });
     expect(openedA.openTabs.map((tab) => tab.tabId)).toEqual(["tab-a"]);
@@ -144,7 +143,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
       .poll(
         async () => {
           const state = await session!.client.webviewState();
-          return state.mounted && state.ready;
+          return state.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -321,8 +320,8 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
       .poll(async () => (await session!.client.windowLifecycle()).open, { timeout: 10_000 })
       .toBe(false);
     await expect
-      .poll(async () => (await session!.client.webviewState()).mounted, { timeout: 10_000 })
-      .toBe(false);
+      .poll(async () => (await session!.client.webviewState()).host.kind, { timeout: 10_000 })
+      .toBe("dormant");
     await expect
       .poll(
         () =>
@@ -343,7 +342,7 @@ test.describe("native NSH desktop lazy WebKit lifecycle @desktop-native", () => 
       .poll(
         async () => {
           const state = await session!.client.webviewState();
-          return state.mounted && state.ready;
+          return state.host.kind === "ready";
         },
         { timeout: 25_000 },
       )

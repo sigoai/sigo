@@ -26,11 +26,10 @@ const MAX_REMOVE_ATTEMPTS: u8 = 4;
 /// Must be called on the macOS AppKit main thread with a valid `WKWebViewConfiguration` object.
 pub(crate) unsafe fn configure_website_data_store(
     config: &AnyObject,
-    account_id: Option<&str>,
+    account_id: &str,
 ) -> Option<String> {
     let store_cls = AnyClass::get(c"WKWebsiteDataStore")?;
-    let store_uuid =
-        account_id.and_then(|account| crate::launch::current().web_data.store_uuid(account));
+    let store_uuid = crate::launch::current().web_data.store_uuid(account_id);
 
     // SAFETY: Caller guarantees main thread and valid `WKWebViewConfiguration`.
     unsafe {

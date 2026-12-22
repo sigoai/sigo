@@ -253,7 +253,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .toBeGreaterThan(0);
 
     const signedIn = await signInNativeDesktop(session, site.service, github);
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
 
     // First demand happens after sign-in so the initial WKWebView binds the signed-in account store.
     await session.client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
@@ -261,7 +261,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -459,7 +459,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       },
     });
 
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
 

@@ -312,8 +312,8 @@ test.describe("native NSH desktop --agent mode and self-host switch @desktop-nat
     // Warm bundled sigo-app://web/ Web surface so we prove live CSP + bridge update without restart.
     await app.client.webviewOpenTab({ route: "/", title: "Account" });
     await expect
-      .poll(async () => (await app!.client.webviewState()).ready, { timeout: 20_000 })
-      .toBe(true);
+      .poll(async () => (await app!.client.webviewState()).host.kind, { timeout: 20_000 })
+      .toBe("ready");
 
     const initialAcct = await app.client.accountSnapshot();
     expect(initialAcct.official).toBe(true);

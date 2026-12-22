@@ -117,13 +117,13 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     });
 
     // WKWebView starts when the first Web surface is requested.
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     await session.client.webviewOpenTab({ tabId: "appearance-tab", route: "/" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -237,14 +237,14 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       },
     });
     const reopenedBeforeDemand = await session.client.webviewState();
-    expect(reopenedBeforeDemand.mounted).toBe(false);
+    expect(reopenedBeforeDemand.host.kind).toBe("dormant");
     expect((await session.client.layoutSnapshot()).theme).toBe("light");
     await session.client.webviewOpenTab({ tabId: "reopen", route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -295,7 +295,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === "";
+          return st.host.kind === "ready" && st.accountId === "";
         },
         { timeout: 20_000 },
       )
@@ -317,7 +317,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedInB.accountId;
+          return st.host.kind === "ready" && st.accountId === signedInB.accountId;
         },
         { timeout: 20_000 },
       )
@@ -383,7 +383,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     });
 
     // Terminal-only launch leaves WebKit unallocated; demand arrives with Explainer Peek below.
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
 
     // Wait for native terminal pane to connect against real isolated herdr-core.
     await expect
@@ -413,7 +413,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 20_000 },
       )
