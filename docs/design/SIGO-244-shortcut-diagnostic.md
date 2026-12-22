@@ -1,6 +1,6 @@
 # SIGO-244 Shortcut trial-press states
 
-The diagnostic card sits between the backup card and the action list in shortcut settings. The existing "Shortcut settings" entry in the command palette opens the same page. It reuses Card, Button, form controls, and existing tokens; controls have accessible names and a visible focus.
+On Desktop, `Test a shortcut…` in the Keyboard page's dots menu opens this as a small dialog that listens at once (Decision 0167). On Web, the diagnostic card sits between the backup card and the action list in shortcut settings. The existing "Shortcut settings" entry in the command palette opens the same page. It reuses Card, Button, form controls, and existing tokens; controls have accessible names and a visible focus.
 
 | State            | Content and interaction                                                                                                                                                                                                                                                 |
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

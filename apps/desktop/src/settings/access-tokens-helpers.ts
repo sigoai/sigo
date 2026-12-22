@@ -25,11 +25,11 @@ export type AccessTokensInlineView =
   | { readonly kind: "revoke"; readonly token: PersonalAccessTokenSummaryData };
 
 export const EXPIRY_OPTIONS: readonly { readonly label: string; readonly days: number | null }[] = [
-  { label: "7 days", days: 7 },
-  { label: "30 days", days: 30 },
-  { label: "90 days", days: 90 },
-  { label: "1 year", days: 365 },
-  { label: "No expiry", days: null },
+  { label: "In 7 days", days: 7 },
+  { label: "In 30 days", days: 30 },
+  { label: "In 90 days", days: 90 },
+  { label: "In a year", days: 365 },
+  { label: "Never", days: null },
 ];
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
@@ -49,37 +49,32 @@ export function formatShortDate(ms: number): string {
   return date.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 }
 
-export function formatLastUsed(lastUsedAt: number | null, nowMs: number): string {
-  if (lastUsedAt === null) return "Never used";
-  const diffMs = Math.max(0, nowMs - lastUsedAt);
-  const mins = Math.floor(diffMs / 60_000);
-  if (mins < 60) return `Last used ${Math.max(1, mins)} min ago`;
-  const hours = Math.floor(mins / 60);
-  if (hours < 24) return `Last used ${hours} hours ago`;
-  const days = Math.floor(hours / 24);
-  if (days === 1) return "Last used yesterday";
-  return `Last used ${formatShortDate(lastUsedAt)}`;
+export interface TokenState {
+  readonly word: string;
+  readonly expired: boolean;
+  readonly soon: boolean;
 }
 
-export function formatExpiryMeta(
-  expiresAt: number | null,
-  nowMs: number,
-): { readonly label: string; readonly expired: boolean; readonly soon: boolean } {
-  if (expiresAt === null) {
-    return { label: "No expiry", expired: false, soon: false };
+const day = (ms: number) => new Date(ms).toDateString();
+
+/** One thing per token: that it ended or soon will, else when it was last used. */
+export function describeToken(token: PersonalAccessTokenSummaryData, nowMs: number): TokenState {
+  const { expiresAt, lastUsedAt } = token;
+  const daysLeft = expiresAt === null ? Infinity : Math.ceil((expiresAt - nowMs) / DAY_MS);
+  if (daysLeft <= 0) return { word: "Expired", expired: true, soon: false };
+  if (daysLeft <= 7) {
+    const word = `Expires in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}`;
+    return { word, expired: false, soon: true };
   }
-  if (expiresAt <= nowMs) {
-    return { label: `Expired ${formatShortDate(expiresAt)}`, expired: true, soon: false };
-  }
-  const remainingDays = Math.ceil((expiresAt - nowMs) / DAY_MS);
-  if (remainingDays <= 7) {
-    return {
-      label: `Expires in ${remainingDays} ${remainingDays === 1 ? "day" : "days"}`,
-      expired: false,
-      soon: true,
-    };
-  }
-  return { label: `Expires ${formatShortDate(expiresAt)}`, expired: false, soon: false };
+  const word =
+    lastUsedAt === null
+      ? "Never used"
+      : day(lastUsedAt) === day(nowMs)
+        ? "Used today"
+        : day(lastUsedAt) === day(nowMs - DAY_MS)
+          ? "Used yesterday"
+          : `Used ${formatShortDate(lastUsedAt)}`;
+  return { word, expired: false, soon: false };
 }
 
 export function parseTokenListJson(raw: string): readonly PersonalAccessTokenSummaryData[] {

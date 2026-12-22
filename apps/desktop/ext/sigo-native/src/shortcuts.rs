@@ -392,6 +392,11 @@ impl ShortcutsController {
         }))
     }
 
+    /// Writes the current keyboard preferences to a file the user chose.
+    pub fn export_preferences(&self, path: &Path) -> Result<(), ShortcutError> {
+        write_private_file(path, &self.snapshot().preferences_json)
+    }
+
     /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
     pub fn reset_all_preferences(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
         self.save_preferences(String::from(DEFAULT_PREFERENCES_JSON))
@@ -2046,6 +2051,13 @@ mod tests {
 
         let reloaded = ShortcutsController::new(dir.clone());
         assert_eq!(reloaded.snapshot().preferences_json, saved.preferences_json);
+
+        let backup = dir.join("backup.json");
+        reloaded.export_preferences(&backup).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&backup).unwrap(),
+            saved.preferences_json
+        );
 
         let reset = reloaded.reset_all_preferences().unwrap();
         assert!(reset.preferences_json.contains("\"autoCopy\":false"));

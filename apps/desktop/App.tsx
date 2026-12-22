@@ -16,6 +16,7 @@ import {
 
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
 import { DesktopShell } from "./src/DesktopShell.tsx";
+import { AgentNotifications } from "./src/notifications/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
@@ -82,6 +83,7 @@ mount(() => (
       onOpenWindow={openMainWindow}
       onOpenSettings={() => openSettings()}
     />
+    <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
     <Window
       id="main"
       open={mainWindowOpen() && computerSnapshot().windowOpen}

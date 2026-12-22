@@ -74,7 +74,7 @@ const inlineView: AccessTokensInlineView =
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskAccessTokens Fixture">
     {() => (
-      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+      <View class="m-auto w-[760px] h-[560px] bg-surface-ground">
         <SettingsContent
           activeSection={() => "tokens"}
           onSelectSection={() => {}}
@@ -89,7 +89,7 @@ mount(() => (
                 account={accountSnap}
                 {...(tokens ? { initialTokens: () => tokens } : {})}
                 initialLoading={() => isLoading}
-                initialError={() => (isError ? "Check your network and try again." : "")}
+                initialError={() => (isError ? "Check your network" : "")}
                 initialInlineView={inlineView}
                 initialExpiryDays={boot.view === "noExpiry" ? null : 90}
               />

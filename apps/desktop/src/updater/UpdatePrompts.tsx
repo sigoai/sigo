@@ -1,7 +1,7 @@
 import { type Accessor, Text, View } from "nsh";
 import { SigoUpdater, type UpdaterSnapshot } from "sigo-native";
 
-import { Button } from "../ui/index.ts";
+import { SettingsButton, SettingsRow } from "../ui/index.ts";
 
 export interface UpdatePromptsProps {
   readonly snapshot: Accessor<UpdaterSnapshot>;
@@ -41,11 +41,6 @@ export function UpdatePrompts(props: UpdatePromptsProps) {
       }}
     </View>
   );
-}
-
-/** Update controls belong to the application Settings window. */
-export function UpdatesSettingsControls(props: Pick<UpdatePromptsProps, "snapshot">) {
-  return <View>{() => <GeneralUpdatesSection snap={props.snapshot()} />}</View>;
 }
 
 interface UpdateSectionProps {
@@ -170,139 +165,64 @@ function UpdateAvailableToast(props: UpdateSectionProps) {
   );
 }
 
-function GeneralUpdatesSection(props: UpdateSectionProps) {
+/** Where this copy of Sigo stands, and its one action (`DeskSettingsGeneral.dc.html`). */
+export function UpdateStatusRow(props: UpdateSectionProps) {
   const snap = props.snap;
-  return (
-    <View
-      testID="desktop-updater-settings"
-      role="region"
-      class="flex-col rounded-(--radius-card) bg-surface-group px-3"
-    >
-      {snap.state === "readyToRestart" ? (
-        <View class="flex-row items-center justify-between gap-3 py-2">
-          <View class="flex-col gap-1">
-            <Text class="font-semibold text-fg">{`Version ${snap.availableVersion} is ready`}</Text>
-            <Text class="text-fg-muted">
-              {`You have ${snap.currentVersion}. Running terminals stay untouched.`}
-            </Text>
-          </View>
-          <View class="flex-row items-center gap-2">
-            <View
-              testID="desktop-updater-settings-notes"
-              role="button"
-              class="rounded-full bg-fill-regular px-3 py-1"
-              onPress={() => {
-                void SigoUpdater.openReleaseNotes();
-              }}
-            >
-              <Text class="text-fg">Release notes</Text>
-            </View>
-            <View
-              testID="desktop-updater-settings-restart"
-              role="button"
-              class="rounded-full bg-fill-selected px-3 py-1"
-              onPress={() => {
-                void SigoUpdater.installAndRestart();
-              }}
-            >
-              <Text class="text-fg">Restart to update</Text>
-            </View>
-          </View>
-        </View>
-      ) : snap.state === "downloading" ? (
-        <View class="flex-col gap-1 py-2">
-          <Text testID="desktop-updater-progress" class="text-fg-muted">
-            {`Downloading update (${snap.progressPercent}%)...`}
-          </Text>
-        </View>
-      ) : snap.state === "available" || snap.bannerRequired ? (
-        <View class="flex-row items-center justify-between gap-3 py-2">
-          <View class="flex-col gap-1">
-            <Text class="font-semibold text-fg">
-              {snap.bannerRequired
-                ? `Update to Sigo v${snap.minimumVersion} required`
-                : `Version ${snap.availableVersion} is available`}
-            </Text>
-            <Text class="text-fg-muted">{`Version ${snap.currentVersion}`}</Text>
-          </View>
-          <View class="flex-row items-center gap-2">
-            <View
-              testID="desktop-updater-settings-notes"
-              role="button"
-              class="rounded-full bg-fill-regular px-3 py-1"
-              onPress={() => {
-                void SigoUpdater.openReleaseNotes();
-              }}
-            >
-              <Text class="text-fg">Release notes</Text>
-            </View>
-            <View
-              testID="desktop-updater-settings-download"
-              role="button"
-              class="rounded-full bg-fill-selected px-3 py-1"
-              onPress={() => {
-                if (snap.bannerRequired) void SigoUpdater.openDownloadUrl();
-                else void SigoUpdater.downloadUpdate();
-              }}
-            >
-              <Text class="text-fg">Download update</Text>
-            </View>
-          </View>
-        </View>
-      ) : (
-        <View class="flex-row items-center justify-between gap-3 py-2">
-          <View class="flex-col gap-1">
-            <Text class="text-fg">{`Version ${snap.currentVersion}`}</Text>
-            <Text class="text-fg-muted">
-              {snap.state === "checking"
-                ? "Checking for updates..."
-                : snap.errorMessage
-                  ? "Update status unavailable."
-                  : "Sigo is up to date."}
-            </Text>
-          </View>
-          <Button
-            testID="desktop-updater-settings-check"
-            label="Check for updates"
-            size="sm"
-            disabled={snap.state === "checking" || snap.disabled}
-            onPress={() => {
-              void SigoUpdater.checkForUpdates(true);
-            }}
-          />
-        </View>
-      )}
-
-      {snap.errorMessage ? (
-        <View testID="desktop-updater-error" role="alert">
-          <Text class="text-danger">{snap.errorMessage}</Text>
-        </View>
-      ) : null}
-
-      <View class="flex-row items-center justify-between gap-3 border-t border-line-hair py-2">
-        <View class="flex-col gap-1">
-          <Text class="text-fg">Download updates automatically</Text>
-          <Text class="text-fg-muted">Verified updates download in the background</Text>
-        </View>
-        <View
-          testID="desktop-updater-auto-toggle"
-          role="switch"
-          focusable
-          accessibilityLabel="Download updates automatically"
-          accessibilityState={{ checked: snap.autoCheck }}
-          class={`w-[36px] h-[20px] rounded-(--radius-capsule) p-0.5 flex-row items-center cursor-default ${snap.autoCheck ? "bg-fill-switch-on justify-end" : "bg-fill-switch-off justify-start"}`}
+  if (snap.state === "readyToRestart" || snap.state === "available" || snap.bannerRequired) {
+    const ready = snap.state === "readyToRestart";
+    return (
+      <SettingsRow
+        title={
+          ready
+            ? `Sigo ${snap.availableVersion} is ready`
+            : snap.bannerRequired
+              ? `Sigo ${snap.minimumVersion} or later is required`
+              : `Sigo ${snap.availableVersion} is available`
+        }
+        description={ready ? "Your terminals keep running" : `You have ${snap.currentVersion}`}
+      >
+        <SettingsButton
+          testID="desktop-updater-settings-notes"
+          label="Release notes"
+          onPress={() => void SigoUpdater.openReleaseNotes()}
+        />
+        <SettingsButton
+          testID={ready ? "desktop-updater-settings-restart" : "desktop-updater-settings-download"}
+          variant="primary"
+          label={ready ? "Restart" : "Download"}
           onPress={() => {
-            void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
+            if (ready) void SigoUpdater.installAndRestart();
+            else if (snap.bannerRequired) void SigoUpdater.openDownloadUrl();
+            else void SigoUpdater.downloadUpdate();
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
-            }
-          }}
-        >
-          <View class="w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb" />
-        </View>
-      </View>
-    </View>
+        />
+      </SettingsRow>
+    );
+  }
+  if (snap.state === "downloading") {
+    return (
+      <SettingsRow
+        title={`Sigo ${snap.currentVersion}`}
+        value={`Downloading ${snap.availableVersion}, ${snap.progressPercent}%`}
+      />
+    );
+  }
+  const checking = snap.state === "checking";
+  return (
+    <SettingsRow
+      title={`Sigo ${snap.currentVersion}`}
+      description={
+        snap.errorMessage ? `Couldn't check for updates. ${snap.errorMessage}` : undefined
+      }
+      tone="danger"
+      descriptionTestID="desktop-updater-error"
+    >
+      <SettingsButton
+        testID="desktop-updater-settings-check"
+        label={checking ? "Checking…" : "Check for updates"}
+        disabled={checking || snap.disabled}
+        onPress={() => void SigoUpdater.checkForUpdates(true)}
+      />
+    </SettingsRow>
   );
 }

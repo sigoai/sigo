@@ -199,6 +199,8 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
     // SAFETY: `-[NSApplication windows]` returns `NSArray<NSWindow>`.
     let windows: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*app, windows] };
     let windows = windows?;
+    // AppKit can list a closed window for a while next to its reopened one, so a visible one wins.
+    let mut hidden = None;
     for window in windows.iter() {
         // SAFETY: `level` is a standard `NSWindow` integer getter (`NSNormalWindowLevel == 0`).
         let level: isize = unsafe { msg_send![&*window, level] };
@@ -207,14 +209,28 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
         // SAFETY: `canBecomeKeyWindow` is a standard `NSWindow` boolean getter.
         let can_become_key: Bool = unsafe { msg_send![&*window, canBecomeKeyWindow] };
         let title: Retained<NSString> = unsafe { msg_send![&*window, title] };
-        let is_settings = title.to_string() == "Settings" && style_mask & (1 << 3) == 0;
+        // A Space or tab can also be named "Settings", but the workbench can always be minimized.
+        // SAFETY: `standardWindowButton:` is a standard `NSWindow` getter (1 is the minimize button).
+        let minimize: Option<Retained<AnyObject>> =
+            unsafe { msg_send![&*window, standardWindowButton: 1_usize] };
+        let can_minimize = minimize.is_some_and(|button| {
+            // SAFETY: `isEnabled` is a standard `NSControl` boolean getter.
+            let enabled: Bool = unsafe { msg_send![&*button, isEnabled] };
+            enabled.as_bool()
+        });
+        let is_settings = title.to_string() == "Settings" && !can_minimize;
         if is_primary_workbench_window(level, style_mask, can_become_key.as_bool())
             && is_settings == settings
         {
-            return Some(window);
+            // SAFETY: `isVisible` is a standard `NSWindow` boolean getter.
+            let visible: Bool = unsafe { msg_send![&*window, isVisible] };
+            if visible.as_bool() {
+                return Some(window);
+            }
+            hidden.get_or_insert(window);
         }
     }
-    None
+    hidden
 }
 
 /// Reads the real Settings NSWindow on the AppKit main thread.

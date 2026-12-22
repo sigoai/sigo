@@ -6,50 +6,44 @@ ticket: SIGO-1119
 
 # DeskSettingsNav (Native Desktop)
 
-> [Decision 0167](../../../../docs/design/decisions/0167-settings-window-on-s2.md) redraws this board. States and props below match it; the rest describes today's code and changes with it.
-
-Left-rail section navigation for the native 960x680 Desktop Settings dialog (`Decision 0039`, `Decision 0069`, `Decision 0080`, `Decision 0152`, `Decision 0158`).
+Sidebar of the native Settings window (Decision 0167).
 
 ## Structure
 
-- Vertical `tablist` container (`px-2`, `gap-0.5`, `select-none`) inside the `208px` left rail (`surface-card-dim`, `border-r border-line-hair`).
-- Top Account card (`46px` tall): `28px` circular avatar initial (or `user` icon when signed out), account name + `Account` subtitle, and plan tag pill (`Free` / `Pro` / `Max`) when signed in.
-- Nine `30px` section rows below: `General`, `Appearance`, `Shortcuts`, `Terminal`, `This computer` (with optional `8px` `status-attention` dot), `Updates`, `Plan and usage`, `Models`, and `Personal access tokens` (hidden when signed out).
+- A `tablist` of four 30-point rows, `General`, `Appearance`, `Keyboard` and `Models`, on the window's own surface with no line beside it.
+- The account sits at the bottom: an initial and the account name, or a person icon and `Sign in`.
+- `Plan`, `Personal access tokens` and devices are pages inside Account, so they keep the account row selected.
 
 ## Variants
 
-- Signed in (`signedIn=true`): shows account initial, account name, plan tag pill, and `Personal access tokens`.
-- Signed out (`signedIn=false`): shows placeholder user icon, `Not Signed In`, omits plan tag and `Personal access tokens`.
+- Signed in (`signedIn=true`): initial and account name.
+- Signed out (`signedIn=false`): person icon and `Sign in`.
 
 ## States
 
-- `page`: general / appearance / terminal / shortcuts / notifications / account / plan / models / tokens
+- `page`: general / appearance / keyboard / models / account
 - `signedIn`: true / false
 - `platform`: desktop / web
-- `planTag`: Free / Pro / Max
-
-`tokens` is hidden when `signedIn=false`. `computerNotice` puts the attention dot on `General`; code still shows it on `This computer`, which leaves the list together with `Updates`.
 
 ## Props mapping
 
-| Board prop       | Component prop   | Notes                                                                                 |
-| ---------------- | ---------------- | ------------------------------------------------------------------------------------- |
-| `page`           | `activeSection`  | Supports all 10 sections (`general`..`tokens`, normalizing `keyboard` to `shortcuts`) |
-| `signedIn`       | `signedIn`       | Controls Account card state and `Personal access tokens` visibility                   |
-| `platform`       | native desktop   | Always desktop-native; includes desktop-only sections per Decision 0158               |
-| `planTag`        | `planTag`        | `Free` neutral pill; `Pro` / `Max` accent pill                                        |
-| `computerNotice` | `computerNotice` | Shows `8px` `status-attention` dot on `This computer`                                 |
+| Board prop       | Component prop   | Notes                                                |
+| ---------------- | ---------------- | ---------------------------------------------------- |
+| `page`           | `activeSection`  | A page inside another selects its parent             |
+| `signedIn`       | `signedIn`       | Changes the account row                              |
+| `platform`       | native desktop   | Always the native list                               |
+| `computerNotice` | `computerNotice` | Shows an 8-point `status-attention` dot on `General` |
 
 ## Tokens
 
-- `surface-card-dim`, `fill-faint`, `fill-hover`, `fill-selected`, `fill-strong`, `accent`, `accent-dim`, `fg`, `fg-muted`, `fg-subtle`, `status-attention`, `line-hair`, `radius-row`, `radius-capsule`, `text-body`, `text-label`, `text-caption`.
+- `fill-hover`, `fill-selected`, `fill-strong`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `status-attention`, `radius-row`, `radius-capsule`, `text-body`, `text-caption`.
 
 ## Accessibility
 
 - Outer rail uses `role="tablist"` with `accessibilityLabel="Settings sections"`.
-- Account card and section rows use `role="tab"`, `focusable`, `accessibilityLabel`, and `accessibilityState={{ selected }}`, supporting `ArrowUp`, `ArrowDown`, `Home`, `End`, `Enter`, and `Space`.
+- The account row and section rows use `role="tab"`, `focusable`, `accessibilityLabel`, and `accessibilityState={{ selected }}`, supporting `ArrowUp`, `ArrowDown`, `Home`, `End`, `Enter`, and `Space`.
 
 ## Do not
 
-- Do not render a `Labs` item (`Decision 0143`), or `Notifications` before its page exists (`Decision 0167`).
+- Do not render a `Labs` item (`Decision 0143`), `Terminal` or `Notifications` (`Decision 0167`).
 - Do not mount a `WKWebView` or browser settings frame inside Settings (`Decision 0158`).

@@ -12,7 +12,10 @@ import {
   type AddProviderStep,
   SettingsContent,
 } from "./index.ts";
-import { makeSettingsAccountSnap } from "./settings-account-fixture-data.ts";
+import {
+  makeModelsFixtureEntries,
+  makeSettingsAccountSnap,
+} from "./settings-account-fixture-data.ts";
 
 export const FIXTURE_BOARD = "DeskAddProvider";
 export const FIXTURE_WINDOW_ID = "fixture";
@@ -37,24 +40,29 @@ export const FIXTURE_STATES = [
   { platform: "desktop", step: "failed", error: "network" },
 ] as const;
 
+/** The board's own names for a step of the key form. */
+const KEYS: Readonly<Record<string, string>> = {
+  filled: "sk-ant-api03-fixture-key-000000",
+  wrongProvider: "sk-or-v1-fixture-key-000000",
+  verifying: "sk-ant-api03-fixture-key-000000",
+  failed: "sk-ant-api03-fixture-key-000000",
+};
+
 async function readBoot() {
-  try {
-    const raw = await Storage.getItem("sigo_fixture_state");
-    const rawTheme = await Storage.getItem("sigo_fixture_theme");
-    const theme: "dark" | "light" = rawTheme === "light" ? "light" : "dark";
-    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
-    const step = (typeof parsed["step"] === "string" ? parsed["step"] : "list") as AddProviderStep;
-    const error = (
-      typeof parsed["error"] === "string" ? parsed["error"] : "invalidKey"
-    ) as AddProviderErrorCode;
-    return { step, error, theme };
-  } catch {
-    return {
-      step: "list" as AddProviderStep,
-      error: "invalidKey" as AddProviderErrorCode,
-      theme: "dark" as const,
-    };
-  }
+  const raw = await Storage.getItem("sigo_fixture_state");
+  const rawTheme = await Storage.getItem("sigo_fixture_theme");
+  const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+  const step = typeof parsed["step"] === "string" ? parsed["step"] : "list";
+  return {
+    key: KEYS[step] ?? "",
+    step: (KEYS[step] && !["verifying", "failed"].includes(step)
+      ? "connect"
+      : step) as AddProviderStep,
+    error: (typeof parsed["error"] === "string"
+      ? parsed["error"]
+      : "invalidKey") as AddProviderErrorCode,
+    theme: rawTheme === "light" ? ("light" as const) : ("dark" as const),
+  };
 }
 
 const boot = await readBoot();
@@ -64,25 +72,16 @@ const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, false, tr
 const computerSnap = signal(makeFixtureComputerSnapshot("connected"));
 const accountSnap = signal(makeSettingsAccountSnap(true));
 
-const sampleCred = {
-  id: "cred-ant",
-  environmentId: "env-local",
-  provider: "anthropic",
-  mode: "api_key",
-  baseUrl: "https://api.anthropic.com",
-  keyLast4: "4f2a",
-  status: "working",
-  checkedAt: 1_766_200_000_000,
-  region: "",
-  protocol: "anthropic",
-  createdAt: 1_766_100_000_000,
-  updatedAt: 1_766_200_000_000,
-} as const;
+const [entry, ...others] = makeModelsFixtureEntries("connected");
+if (!entry) throw new Error("The connected fixture has a computer");
+const saved = ["manage", "replace", "disconnect"].includes(boot.step)
+  ? entry.overview?.credentials[0]
+  : undefined;
 
 mount(() => (
   <Window id={FIXTURE_WINDOW_ID} defaultSize={FIXTURE_SIZE} title="DeskAddProvider Fixture">
     {() => (
-      <View class="m-auto w-[960px] h-[680px] bg-surface-ground">
+      <View class="m-auto w-[760px] h-[560px] bg-surface-ground">
         <SettingsContent
           activeSection={() => "models"}
           onSelectSection={() => {}}
@@ -94,13 +93,15 @@ mount(() => (
           pageSlots={{
             models: () => (
               <AddProviderInlinePanel
-                environmentId="env-local"
-                computerName="leendeMacBook-Pro"
+                entry={entry}
+                computers={[entry, ...others]}
                 initialStep={boot.step}
-                initialProviderId="anthropic"
+                initialProviderId={boot.step === "custom" ? "custom" : "anthropic"}
                 initialError={boot.error}
-                credential={sampleCred}
-                usedByNames={["Iris", "Atlas"]}
+                initialKey={boot.key}
+                initialModels={boot.step === "custom" ? ["qwen2.5-coder:32b", "llama3.3:70b"] : []}
+                {...(saved ? { initialCredential: saved } : {})}
+                usedBy={() => ["Iris", "Atlas"]}
                 onClose={() => {}}
               />
             ),

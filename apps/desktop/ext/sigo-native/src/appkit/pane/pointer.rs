@@ -183,13 +183,15 @@ pub(crate) fn handle_mouse_dragged(
 }
 
 /// Handles `mouseUp:` / `rightMouseUp:` / `otherMouseUp:`.
+///
+/// Returns whether the user chose text here, rather than clicked or used the terminal program.
 pub(crate) fn handle_mouse_up(
     view: &NSView,
     pane: &TerminalPane,
     event: &NSEvent,
     button: MouseButton,
     cell: CellMetricsCss,
-) {
+) -> bool {
     let mods = mods_from_flags(event.modifierFlags());
     let (x, y, _, _) = event_cell(view, event, cell);
 
@@ -203,10 +205,11 @@ pub(crate) fn handle_mouse_up(
         cell_height: cell.height,
         track_last_cell: false,
     };
-    let _ = pane.handle_mouse_event(&mouse_in);
-    if button == MouseButton::Left {
-        pane.finish_selection();
+    let outcome = pane.handle_mouse_event(&mouse_in);
+    if button != MouseButton::Left {
+        return false;
     }
+    pane.finish_selection() && matches!(outcome, MouseRouteOutcome::HandleLocally)
 }
 
 /// Handles `mouseMoved:` for any-event mouse tracking (`DEC 1003`) and hyperlink hover underline (`NT-05`).

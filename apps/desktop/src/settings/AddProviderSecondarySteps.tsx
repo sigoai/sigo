@@ -1,411 +1,379 @@
-import { type Accessor, Text, View } from "nsh";
-import { Input } from "nsh/base";
+import { type Accessor, openUrl, signal, Text, View } from "nsh";
 
-import { Button, Icon, StatusBadgeDot } from "../ui/index.ts";
+import {
+  Dialog,
+  Icon,
+  ProviderMark,
+  SettingsButton,
+  SettingsDialogBody,
+  SettingsField,
+  SettingsInput,
+  SettingsMenuButton,
+  SettingsRow,
+  SettingsSection,
+} from "../ui/index.ts";
+import { credentialTrouble, joinNames, type ReplacementModel } from "./model-usage.ts";
 import {
   BYOK_PROVIDERS,
   CODING_PLAN_CATALOG,
+  type ModelAccessOverviewData,
   type ModelCredentialSummaryData,
   type ProviderMeta,
 } from "./models-types.ts";
 
+const PLAN_STATES: Readonly<Record<string, string>> = {
+  ready: "Ready",
+  sign_in_required: "Sign in",
+  quota_exhausted: "Limit reached",
+};
+
 export interface ProviderListStepProps {
-  readonly computerName: string;
+  readonly overview: ModelAccessOverviewData | undefined;
   readonly onSelectCodingPlan: (planId: string) => void;
   readonly onSelectByokProvider: (providerId: string) => void;
   readonly onSelectCustomEndpoint: () => void;
 }
 
 export function ProviderListStep(props: ProviderListStepProps) {
+  const planState = (id: string) =>
+    PLAN_STATES[props.overview?.codingPlans.find((plan) => plan.codingPlan === id)?.state ?? ""];
+  const connected = (id: string) =>
+    props.overview?.credentials.some((credential) => credential.provider === id);
   return (
-    <View class="flex-col gap-4">
-      <Text class="text-(--text-label) text-fg-muted select-none">
-        {`Connect a model on ${props.computerName}. Bots on that computer can use it right away.`}
-      </Text>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-caption) font-semibold text-fg-muted select-none">
-          Coding plans · use a subscription you already pay for
-        </Text>
-        <View class="rounded-(--radius-row) border border-line-hair flex-col overflow-hidden">
-          <Each of={CODING_PLAN_CATALOG} key={(c) => c.id}>
-            {(planAccessor, idx) => {
-              const plan = planAccessor();
-              return (
-                <View
-                  testID={`desk-add-provider-coding-${plan.id}`}
-                  role="button"
-                  focusable
-                  accessibilityLabel={`Connect ${plan.name}`}
-                  class={`px-3 py-2.5 flex-row items-center justify-between gap-3 hover:bg-fill-regular cursor-default ${
-                    idx() > 0 ? "border-t border-line-hair" : ""
-                  }`}
-                  onPress={() => props.onSelectCodingPlan(plan.id)}
-                >
-                  <View class="flex-1 flex-col gap-0.5">
-                    <Text class="text-(--text-body) text-fg select-none">{plan.name}</Text>
-                    <Text class="text-(--text-label) text-fg-muted select-none">
-                      {plan.description}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-right" size="sm" tone="muted" />
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-caption) font-semibold text-fg-muted select-none">
-          API keys · your provider bills you per token
-        </Text>
-        <View class="rounded-(--radius-row) border border-line-hair flex-col overflow-hidden">
-          <Each of={BYOK_PROVIDERS} key={(p) => p.id}>
-            {(provAccessor, idx) => {
-              const prov = provAccessor();
-              return (
-                <View
-                  testID={`desk-add-provider-byok-${prov.id}`}
-                  role="button"
-                  focusable
-                  accessibilityLabel={`Connect ${prov.name}`}
-                  class={`px-3 py-2.5 flex-row items-center justify-between gap-3 hover:bg-fill-regular cursor-default ${
-                    idx() > 0 ? "border-t border-line-hair" : ""
-                  }`}
-                  onPress={() => props.onSelectByokProvider(prov.id)}
-                >
-                  <View class="flex-1 flex-col gap-0.5">
-                    <Text class="text-(--text-body) text-fg select-none">{prov.name}</Text>
-                    <Text class="text-(--text-label) text-fg-muted select-none">
-                      {prov.description}
-                    </Text>
-                  </View>
-                  <Icon name="chevron-right" size="sm" tone="muted" />
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-caption) font-semibold text-fg-muted select-none">
-          Self-hosted
-        </Text>
-        <View
+    <>
+      <SettingsSection title="Plans you already pay for">
+        {CODING_PLAN_CATALOG.map(({ id, name }) => (
+          <SettingsRow
+            testID={`desk-add-provider-coding-${id}`}
+            mark={<ProviderMark provider={id} />}
+            title={name}
+            value={planState(id)}
+            chevron="page"
+            onPress={() => props.onSelectCodingPlan(id)}
+          />
+        ))}
+      </SettingsSection>
+      <SettingsSection title="API keys">
+        {BYOK_PROVIDERS.map(({ id, name }) => (
+          <SettingsRow
+            testID={`desk-add-provider-byok-${id}`}
+            mark={<ProviderMark provider={id} />}
+            title={name}
+            value={connected(id) ? "Connected" : undefined}
+            chevron="page"
+            onPress={() => props.onSelectByokProvider(id)}
+          />
+        ))}
+      </SettingsSection>
+      <SettingsSection title="Your own server">
+        <SettingsRow
           testID="desk-add-provider-custom-row"
-          role="button"
-          focusable
-          accessibilityLabel="Connect Custom endpoint"
-          class="rounded-(--radius-row) border border-line-hair px-3 py-2.5 flex-row items-center justify-between gap-3 hover:bg-fill-regular cursor-default"
-          onPress={props.onSelectCustomEndpoint}
-        >
-          <View class="flex-1 flex-col gap-0.5">
-            <Text class="text-(--text-body) text-fg select-none">Custom endpoint</Text>
-            <Text class="text-(--text-label) text-fg-muted select-none">
-              Ollama, LM Studio, vLLM or any OpenAI- or Anthropic-compatible server
-            </Text>
-          </View>
-          <Icon name="chevron-right" size="sm" tone="muted" />
-        </View>
-      </View>
-    </View>
+          mark={<ProviderMark provider="custom" />}
+          title="Ollama, LM Studio, vLLM or a gateway"
+          chevron="page"
+          onPress={() => props.onSelectCustomEndpoint()}
+        />
+      </SettingsSection>
+    </>
   );
 }
+
+const PROTOCOLS = { openai: "OpenAI API", anthropic: "Anthropic API" } as const;
+export type CustomProtocol = keyof typeof PROTOCOLS;
 
 export interface CustomEndpointStepProps {
   readonly baseUrl: Accessor<string>;
   readonly onBaseUrlChange: (value: string) => void;
-  readonly protocol: Accessor<"openai" | "anthropic">;
-  readonly onProtocolChange: (value: "openai" | "anthropic") => void;
+  readonly protocol: Accessor<CustomProtocol>;
+  readonly onProtocolChange: (value: CustomProtocol) => void;
   readonly apiKeyDraft: Accessor<string>;
   readonly onApiKeyChange: (value: string) => void;
-  readonly discoveredModels: Accessor<readonly string[]>;
-  readonly selectedModel: Accessor<string>;
+  readonly models: Accessor<readonly string[]>;
+  readonly model: Accessor<string>;
   readonly onSelectModel: (value: string) => void;
   readonly busy: Accessor<boolean>;
+  readonly error: Accessor<string>;
   readonly onDiscover: () => void;
-  readonly onCancel: () => void;
   readonly onSubmit: () => void;
 }
 
 export function CustomEndpointStep(props: CustomEndpointStepProps) {
   return (
-    <View class="flex-col gap-4">
-      <Text class="text-(--text-label) text-fg-muted select-none">
-        Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a
-        company gateway. The model must support tool calls.
-      </Text>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-label) font-semibold text-fg select-none">Base URL</Text>
-        <View class="px-2.5 py-1.5 rounded-(--radius-row) bg-fill-regular border border-line-hair">
-          <Input
-            testID="desk-add-provider-custom-url"
-            value={props.baseUrl()}
-            placeholder="http://127.0.0.1:11434/v1"
-            autoCorrect={false}
-            autoCapitalize="none"
-            accessibilityLabel="Base URL"
-            onChange={(event) => props.onBaseUrlChange(event.value)}
-          />
-        </View>
-      </View>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-label) font-semibold text-fg select-none">Speaks</Text>
-        <View role="radiogroup" accessibilityLabel="API format" class="flex-row gap-2">
-          <Button
-            testID="desk-add-provider-proto-openai"
-            variant={props.protocol() === "openai" ? "primary" : "secondary"}
-            size="sm"
-            label="OpenAI API"
-            accessibilityLabel="OpenAI API"
-            onPress={() => props.onProtocolChange("openai")}
-          />
-          <Button
-            testID="desk-add-provider-proto-anthropic"
-            variant={props.protocol() === "anthropic" ? "primary" : "secondary"}
-            size="sm"
-            label="Anthropic API"
-            accessibilityLabel="Anthropic API"
-            onPress={() => props.onProtocolChange("anthropic")}
-          />
-        </View>
-      </View>
-
-      <View class="flex-col gap-1.5">
-        <Text class="text-(--text-label) font-semibold text-fg select-none">
-          API key · optional
-        </Text>
-        <View class="px-2.5 py-1.5 rounded-(--radius-row) bg-fill-regular border border-line-hair">
-          <Input
-            testID="desk-add-provider-custom-key"
-            value={props.apiKeyDraft()}
-            masked
-            autoCorrect={false}
-            autoCapitalize="none"
-            placeholder="Optional API key"
-            accessibilityLabel="API key"
-            onChange={(event) => props.onApiKeyChange(event.value)}
-          />
-        </View>
-      </View>
-
-      <View class="flex-col gap-1.5">
-        <View class="flex-row items-center justify-between">
-          <Text class="text-(--text-label) font-semibold text-fg select-none">
-            {`Model · ${props.discoveredModels().length} found`}
-          </Text>
-          <Button
-            testID="desk-add-provider-discover"
-            variant="ghost"
-            size="sm"
-            label="Discover"
-            accessibilityLabel="Discover models"
-            onPress={props.onDiscover}
-          />
-        </View>
-        <View
-          role="listbox"
-          accessibilityLabel="Model"
-          class="rounded-(--radius-row) border border-line-hair flex-col overflow-hidden"
-        >
-          <Each of={props.discoveredModels()} key={(m) => m}>
-            {(modelIdAccessor, idx) => {
-              const modelId = modelIdAccessor();
-              const selected = () => props.selectedModel() === modelId;
-              return (
-                <View
-                  testID={`desk-add-provider-custom-model-${modelId}`}
-                  role="option"
-                  focusable
-                  accessibilityLabel={modelId}
-                  accessibilityState={{ selected: selected() }}
-                  class={`px-3 py-2 flex-row items-center justify-between cursor-default ${
-                    idx() > 0 ? "border-t border-line-hair" : ""
-                  } ${selected() ? "bg-fill-selected" : "hover:bg-fill-regular"}`}
-                  onPress={() => props.onSelectModel(modelId)}
-                >
-                  <Text class="text-(--text-body) text-fg select-none">{modelId}</Text>
-                  {selected() ? <Icon name="check" size="sm" tone="accent" /> : null}
-                </View>
-              );
-            }}
-          </Each>
-        </View>
-      </View>
-
-      <View class="flex-row items-center justify-end gap-2 pt-2 border-t border-line-hair">
-        <Button
-          testID="desk-add-provider-cancel"
-          variant="ghost"
-          size="sm"
-          label="Cancel"
-          accessibilityLabel="Cancel"
-          onPress={props.onCancel}
+    <>
+      <SettingsField label="Server address">
+        <SettingsInput
+          testID="desk-add-provider-custom-url"
+          value={props.baseUrl()}
+          placeholder="http://127.0.0.1:11434/v1"
+          autoCorrect={false}
+          autoCapitalize="none"
+          accessibilityLabel="Server address"
+          onChange={({ value }) => props.onBaseUrlChange(value)}
         />
-        <Button
+      </SettingsField>
+      <SettingsField label="API key" note="Optional">
+        <SettingsInput
+          testID="desk-add-provider-custom-key"
+          mono
+          masked
+          value={props.apiKeyDraft()}
+          autoCorrect={false}
+          autoCapitalize="none"
+          accessibilityLabel="API key, optional"
+          onChange={({ value }) => props.onApiKeyChange(value)}
+        />
+      </SettingsField>
+      <View class="flex-col">
+        <SettingsRow title="Speaks">
+          <SettingsMenuButton
+            testID="desk-add-provider-protocol"
+            menuId="desk-add-provider-protocol"
+            label={PROTOCOLS[props.protocol()]}
+            accessibilityLabel={`Speaks, ${PROTOCOLS[props.protocol()]}`}
+            items={() =>
+              (["openai", "anthropic"] as const).map((id) => ({
+                id,
+                label: PROTOCOLS[id],
+                checked: props.protocol() === id,
+                onSelect: () => props.onProtocolChange(id),
+              }))
+            }
+          />
+        </SettingsRow>
+        <SettingsRow title="Model" description="The model must be able to call tools">
+          {() =>
+            props.models().length > 0 ? (
+              <SettingsMenuButton
+                testID="desk-add-provider-custom-model"
+                menuId="desk-add-provider-custom-model"
+                label={props.model()}
+                accessibilityLabel={`Model, ${props.model()}`}
+                items={() =>
+                  props.models().map((id) => ({
+                    id,
+                    label: id,
+                    checked: props.model() === id,
+                    onSelect: () => props.onSelectModel(id),
+                  }))
+                }
+              />
+            ) : (
+              <SettingsButton
+                testID="desk-add-provider-discover"
+                label={props.busy() ? "Looking…" : "Find models"}
+                disabled={props.busy() || props.baseUrl().trim() === ""}
+                onPress={() => props.onDiscover()}
+              />
+            )
+          }
+        </SettingsRow>
+        {() =>
+          props.error() ? (
+            <Text role="alert" class="text-(--text-label) text-status-attention">
+              {props.error()}
+            </Text>
+          ) : null
+        }
+      </View>
+      <View class="flex-row justify-end">
+        <SettingsButton
           testID="desk-add-provider-submit-custom"
           variant="primary"
-          size="sm"
-          label="Verify and connect"
-          disabled={props.busy()}
-          accessibilityLabel="Verify and connect"
-          onPress={props.onSubmit}
+          label={props.busy() && props.model() ? "Checking…" : "Connect"}
+          disabled={props.busy() || props.model() === ""}
+          onPress={() => props.onSubmit()}
         />
       </View>
-    </View>
+    </>
   );
 }
 
 export interface ManageProviderStepProps {
   readonly meta: ProviderMeta;
   readonly computerName: string;
-  readonly credential?: ModelCredentialSummaryData;
-  readonly usedByNames?: readonly string[];
-  readonly balanceFormatted?: string;
-  readonly recheckNotice: Accessor<string>;
+  readonly credential: ModelCredentialSummaryData;
+  readonly usedBy: readonly string[];
+  readonly balance?: string | undefined;
+  /** What the last check said, until the page closes. */
+  readonly checked: Accessor<string>;
   readonly busy: Accessor<boolean>;
-  readonly onDisconnect: () => void;
   readonly onRecheck: () => void;
   readonly onReplace: () => void;
+  readonly onDisconnect: () => void;
 }
 
 export function ManageProviderStep(props: ManageProviderStepProps) {
-  const last4 = () => props.credential?.keyLast4 || "4f2a";
-  const usedBy = () =>
-    props.usedByNames && props.usedByNames.length > 0 ? props.usedByNames.join(", ") : "No Bot yet";
-
+  const { name, consoleUrl, host } = props.meta;
+  const { keyLast4, status, baseUrl } = props.credential;
   return (
-    <View testID="desk-add-provider-manage" class="flex-col gap-4">
-      <View class="rounded-(--radius-row) border border-line-hair flex-col">
-        <View class="px-3 py-2 flex-row items-center justify-between">
-          <Text class="text-(--text-label) text-fg-muted select-none">Status</Text>
-          <View class="flex-row items-center gap-1.5">
-            <StatusBadgeDot tone={props.credential?.status === "working" ? "done" : "attention"} />
-            <Text class="text-(--text-label) text-fg select-none">
-              {props.recheckNotice() ||
-                (props.credential?.status === "working"
-                  ? "Working"
-                  : props.credential?.status || "Working")}
+    <View testID="desk-add-provider-manage" class="flex-col gap-[26px]">
+      <View class="flex-col">
+        <SettingsRow
+          title="Status"
+          role="status"
+          value={props.checked() || (credentialTrouble(status) ?? "Working")}
+        />
+        <SettingsRow
+          title="Key"
+          detail={
+            <Text class="font-mono text-(--text-label) text-fg-subtle">
+              {keyLast4 ? `••••${keyLast4}` : "No key"}
             </Text>
-          </View>
-        </View>
-        <View class="border-t border-line-hair px-3 py-2 flex-row items-center justify-between">
-          <Text class="text-(--text-label) text-fg-muted select-none">API key</Text>
-          <Text class="text-(--text-label) text-fg select-none">{`••••${last4()}`}</Text>
-        </View>
-        <View class="border-t border-line-hair px-3 py-2 flex-row items-center justify-between">
-          <Text class="text-(--text-label) text-fg-muted select-none">Saved on</Text>
-          <Text class="text-(--text-label) text-fg select-none">
-            {`${props.computerName} · encrypted`}
-          </Text>
-        </View>
-        <View class="border-t border-line-hair px-3 py-2 flex-row items-center justify-between">
-          <Text class="text-(--text-label) text-fg-muted select-none">Used by</Text>
-          <Text class="text-(--text-label) text-fg select-none">{usedBy()}</Text>
-        </View>
-        {props.balanceFormatted ? (
-          <View class="border-t border-line-hair px-3 py-2 flex-row items-center justify-between">
-            <Text class="text-(--text-label) text-fg-muted select-none">Balance</Text>
-            <Text class="text-(--text-label) text-fg select-none">{props.balanceFormatted}</Text>
-          </View>
+          }
+        >
+          <SettingsButton
+            testID="desk-add-provider-replace-btn"
+            label="Replace…"
+            accessibilityLabel={`Replace ${name} key`}
+            onPress={() => props.onReplace()}
+          />
+        </SettingsRow>
+        <SettingsRow title="Used by" value={props.usedBy.join(", ") || "No Bot yet"} />
+        {consoleUrl ? (
+          <SettingsRow title="Spending" value={props.balance}>
+            <SettingsButton
+              external
+              label={`${name} Console`}
+              onPress={() => void openUrl(consoleUrl)}
+            />
+          </SettingsRow>
         ) : null}
       </View>
-
-      <View class="flex-row items-center justify-between gap-2 pt-2 border-t border-line-hair">
-        <Button
-          testID="desk-add-provider-disconnect-btn"
-          variant="danger"
-          size="sm"
-          label="Disconnect"
-          accessibilityLabel={`Disconnect ${props.meta.name}`}
-          onPress={props.onDisconnect}
-        />
-        <View class="flex-row items-center gap-2">
-          <Button
+      <View class="flex-col">
+        <SettingsRow title="Check the key again">
+          <SettingsButton
             testID="desk-add-provider-recheck-btn"
-            variant="secondary"
-            size="sm"
-            label="Check again"
+            label={props.busy() ? "Checking…" : "Check"}
+            accessibilityLabel="Check the key again"
             disabled={props.busy()}
-            accessibilityLabel="Check credential again"
-            onPress={props.onRecheck}
+            onPress={() => props.onRecheck()}
           />
-          <Button
-            testID="desk-add-provider-replace-btn"
-            variant="primary"
-            size="sm"
-            label="Replace key"
-            accessibilityLabel={`Replace ${props.meta.name} key`}
-            onPress={props.onReplace}
+        </SettingsRow>
+        <SettingsRow title={`Disconnect ${name}`}>
+          <SettingsButton
+            testID="desk-add-provider-disconnect-btn"
+            label="Disconnect…"
+            accessibilityLabel={`Disconnect ${name}`}
+            onPress={() => props.onDisconnect()}
           />
-        </View>
+        </SettingsRow>
       </View>
+      <Text class="text-(--text-label) text-fg-subtle">
+        {`The key is encrypted on ${props.computerName} and only sent to ${consoleUrl ? host : baseUrl}`}
+      </Text>
     </View>
   );
 }
 
 export function ConnectedProviderStep(props: {
   readonly computerName: string;
-  readonly defaultModelLabel: string;
+  readonly modelLabel: string;
   readonly onDone: () => void;
 }) {
   return (
-    <View testID="desk-add-provider-connected" class="flex-col gap-4">
-      <View class="flex-row items-center gap-2">
-        <Icon name="check-circle-2" size="md" tone="accent" />
-        <Text class="flex-1 text-(--text-body) text-fg select-none">
-          {`The key works on ${props.computerName}. Bots on this computer can now use ${props.defaultModelLabel}.`}
-        </Text>
-      </View>
-      <View class="flex-row justify-end pt-2 border-t border-line-hair">
-        <Button
+    <View testID="desk-add-provider-connected" class="flex-col gap-[26px]">
+      <SettingsRow
+        role="status"
+        title="Connected"
+        description={`Bots on ${props.computerName} can use ${props.modelLabel}`}
+      >
+        <Icon name="check" size="md" />
+      </SettingsRow>
+      <View class="flex-row justify-end">
+        <SettingsButton
           testID="desk-add-provider-done"
           variant="primary"
-          size="sm"
           label="Done"
-          accessibilityLabel="Done"
-          onPress={props.onDone}
+          onPress={() => props.onDone()}
         />
       </View>
     </View>
   );
 }
 
-export function DisconnectProviderStep(props: {
+/** Bots that lose this key switch in the same step, so none is left without a model. */
+export function DisconnectProviderDialog(props: {
   readonly providerName: string;
   readonly computerName: string;
+  readonly usedBy: readonly string[];
+  readonly replacements: readonly ReplacementModel[];
   readonly busy: Accessor<boolean>;
+  readonly error: Accessor<string>;
   readonly onCancel: () => void;
-  readonly onConfirm: () => void;
+  readonly onConfirm: (replacement: ReplacementModel | undefined) => void;
 }) {
+  const chosen = signal(props.replacements[0]);
+  const inUse = props.usedBy.length > 0;
+  const one = props.usedBy.length === 1;
+  const deleted = `The key is deleted from ${props.computerName}.`;
   return (
-    <View testID="desk-add-provider-disconnect" class="flex-col gap-4">
-      <Text class="text-(--text-body) text-fg-muted select-none">
-        {`The key is deleted from ${props.computerName}. Bots using it will switch to their fallback model.`}
-      </Text>
-      <View class="flex-row items-center justify-end gap-2 pt-2 border-t border-line-hair">
-        <Button
-          testID="desk-add-provider-disconnect-cancel"
-          variant="ghost"
-          size="sm"
-          label="Cancel"
-          accessibilityLabel="Cancel"
-          onPress={props.onCancel}
-        />
-        <Button
-          testID="desk-add-provider-disconnect-confirm"
-          variant="danger"
-          size="sm"
-          label={`Disconnect ${props.providerName}`}
-          disabled={props.busy()}
-          accessibilityLabel={`Confirm disconnect ${props.providerName}`}
-          onPress={props.onConfirm}
-        />
-      </View>
-    </View>
+    <Dialog
+      open
+      size="confirm"
+      role="alertdialog"
+      closeOnEscape
+      accessibilityLabel={`Disconnect ${props.providerName}?`}
+      testID="desk-add-provider-disconnect"
+      onOpenChange={({ open }) => {
+        if (!open) props.onCancel();
+      }}
+    >
+      <SettingsDialogBody
+        title={`Disconnect ${props.providerName}?`}
+        description={
+          inUse
+            ? `${deleted} ${joinNames(props.usedBy)} ${one ? "needs" : "need"} another model.`
+            : deleted
+        }
+        actions={
+          <>
+            <SettingsButton
+              inset
+              testID="desk-add-provider-disconnect-cancel"
+              label="Cancel"
+              onPress={() => props.onCancel()}
+            />
+            <SettingsButton
+              testID="desk-add-provider-disconnect-confirm"
+              variant="danger"
+              label="Disconnect"
+              disabled={props.busy() || (inUse && !chosen())}
+              onPress={() => props.onConfirm(inUse ? chosen() : undefined)}
+            />
+          </>
+        }
+      >
+        {inUse ? (
+          <SettingsRow
+            title={one ? "It switches to" : "They switch to"}
+            value={props.replacements.length === 0 ? "Connect another model first" : undefined}
+          >
+            {props.replacements.length > 0 ? (
+              <SettingsMenuButton
+                testID="desk-add-provider-replacement"
+                menuId="desk-add-provider-replacement"
+                label={chosen()?.label ?? ""}
+                accessibilityLabel={`Switch to ${chosen()?.label ?? ""}`}
+                items={() =>
+                  props.replacements.map((model) => ({
+                    id: model.id,
+                    label: model.label,
+                    checked: chosen()?.id === model.id,
+                    onSelect: () => chosen.set(model),
+                  }))
+                }
+              />
+            ) : null}
+          </SettingsRow>
+        ) : null}
+        {() =>
+          props.error() ? (
+            <Text role="alert" class="text-(--text-label) text-danger">
+              {props.error()}
+            </Text>
+          ) : null
+        }
+      </SettingsDialogBody>
+    </Dialog>
   );
 }

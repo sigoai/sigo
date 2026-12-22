@@ -123,7 +123,14 @@ define_class!(
         #[unsafe(method(mouseUp:))]
         fn mouse_up(&self, event: &NSEvent) {
             let cell = self.cell_metrics();
-            self.with_pane(|pane| handle_mouse_up(self, pane, event, MouseButton::Left, cell));
+            self.with_pane(|pane| {
+                if handle_mouse_up(self, pane, event, MouseButton::Left, cell)
+                    && let Ok((_, wb)) = crate::workbench_handles()
+                    && wb.interactions().settings().copy_on_select
+                {
+                    let _ = wb.interactions().copy_selection(pane);
+                }
+            });
         }
 
         #[unsafe(method(rightMouseDown:))]
@@ -143,7 +150,9 @@ define_class!(
         #[unsafe(method(rightMouseUp:))]
         fn right_mouse_up(&self, event: &NSEvent) {
             let cell = self.cell_metrics();
-            self.with_pane(|pane| handle_mouse_up(self, pane, event, MouseButton::Right, cell));
+            self.with_pane(|pane| {
+                handle_mouse_up(self, pane, event, MouseButton::Right, cell);
+            });
         }
 
         #[unsafe(method(otherMouseDown:))]
@@ -165,7 +174,9 @@ define_class!(
         #[unsafe(method(otherMouseUp:))]
         fn other_mouse_up(&self, event: &NSEvent) {
             let cell = self.cell_metrics();
-            self.with_pane(|pane| handle_mouse_up(self, pane, event, MouseButton::Middle, cell));
+            self.with_pane(|pane| {
+                handle_mouse_up(self, pane, event, MouseButton::Middle, cell);
+            });
         }
 
         #[unsafe(method(mouseMoved:))]

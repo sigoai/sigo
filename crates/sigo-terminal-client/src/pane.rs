@@ -1063,9 +1063,9 @@ impl TerminalPane {
         self.mark_dirty_and_wake();
     }
 
-    /// Completes an active drag selection.
-    pub fn finish_selection(&self) {
-        self.lock_core().selection.finish();
+    /// Completes an active drag selection. Returns `false` when the user only clicked.
+    pub fn finish_selection(&self) -> bool {
+        self.lock_core().selection.finish()
     }
 
     /// Sets an explicit selection in viewport coordinates (used by tests & automation).

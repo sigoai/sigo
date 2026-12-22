@@ -85,8 +85,6 @@ export interface ModelsComputerOverviewEntry {
 export type AddProviderStep =
   | "list"
   | "connect"
-  | "filled"
-  | "wrongProvider"
   | "verifying"
   | "failed"
   | "connected"
@@ -106,7 +104,6 @@ export type AddProviderErrorCode =
 export interface ProviderMeta {
   readonly id: string;
   readonly name: string;
-  readonly description: string;
   readonly host: string;
   readonly keyHost: string;
   readonly defaultModel: string;
@@ -118,7 +115,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "anthropic",
     name: "Anthropic",
-    description: "Claude models, direct from Anthropic",
     host: "api.anthropic.com",
     keyHost: "console.anthropic.com",
     defaultModel: "claude-sonnet-4-5",
@@ -128,7 +124,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "openai",
     name: "OpenAI",
-    description: "GPT models, direct from OpenAI",
     host: "api.openai.com",
     keyHost: "platform.openai.com",
     defaultModel: "gpt-4.1",
@@ -138,7 +133,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "gemini",
     name: "Google Gemini",
-    description: "Gemini models from Google AI Studio",
     host: "generativelanguage.googleapis.com",
     keyHost: "aistudio.google.com",
     defaultModel: "gemini-2.5-pro",
@@ -148,7 +142,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "openrouter",
     name: "OpenRouter",
-    description: "One key for models from many makers",
     host: "openrouter.ai",
     keyHost: "openrouter.ai/keys",
     defaultModel: "anthropic/claude-sonnet-4",
@@ -158,7 +151,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "deepseek",
     name: "DeepSeek",
-    description: "DeepSeek V4 models at low cost",
     host: "api.deepseek.com",
     keyHost: "platform.deepseek.com",
     defaultModel: "deepseek-chat",
@@ -168,7 +160,6 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
   {
     id: "kimi",
     name: "Kimi",
-    description: "Kimi K3 models from Moonshot AI",
     host: "api.moonshot.ai",
     keyHost: "platform.moonshot.ai",
     defaultModel: "kimi-k2",
@@ -178,9 +169,9 @@ export const BYOK_PROVIDERS: readonly ProviderMeta[] = [
 ];
 
 export const CODING_PLAN_CATALOG = [
-  { id: "claude_code", name: "Claude Code", description: "Claude Pro or Max plan" },
-  { id: "codex", name: "Codex", description: "ChatGPT Plus, Pro or Business plan" },
-  { id: "antigravity", name: "Antigravity", description: "Google AI plan" },
+  { id: "claude-code", name: "Claude Code" },
+  { id: "codex", name: "Codex" },
+  { id: "antigravity", name: "Antigravity" },
 ] as const;
 
 export function getProviderMeta(providerId: string): ProviderMeta {
@@ -188,9 +179,8 @@ export function getProviderMeta(providerId: string): ProviderMeta {
   if (found) return found;
   return {
     id: providerId || "custom",
-    name: providerId === "custom" ? "Custom endpoint" : providerId || "Provider",
-    description: "Ollama, LM Studio, vLLM or any OpenAI- or Anthropic-compatible server",
-    host: "custom endpoint",
+    name: providerId === "custom" ? "Your own server" : providerId || "Provider",
+    host: "your server",
     keyHost: "your provider",
     defaultModel: "default",
     defaultModelLabel: "Default model",
@@ -213,45 +203,60 @@ export function detectKeyProviderMismatch(
   return getProviderMeta(detected);
 }
 
+export interface ProviderErrorCopy {
+  readonly title: string;
+  readonly help: string;
+  /** Only a rejected key is wrong. The rest can pass on another try. */
+  readonly tone: "attention" | "danger";
+  /** Opens the provider's console. */
+  readonly action?: string;
+}
+
 export function formatErrorCopy(
   error: AddProviderErrorCode,
   provider: ProviderMeta,
   computerName: string,
-): { readonly title: string; readonly body: string; readonly action?: string } {
+): ProviderErrorCopy {
+  const site = `${provider.name} Console`;
   switch (error) {
     case "outOfCredit":
       return {
         title: "This key has no credit left",
-        body: `The key is valid, but the ${provider.name} account behind it is out of credit. Add credit, then try again.`,
+        help: `Add credit in ${site}, then try again`,
+        tone: "attention",
         action: "Add credit",
       };
     case "rateLimited":
       return {
-        title: `${provider.name} is busy with this key`,
-        body: "It is rate-limiting requests right now. Try again in a minute; nothing was saved.",
-        action: "Try again",
+        title: `${provider.name} is busy`,
+        help: "Try again in a minute. Nothing was saved",
+        tone: "attention",
       };
     case "modelUnavailable":
       return {
         title: `This key can't use ${provider.defaultModelLabel}`,
-        body: `Your ${provider.name} account may need a higher usage tier. Connect anyway and pick another model, or raise your tier.`,
-        action: "Pick a model",
+        help: "Raise your usage tier, then try again",
+        tone: "attention",
+        action: `Open ${site}`,
       };
     case "toolUnsupported":
       return {
-        title: `${provider.defaultModelLabel} answered without calling tools`,
-        body: "Bots need tool calls to work. This usually means a proxy in between strips them. Use a direct key or another model.",
+        title: "The model answered but can't call tools",
+        help: "Bots need that. A proxy in between may remove it",
+        tone: "attention",
       };
     case "network":
       return {
         title: `Couldn't reach ${provider.host}`,
-        body: `${computerName} had no answer within 30 seconds. Check its network, VPN or proxy, then try again.`,
+        help: `Check the network, VPN or proxy on ${computerName}`,
+        tone: "attention",
       };
     default:
       return {
         title: `${provider.name} didn't accept this key`,
-        body: "Check that you copied all of it, or create a new one.",
-        action: "Open console",
+        help: "Check that you copied all of it",
+        tone: "danger",
+        action: `Open ${site}`,
       };
   }
 }

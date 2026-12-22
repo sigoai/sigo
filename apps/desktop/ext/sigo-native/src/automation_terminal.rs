@@ -164,13 +164,13 @@ fn handle_select(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
             let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
             pane.begin_selection(col, row, SelectionMode::Word);
-            pane.finish_selection();
+            let _ = pane.finish_selection();
         }
         "line" => {
             let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
             let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
             pane.begin_selection(col, row, SelectionMode::Line);
-            pane.finish_selection();
+            let _ = pane.finish_selection();
         }
         _ => {
             let start_col = params.get("startCol").and_then(Value::as_u64).unwrap_or(0) as u16;

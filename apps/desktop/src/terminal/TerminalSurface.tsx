@@ -1,5 +1,6 @@
-import { SPACING_UNIT_PX, terminalPalette } from "@sigo/design-tokens";
+import { SPACING_UNIT_PX, TERMINAL_SCHEME_NAMES, terminalPalette } from "@sigo/design-tokens";
 import { type Accessor, colorScheme, computed, nativeComponent, token, type Tokens } from "nsh";
+import { SigoShell } from "sigo-native";
 
 export interface PaneSurfaceHandle {
   command(name: string, args?: Record<string, unknown>): void;
@@ -13,6 +14,8 @@ const PaneSurface = nativeComponent<{
   readonly palette: ReturnType<typeof terminalPalette>;
 }>("sigo.pane", { props: ["padding", "paneId", "visible", "focused", "palette"] });
 
+const shell = await SigoShell.snapshot();
+
 interface TerminalSurfaceProps {
   readonly paneId: string;
   readonly visible: boolean;
@@ -24,8 +27,11 @@ interface TerminalSurfaceProps {
 
 export function TerminalSurface(props: TerminalSurfaceProps) {
   const palette = computed(() => {
-    const base = terminalPalette("theme", colorScheme());
-    const backgroundToken = props.backgroundToken?.();
+    const kept = shell().terminalColorScheme;
+    const scheme = TERMINAL_SCHEME_NAMES.find((name) => name === kept) ?? "theme";
+    const base = terminalPalette(scheme, colorScheme());
+    // Only terminals that follow the theme blend into the pane around them.
+    const backgroundToken = scheme === "theme" ? props.backgroundToken?.() : undefined;
     // NSH returns #RRGGBBAA. Terminal backgrounds are opaque RGB.
     return backgroundToken ? { ...base, background: token(backgroundToken).slice(0, 7) } : base;
   });

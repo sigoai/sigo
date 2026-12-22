@@ -6,23 +6,20 @@ ticket: SIGO-1120
 
 # AddProviderInlinePanel (Native Desktop)
 
-Inline right-column provider setup, custom endpoint, management, replacement, and disconnect flow inside `ModelsSettingsPage` (`DeskAddProvider.dc.html`, Decisions 0039 & 0158, `DU-015`).
+Connects a provider and looks after its key (`DeskAddProvider.dc.html`, ADR-0070, Decision 0167). Pages inside Models, with a way back.
 
 ## Structure
 
-- Expands inline inside the scrollable Settings right column.
-- Header with conditional back button (`Back to providers`), dynamic title, and `Close` icon button.
-- Step-driven body:
-  - `list`: Coding plans, BYOK API key providers, and Self-hosted Custom endpoint.
-  - `connect` / `filled` / `wrongProvider` / `verifying` / `failed` / `replace`: masked secure `<Input masked>` field, prefix mismatch detector, verification status, 6 typed error states, and privacy guarantee copy.
-  - `custom`: Base URL, OpenAI/Anthropic protocol radiogroup, optional masked API key, `Discover` models action, and selectable model listbox.
-  - `manage`: Status dot, masked last-4 (`••••last4`), encryption locality, Bot usage, optional balance, `Disconnect`, `Check again`, and `Replace key`.
-  - `disconnect`: Affected Bots notice and destructive `Disconnect <Provider>` confirmation.
-  - `connected`: Success confirmation with `Done` button.
+- `list`: plans you already pay for, API keys, your own server. A menu in the header picks the computer. A provider that is already connected opens `manage`.
+- `connect`, `filled`, `wrongProvider`, `verifying`, `failed`, `replace`: one key field (`AddProviderKeyForm.tsx`). One quiet line under it says where the key stays, what is being checked, or what went wrong.
+- `custom`: address, optional key, API kind, model. `Find models` asks the server; there is no made-up list.
+- `connected`: what can be used now, and `Done`.
+- `manage`: status, key, Bots, spending, `Check`, `Disconnect…`.
+- `disconnect`: a dialog. When Bots use the key it also picks the model they switch to, because the computer refuses to delete a key in use.
 
 ## Variants
 
-- All 11 steps (`list`, `connect`, `filled`, `wrongProvider`, `verifying`, `failed`, `connected`, `custom`, `manage`, `replace`, `disconnect`) and 6 failure modes (`invalidKey`, `outOfCredit`, `rateLimited`, `modelUnavailable`, `toolUnsupported`, `network`).
+- 11 steps, and 6 failures on the key form.
 
 ## States
 
@@ -32,22 +29,21 @@ Inline right-column provider setup, custom endpoint, management, replacement, an
 
 ## Props mapping
 
-| Board prop | Component prop | Notes                                                  |
-| ---------- | -------------- | ------------------------------------------------------ |
-| `platform` | native desktop | Inline right-column expansion (Decision 0039)          |
-| `step`     | `initialStep`  | Drives every step deterministically in fixtures        |
-| `error`    | `initialError` | Drives all 6 failure messages when `step === "failed"` |
+| Board prop | Component prop              | Notes                                                              |
+| ---------- | --------------------------- | ------------------------------------------------------------------ |
+| `platform` | native desktop              | A page in the Settings window                                      |
+| `step`     | `initialStep`, `initialKey` | `filled` and `wrongProvider` are `connect` with a key in the field |
+| `error`    | `initialError`              | Fixtures only, with `step === "failed"`                            |
 
 ## Tokens
 
-- `surface-card`, `fill-regular`, `fill-selected`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-hair`, `status-attention`, `status-done`, `radius-card`, `radius-row`, `text-body-lg`, `text-body`, `text-label`, `text-caption`.
+- `surface-pane`, `surface-popover`, `fill-faint`, `fill-hover`, `fill-primary`, `fg-on-primary`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `status-attention`, `radius-panel`, `radius-row`, `radius-inner`, `text-body`, `text-label`, `font-mono`.
 
 ## Accessibility
 
-- API key inputs use native `masked` secure text entry with `autoCorrect={false}`, `autoCapitalize="none"`, and explicit `accessibilityLabel`.
-- Protocol selector uses `role="radiogroup"`; custom model list uses `role="listbox"` and `role="option"` with `accessibilityState={{ selected }}`; errors use `role="alert"`.
+- Key fields are masked, with autocorrect and capitals off. The line under the field is a `status`; errors elsewhere are an `alert`. Disconnect is an `alertdialog`.
 
 ## Do not
 
-- Do not stack a second modal dialog on top of the Settings window.
-- Do not write API key plaintext to any view-model slice, snapshot, log, or automation payload; clear the local input signal immediately on submit, cancel, or unmount.
+- Do not keep a key anywhere but the form's own signal. It is cleared when saved, when the step changes and on unmount.
+- Do not send a rejected key again until it changes.

@@ -248,6 +248,9 @@ impl WorkbenchManager {
             snap.terminal_font_family = settings.font_family;
             snap.terminal_font_size_px = settings.font_size_px.round().clamp(10.0, 20.0) as u16;
             snap.terminal_option_as_alt = settings.option_as_alt;
+            snap.terminal_color_scheme = settings.color_scheme;
+            snap.terminal_copy_on_select = settings.copy_on_select;
+            snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
         });
         wb
     }
@@ -1154,6 +1157,14 @@ impl WorkbenchManager {
                 self.step_terminal_font_size(direction)
             }
             ShellIntent::SetTerminalOptionAsAlt { mode } => self.set_terminal_option_as_alt(&mode),
+            ShellIntent::SetTerminalColorScheme { scheme } => {
+                self.inner.interactions.set_color_scheme(&scheme);
+                self.sync_store_snapshot()
+            }
+            ShellIntent::SetTerminalCopyOnSelect { enabled } => {
+                self.inner.interactions.set_copy_on_select(enabled);
+                self.sync_store_snapshot()
+            }
             ShellIntent::SetSecureKeyboardEntry { enabled } => {
                 let _ = self
                     .inner
@@ -2387,6 +2398,9 @@ impl WorkbenchManager {
             snap.terminal_font_family = settings.font_family;
             snap.terminal_font_size_px = settings.font_size_px.round() as u16;
             snap.terminal_option_as_alt = settings.option_as_alt;
+            snap.terminal_color_scheme = settings.color_scheme;
+            snap.terminal_copy_on_select = settings.copy_on_select;
+            snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
             snap.secure_keyboard_entry = secure.os_active;
             snap.file_peek_open = file_peek.open;
             snap.file_peek_path = file_peek.resolved_path;

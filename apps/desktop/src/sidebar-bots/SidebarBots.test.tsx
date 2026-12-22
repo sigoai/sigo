@@ -66,6 +66,6 @@ test("SidebarBots, Explainers, and Footer render signed-in & signed-out states a
   await app.window("settings").pressClose();
   await app.press("id:fixture-computer-notice");
   await app.press("id:desk-sidebar-settings-button");
-  await app.waitFor("id:desk-settings-page-computer");
+  await app.waitFor("id:desk-settings-page-general");
   expect(app.windowIds()).toEqual(["fixture", "settings"]);
 });

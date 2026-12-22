@@ -1,0 +1,343 @@
+import { type JSX, Text, View } from "nsh";
+import { Button as NshButton, Input, type InputProps, Slider, Switch } from "nsh/base";
+
+import { Icon, type IconName } from "./Icon.tsx";
+import { type DesktopMenuEntry, popupMenu } from "./Menu.ts";
+
+/**
+ * Settings form kit (Decision 0167): plain rows on the window surface, with no line above a row and
+ * no box around a group. Every Settings page and startup recovery composes these parts.
+ */
+
+export type SettingsButtonVariant = "plain" | "fix" | "primary" | "danger";
+
+const PLAIN = "rounded-(--radius-inner) bg-transparent hover:bg-fill-hover active:bg-fill-selected";
+const FILLED = "px-3 rounded-(--radius-inner) font-medium hover:opacity-90 active:opacity-80";
+const FOCUS = "focus-visible:outline-2 focus-visible:outline-line-focus";
+
+const BUTTON_VARIANTS: Readonly<Record<SettingsButtonVariant, string>> = {
+  plain: `${PLAIN} text-fg-muted`,
+  fix: `${PLAIN} text-accent`,
+  primary: `${FILLED} bg-fill-primary text-fg-on-primary`,
+  danger: `${FILLED} bg-danger text-fg-on-danger`,
+};
+
+export interface SettingsButtonProps {
+  /** `fix` clears a problem. `primary` is the one thing a page asks for. */
+  variant?: SettingsButtonVariant;
+  label: string;
+  /** Inside a tinted block or an action bar, where the hover fill keeps to the padding. */
+  inset?: boolean;
+  icon?: IconName;
+  /** It opens a web page. */
+  external?: boolean;
+  disabled?: boolean;
+  accessibilityLabel?: string;
+  testID?: string;
+  onPress: () => void;
+}
+
+/** A plain word, 26px high. At a row's end its text, not its hover fill, meets the column edge. */
+export function SettingsButton(props: SettingsButtonProps) {
+  const variant = () => props.variant ?? "plain";
+  const edge = () => {
+    if (variant() === "primary" || variant() === "danger") return "";
+    return props.inset ? "px-[9px]" : "px-[9px] -mr-[9px]";
+  };
+  return (
+    <NshButton
+      class={`h-[26px] shrink-0 flex-row items-center justify-center gap-1.5 text-(--text-body) cursor-default select-none disabled:opacity-45 ${FOCUS} ${BUTTON_VARIANTS[variant()]} ${edge()}`}
+      disabled={props.disabled ?? false}
+      accessibilityLabel={props.accessibilityLabel ?? props.label}
+      {...(props.testID !== undefined && { testID: props.testID })}
+      onPress={() => props.onPress()}
+    >
+      {props.icon ? <Icon name={props.icon} size="xs" tone="muted" /> : null}
+      <Text class="select-none">{props.label}</Text>
+      {props.external ? (
+        <Icon name="external-link" size="xs" tone={variant() === "fix" ? "accent" : "muted"} />
+      ) : null}
+    </NshButton>
+  );
+}
+
+export interface SettingsSectionProps {
+  /** Only when the rows need a name. */
+  title?: string;
+  /** Quiet text at the end of the label line. */
+  value?: string;
+  testID?: string;
+  children?: JSX.Element;
+}
+
+export function SettingsSection(props: SettingsSectionProps) {
+  return (
+    <View class="flex-col" {...(props.testID !== undefined && { testID: props.testID })}>
+      {props.title !== undefined ? (
+        <View class="mb-1 flex-row">
+          <Text role="header" class="flex-1 text-(--text-label) text-fg-subtle">
+            {props.title}
+          </Text>
+          {props.value !== undefined ? (
+            <Text class="text-(--text-label) text-fg-subtle">{props.value}</Text>
+          ) : null}
+        </View>
+      ) : null}
+      {props.children}
+    </View>
+  );
+}
+
+export interface SettingsRowProps {
+  title: string;
+  /** A 15px mark before the title. */
+  mark?: JSX.Element;
+  /** Only what the title does not say. */
+  description?: string | undefined;
+  tone?: "default" | "attention" | "danger";
+  /** The current value, quiet, before any control. */
+  value?: string | undefined;
+  valueTone?: "default" | "attention";
+  /** Rows of a long list, and the keys in it: closer together, smaller value. */
+  dense?: boolean;
+  /** Extra lines under the description. */
+  detail?: JSX.Element;
+  role?: "status" | "alert";
+  descriptionTestID?: string;
+  testID?: string;
+  /** Makes the whole row a button. A chevron says it opens a page. */
+  onPress?: (() => void) | undefined;
+  chevron?: "page" | "open" | "closed";
+  /** Controls at the end of the row. */
+  children?: JSX.Element;
+}
+
+const TONES = {
+  default: "text-fg-subtle",
+  attention: "text-status-attention",
+  danger: "text-danger",
+} as const;
+
+export function SettingsRow(props: SettingsRowProps) {
+  const height = () =>
+    props.description || props.detail
+      ? "min-h-[46px]"
+      : props.dense
+        ? "min-h-[34px]"
+        : "min-h-[38px]";
+  const content = () => (
+    <>
+      {props.mark}
+      <View class="flex-1 min-w-0 flex-col">
+        <Text class="text-(--text-body) text-fg">{props.title}</Text>
+        {() =>
+          props.description ? (
+            <Text
+              class={`text-(--text-label) ${TONES[props.tone ?? "default"]}`}
+              {...(props.descriptionTestID !== undefined && { testID: props.descriptionTestID })}
+            >
+              {props.description}
+            </Text>
+          ) : null
+        }
+        {props.detail}
+      </View>
+      {() =>
+        props.value ? (
+          <Text
+            class={`shrink-0 ${props.dense ? "text-(--text-label)" : "text-(--text-body)"} ${TONES[props.valueTone ?? "default"]}`}
+          >
+            {props.value}
+          </Text>
+        ) : null
+      }
+      {props.children}
+      {() =>
+        props.chevron ? (
+          <Icon
+            name={props.chevron === "open" ? "chevron-down" : "chevron-right"}
+            size="xs"
+            tone="subtle"
+          />
+        ) : null
+      }
+    </>
+  );
+  const press = props.onPress;
+  if (press) {
+    return (
+      <NshButton
+        class={`-mx-2 px-2 flex-row items-center gap-3.5 rounded-(--radius-inner) cursor-default hover:bg-fill-hover active:bg-fill-selected ${FOCUS} ${height()}`}
+        accessibilityLabel={props.value ? `${props.title}, ${props.value}` : props.title}
+        {...(props.chevron !== undefined &&
+          props.chevron !== "page" && {
+            accessibilityState: { expanded: props.chevron === "open" },
+          })}
+        {...(props.testID !== undefined && { testID: props.testID })}
+        onPress={() => press()}
+      >
+        {content()}
+      </NshButton>
+    );
+  }
+  return (
+    <View
+      class={`flex-row items-center gap-3.5 ${height()}`}
+      {...(props.role !== undefined && { role: props.role })}
+      {...(props.testID !== undefined && { testID: props.testID })}
+    >
+      {content()}
+    </View>
+  );
+}
+
+export interface SettingsSwitchProps {
+  checked: boolean;
+  disabled?: boolean;
+  accessibilityLabel: string;
+  testID?: string;
+  onChange: (checked: boolean) => void;
+}
+
+export function SettingsSwitch(props: SettingsSwitchProps) {
+  return (
+    <Switch
+      checked={props.checked}
+      disabled={props.disabled ?? false}
+      accessibilityLabel={props.accessibilityLabel}
+      class={`shrink-0 rounded-(--radius-capsule) cursor-default disabled:opacity-40 ${FOCUS}`}
+      trackClass="w-[32px] h-[18px] p-0.5 rounded-(--radius-capsule) bg-fill-switch-off checked:bg-fill-switch-on"
+      thumbClass="w-3.5 h-3.5 rounded-(--radius-capsule) bg-fill-switch-thumb checked:translate-x-3.5"
+      {...(props.testID !== undefined && { testID: props.testID })}
+      onChange={(event) => props.onChange(event.checked)}
+    />
+  );
+}
+
+export interface SettingsSliderProps {
+  value: number;
+  min: number;
+  max: number;
+  accessibilityLabel: string;
+  testID?: string;
+  onChange: (value: number) => void;
+}
+
+/** Whole steps. The row shows the number, since the track does not. */
+export function SettingsSlider(props: SettingsSliderProps) {
+  return (
+    <Slider
+      value={props.value}
+      min={props.min}
+      max={props.max}
+      step={1}
+      accessibilityLabel={props.accessibilityLabel}
+      class="w-[150px] shrink-0"
+      trackClass="h-[18px] justify-center"
+      indicatorClass="h-1 rounded-(--radius-capsule) bg-fill-strong"
+      rangeClass="rounded-(--radius-capsule) bg-transparent"
+      thumbClass={`w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb border-[0.5px] border-line shadow-sm ${FOCUS}`}
+      {...(props.testID !== undefined && { testID: props.testID })}
+      onChange={({ value }) => {
+        const next = typeof value === "number" ? value : value[1];
+        if (next !== props.value) props.onChange(next);
+      }}
+    />
+  );
+}
+
+export interface SettingsFieldProps {
+  label: string;
+  /** Quiet word at the end of the label line, such as "Optional". */
+  note?: string;
+  helper?: string | undefined;
+  error?: string | undefined;
+  errorTestID?: string;
+  /** In a dialog, the label sits closer to its control. */
+  tight?: boolean;
+  class?: string;
+  children?: JSX.Element;
+}
+
+/** Visible label above a control, helper below. An error replaces the helper. */
+export function SettingsField(props: SettingsFieldProps) {
+  return (
+    <View class={`flex-col gap-1.5 ${props.class ?? ""}`}>
+      <View class={`flex-row justify-between ${props.tight ? "" : "mb-1"}`}>
+        <Text class="text-(--text-label) text-fg-subtle">{props.label}</Text>
+        {props.note !== undefined ? (
+          <Text class="text-(--text-label) text-fg-subtle">{props.note}</Text>
+        ) : null}
+      </View>
+      {props.children}
+      {() =>
+        props.error ? (
+          <Text
+            role="alert"
+            class="text-(--text-label) text-danger"
+            {...(props.errorTestID !== undefined && { testID: props.errorTestID })}
+          >
+            {props.error}
+          </Text>
+        ) : props.helper ? (
+          <Text class="text-(--text-label) text-fg-subtle">{props.helper}</Text>
+        ) : null
+      }
+    </View>
+  );
+}
+
+export type SettingsInputProps = Omit<InputProps, "class" | "accessibilityLabel"> & {
+  readonly accessibilityLabel: string;
+  readonly mono?: boolean;
+  readonly icon?: IconName;
+  /** A button at the end, inside the field. */
+  readonly end?: JSX.Element;
+};
+
+export function SettingsInput(props: SettingsInputProps) {
+  return (
+    <View class="relative w-full h-8 justify-center">
+      <Input
+        {...props}
+        class={`w-full h-8 rounded-(--radius-row) bg-fill-faint text-(--text-body) text-fg disabled:opacity-45 focus:outline-2 focus:outline-line-focus ${props.icon ? "pl-8" : "pl-2.5"} ${props.end ? "pr-16" : "pr-2.5"} ${props.mono ? "font-mono" : ""}`}
+      />
+      {props.icon ? (
+        <Icon name={props.icon} size="sm" tone="subtle" class="absolute left-2.5" />
+      ) : null}
+      {props.end ? <View class="absolute right-[3px]">{props.end}</View> : null}
+    </View>
+  );
+}
+
+export interface SettingsMenuButtonProps {
+  /** The current value. An icon button with no value shows dots. */
+  label?: string;
+  accessibilityLabel: string;
+  menuId: string;
+  items: () => readonly DesktopMenuEntry[];
+  disabled?: boolean;
+  testID?: string;
+}
+
+/** Current value with up-and-down arrows, or dots for rare things. The choices are a native menu. */
+export function SettingsMenuButton(props: SettingsMenuButtonProps) {
+  return (
+    <NshButton
+      class={`h-[26px] shrink-0 -mr-[9px] px-[9px] flex-row items-center gap-1.5 text-(--text-body) text-fg-muted cursor-default select-none disabled:opacity-45 ${FOCUS} ${PLAIN}`}
+      disabled={props.disabled ?? false}
+      accessibilityLabel={props.accessibilityLabel}
+      {...(props.testID !== undefined && { testID: props.testID })}
+      onPress={() => void popupMenu(props.items(), { menuId: props.menuId })}
+    >
+      {props.label === undefined ? (
+        <Icon name="more-horizontal" size="md" tone="subtle" />
+      ) : (
+        <>
+          <Text class="shrink select-none">{props.label}</Text>
+          <Icon name="chevrons-up-down" size="xs" tone="muted" />
+        </>
+      )}
+    </NshButton>
+  );
+}

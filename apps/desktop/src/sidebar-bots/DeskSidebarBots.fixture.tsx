@@ -196,7 +196,7 @@ mount(() => (
                       openSettings("account");
                     }}
                     computerNotice={() => computerSnap().degradedCount > 0}
-                    onOpenComputer={() => openSettings("computer")}
+                    onOpenComputer={() => openSettings("general")}
                     onOpenSettings={() => {
                       lastAction.set("settings");
                       ctx.onOpenSettings();

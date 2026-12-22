@@ -30,7 +30,7 @@ import {
  */
 export const FIXTURE_BOARD = "DeskSettingsGeneral";
 export const FIXTURE_WINDOW_ID = "fixture";
-export const FIXTURE_SIZE = { width: 740, height: 570 } as const;
+export const FIXTURE_SIZE = { width: 760, height: 560 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { platform: "desktop", view: "default" },
@@ -281,7 +281,6 @@ mount(() => (
           updaterSnapshot={updaterSnap}
           shortcuts={shortcutsSnap}
           webSurface={webSurfaceSnap}
-          planTag={() => "Pro"}
         />
       )}
     </Window>

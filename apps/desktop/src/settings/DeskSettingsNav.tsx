@@ -1,171 +1,121 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type JSX, Text, View } from "nsh";
 
 import { Icon } from "../ui/index.ts";
-import { type DesktopSettingsSection, visibleSettingsNavItems } from "./settings-sections.ts";
-
-export type SettingsPlanTag = "Free" | "Pro" | "Max";
+import {
+  DESKTOP_SETTINGS_NAV_ITEMS,
+  type DesktopSettingsSection,
+  parentSettingsSection,
+} from "./settings-sections.ts";
 
 export interface DeskSettingsNavProps {
   readonly activeSection: Accessor<DesktopSettingsSection>;
   readonly onSelectSection: (section: DesktopSettingsSection) => void;
   readonly signedIn: Accessor<boolean>;
   readonly accountName: Accessor<string>;
-  readonly planTag?: Accessor<SettingsPlanTag>;
   readonly computerNotice?: Accessor<boolean>;
 }
 
-function accountInitial(name: string): string {
-  const trimmed = name.trim();
-  if (!trimmed) return "S";
-  return trimmed.slice(0, 1).toUpperCase();
-}
+const ORDER: readonly DesktopSettingsSection[] = [
+  ...DESKTOP_SETTINGS_NAV_ITEMS.map((item) => item.id),
+  "account",
+];
 
 /**
- * Left-rail Settings navigation aligned with `DeskSettingsNav.dc.html` (Decisions 0039, 0069,
- * 0080, 0152, 0158).
- *
- * Hosts the top Account card (`Account and devices`) and the nine section rows beneath it,
- * keyboard-navigable with Up/Down arrows and Enter/Space.
+ * Settings sidebar (`DeskSettingsNav.dc.html`, Decision 0167): what the app does at the top, you at
+ * the bottom. Up/Down, Home/End and Enter/Space move through it.
  */
 export function DeskSettingsNav(props: DeskSettingsNavProps) {
-  const orderedSections = (): readonly DesktopSettingsSection[] => [
-    "account",
-    ...visibleSettingsNavItems(props.signedIn()).map((item) => item.id),
-  ];
+  const selected = () => parentSettingsSection(props.activeSection()) ?? props.activeSection();
+  const accountLabel = () => (props.signedIn() ? props.accountName() || "Account" : "Sign in");
 
-  const handleKeyDown = (event: { key: string }) => {
-    const sections = orderedSections();
-    const currentIndex = sections.indexOf(props.activeSection());
-    if (event.key === "ArrowDown" || event.key === "Down") {
-      const next = sections[(currentIndex + 1) % sections.length];
-      if (next) props.onSelectSection(next);
-    } else if (event.key === "ArrowUp" || event.key === "Up") {
-      const prev = sections[(currentIndex - 1 + sections.length) % sections.length];
-      if (prev) props.onSelectSection(prev);
-    } else if (event.key === "Home") {
-      const first = sections[0];
-      if (first) props.onSelectSection(first);
-    } else if (event.key === "End") {
-      const last = sections[sections.length - 1];
-      if (last) props.onSelectSection(last);
-    }
-  };
+  function handleKeyDown(event: { key: string }) {
+    const index = ORDER.indexOf(selected());
+    const target: Record<string, number> = {
+      ArrowDown: (index + 1) % ORDER.length,
+      ArrowUp: (index - 1 + ORDER.length) % ORDER.length,
+      Home: 0,
+      End: ORDER.length - 1,
+    };
+    const next = ORDER[target[event.key] ?? -1];
+    if (next) props.onSelectSection(next);
+  }
+
+  const item = (
+    id: DesktopSettingsSection,
+    label: () => string,
+    mark: () => JSX.Element,
+    trailing?: () => JSX.Element,
+  ) => (
+    <View
+      testID={`desk-settings-nav-${id}`}
+      role="tab"
+      focusable
+      accessibilityLabel={
+        id === "general" && props.computerNotice?.()
+          ? "General, this computer needs attention"
+          : label()
+      }
+      accessibilityState={{ selected: selected() === id }}
+      class={`h-[30px] shrink-0 flex-row items-center gap-[9px] px-[9px] rounded-(--radius-row) corner-squircle cursor-default focus-visible:outline-2 focus-visible:outline-line-focus ${
+        selected() === id ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover"
+      }`}
+      onPress={() => props.onSelectSection(id)}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") props.onSelectSection(id);
+        else handleKeyDown(event);
+      }}
+    >
+      {mark}
+      <Text
+        class={`flex-1 truncate text-(--text-body) select-none ${
+          selected() === id ? "text-fg" : "text-fg-muted"
+        }`}
+      >
+        {label}
+      </Text>
+      {trailing}
+    </View>
+  );
 
   return (
     <View
       testID="desk-settings-nav"
       role="tablist"
-      accessibilityLabel="Settings sections"
-      class="flex-1 flex-col gap-0.5 px-2 select-none"
-      onKeyDown={handleKeyDown}
+      accessibilityLabel="Settings pages"
+      class="flex-1 flex-col gap-0.5 select-none"
     >
-      <View
-        testID="desk-settings-nav-account"
-        role="tab"
-        focusable
-        accessibilityLabel={`${props.signedIn() ? props.accountName() || "Account" : "Not Signed In"}, Account`}
-        accessibilityState={{ selected: props.activeSection() === "account" }}
-        class={`h-[46px] shrink-0 flex-row items-center gap-2.5 mb-2 pl-2 pr-2.5 rounded-(--radius-row) corner-squircle cursor-default ${
-          props.activeSection() === "account"
-            ? "bg-fill-selected"
-            : "bg-fill-faint hover:bg-fill-hover"
-        }`}
-        onPress={() => props.onSelectSection("account")}
-        onKeyDown={(event) => {
-          if (event.key === "Enter" || event.key === " ") {
-            props.onSelectSection("account");
-          } else {
-            handleKeyDown(event);
-          }
-        }}
-      >
-        <View class="w-[28px] h-[28px] shrink-0 rounded-(--radius-capsule) bg-fill-strong items-center justify-center">
-          {() =>
-            props.signedIn() ? (
-              <Text class="text-(--text-label) font-semibold text-fg select-none">
-                {accountInitial(props.accountName())}
-              </Text>
-            ) : (
-              <Icon name="user" size="sm" tone="muted" />
-            )
-          }
+      {DESKTOP_SETTINGS_NAV_ITEMS.map((entry) =>
+        item(
+          entry.id,
+          () => entry.label,
+          () => (
+            <Icon
+              name={entry.icon}
+              size="md"
+              tone={selected() === entry.id ? "default" : "subtle"}
+            />
+          ),
+          () =>
+            entry.id === "general" && props.computerNotice?.() ? (
+              <View
+                testID="desk-settings-nav-general-notice"
+                class="w-1.5 h-1.5 shrink-0 rounded-(--radius-capsule) bg-status-attention"
+              />
+            ) : null,
+        ),
+      )}
+      <View class="flex-1" />
+      {item("account", accountLabel, () => (
+        <View class="w-5 h-5 -mx-0.5 shrink-0 rounded-(--radius-capsule) bg-fill-strong items-center justify-center">
+          {props.signedIn() ? (
+            <Text class="text-(--text-caption) font-semibold text-fg select-none">
+              {accountLabel().trim().slice(0, 1).toUpperCase()}
+            </Text>
+          ) : (
+            <Icon name="user" size="xs" tone="subtle" />
+          )}
         </View>
-        <View class="flex-1 min-w-0 flex-col">
-          <Text
-            testID="desk-settings-nav-account-name"
-            class="text-(--text-body) font-semibold text-fg select-none"
-          >
-            {() => (props.signedIn() ? props.accountName() || "Account" : "Not Signed In")}
-          </Text>
-          <Text class="text-(--text-caption) text-fg-subtle select-none">Account</Text>
-        </View>
-        {() => {
-          if (!props.signedIn()) return null;
-          const tag = props.planTag?.() ?? "Free";
-          const isPaid = tag !== "Free";
-          return (
-            <View
-              testID="desk-settings-nav-plan-tag"
-              class={`h-[18px] shrink-0 px-[7px] rounded-(--radius-capsule) items-center justify-center ${
-                isPaid ? "bg-accent-dim" : "bg-fill-strong"
-              }`}
-            >
-              <Text
-                class={`text-(--text-caption) font-semibold select-none ${
-                  isPaid ? "text-accent" : "text-fg-muted"
-                }`}
-              >
-                {tag}
-              </Text>
-            </View>
-          );
-        }}
-      </View>
-
-      {() =>
-        visibleSettingsNavItems(props.signedIn()).map((item) => {
-          const isSelected = props.activeSection() === item.id;
-          const showNotice = item.id === "computer" && Boolean(props.computerNotice?.());
-          return (
-            <View
-              testID={`desk-settings-nav-${item.id}`}
-              role="tab"
-              focusable
-              accessibilityLabel={
-                showNotice ? `${item.label}, this computer needs attention` : item.label
-              }
-              accessibilityState={{ selected: isSelected }}
-              class={`h-[30px] flex-row items-center gap-2 px-2.5 rounded-(--radius-row) corner-squircle cursor-default ${
-                isSelected ? "bg-fill-selected" : "bg-transparent hover:bg-fill-hover"
-              }`}
-              onPress={() => props.onSelectSection(item.id)}
-              onKeyDown={(event) => {
-                if (event.key === "Enter" || event.key === " ") {
-                  props.onSelectSection(item.id);
-                } else {
-                  handleKeyDown(event);
-                }
-              }}
-            >
-              <Text
-                class={`flex-1 text-(--text-body) select-none ${
-                  isSelected ? "text-fg font-medium" : "text-fg-muted font-normal"
-                }`}
-              >
-                {item.label}
-              </Text>
-              {showNotice ? (
-                <View
-                  testID="desk-settings-nav-computer-notice"
-                  role="image"
-                  accessibilityLabel="This computer needs attention"
-                  class="w-2 h-2 shrink-0 rounded-(--radius-capsule) bg-status-attention"
-                />
-              ) : null}
-            </View>
-          );
-        })
-      }
+      ))}
     </View>
   );
 }

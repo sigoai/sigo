@@ -291,6 +291,7 @@ export interface ShortcutsSnapshot {
 export interface SigoShortcutsModule {
   snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
   savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
+  exportPreferences(path: string): Promise<void>;
   resetAll(): Promise<ShortcutsSnapshot>;
   savePaletteMemory(memoryJson: string): Promise<ShortcutsSnapshot>;
   savePaletteFavorites(favoritesJson: string): Promise<ShortcutsSnapshot>;

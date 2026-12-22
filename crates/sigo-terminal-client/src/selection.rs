@@ -202,9 +202,14 @@ impl SelectionState {
         });
     }
 
-    /// Completes an active pointer drag.
-    pub fn finish(&mut self) {
+    /// Completes an active pointer drag. Returns `false` when it was only a click, which leaves one
+    /// cell selected without the user having chosen any text.
+    pub fn finish(&mut self) -> bool {
         self.dragging = false;
+        self.range.is_some_and(|range| {
+            matches!(range.mode, SelectionMode::Word | SelectionMode::Line)
+                || range.anchor != range.focus
+        })
     }
 
     /// Clears the selection. Returns `true` if a selection was active.
@@ -438,6 +443,21 @@ mod tests {
     use sigo_vt::{ScrollViewport, ScrollbackConfig};
 
     use super::*;
+
+    #[test]
+    fn finish_tells_a_click_from_a_chosen_selection() {
+        let cell = |col| AbsCellPos { abs_row: 0, col };
+        let mut selection = SelectionState::default();
+        selection.begin(cell(3), SelectionMode::Char);
+        assert!(!selection.finish());
+
+        selection.begin(cell(3), SelectionMode::Char);
+        selection.update(cell(5));
+        assert!(selection.finish());
+
+        selection.begin_span(cell(3), cell(3), SelectionMode::Word);
+        assert!(selection.finish());
+    }
 
     #[test]
     fn extracts_multiline_reverse_cjk_wrapped_and_rectangular_selections() {

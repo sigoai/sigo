@@ -39,7 +39,7 @@ export function runDesktopCommand(
   if (focused?.id === SETTINGS_WINDOW_ID) {
     if (action === "close-pane" || action === "close-window") focused.close();
     else if (action === "settings") openSettings();
-    else if (action === "keyboard-settings") openSettings("shortcuts");
+    else if (action === "keyboard-settings") openSettings("keyboard");
     return;
   }
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
@@ -54,7 +54,7 @@ export function runDesktopCommand(
       void SigoShortcuts.openPalette("spaces", focusedPaneId);
       return;
     case "keyboard-settings":
-      openSettings("shortcuts");
+      openSettings("keyboard");
       return;
     case "settings":
       openSettings();
@@ -247,15 +247,12 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     // Register every effective shortcut via NSH `keymap.bind` with `repeat: false` and strict
     // editor-key `when: "notEditing"` safety; dispose all previous handles when effect re-runs.
     const disposers: Array<() => void> = [];
-    for (const spec of specs) {
+    // A bound key never reaches the focused view, so nothing is bound while Settings records one.
+    for (const spec of snap.diagnosticFocused ? [] : specs) {
       try {
         const unbind = keymap.bind(
           spec.keystroke,
-          () => {
-            const currentShortcuts = props.shortcuts();
-            if (currentShortcuts.diagnosticFocused) return;
-            runDesktopCommand(spec.action, props.layout?.());
-          },
+          () => runDesktopCommand(spec.action, props.layout?.()),
           { when: spec.when, repeat: false, overFocused: spec.when === "always" },
         );
         disposers.push(unbind);

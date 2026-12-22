@@ -142,8 +142,14 @@ pub struct ShellSnapshot {
     pub terminal_font_size_px: u16,
     /// macOS Option-as-Alt mode (`"false"`, `"left"`, `"right"`, `"true"`, `DP-102`).
     pub terminal_option_as_alt: String,
+    /// Terminal colors (`"sigo"`, `"contrast"`, `"paper"`, or `"theme"` to follow the app theme).
+    pub terminal_color_scheme: String,
+    /// Whether finishing a mouse selection in a terminal copies it.
+    pub terminal_copy_on_select: bool,
     /// Whether macOS Secure Keyboard Entry is currently active (`NT-10`).
     pub secure_keyboard_entry: bool,
+    /// Whether the user turned Secure Keyboard Entry on, focused terminal or not.
+    pub secure_keyboard_entry_manual: bool,
     /// Whether File Peek is open (`DP-083`, `DP-084`).
     pub file_peek_open: bool,
     /// Resolved path currently shown in File Peek (empty when closed).
@@ -174,7 +180,10 @@ impl Default for ShellSnapshot {
             terminal_font_family: String::from("JetBrains Mono"),
             terminal_font_size_px: 14,
             terminal_option_as_alt: String::from("true"),
+            terminal_color_scheme: String::from("theme"),
+            terminal_copy_on_select: false,
             secure_keyboard_entry: false,
+            secure_keyboard_entry_manual: false,
             file_peek_open: false,
             file_peek_path: String::new(),
             file_peek_can_open_externally: false,
@@ -325,6 +334,10 @@ pub enum ShellIntent {
     StepTerminalFontSize { direction: i8 },
     /// Update macOS Option-as-Alt mode (`"false" | "left" | "right" | "true"`, `DP-102`).
     SetTerminalOptionAsAlt { mode: String },
+    /// Choose terminal colors (`"sigo" | "contrast" | "paper" | "theme"`).
+    SetTerminalColorScheme { scheme: String },
+    /// Turn copy on select on or off for every terminal.
+    SetTerminalCopyOnSelect { enabled: bool },
     /// Toggle manual macOS Secure Keyboard Entry (`NT-10`).
     SetSecureKeyboardEntry { enabled: bool },
     /// Trigger one redraw `SIGWINCH` cycle on a controlled pane (`DP-082`).
@@ -704,6 +717,8 @@ impl ShellStore {
             | ShellIntent::SetTerminalFont { .. }
             | ShellIntent::StepTerminalFontSize { .. }
             | ShellIntent::SetTerminalOptionAsAlt { .. }
+            | ShellIntent::SetTerminalColorScheme { .. }
+            | ShellIntent::SetTerminalCopyOnSelect { .. }
             | ShellIntent::SetSecureKeyboardEntry { .. }
             | ShellIntent::RedrawPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }

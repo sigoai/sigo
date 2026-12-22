@@ -79,7 +79,7 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-export type DialogSize = "sm" | "md" | "palette" | "add-phone";
+export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette" | "add-phone";
 
 export interface DialogProps {
   open?: boolean;
@@ -103,6 +103,8 @@ export interface DialogProps {
 
 const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   sm: "w-[420px] max-w-[92%] p-4 rounded-(--radius-panel)",
+  confirm: "w-[380px] max-w-[92%] p-5 rounded-(--radius-panel)",
+  wide: "w-[460px] max-w-[92%] p-5 rounded-(--radius-panel)",
   md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
   palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
   "add-phone": "w-[640px] max-w-[92%] max-h-[90%] rounded-(--radius-panel) overflow-hidden",
@@ -114,7 +116,11 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
 export function Dialog(props: DialogProps) {
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "md"];
-    const base = `m-auto bg-surface-modal border border-line corner-squircle ${size}`;
+    const surface =
+      props.size === "confirm" || props.size === "wide"
+        ? "bg-surface-popover shadow-xl"
+        : "bg-surface-modal";
+    const base = `m-auto ${surface} border border-line corner-squircle ${size}`;
     return props.class ? `${base} ${props.class}` : base;
   };
 

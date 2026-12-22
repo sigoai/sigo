@@ -12,25 +12,10 @@ export type { AddPhoneContentProps, AddPhoneDialogProps } from "./AddPhoneDialog
 export { AddProviderInlinePanel } from "./AddProviderInlinePanel.tsx";
 export type { AddProviderInlinePanelProps } from "./AddProviderInlinePanel.tsx";
 export { DeskSettingsNav } from "./DeskSettingsNav.tsx";
-export type { DeskSettingsNavProps, SettingsPlanTag } from "./DeskSettingsNav.tsx";
-export {
-  AppearanceSettingsPage,
-  GeneralSettingsPage,
-  ShortcutsSettingsPage,
-  TerminalSettingsPage,
-  ThisComputerSettingsPage,
-  UpdatesSettingsPage,
-} from "./LocalSettingsPages.tsx";
-export type {
-  AppearanceSettingsPageProps,
-  DensityChoice,
-  GeneralSettingsPageProps,
-  ShortcutsSettingsPageProps,
-  TerminalSettingsPageProps,
-  ThemeChoice,
-  ThisComputerSettingsPageProps,
-  UpdatesSettingsPageProps,
-} from "./LocalSettingsPages.tsx";
+export type { DeskSettingsNavProps } from "./DeskSettingsNav.tsx";
+export { AppearanceSettingsPage } from "./AppearanceSettingsPage.tsx";
+export type { ThemeChoice } from "./AppearanceSettingsPage.tsx";
+export { GeneralSettingsPage } from "./GeneralSettingsPage.tsx";
 export { ModelsSettingsPage } from "./ModelsSettingsPage.tsx";
 export type { ModelsSettingsPageProps } from "./ModelsSettingsPage.tsx";
 export type {
@@ -61,6 +46,6 @@ export {
   DESKTOP_SETTINGS_SECTIONS,
   normalizeDesktopSettingsSection,
   OPEN_SETTINGS_PAGE_COMMAND,
-  visibleSettingsNavItems,
+  parentSettingsSection,
 } from "./settings-sections.ts";
 export type { DesktopSettingsSection, SettingsNavItemDescriptor } from "./settings-sections.ts";

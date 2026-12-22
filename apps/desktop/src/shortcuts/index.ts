@@ -9,6 +9,7 @@ export {
   routeTerminalCreationCommand,
   type TerminalCreationRoute,
 } from "./desktop-command-routing.ts";
+export { KeyboardPageMenu } from "./KeyboardPageMenu.tsx";
 export { KeyboardSettingsView, type KeyboardSettingsViewProps } from "./KeyboardSettingsView.tsx";
 export {
   buildDesktopMenuItems,
@@ -33,7 +34,3 @@ export {
   type DiagnosticEvaluation,
   type DiagnosticPreviewContext,
 } from "./shortcut-diagnostics.ts";
-export {
-  ShortcutDiagnosticCard,
-  type ShortcutDiagnosticCardProps,
-} from "./ShortcutDiagnosticCard.tsx";

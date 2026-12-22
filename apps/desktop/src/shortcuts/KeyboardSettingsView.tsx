@@ -1,166 +1,119 @@
 import { bindingScopeLabel, SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
+  desktopShortcutLabel,
   isFixedShortcut,
   shortcutTriggerLabel,
   type DesktopCommandId,
-  type KeyboardPreferences,
 } from "@sigo/keymap";
 import { type Accessor, computed, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
-import { KeyboardBackupSection } from "./KeyboardBackupSection.tsx";
+import { SettingsInput, SettingsRow, SettingsSection } from "../ui/index.ts";
 import {
   MACOS_DESKTOP_ENVIRONMENT,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { ShortcutBindingEditor } from "./ShortcutBindingEditor.tsx";
-import { ShortcutDiagnosticCard } from "./ShortcutDiagnosticCard.tsx";
 
 export interface KeyboardSettingsViewProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
 }
 
-/**
- * Native Keyboard Settings view aligned with `DeskKeyboardSettings.dc.html` (`DP-107`, `DP-113`,
- * `DP-114`, `DP-115`, `DP-117`). Supports live rebinding, host-reserved warnings (`Cmd+Q`,
- * `Cmd+H`, `Opt+Cmd+H`, `Cmd+M`, `Ctrl+Cmd+F`), cross-scope pass-to-terminal confirmation,
- * JSON backup export/import, full reset, and Shortcut Diagnostic.
- */
+/** Every shortcut, one row each (`DeskKeyboardSettings.dc.html`). Pressing a row changes its key. */
 export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
-  const searchQuery = signal("");
-  const editingAction = signal<DesktopCommandId | null>(null);
-  const statusBanner = signal("");
+  const query = signal("");
+  const editing = signal<DesktopCommandId | null>(null);
+  const failure = signal("");
 
-  const preferences = computed(() =>
-    parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson),
-  );
+  // The snapshot also changes while a key is recorded. Following only the saved text keeps the list,
+  // and the open editor in it, from being built again each time.
+  const saved = computed(() => props.shortcuts().preferencesJson);
+  const preferences = computed(() => parseDesktopKeyboardPreferences(saved()));
   const effective = computed(() => resolveDesktopBindings(preferences()));
 
-  const visibleActions = computed(() => {
-    const query = searchQuery().trim().toLowerCase();
-    const eff = effective();
-    return DESKTOP_COMMAND_IDS.filter((action) => {
-      if (!query) return true;
-      const title = SHORTCUT_COMMAND_COPY[action][0].toLowerCase();
-      const scope = bindingScopeLabel(action).toLowerCase();
-      const labels = eff.bindings
-        .filter((b) => b.action === action)
-        .map((b) => shortcutTriggerLabel(b.trigger, true).toLowerCase())
-        .join(" ");
-      return `${title} ${scope} ${labels} ${action}`.includes(query);
-    });
-  });
-
-  function persistPreferences(next: KeyboardPreferences, message: string) {
-    void SigoShortcuts.savePreferences(JSON.stringify(next));
-    statusBanner.set(message);
+  /** The keys, or a few words when there are none. */
+  function keyText(action: DesktopCommandId): string {
+    if (isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT)) {
+      return desktopShortcutLabel(action, "macos");
+    }
+    const override = preferences().bindings.find((entry) => entry.action === action);
+    if (override?.kind === "terminal") return "Goes to the terminal";
+    const bound = effective().bindings.filter((entry) => entry.action === action);
+    if (bound.length === 0) return "No key";
+    return bound.map((entry) => shortcutTriggerLabel(entry.trigger, true)).join(" or ");
   }
 
+  const visible = computed(() => {
+    const wanted = query().trim().toLowerCase();
+    return DESKTOP_COMMAND_IDS.filter((action) =>
+      [SHORTCUT_COMMAND_COPY[action][0], bindingScopeLabel(action), keyText(action), action]
+        .join(" ")
+        .toLowerCase()
+        .includes(wanted),
+    );
+  });
+
   return (
-    <View
-      testID="keyboard-settings-dialog"
-      role="region"
-      accessibilityLabel="Shortcuts settings"
-      class="flex-col gap-3"
-    >
+    <SettingsSection testID="keyboard-settings" title="Shortcuts">
+      <View class="mb-1.5">
+        <SettingsInput
+          testID="keyboard-search"
+          icon="search"
+          value={query()}
+          placeholder="Search by name or key"
+          accessibilityLabel="Search shortcuts by name or key"
+          onChange={({ value }) => query.set(value)}
+          onKeyPress={({ key }) => {
+            if (key === "Escape") query.set("");
+          }}
+        />
+      </View>
       {() =>
-        statusBanner() ? (
-          <Text testID="keyboard-settings-status" role="status" class="text-accent">
-            {statusBanner()}
+        failure() ? (
+          <Text role="alert" class="text-(--text-label) text-danger">
+            {failure()}
           </Text>
         ) : null
       }
-
-      <View class="gap-1">
-        <Text class="text-fg-muted">Search by action, key, or scope</Text>
-        <View class="rounded-(--radius-capsule) border border-line-well bg-fill-regular px-3 py-1">
-          <Input
-            value={searchQuery()}
-            placeholder="Search by action, key, or scope"
-            onChange={({ value }) => searchQuery.set(value)}
-            onKeyPress={({ key }) => {
-              if (key === "Escape") {
-                searchQuery.set("");
-              }
-            }}
-          />
-        </View>
-      </View>
-
-      <Text class="px-3 text-(--text-body) font-semibold text-fg">Actions</Text>
-      <View
-        testID="keyboard-settings-list"
-        class="shrink-0 rounded-(--radius-card) bg-surface-group px-3"
-      >
+      <View testID="keyboard-settings-list" class="flex-col">
         {() =>
-          visibleActions().map((action, index) => {
-            const copy = SHORTCUT_COMMAND_COPY[action];
-            const prefs = preferences();
-            const override = prefs.bindings.find((b) => b.action === action);
-            const bound = effective().bindings.filter((b) => b.action === action);
-            const badge =
-              override?.kind === "terminal"
-                ? "Passed to terminal · No app key"
-                : override?.kind === "disabled"
-                  ? "No key"
-                  : bound.length > 0
-                    ? bound.map((b) => shortcutTriggerLabel(b.trigger, true)).join(" or ")
-                    : "Unbound";
-            const fixed = isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT);
-            const isOpen = editingAction() === action;
-
-            return (
-              <View
+          visible().map((action) =>
+            editing() === action ? (
+              <ShortcutBindingEditor
+                action={action}
+                preferences={preferences()}
+                effective={effective()}
+                onSave={(next) => {
+                  failure.set("");
+                  SigoShortcuts.savePreferences(JSON.stringify(next)).catch((error: unknown) =>
+                    failure.set(`Couldn't save this shortcut. ${String(error)}`),
+                  );
+                }}
+                onClose={() => editing.set(null)}
+              />
+            ) : (
+              <SettingsRow
+                dense
                 testID={`keyboard-row-${action}`}
-                class={`gap-2 py-2 ${index > 0 ? "border-t border-line-hair" : ""}`}
-              >
-                <View class="flex-row items-center justify-between gap-2">
-                  <View class="flex-1">
-                    <Text class="text-fg">{copy[0]}</Text>
-                    <Text class="text-fg-muted">{`${bindingScopeLabel(action)} · ${copy[1]}`}</Text>
-                  </View>
-                  <Text class="text-fg-subtle">{badge}</Text>
-                  {!fixed ? (
-                    <View
-                      testID={`keyboard-edit-${action}`}
-                      role="button"
-                      class="rounded-(--radius-capsule) bg-fill-regular px-2 py-1"
-                      onPress={() => editingAction.set(isOpen ? null : action)}
-                    >
-                      <Text class="text-fg">{isOpen ? "Close" : "Edit"}</Text>
-                    </View>
-                  ) : null}
-                </View>
-
-                {isOpen ? (
-                  <ShortcutBindingEditor
-                    action={action}
-                    preferences={prefs}
-                    effective={effective()}
-                    onSave={persistPreferences}
-                    onClose={() => editingAction.set(null)}
-                  />
-                ) : null}
-              </View>
-            );
-          })
+                title={SHORTCUT_COMMAND_COPY[action][0]}
+                value={keyText(action)}
+                onPress={
+                  isFixedShortcut(action, MACOS_DESKTOP_ENVIRONMENT)
+                    ? undefined
+                    : () => editing.set(action)
+                }
+              />
+            ),
+          )
+        }
+        {() =>
+          visible().length === 0 ? (
+            <Text class="py-2.5 text-(--text-body) text-fg-subtle">No shortcut matches</Text>
+          ) : null
         }
       </View>
-
-      <Text class="text-fg-subtle">
-        Hide, quit, edit, and window menu actions are managed by the desktop app.
-      </Text>
-
-      <ShortcutDiagnosticCard shortcuts={props.shortcuts} effective={effective} />
-
-      <KeyboardBackupSection
-        preferences={preferences}
-        onApply={persistPreferences}
-        onRestored={(message) => statusBanner.set(message)}
-      />
-    </View>
+    </SettingsSection>
   );
 }

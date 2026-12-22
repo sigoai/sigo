@@ -45,7 +45,10 @@ export interface ShellSnapshot {
   readonly terminalFontFamily: string;
   readonly terminalFontSizePx: number;
   readonly terminalOptionAsAlt: string;
+  readonly terminalColorScheme: string;
+  readonly terminalCopyOnSelect: boolean;
   readonly secureKeyboardEntry: boolean;
+  readonly secureKeyboardEntryManual: boolean;
   readonly filePeekOpen: boolean;
   readonly filePeekPath: string;
   readonly filePeekCanOpenExternally: boolean;

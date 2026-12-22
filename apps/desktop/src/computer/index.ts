@@ -1,6 +1,6 @@
 export { ComputerServiceCard, type ComputerServiceCardProps } from "./ComputerServiceCard.tsx";
 export {
-  describeComputerService,
-  formatStartupFailureHeadline,
-  type ServiceCopy,
+  describeReach,
+  describeServiceProblem,
+  describeStartupRecovery,
 } from "./computer-format.ts";

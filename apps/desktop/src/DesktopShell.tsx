@@ -308,7 +308,7 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSettings: openSettings,
     onOpenAddPhone: handleOpenAddPhone,
     onOpenAccountAndDevices: () => openSettings("account"),
-    onOpenComputer: () => openSettings("computer"),
+    onOpenComputer: () => openSettings("general"),
     computerNotice: () => hasComputerNotice(props.computerSnapshot?.()),
   });
 

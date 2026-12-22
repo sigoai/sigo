@@ -318,7 +318,7 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
     {
       onOpenWindow: props.onOpenWindow,
       onOpenSettings: props.onOpenSettings,
-      onOpenUpdates: () => openSettings("updates"),
+      onOpenUpdates: () => openSettings("general"),
       onClickItem: (itemId) => {
         void SigoComputer.clickTrayItem(itemId);
       },

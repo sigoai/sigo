@@ -15,20 +15,20 @@ test("Appearance changes both windows and remembers preferences when Settings re
   await app.press("id:desk-settings-theme-light");
   expect(app.viewStyle("id:desktop-shell-root")?.backgroundColor).not.toBe(darkMain);
   expect(app.viewStyle("id:desk-settings-content")?.backgroundColor).not.toBe(darkSettings);
-  await app.press("id:desk-settings-density-compact");
+  await app.press("id:desk-settings-compact");
   const light = app.viewStyle("id:desk-settings-theme-light")?.backgroundColor;
-  const compact = app.viewStyle("id:desk-settings-density-compact")?.backgroundColor;
+  const compact = app.viewStyle("id:desk-settings-compact")?.backgroundColor;
 
   await app.window("settings").pressClose();
   await app.keyboard.press("mod+,");
   await app.waitFor("id:desk-settings-page-appearance");
   expect(app.viewStyle("id:desk-settings-theme-light")?.backgroundColor).toBe(light);
-  expect(app.viewStyle("id:desk-settings-density-compact")?.backgroundColor).toBe(compact);
+  expect(app.viewStyle("id:desk-settings-compact")?.backgroundColor).toBe(compact);
 
   await app.press("id:desk-settings-nav-account");
   await app.waitFor("id:desktop-account-sign-in");
-  expect(app.shows("id:desk-settings-nav-tokens")).toBe(false);
-  await app.press("id:desk-settings-nav-plan");
+  expect(app.shows("id:desk-settings-account-tokens")).toBe(false);
+  await app.press("id:desk-settings-account-plan");
   await app.waitFor("id:desk-settings-page-plan");
   await app.press("id:desk-settings-nav-models");
   await app.waitFor("id:desk-settings-page-models");

@@ -1598,9 +1598,11 @@ fn settings_section_for_route(route: &str) -> Option<String> {
     }
     let section = url.query_pairs().find(|(key, _)| key == "settings")?.1;
     match section.as_ref() {
-        "general" | "appearance" | "account" | "plan" | "models" | "tokens" | "shortcuts"
-        | "terminal" | "computer" | "updates" => Some(section.into_owned()),
-        "keyboard" => Some("shortcuts".into()),
+        // Settings knows which page holds an old section now, so those names pass through.
+        "general" | "appearance" | "keyboard" | "models" | "account" | "plan" | "tokens"
+        | "shortcuts" | "terminal" | "computer" | "updates" | "notifications" => {
+            Some(section.into_owned())
+        }
         _ => None,
     }
 }
@@ -1666,16 +1668,20 @@ mod tests {
 
     #[test]
     fn legacy_settings_routes_select_native_sections() {
-        for section in ["appearance", "account", "plan", "models", "tokens"] {
+        for section in [
+            "appearance",
+            "keyboard",
+            "account",
+            "plan",
+            "models",
+            "tokens",
+            "notifications",
+        ] {
             assert_eq!(
                 settings_section_for_route(&format!("/?settings={section}")),
                 Some(section.to_owned())
             );
         }
-        assert_eq!(
-            settings_section_for_route("/?settings=keyboard"),
-            Some("shortcuts".into())
-        );
         assert_eq!(
             settings_section_for_route("/?workspaceSettings=models"),
             None

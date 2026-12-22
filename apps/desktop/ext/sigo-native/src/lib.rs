@@ -1742,6 +1742,14 @@ impl SigoShortcuts {
         Ok(updated)
     }
 
+    /// Writes the current keyboard preferences to a path from the system's save dialog.
+    pub fn export_preferences(path: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        active
+            .shortcuts
+            .export_preferences(std::path::Path::new(&path))
+    }
+
     /// Resets all keyboard preferences to macOS desktop defaults (`0600`).
     pub fn reset_all(_cx: &mut ModuleCx) -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;

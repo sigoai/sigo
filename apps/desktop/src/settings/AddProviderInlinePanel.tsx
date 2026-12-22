@@ -1,373 +1,361 @@
-import { cleanup, computed, signal, Text, View } from "nsh";
+import { cleanup, computed, signal, View } from "nsh";
 import { SigoModels } from "sigo-native";
 
 import { parseJsonRecord } from "../platform/json-record.ts";
-import { IconButton, toast } from "../ui/index.ts";
+import { SettingsMenuButton } from "../ui/index.ts";
 import { AddProviderKeyForm } from "./AddProviderKeyForm.tsx";
 import {
   ConnectedProviderStep,
   CustomEndpointStep,
-  DisconnectProviderStep,
+  type CustomProtocol,
+  DisconnectProviderDialog,
   ManageProviderStep,
   ProviderListStep,
 } from "./AddProviderSecondarySteps.tsx";
+import { replacementModels, type ReplacementModel } from "./model-usage.ts";
 import {
   type AddProviderErrorCode,
   type AddProviderStep,
   detectKeyProviderMismatch,
+  formatErrorCopy,
   getProviderMeta,
   mapRpcErrorToCode,
   type ModelCredentialSummaryData,
+  type ModelsComputerOverviewEntry,
 } from "./models-types.ts";
+import { SettingsPageFrame } from "./SettingsPageFrame.tsx";
 
 export interface AddProviderInlinePanelProps {
-  readonly environmentId: string;
-  readonly computerName: string;
+  /** The computer that will hold the key. */
+  readonly entry: ModelsComputerOverviewEntry;
+  /** Computers online now, to pick from. */
+  readonly computers?: readonly ModelsComputerOverviewEntry[];
   readonly initialStep?: AddProviderStep;
   readonly initialProviderId?: string;
+  readonly initialCredential?: ModelCredentialSummaryData;
+  /** Fixtures name these. */
   readonly initialError?: AddProviderErrorCode;
-  readonly credential?: ModelCredentialSummaryData;
-  readonly usedByNames?: readonly string[];
-  readonly balanceFormatted?: string;
+  readonly initialKey?: string;
+  readonly initialModels?: readonly string[];
+  readonly usedBy?: (credentialId: string) => readonly string[];
+  readonly onSelectComputer?: (entry: ModelsComputerOverviewEntry) => void;
   readonly onClose: () => void;
   readonly onChanged?: () => void;
   readonly onStartCodingPlanSignIn?: (codingPlan: string) => void;
 }
 
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : "");
+
 /**
- * Inline right-column provider setup, management, replacement, custom endpoint, and disconnect
- * flow (`DeskAddProvider.dc.html`, Decision 0039 & 0158, `DU-015`, SIGO-1120).
+ * Connects a provider and looks after its key (`DeskAddProvider.dc.html`, ADR-0070, Decision 0167),
+ * as a page inside Models.
  *
- * Expands inside the Settings right column instead of stacking a second modal dialog.
- * API key plaintext lives strictly inside the local ephemeral signal and is cleared immediately
- * on submit, step change, cancel, or unmount. It is never written to view-model slices or logs.
+ * A key lives only in this component, and only until it is saved or the step changes. It never
+ * reaches a view model or a log.
  */
 export function AddProviderInlinePanel(props: AddProviderInlinePanelProps) {
-  const step = signal<AddProviderStep>(props.initialStep ?? "list");
-  const providerId = signal<string>(
-    props.initialProviderId ?? props.credential?.provider ?? "anthropic",
+  const environmentId = props.entry.environmentId;
+  const computerName = props.entry.name;
+  const firstStep = props.initialStep ?? "list";
+  const step = signal<AddProviderStep>(firstStep);
+  const credential = signal(props.initialCredential);
+  const providerId = signal(
+    props.initialProviderId ?? props.initialCredential?.provider ?? "anthropic",
   );
+  const apiKey = signal(props.initialKey ?? "");
   const errorCode = signal<AddProviderErrorCode>(props.initialError ?? "invalidKey");
-  const apiKeyDraft = signal<string>("");
-  const baseUrl = signal<string>("http://127.0.0.1:11434/v1");
-  const protocol = signal<"openai" | "anthropic">("openai");
-  const discoveredModels = signal<readonly string[]>([
-    "qwen2.5-coder:32b",
-    "llama3.3:70b",
-    "deepseek-r1:32b",
-  ]);
-  const selectedCustomModel = signal<string>("qwen2.5-coder:32b");
-  const busy = signal<boolean>(false);
-  const recheckNotice = signal<string>("");
+  const errorText = signal("");
+  const checked = signal("");
+  const busy = signal(false);
 
-  function clearSecretDraft() {
-    apiKeyDraft.set("");
-  }
+  const baseUrl = signal("http://127.0.0.1:11434/v1");
+  const protocol = signal<CustomProtocol>("openai");
+  const models = signal<readonly string[]>(props.initialModels ?? []);
+  const model = signal(props.initialModels?.[0] ?? "");
 
-  cleanup(() => {
-    clearSecretDraft();
-  });
+  cleanup(() => apiKey.set(""));
 
-  const providerMeta = computed(() => getProviderMeta(providerId()));
-  const mismatchMeta = computed(() => {
-    const cur = step();
-    if (cur === "wrongProvider") return getProviderMeta("openrouter");
-    return detectKeyProviderMismatch(providerId(), apiKeyDraft());
-  });
+  const meta = computed(() => getProviderMeta(providerId()));
+  const mismatch = computed(() =>
+    step() === "verifying" ? undefined : detectKeyProviderMismatch(providerId(), apiKey()),
+  );
 
-  function transitionTo(next: AddProviderStep) {
-    if (next !== "connect" && next !== "filled" && next !== "replace" && next !== "custom") {
-      clearSecretDraft();
-    }
+  function goTo(next: AddProviderStep) {
+    apiKey.set("");
+    errorText.set("");
+    if (next === "list") credential.set(undefined);
     step.set(next);
   }
 
-  function handleClose() {
-    clearSecretDraft();
-    props.onClose();
+  function goBack() {
+    const current = step();
+    if (credential() && current !== "manage") goTo("manage");
+    else if (current === "list" || firstStep !== "list") props.onClose();
+    else goTo("list");
   }
 
-  async function submitKeyConnect() {
-    const rawKey = apiKeyDraft().trim();
-    if (!rawKey) return;
-    const targetProvider = providerId();
-    const isReplace = step() === "replace";
+  /** Runs one request at a time. A failure goes to `onError` as the provider's own reason. */
+  async function attempt(work: () => Promise<void>, onError: (error: unknown) => void) {
     busy.set(true);
-    step.set("verifying");
-    clearSecretDraft();
+    errorText.set("");
     try {
-      if (isReplace && props.credential) {
-        await SigoModels.replaceCredential(props.environmentId, props.credential.id, rawKey, "");
-      } else {
-        await SigoModels.connectCredential(
-          props.environmentId,
-          targetProvider,
-          rawKey,
-          providerMeta().defaultModel,
+      await work();
+    } catch (error) {
+      onError(error);
+    } finally {
+      busy.set(false);
+    }
+  }
+
+  function submitKey() {
+    const key = apiKey().trim();
+    if (!key) return;
+    const replaced = credential();
+    step.set("verifying");
+    void attempt(
+      async () => {
+        const { defaultModel } = meta();
+        await (replaced
+          ? SigoModels.replaceCredential(environmentId, replaced.id, key, "")
+          : SigoModels.connectCredential(environmentId, providerId(), key, defaultModel, ""));
+        goTo("connected");
+        props.onChanged?.();
+      },
+      (error) => {
+        errorCode.set(mapRpcErrorToCode(messageOf(error)));
+        step.set("failed");
+      },
+    );
+  }
+
+  /** A change to the server makes the models found on it stale. */
+  function forgetModels() {
+    models.set([]);
+    model.set("");
+    errorText.set("");
+  }
+
+  function discoverModels() {
+    void attempt(
+      async () => {
+        const raw = await SigoModels.discoverCustomModels(
+          environmentId,
+          baseUrl().trim(),
+          protocol(),
+          apiKey().trim(),
+        );
+        const found = parseJsonRecord(raw)["models"];
+        const names = Array.isArray(found)
+          ? found.filter((item): item is string => typeof item === "string")
+          : [];
+        models.set(names);
+        model.set(names[0] ?? "");
+        if (names.length === 0) errorText.set("This server has no models yet");
+      },
+      () => errorText.set(`${computerName} got no answer from this address`),
+    );
+  }
+
+  function submitCustom() {
+    void attempt(
+      async () => {
+        await SigoModels.connectCustomEndpoint(
+          environmentId,
+          baseUrl().trim(),
+          protocol(),
+          apiKey().trim(),
+          model(),
           "",
         );
-      }
-      props.onChanged?.();
-      step.set("connected");
-    } catch (err) {
-      errorCode.set(mapRpcErrorToCode(err instanceof Error ? err.message : ""));
-      step.set("failed");
-    } finally {
-      busy.set(false);
-    }
+        goTo("connected");
+        props.onChanged?.();
+      },
+      (error) => {
+        const code = mapRpcErrorToCode(messageOf(error));
+        const { title, help } = formatErrorCopy(code, meta(), computerName);
+        errorText.set(`${title}. ${help}`);
+      },
+    );
   }
 
-  async function discoverCustom() {
-    const url = baseUrl().trim();
-    if (!url) return;
-    busy.set(true);
-    try {
-      const raw = await SigoModels.discoverCustomModels(
-        props.environmentId,
-        url,
-        protocol(),
-        apiKeyDraft().trim(),
-      );
-      const rawModels = parseJsonRecord(raw)["models"];
-      const list = Array.isArray(rawModels)
-        ? rawModels.filter((item): item is string => typeof item === "string")
-        : [];
-      discoveredModels.set(list);
-      if (list[0]) selectedCustomModel.set(list[0]);
-    } catch {
-      toast({ title: "Could not discover models at that endpoint.", tone: "danger" });
-    } finally {
-      busy.set(false);
-    }
+  function recheck(id: string) {
+    checked.set("");
+    void attempt(
+      async () => {
+        const { ok, errorCode: reason } = parseJsonRecord(
+          await SigoModels.recheckCredential(environmentId, id),
+        );
+        const code = mapRpcErrorToCode(typeof reason === "string" ? reason : "");
+        checked.set(
+          ok === true ? "Working, checked now" : formatErrorCopy(code, meta(), computerName).title,
+        );
+        props.onChanged?.();
+      },
+      () => checked.set("Couldn't check it now"),
+    );
   }
 
-  async function submitCustomConnect() {
-    const url = baseUrl().trim();
-    if (!url) return;
-    const rawKey = apiKeyDraft().trim();
-    busy.set(true);
-    clearSecretDraft();
-    try {
-      await SigoModels.connectCustomEndpoint(
-        props.environmentId,
-        url,
-        protocol(),
-        rawKey,
-        selectedCustomModel(),
-        "",
-      );
-      props.onChanged?.();
-      step.set("connected");
-    } catch (err) {
-      errorCode.set(mapRpcErrorToCode(err instanceof Error ? err.message : ""));
-      step.set("failed");
-    } finally {
-      busy.set(false);
-    }
+  function disconnect(id: string, replacement: ReplacementModel | undefined) {
+    void attempt(
+      async () => {
+        await SigoModels.disconnectCredential(
+          environmentId,
+          id,
+          replacement ? JSON.stringify(replacement.target) : "",
+        );
+        props.onClose();
+        props.onChanged?.();
+      },
+      () => errorText.set(`Couldn't disconnect ${meta().name}. Nothing changed`),
+    );
   }
 
-  async function handleRecheck() {
-    if (!props.credential) return;
-    busy.set(true);
-    recheckNotice.set("");
-    try {
-      const raw = await SigoModels.recheckCredential(props.environmentId, props.credential.id);
-      const parsed = parseJsonRecord(raw);
-      const ok = parsed["ok"] === true;
-      const errorCode = parsed["errorCode"];
-      const errCode = typeof errorCode === "string" ? errorCode : "error";
-      recheckNotice.set(ok ? "Working · checked just now" : `Check failed (${errCode})`);
-      props.onChanged?.();
-    } catch {
-      recheckNotice.set("Could not verify right now.");
-    } finally {
-      busy.set(false);
-    }
-  }
-
-  async function handleDisconnect() {
-    if (!props.credential) return;
-    busy.set(true);
-    try {
-      await SigoModels.disconnectCredential(props.environmentId, props.credential.id, "");
-      props.onChanged?.();
-      handleClose();
-    } catch {
-      toast({ title: "Could not disconnect provider.", tone: "danger" });
-    } finally {
-      busy.set(false);
-    }
-  }
-
-  const headerTitle = computed(() => {
-    const meta = providerMeta();
+  const title = () => {
     switch (step()) {
       case "list":
         return "Add provider";
-      case "custom":
-        return "Custom endpoint";
-      case "connected":
-        return `${meta.name} connected`;
-      case "manage":
-        return meta.name;
       case "replace":
-        return `Replace ${meta.name} key`;
-      case "disconnect":
-        return `Disconnect ${meta.name}?`;
+        return "Replace key";
       default:
-        return `Connect ${meta.name}`;
+        return meta().name;
     }
-  });
-
-  const canGoBack = computed(() => {
-    const cur = step();
-    return cur !== "list" && cur !== "manage" && cur !== "connected";
-  });
+  };
 
   return (
-    <View
-      testID="desk-add-provider-inline"
-      class="rounded-(--radius-card) bg-surface-card border border-line-hair flex-col overflow-hidden"
+    <SettingsPageFrame
+      title={title()}
+      onBack={step() === "connected" ? undefined : goBack}
+      action={
+        step() === "list" && (props.computers?.length ?? 0) > 1 ? (
+          <SettingsMenuButton
+            testID="desk-add-provider-computer"
+            menuId="desk-add-provider-computer"
+            label={`On ${computerName}`}
+            accessibilityLabel={`Computer, ${computerName}`}
+            items={() =>
+              (props.computers ?? []).map((entry) => ({
+                id: entry.environmentId,
+                label: entry.name,
+                checked: entry.environmentId === environmentId,
+                onSelect: () => props.onSelectComputer?.(entry),
+              }))
+            }
+          />
+        ) : null
+      }
     >
-      <View class="px-4 py-3 border-b border-line-hair flex-row items-center justify-between gap-2">
-        <View class="flex-row items-center gap-2 min-w-0 flex-1">
-          {() =>
-            canGoBack() ? (
-              <IconButton
-                testID="desk-add-provider-back"
-                icon="chevron-left"
-                size="sm"
-                variant="ghost"
-                accessibilityLabel="Back to providers"
-                onPress={() => {
-                  const cur = step();
-                  transitionTo(cur === "replace" || cur === "disconnect" ? "manage" : "list");
-                }}
-              />
-            ) : null
-          }
-          <Text
-            testID="desk-add-provider-title"
-            class="text-(--text-body-lg) font-semibold text-fg select-none"
-          >
-            {headerTitle}
-          </Text>
-        </View>
-        <IconButton
-          testID="desk-add-provider-close"
-          icon="x"
-          size="sm"
-          variant="ghost"
-          accessibilityLabel="Close"
-          onPress={handleClose}
-        />
+      <View testID="desk-add-provider-inline" class="flex-col gap-[26px]">
+        {() => page(step())}
       </View>
-
-      <View class="p-4 flex-col gap-4">
-        {() => {
-          const cur = step();
-          const meta = providerMeta();
-
-          if (cur === "list") {
-            return (
-              <ProviderListStep
-                computerName={props.computerName}
-                onSelectCodingPlan={(planId) => props.onStartCodingPlanSignIn?.(planId)}
-                onSelectByokProvider={(id) => {
-                  providerId.set(id);
-                  transitionTo("connect");
-                }}
-                onSelectCustomEndpoint={() => {
-                  providerId.set("custom");
-                  transitionTo("custom");
-                }}
-              />
-            );
-          }
-
-          if (cur === "custom") {
-            return (
-              <CustomEndpointStep
-                baseUrl={baseUrl}
-                onBaseUrlChange={(val) => baseUrl.set(val)}
-                protocol={protocol}
-                onProtocolChange={(val) => protocol.set(val)}
-                apiKeyDraft={apiKeyDraft}
-                onApiKeyChange={(val) => apiKeyDraft.set(val)}
-                discoveredModels={discoveredModels}
-                selectedModel={selectedCustomModel}
-                onSelectModel={(val) => selectedCustomModel.set(val)}
-                busy={busy}
-                onDiscover={() => void discoverCustom()}
-                onCancel={handleClose}
-                onSubmit={() => void submitCustomConnect()}
-              />
-            );
-          }
-
-          if (cur === "connected") {
-            return (
-              <ConnectedProviderStep
-                computerName={props.computerName}
-                defaultModelLabel={meta.defaultModelLabel}
-                onDone={handleClose}
-              />
-            );
-          }
-
-          if (cur === "manage") {
-            return (
-              <ManageProviderStep
-                meta={meta}
-                computerName={props.computerName}
-                {...(props.credential ? { credential: props.credential } : {})}
-                {...(props.usedByNames ? { usedByNames: props.usedByNames } : {})}
-                {...(props.balanceFormatted ? { balanceFormatted: props.balanceFormatted } : {})}
-                recheckNotice={recheckNotice}
-                busy={busy}
-                onDisconnect={() => transitionTo("disconnect")}
-                onRecheck={() => void handleRecheck()}
-                onReplace={() => transitionTo("replace")}
-              />
-            );
-          }
-
-          if (cur === "disconnect") {
-            return (
-              <DisconnectProviderStep
-                providerName={meta.name}
-                computerName={props.computerName}
-                busy={busy}
-                onCancel={() => transitionTo("manage")}
-                onConfirm={() => void handleDisconnect()}
-              />
-            );
-          }
-
-          const mismatch = mismatchMeta();
-          return (
-            <AddProviderKeyForm
-              step={cur}
-              meta={meta}
-              computerName={props.computerName}
-              {...(props.credential?.keyLast4
-                ? { currentKeyLast4: props.credential.keyLast4 }
-                : {})}
-              apiKeyDraft={apiKeyDraft}
-              onApiKeyChange={(val) => apiKeyDraft.set(val)}
-              onClearKey={clearSecretDraft}
-              {...(mismatch ? { mismatch } : {})}
-              onSwitchProvider={(id) => {
-                providerId.set(id);
-                step.set("connect");
-              }}
-              errorCode={errorCode()}
-              onCancel={handleClose}
-              onSubmit={() => void submitKeyConnect()}
-            />
-          );
-        }}
-      </View>
-    </View>
+    </SettingsPageFrame>
   );
+
+  function page(current: AddProviderStep) {
+    const { entry } = props;
+    const saved = credential();
+    if (current === "list") {
+      return (
+        <ProviderListStep
+          overview={entry.overview}
+          onSelectCodingPlan={(id) => props.onStartCodingPlanSignIn?.(id)}
+          onSelectByokProvider={(id) => {
+            const existing = entry.overview?.credentials.find(({ provider }) => provider === id);
+            providerId.set(id);
+            credential.set(existing);
+            goTo(existing ? "manage" : "connect");
+          }}
+          onSelectCustomEndpoint={() => {
+            providerId.set("custom");
+            credential.set(undefined);
+            goTo("custom");
+          }}
+        />
+      );
+    }
+    if (current === "custom") {
+      return (
+        <CustomEndpointStep
+          baseUrl={baseUrl}
+          onBaseUrlChange={(value) => {
+            baseUrl.set(value);
+            forgetModels();
+          }}
+          protocol={protocol}
+          onProtocolChange={(value) => {
+            protocol.set(value);
+            forgetModels();
+          }}
+          apiKeyDraft={apiKey}
+          onApiKeyChange={(value) => apiKey.set(value)}
+          models={models}
+          model={model}
+          onSelectModel={(value) => model.set(value)}
+          busy={busy}
+          error={errorText}
+          onDiscover={discoverModels}
+          onSubmit={submitCustom}
+        />
+      );
+    }
+    if (current === "connected") {
+      return (
+        <ConnectedProviderStep
+          computerName={computerName}
+          modelLabel={model() || meta().defaultModelLabel}
+          onDone={() => props.onClose()}
+        />
+      );
+    }
+    if (saved && (current === "manage" || current === "disconnect")) {
+      const usedBy = props.usedBy?.(saved.id) ?? [];
+      return (
+        <>
+          <ManageProviderStep
+            meta={meta()}
+            computerName={computerName}
+            credential={saved}
+            usedBy={usedBy}
+            balance={entry.balances?.[saved.id]?.formatted}
+            checked={checked}
+            busy={busy}
+            onRecheck={() => recheck(saved.id)}
+            onReplace={() => goTo("replace")}
+            onDisconnect={() => goTo("disconnect")}
+          />
+          {current === "disconnect" ? (
+            <DisconnectProviderDialog
+              providerName={meta().name}
+              computerName={computerName}
+              usedBy={usedBy}
+              replacements={replacementModels(entry.overview, saved)}
+              busy={busy}
+              error={errorText}
+              onCancel={() => goTo("manage")}
+              onConfirm={(replacement) => disconnect(saved.id, replacement)}
+            />
+          ) : null}
+        </>
+      );
+    }
+    return (
+      <AddProviderKeyForm
+        step={current}
+        meta={meta()}
+        computerName={computerName}
+        {...(saved ? { replacing: saved } : {})}
+        apiKeyDraft={apiKey}
+        onApiKeyChange={(value) => apiKey.set(value)}
+        mismatch={mismatch}
+        onSwitchProvider={(id) => {
+          const key = apiKey();
+          providerId.set(id);
+          credential.set(undefined);
+          goTo("connect");
+          apiKey.set(key);
+        }}
+        errorCode={errorCode()}
+        onSubmit={submitKey}
+      />
+    );
+  }
 }
