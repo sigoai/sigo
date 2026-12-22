@@ -100,6 +100,27 @@ test("a full run executes the whole checklist in order", () => {
   ]);
 });
 
+test("--only node runs just the Node domain-code check without probing cargo tools", () => {
+  const { status, output, commands } = rustCheck({
+    missing: ["fmt", "clippy", "nextest"],
+    args: ["--strict", "--only", "node"],
+  });
+  assert.equal(status, 0, output);
+  const executed = output
+    .split("\n")
+    .filter((line) => line.startsWith("$ "))
+    .map((line) => line.slice(2).replace(process.execPath, "node"));
+  assert.deepEqual(executed, ["node tooling/check/domain-codes.mjs --check"]);
+  assert.deepEqual(commands, []);
+});
+
+test("--only cargo keeps the cargo checks and leaves out the Node domain-code check", () => {
+  const { status, output } = rustCheck({ args: ["--only", "cargo"] });
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /domain-codes/);
+  assert.match(output, /\$ cargo xtask invariants/);
+});
+
 test("CI runs nextest with the ci profile", () => {
   const { status, output, commands } = rustCheck({ ci: true });
   assert.equal(status, 0, output);

@@ -281,6 +281,9 @@ const TEST_PASS_ALLOWS = [
   "exit",
 ].flatMap((lint) => ["-A", `clippy::${lint}`]);
 
+/** Tag of checks run by this Node process: always available, so never probed through cargo. */
+const NODE_TOOL = "node";
+
 const AUTOMATION_CLIPPY = ["clippy", "--locked", "-p", "sigo-native", "--features", "automation"];
 
 function buildChecks({ scoped, scope, packages, ci }) {
@@ -290,7 +293,7 @@ function buildChecks({ scoped, scope, packages, ci }) {
     { tool: "cargo", args: ["xtask", "invariants"] },
     // Rust and TypeScript domain codes match proto/sigo/rpc/v1/domain_codes.json; reads files only.
     {
-      tool: "cargo",
+      tool: NODE_TOOL,
       command: process.execPath,
       args: ["tooling/check/domain-codes.mjs", "--check"],
     },
@@ -462,7 +465,8 @@ async function main() {
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
   }
-  const REQUIRED_TOOLS = [...new Set(["cargo", ...CHECKS.map(({ tool }) => tool)])];
+  const cargoTools = CHECKS.map(({ tool }) => tool).filter((tool) => tool !== NODE_TOOL);
+  const REQUIRED_TOOLS = cargoTools.length > 0 ? [...new Set(["cargo", ...cargoTools])] : [];
 
   const execFileAsync = promisify(execFile);
   const tools = await inspectRustTools(REQUIRED_TOOLS, {
