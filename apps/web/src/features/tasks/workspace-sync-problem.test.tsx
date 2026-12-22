@@ -38,4 +38,29 @@ describe("Workspace sync problems", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Sync stopped \u00B7 2 changes pending");
     session.close();
   });
+
+  it("asks for an update instead of saying there are no Tasks, and refuses edits", async () => {
+    const { session } = await createSeededSession({
+      tasks: [],
+      connectWebSocket: async () => {
+        const socket = Object.assign(new EventTarget(), {
+          readyState: 1 as const,
+          send: () => undefined,
+          close: () => undefined,
+        });
+        setTimeout(() => socket.dispatchEvent(new CloseEvent("close", { code: 4426 })), 0);
+        return socket;
+      },
+    });
+    renderList({ session });
+
+    expect(
+      await screen.findByRole("heading", { name: "Update Sigo to open Payments" }),
+    ).toBeVisible();
+    expect(session.getStatus()).toBe("upgrade-required");
+    expect(screen.queryByText(/No Tasks/)).toBeNull();
+    expect(screen.getByRole("status")).toHaveTextContent("Update required");
+    expect(screen.queryByRole("button", { name: /New Task/ })).toBeNull();
+    session.close();
+  });
 });

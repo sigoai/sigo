@@ -1,6 +1,8 @@
 // Exports the Workspace sync contract to JSON Schema for `pnpm check:sync-contract` (ADR-0090).
 import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
   WORKSPACE_SYNC_CONTRACT_VERSION,
+  WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
   WORKSPACE_SYNC_PROTOCOL,
   workspaceMutateInputSchema,
   workspaceMutateOutputSchema,
@@ -39,7 +41,11 @@ function toJsonSchema(schema: z.ZodType): JsonSchema {
 
 export function exportWorkspaceSyncContract(): {
   readonly contract: ExportedSyncContract;
-  readonly protocol: string;
+  readonly handshake: {
+    readonly protocol: string;
+    readonly header: string;
+    readonly closeCode: number;
+  };
 } {
   const collections: Record<string, JsonSchema> = {};
   const mutations: Record<string, OperationContract> = {};
@@ -58,7 +64,11 @@ export function exportWorkspaceSyncContract(): {
     }
   }
   return {
-    protocol: WORKSPACE_SYNC_PROTOCOL,
+    handshake: {
+      protocol: WORKSPACE_SYNC_PROTOCOL,
+      header: WORKSPACE_SYNC_CONTRACT_HEADER,
+      closeCode: WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
+    },
     contract: {
       version: WORKSPACE_SYNC_CONTRACT_VERSION,
       events: Object.fromEntries(

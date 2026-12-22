@@ -12,6 +12,10 @@ const COPY = {
     title: (workspaceName: string) => `Could not sync ${workspaceName}`,
     hint: "Sigo received data it cannot read. Changes you made are kept on this device.",
   },
+  "upgrade-required": {
+    title: (workspaceName: string) => `Update Sigo to open ${workspaceName}`,
+    hint: "This version of Sigo can no longer sync. Changes you made are kept on this device.",
+  },
 } as const;
 
 export type WorkspaceSyncProblemKind = keyof typeof COPY;
@@ -19,7 +23,7 @@ export type WorkspaceSyncProblemKind = keyof typeof COPY;
 /** The reason an empty list cannot be trusted, or undefined while sync works normally. */
 export function useWorkspaceSyncProblem(): WorkspaceSyncProblemKind | undefined {
   const { syncStatus } = useWorkspaceTasksSession();
-  return syncStatus === "error" ? syncStatus : undefined;
+  return syncStatus === "error" || syncStatus === "upgrade-required" ? syncStatus : undefined;
 }
 
 export function WorkspaceSyncProblem({ kind }: { readonly kind: WorkspaceSyncProblemKind }) {
@@ -43,9 +47,11 @@ export function WorkspaceSyncProblem({ kind }: { readonly kind: WorkspaceSyncPro
           {hint}
         </p>
       </div>
-      <Button type="button" className="mt-1" onClick={() => session.reconnect()}>
-        Try again
-      </Button>
+      {kind === "error" && (
+        <Button type="button" className="mt-1" onClick={() => session.reconnect()}>
+          Try again
+        </Button>
+      )}
     </section>
   );
 }

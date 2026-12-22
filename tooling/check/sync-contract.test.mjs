@@ -61,7 +61,11 @@ function check(root, next, options = {}) {
   return checkSyncContract({
     root,
     contract: next,
-    protocol: `sigo-workspace-sync.v${next.version}`,
+    handshake: {
+      protocol: `sigo-workspace-sync.v${next.version}`,
+      header: "Sigo-Sync-Contract",
+      closeCode: 4426,
+    },
     baseline: new Map([[2, contract()]]),
     write: true,
     ...options,

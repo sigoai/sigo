@@ -1,5 +1,6 @@
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 
 // Session storage queue, local hydration, revocation, and HTTP probing.
 
@@ -153,7 +154,11 @@ export async function probeAccessRevocation(runtime: SyncSessionRuntime): Promis
     if (reason === undefined) return false;
     await runtime.handleRevoked(reason);
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof SyncUpgradeRequiredError) {
+      runtime.requireUpgrade(error);
+      return true;
+    }
     // Offline and other transient probe failures are retried by reconnect.
     return false;
   }

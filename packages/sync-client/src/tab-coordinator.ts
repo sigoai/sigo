@@ -23,9 +23,18 @@ const syncStatusSchema: z.ZodEnum<{
   synced: "synced";
   disconnected: "disconnected";
   error: "error";
+  "upgrade-required": "upgrade-required";
   revoked: "revoked";
   closed: "closed";
-}> = z.enum(["connecting", "synced", "disconnected", "error", "revoked", "closed"]);
+}> = z.enum([
+  "connecting",
+  "synced",
+  "disconnected",
+  "error",
+  "upgrade-required",
+  "revoked",
+  "closed",
+]);
 
 export const tabSyncMessageSchema: z.ZodDiscriminatedUnion<
   readonly [

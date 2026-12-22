@@ -17,6 +17,7 @@ import type { SyncIdbFactory, SyncPersistedState, SyncReplicaOptions } from "./s
 import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
 import type { SyncProtocolError } from "./sync-row-error.ts";
 import type { SyncScope } from "./sync-scope.ts";
+import type { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { SyncBroadcastChannelFactory } from "./tab-coordinator.ts";
 
 export type {
@@ -30,8 +31,17 @@ export type {
 /**
  * `error`: synced data did not match the contract this client reads. The last valid rows stay
  * readable and new changes wait in the outbox until a later sync succeeds.
+ * `upgrade-required`: the Service only syncs another contract version. The replica and queued
+ * changes stay on this device, new changes are refused, and only an updated client syncs again.
  */
-export type SyncStatus = "connecting" | "synced" | "disconnected" | "error" | "revoked" | "closed";
+export type SyncStatus =
+  | "connecting"
+  | "synced"
+  | "disconnected"
+  | "error"
+  | "upgrade-required"
+  | "revoked"
+  | "closed";
 
 export type SyncWebSocket = Pick<
   WebSocket,
@@ -156,5 +166,7 @@ export interface SyncTransport {
   /** Returns undefined for an event type this client does not know. Throws `SyncRowError` when a known one is malformed. */
   decodeEvent(raw: unknown): SyncEvent | undefined;
   readRevokedCloseReason?(event: Event): string | undefined;
+  /** Reads the Service's refusal from the first raw socket message or from the close event. */
+  readUpgradeRequired?(event: Event): SyncUpgradeRequiredError | undefined;
   probeRevocation?(sinceSeq: number): Promise<string | undefined>;
 }

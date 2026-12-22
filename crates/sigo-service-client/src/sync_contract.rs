@@ -4,7 +4,13 @@
 pub const WORKSPACE_SYNC_CONTRACT_VERSION: u32 = 2;
 
 /// WebSocket subprotocol negotiated on `/v1/workspaces/:id/sync`.
-pub const WORKSPACE_SYNC_PROTOCOL: &str = "sigo-workspace-sync.v1";
+pub const WORKSPACE_SYNC_PROTOCOL: &str = "sigo-workspace-sync.v2";
+
+/// Request header stating the contract version of `/v1/workspaces/:id/sync/rpc/*` calls.
+pub const WORKSPACE_SYNC_CONTRACT_HEADER: &str = "Sigo-Sync-Contract";
+
+/// WebSocket close code for a client whose contract version the Service does not accept.
+pub const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE: u16 = 4426;
 
 /// Fields every synced row must carry, by collection. A row without one is a contract violation.
 #[rustfmt::skip]

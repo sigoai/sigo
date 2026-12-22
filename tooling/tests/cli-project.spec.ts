@@ -24,6 +24,8 @@ import {
   UPDATE_PROJECT_MUTATION,
   workspaceInviteLinkSchema,
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -187,7 +189,10 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
     const mutate = (type: string, payload: object, mutationId: string = crypto.randomUUID()) =>
       service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
         method: "POST",
-        headers,
+        headers: {
+          ...headers,
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+        },
         body: JSON.stringify({ json: { mutationId, type, payload } }),
       });
 
@@ -305,7 +310,10 @@ test("compiled CLI upgrades Project history, replays offline writes, and keeps G
         async () => {
           const response = await service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/pull`, {
             method: "POST",
-            headers,
+            headers: {
+              ...headers,
+              [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+            },
             body: JSON.stringify({ json: { sinceSeq: 0 } }),
           });
           const snapshot = workspacePullOutputSchema.parse(
@@ -449,7 +457,10 @@ test("compiled CLI and the Workspace Task query expose inherited Project context
     const rpc = (method: string, json: object, auth = headers) =>
       service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/${method}`, {
         method: "POST",
-        headers: auth,
+        headers: {
+          ...auth,
+          [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+        },
         body: JSON.stringify({ json }),
       });
     const mutate = async (type: string, payload: object) => {

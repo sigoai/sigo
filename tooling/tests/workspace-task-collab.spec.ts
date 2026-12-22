@@ -5,6 +5,10 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "../../contexts/workspaces/src/contract.ts";
 import { signInAs, startLocalService } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
@@ -53,6 +57,7 @@ async function createTaskViaRpc(
     headers: {
       Authorization: `Bearer ${sessionToken}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: {
@@ -85,6 +90,7 @@ async function readTaskMarkdownFromWorkspaceStore(
     headers: {
       Authorization: `Bearer ${sessionToken}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: { sinceSeq: 0 },

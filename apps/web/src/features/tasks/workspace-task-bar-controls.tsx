@@ -28,7 +28,8 @@ import {
 export { WorkspaceTabsPill, type WorkspaceTab } from "../workspaces/workspace-tabs-pill.tsx";
 
 const STATUS_PRESENTATION = {
-  stopped: { prefix: "Sync stopped", icon: CloudAlert },
+  error: { prefix: "Sync stopped", icon: CloudAlert },
+  "upgrade-required": { prefix: "Update required", icon: CloudAlert },
   offline: { prefix: "Offline", icon: CloudOff },
   pending: { prefix: undefined, icon: CloudUpload },
 } as const;
@@ -37,7 +38,12 @@ export function WorkspaceOfflineStatus() {
   const ctx = useOptionalWorkspaceTasksSession();
   if (!ctx) return null;
   const { isOffline, pendingCount, syncStatus } = ctx;
-  const state = syncStatus === "error" ? "stopped" : isOffline ? "offline" : "pending";
+  const state =
+    syncStatus === "error" || syncStatus === "upgrade-required"
+      ? syncStatus
+      : isOffline
+        ? "offline"
+        : "pending";
   if (state === "pending" && pendingCount <= 0) return null;
 
   const pendingLabel = `${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`;

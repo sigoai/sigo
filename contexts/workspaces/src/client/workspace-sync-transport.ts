@@ -1,16 +1,22 @@
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
-import { parseSyncStreamEvent, type SyncEvent, type SyncTransport } from "@sigo/sync-client";
+import {
+  parseSyncStreamEvent,
+  SyncUpgradeRequiredError,
+  type SyncEvent,
+  type SyncTransport,
+} from "@sigo/sync-client";
 import { z } from "zod";
 
 import {
+  WORKSPACE_SYNC_MISMATCH_CLOSE_CODE,
   WORKSPACE_SYNC_PROTOCOL,
   workspaceSyncEventSchema,
   workspaceSyncPath,
   type WorkspaceSyncContract,
 } from "../sync-contract.ts";
-import { createWorkspaceHttpClient } from "./workspace-http-client.ts";
+import { createWorkspaceHttpClient, parseUpgradeRequired } from "./workspace-http-client.ts";
 import type {
   OpenWorkspaceSyncSessionOptions,
   WorkspaceSyncWebSocket,
@@ -105,11 +111,12 @@ export function createWorkspaceSyncTransport(
         { Authorization: `Bearer ${token}` },
       );
       const client: ContractRouterClient<WorkspaceSyncContract> = createORPCClient(
-        new RPCLink({ websocket: socket }),
+        new RPCLink({ websocket: hideRefusalFromRpc(socket) }),
       );
       return { socket, client };
     },
     decodeEvent: decodeWorkspaceEvent,
+    readUpgradeRequired: readWorkspaceUpgradeRequired,
     readRevokedCloseReason(event) {
       return isRevokedCloseEvent(event) ? parseCloseReason(event) || "access_revoked" : undefined;
     },
@@ -119,10 +126,45 @@ export function createWorkspaceSyncTransport(
         await createHttpClient().pull({ sinceSeq });
       } catch (error) {
         if (error instanceof ORPCError && error.code === "NOT_FOUND") return "member_removed";
+        if (error instanceof SyncUpgradeRequiredError) throw error;
       }
       return undefined;
     },
   };
+}
+
+const messageEventSchema = z.object({ data: z.string() });
+
+/** Recognizes the raw `upgrade_required` frame, or the close code alone when that frame was lost. */
+export function readWorkspaceUpgradeRequired(
+  rawEvent: unknown,
+): SyncUpgradeRequiredError | undefined {
+  const message = messageEventSchema.safeParse(rawEvent);
+  if (message.success) return parseUpgradeRequired(message.data.data);
+  const close = closeEventSchema.safeParse(rawEvent);
+  return close.success && close.data.code === WORKSPACE_SYNC_MISMATCH_CLOSE_CODE
+    ? new SyncUpgradeRequiredError()
+    : undefined;
+}
+
+/** The refusal is not an RPC frame, and the RPC client would fail while decoding it. */
+function hideRefusalFromRpc(socket: WorkspaceSyncWebSocket): WorkspaceSyncWebSocket {
+  const addEventListener = (type: string, listener: unknown, options?: unknown): void => {
+    const forward = (event: unknown) => {
+      if (readWorkspaceUpgradeRequired(event)) return;
+      if (typeof listener === "function") Reflect.apply(listener, socket, [event]);
+    };
+    const target = type === "message" ? forward : listener;
+    Reflect.apply(socket.addEventListener, socket, [type, target, options]);
+  };
+  return new Proxy(socket, {
+    get(target, key) {
+      if (key === "addEventListener") return addEventListener;
+      const value: unknown = Reflect.get(target, key, target);
+      // Native sockets reject method calls whose receiver is the proxy.
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 const WORKSPACE_EVENT_TYPES: ReadonlySet<string> = new Set(
@@ -140,6 +182,8 @@ function decodeWorkspaceEvent(raw: unknown): SyncEvent | undefined {
     }
     case "roster_updated":
       return { type: "metadata_updated", scopeKey: event.workspaceKey, role: event.role };
+    case "upgrade_required":
+      throw new SyncUpgradeRequiredError(event.requiredVersion);
     default:
       return event;
   }

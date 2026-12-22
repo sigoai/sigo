@@ -25,8 +25,8 @@ export function reportProtocolError(
  * the replica keeps its last valid rows, so an explicit `reconnect()` or a reload asks for it again.
  */
 export function failProtocol(runtime: SyncSessionRuntime, error: SyncRowError): void {
-  if (runtime.closed || runtime.revoked) return;
-  runtime.halted = true;
+  if (runtime.closed || runtime.revoked || runtime.halt === "upgrade_required") return;
+  runtime.halt = "protocol_error";
   runtime.clearTimers();
   runtime.snapshotBuffer = null;
   runtime.snapshotSeenIds = null;

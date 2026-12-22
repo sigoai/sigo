@@ -53,7 +53,7 @@ export function readMergeBaseContracts(cwd) {
   return contracts;
 }
 
-export function renderRustConstants({ contract, protocol }) {
+export function renderRustConstants({ contract, handshake }) {
   const required = Object.entries(contract.collections)
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, row]) => {
@@ -66,7 +66,13 @@ export function renderRustConstants({ contract, protocol }) {
 pub const WORKSPACE_SYNC_CONTRACT_VERSION: u32 = ${contract.version};
 
 /// WebSocket subprotocol negotiated on \`/v1/workspaces/:id/sync\`.
-pub const WORKSPACE_SYNC_PROTOCOL: &str = "${protocol}";
+pub const WORKSPACE_SYNC_PROTOCOL: &str = "${handshake.protocol}";
+
+/// Request header stating the contract version of \`/v1/workspaces/:id/sync/rpc/*\` calls.
+pub const WORKSPACE_SYNC_CONTRACT_HEADER: &str = "${handshake.header}";
+
+/// WebSocket close code for a client whose contract version the Service does not accept.
+pub const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE: u16 = ${handshake.closeCode};
 
 /// Fields every synced row must carry, by collection. A row without one is a contract violation.
 #[rustfmt::skip]
@@ -79,12 +85,12 @@ ${required.join("")}];
  * Compares `contract` with the committed files under `root`.
  * @param {object} input
  * @param {{ version: number }} input.contract current export
- * @param {string} input.protocol WebSocket subprotocol for the Rust constants
+ * @param {{ protocol: string, header: string, closeCode: number }} input.handshake wire constants for Rust
  * @param {Map<number, object>} [input.baseline] contracts on the merge base, keyed by version
  * @param {boolean} [input.write] update stale files instead of failing
  * @returns {{ status: number, lines: string[] }}
  */
-export function checkSyncContract({ root, contract, protocol, baseline = new Map(), write }) {
+export function checkSyncContract({ root, contract, handshake, baseline = new Map(), write }) {
   const { version } = contract;
   const file = `${CONTRACT_DIR}/v${version}.json`;
   const lines = [];
@@ -117,7 +123,7 @@ export function checkSyncContract({ root, contract, protocol, baseline = new Map
 
   const outputs = [
     [file, `${JSON.stringify(sortKeys(contract), null, 2)}\n`],
-    [RUST_CONSTANTS, renderRustConstants({ contract, protocol })],
+    [RUST_CONSTANTS, renderRustConstants({ contract, handshake })],
   ];
   for (const [name, text] of outputs) {
     const target = path.join(root, name);

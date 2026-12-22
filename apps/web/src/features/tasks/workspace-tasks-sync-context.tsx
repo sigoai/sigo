@@ -194,7 +194,10 @@ function ActiveWorkspaceTasksSyncProvider({
   }, [session]);
 
   const role: WorkspaceRole = activeState.role ?? workspace?.role ?? "guest";
-  const canMutate = workspace !== undefined && canMutateTasks(role);
+  const canMutate =
+    workspace !== undefined &&
+    activeState.syncStatus !== "upgrade-required" &&
+    canMutateTasks(role);
   const workspaceKey = activeState.workspaceKey || workspace?.key || "";
   const activeCollabPending =
     collabPendingState.workspaceId === workspaceId

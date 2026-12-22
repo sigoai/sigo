@@ -1158,6 +1158,24 @@
         "totalCount"
       ],
       "type": "object"
+    },
+    "upgrade_required": {
+      "properties": {
+        "requiredVersion": {
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "type": "integer"
+        },
+        "type": {
+          "const": "upgrade_required",
+          "type": "string"
+        }
+      },
+      "required": [
+        "type",
+        "requiredVersion"
+      ],
+      "type": "object"
     }
   },
   "mutations": {
