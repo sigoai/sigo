@@ -77,6 +77,8 @@ const CAPABILITIES: &[&str] = &[
     "test.window.keyDown",
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
+    #[cfg(target_os = "macos")]
+    "test.window.clickElement",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -1574,6 +1576,20 @@ async fn dispatch_method(
             };
             let clicked = crate::appkit::pane::automation::click_terminal(pane_id.to_owned()).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.clickElement" | "test.window.showsElement" => {
+            let Some(label) = params.get("label").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected accessibility label", None);
+            };
+            let label = label.to_owned();
+            if method == "test.window.clickElement" {
+                let clicked = crate::appkit::pane::automation::click_element(label).await;
+                RpcResponse::ok(id, json!({ "clicked": clicked }))
+            } else {
+                let shown = crate::appkit::pane::automation::shows_element(label).await;
+                RpcResponse::ok(id, json!({ "shown": shown }))
+            }
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {

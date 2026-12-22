@@ -19,7 +19,7 @@ pub use projection::ConversationProjection;
 pub use proto_edge::{EnvironmentConversationTransport, format_unified_diff};
 pub use session::{ConversationSession, ConversationSessionOptions};
 pub use types::{
-    AgentConfigChoice, AgentConfigMore, AgentConfigOption, AnswerFailureKind,
+    ActionFailure, AgentConfigChoice, AgentConfigMore, AgentConfigOption, AnswerFailureKind,
     AnswerPermissionOutcome, ChatEntryKind, ChatRow, ChatToolCallRow, ComposerState,
     ConfigFailureKind, ConversationAskDomain, ConversationAskOptionDomain,
     ConversationAskQuestionDomain, ConversationChannelCommand, ConversationChannelEvent,
@@ -28,6 +28,6 @@ pub use types::{
     InboxPermissionOptionDetail, InboxReplyOutcome, InboxReplyStatus, InboxRequestToken,
     InboxStreamEntry, InboxStreamEvent, LoadOlderOutcome, MessageKindDomain, NeedsTerminalReason,
     NoticeTone, PermissionOption, PermissionPrompt, PermissionSource, PlanTask, PlanTaskStatus,
-    SendFailureKind, SendMessageOutcome, SetConfigOutcome, SlashCommand, StopTurnOutcome,
-    ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
+    SendFailureKind, SendMessageOutcome, SetConfigOutcome, SlashCommand, StopFailureKind,
+    StopTurnOutcome, ToolHunkDomain, ToolInputPair, ToolKind, ToolStatus, UnavailableReason,
 };

@@ -3,7 +3,7 @@
 # Component · ChatThread desktop chat (ChatThread)
 
 - Source: [ChatThread.dc.html](../ChatThread.dc.html)
-- Source hash: `sha256:2664644ff9612b4e`
+- Source hash: `sha256:2837df0b6d4782fb`
 - Page title: Component · Desk chat view
 - Group: Shared components
 - Preview size: 640 × 620
@@ -23,6 +23,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `jumpToLatest` | boolean | true / false | false |
 | `activity` | enum | none / agents / collapsed | "none" |
 | `plan` | enum | none / open / folded / done | "none" |
+| `notice` | enum | none / stop / send / answer / setting | "none" |
 | `onTerminal` | data | — | — |
 | `bare` | data | — | — |
 
@@ -42,6 +43,7 @@ Manifest records (`docs/design/manifest.json`):
 | status=open, activity=none, plan=done | desktop | implemented | 1 |
 | status=open, activity=agents / collapsed, plan=none | desktop | partial | 0 |
 | status=open, activity=agents, plan=done | desktop | partial | 0 |
+| status=open, notice=none / stop / send / answer / setting | desktop | partial | 0 |
 | next=none / next / home | desktop | not-started | 0 |
 | requestMode=question | desktop | not-started | 0 |
 
@@ -87,6 +89,16 @@ State screenshots (run `pnpm design:render ChatThread` into `docs/design/export/
 | status=open, activity=collapsed, plan=none | light | `ChatThread/status-open__activity-collapsed__plan-none.light.png` |
 | status=open, activity=agents, plan=done | dark | `ChatThread/status-open__activity-agents__plan-done.dark.png` |
 | status=open, activity=agents, plan=done | light | `ChatThread/status-open__activity-agents__plan-done.light.png` |
+| status=open, notice=none | dark | `ChatThread/status-open__notice-none.dark.png` |
+| status=open, notice=none | light | `ChatThread/status-open__notice-none.light.png` |
+| status=open, notice=stop | dark | `ChatThread/status-open__notice-stop.dark.png` |
+| status=open, notice=stop | light | `ChatThread/status-open__notice-stop.light.png` |
+| status=open, notice=send | dark | `ChatThread/status-open__notice-send.dark.png` |
+| status=open, notice=send | light | `ChatThread/status-open__notice-send.light.png` |
+| status=open, notice=answer | dark | `ChatThread/status-open__notice-answer.dark.png` |
+| status=open, notice=answer | light | `ChatThread/status-open__notice-answer.light.png` |
+| status=open, notice=setting | dark | `ChatThread/status-open__notice-setting.dark.png` |
+| status=open, notice=setting | light | `ChatThread/status-open__notice-setting.light.png` |
 | next=none | dark | `ChatThread/next-none.dark.png` |
 | next=none | light | `ChatThread/next-none.light.png` |
 | next=next | dark | `ChatThread/next-next.dark.png` |
@@ -257,6 +269,13 @@ Only semantic elements, control flow (if / each) and component references are ke
           - span role=“img” aria-label=“Needs you”
         - “{{n.label}}”
         - “{{n.key}}”
+- if `{{hasActionNotice}}`
+  - div role=“alert”
+    - svg
+    - “{{actionNotice}}”
+    - button type=“button” “Open in terminal”
+    - button aria-label=“Dismiss” type=“button”
+      - svg
 - if `{{hasComposer}}`
   - if `{{showRequest}}`
     - component **RequestCard**
@@ -351,6 +370,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Claude Code 2.3.0 is newer than this Sigo supports. The terminal still works.”
 - “Couldn't load this conversation”
 - “Reading the transcript failed. The terminal is unaffected.”
+- “Stop didn't take effect: the agent is still working.”
+- “Could not confirm the message reached the terminal. Check it before sending again.”
+- “Could not confirm the answer reached the terminal. Check the terminal first.”
+- “The agent didn't take that setting.”
 - “M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6”
 - “M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM4.5 6l2 2-2 2M8.5 10h3”
 - “M1.5 8h3l2-4.5 3 9 2-4.5h3”

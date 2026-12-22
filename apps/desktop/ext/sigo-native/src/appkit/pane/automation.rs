@@ -1,8 +1,9 @@
 //! AppKit input injection for packaged automation tests.
 
 use dispatch2::DispatchQueue;
+use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder,
+    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
 use serde_json::Value;
@@ -113,4 +114,76 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
         let _ = tx.send(clicked);
     });
     rx.await.unwrap_or(false)
+}
+
+/// Reports whether an app window shows an element with this accessibility label.
+pub(crate) async fn shows_element(label: String) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let _ = tx.send(labeled_view(&label).is_some());
+    });
+    rx.await.unwrap_or(false)
+}
+
+/// Clicks the middle of the element with this accessibility label through the window's own event
+/// dispatch, so hit testing decides what receives the press. Returns false when it is absent.
+pub(crate) async fn click_element(label: String) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let clicked = (|| {
+            let view = labeled_view(&label)?;
+            let window = view.window()?;
+            // NSH reports where the element is on screen, scrolling and transforms included.
+            let frame = view.accessibilityFrame();
+            let point = window.convertPointFromScreen(NSPoint::new(
+                frame.origin.x + frame.size.width / 2.0,
+                frame.origin.y + frame.size.height / 2.0,
+            ));
+            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+                let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                    kind,
+                    point,
+                    NSEventModifierFlags::empty(),
+                    NSProcessInfo::processInfo().systemUptime(),
+                    window.windowNumber(),
+                    None,
+                    0,
+                    1,
+                    1.0,
+                )?;
+                window.sendEvent(&event);
+            }
+            Some(())
+        })()
+        .is_some();
+        let _ = tx.send(clicked);
+    });
+    rx.await.unwrap_or(false)
+}
+
+fn labeled_view(label: &str) -> Option<Retained<NSView>> {
+    NSApplication::sharedApplication(crate::appkit::require_main_thread())
+        .windows()
+        .iter()
+        .filter(|window| window.isVisible())
+        .find_map(|window| {
+            let content = window.contentView()?;
+            find_labeled(&content, label)
+        })
+}
+
+fn find_labeled(view: &NSView, label: &str) -> Option<Retained<NSView>> {
+    if view.isHidden() {
+        return None;
+    }
+    view.subviews().iter().find_map(|child| {
+        if !child.isHidden()
+            && child
+                .accessibilityLabel()
+                .is_some_and(|text| text.to_string() == label)
+        {
+            return Some(child);
+        }
+        find_labeled(&child, label)
+    })
 }

@@ -3186,6 +3186,7 @@ version = "0.1.0"
 dependencies = [
  "prost",
  "serde",
+ "serde_json",
  "sigo-environment-client",
  "sigo-protocol",
  "thiserror",

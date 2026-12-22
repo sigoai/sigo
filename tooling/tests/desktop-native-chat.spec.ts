@@ -83,6 +83,94 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     }
   });
 
+  /** Starts an isolated core under a new temporary root, which `afterEach` stops and removes. */
+  function startCore(prefix: string) {
+    const home = mkdtempSync(prefix);
+    root = home;
+    chmodSync(home, 0o700);
+    mkdirSync(join(home, "herdr-core"), { mode: 0o700 });
+    mkdirSync(join(home, "bin"), { mode: 0o700 });
+    const coreSocket = join(home, "herdr-core", "default.sock");
+    const env = {
+      PATH: process.env.PATH,
+      HOME: home,
+      HC_SOCKET: coreSocket,
+      XDG_RUNTIME_DIR: home,
+      XDG_CONFIG_HOME: home,
+      XDG_STATE_HOME: home,
+      XDG_DATA_HOME: home,
+      XDG_CACHE_HOME: home,
+    };
+    coreEnv = env;
+    const core = (...args: string[]) =>
+      execFileSync(hc!, args, { env, cwd: home, encoding: "utf8", timeout: 15_000 });
+    core("server", "start");
+    coreStarted = true;
+    return { home, coreSocket, core };
+  }
+
+  /** Runs the Claude Code stand-in in its own terminal and returns its address. */
+  function startClaude(core: (...args: string[]) => string, ...runOptions: string[]): string {
+    const home = root!;
+    writeFileSync(join(home, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
+    copyFileSync(FIXTURE, join(home, "fixture.jsonl"));
+    const run = z.object({ address: z.string() });
+    return run.parse(
+      JSON.parse(
+        core(
+          "run",
+          "--bg",
+          "--no-parent",
+          "--no-notify",
+          "--name",
+          "claude",
+          ...runOptions,
+          "python3",
+          "-u",
+          join(home, "bin", "native-chat-agent.py"),
+          home,
+          join(home, "fixture.jsonl"),
+          FAKE_CLAUDE_SESSION_ID,
+        ),
+      ),
+    ).address;
+  }
+
+  async function openPanes(
+    coreSocket: string,
+    panes: readonly { readonly id: string; readonly terminal: string }[],
+  ): Promise<void> {
+    const doc = (await layoutRpc(coreSocket, "doc.get")).result as { version: number };
+    const children = panes.map(({ id, terminal }) => ({
+      id,
+      type: "block",
+      content: { terminal },
+    }));
+    await layoutRpc(coreSocket, "doc.set", {
+      version: doc.version,
+      value: {
+        spaces: [
+          {
+            id: "space-chat",
+            name: "Chat",
+            folder: root,
+            tabs: [
+              { id: "tab-chat", name: "Main", root: { type: "row", id: "row-chat", children } },
+            ],
+          },
+        ],
+      },
+    });
+  }
+
+  function launchDesktop(coreSocket: string, sigoBin: string): Promise<NativeDesktopSession> {
+    const home = root!;
+    return launchNativeDesktop(home, {
+      coreSocket,
+      env: { HOME: home, SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+  }
+
   test("DP-079: native Chat view toggles < 100ms, streams transcript, copies text, routes hybrid permissions, handles ADR-0086 fallback states, and survives Host daemon restart", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
@@ -92,48 +180,10 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     );
     test.setTimeout(180_000);
 
-    root = mkdtempSync("/tmp/sigo-n1069-");
-    chmodSync(root, 0o700);
-    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
-    mkdirSync(join(root, "bin"), { mode: 0o700 });
-    const coreSocket = join(root, "herdr-core", "default.sock");
-    coreEnv = {
-      PATH: process.env.PATH,
-      HOME: root,
-      HC_SOCKET: coreSocket,
-      XDG_RUNTIME_DIR: root,
-      XDG_CONFIG_HOME: root,
-      XDG_STATE_HOME: root,
-      XDG_DATA_HOME: root,
-      XDG_CACHE_HOME: root,
-    };
-    const core = (...args: string[]) =>
-      execFileSync(hc!, args, { env: coreEnv, cwd: root, encoding: "utf8", timeout: 15_000 });
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1069-");
+    writeFileSync(join(home, "bin", "native-codex-agent.py"), NATIVE_CODEX_AGENT);
 
-    core("server", "start");
-    coreStarted = true;
-    writeFileSync(join(root, "bin", "native-chat-agent.py"), NATIVE_CHAT_AGENT);
-    writeFileSync(join(root, "bin", "native-codex-agent.py"), NATIVE_CODEX_AGENT);
-    copyFileSync(FIXTURE, join(root, "fixture.jsonl"));
-
-    const claude = (
-      JSON.parse(
-        core(
-          "run",
-          "--bg",
-          "--no-parent",
-          "--no-notify",
-          "--name",
-          "claude",
-          "python3",
-          "-u",
-          join(root, "bin", "native-chat-agent.py"),
-          root,
-          join(root, "fixture.jsonl"),
-          FAKE_CLAUDE_SESSION_ID,
-        ),
-      ) as { address: string }
-    ).address;
+    const claude = startClaude(core);
     const codex = (
       JSON.parse(
         core(
@@ -145,8 +195,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
           "codex",
           "python3",
           "-u",
-          join(root, "bin", "native-codex-agent.py"),
-          root,
+          join(home, "bin", "native-codex-agent.py"),
+          home,
           "--no-daemon",
         ),
       ) as { address: string }
@@ -157,43 +207,12 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       ) as { address: string }
     ).address;
 
-    const doc = (await layoutRpc(coreSocket, "doc.get")).result as { version: number };
-    await layoutRpc(coreSocket, "doc.set", {
-      version: doc.version,
-      value: {
-        spaces: [
-          {
-            id: "space-chat",
-            name: "Chat",
-            folder: root,
-            tabs: [
-              {
-                id: "tab-chat",
-                name: "Main",
-                root: {
-                  type: "row",
-                  id: "row-chat",
-                  children: [
-                    { id: "pane-claude", type: "block", content: { terminal: claude } },
-                    { id: "pane-codex", type: "block", content: { terminal: codex } },
-                    { id: "pane-plain", type: "block", content: { terminal: plain } },
-                  ],
-                },
-              },
-            ],
-          },
-        ],
-      },
-    });
-
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        HOME: root,
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
-    });
+    await openPanes(coreSocket, [
+      { id: "pane-claude", terminal: claude },
+      { id: "pane-codex", terminal: codex },
+      { id: "pane-plain", terminal: plain },
+    ]);
+    session = await launchDesktop(coreSocket, sigoBin!);
 
     const health = await session.client.health();
     expect(health.capabilities).toContain("chat");
@@ -328,7 +347,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const permSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
     );
-    const answerRes = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+    const answerRes = z.object({ status: z.string(), via: z.string() }).parse(
       await session.client.call("chat.answerPermission", {
         paneId: "pane-claude",
         entryId: permSnap.activePermission!.entryId,
@@ -336,7 +355,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         label: "1. Yes",
       }),
     );
-    expect(answerRes.ok).toBe(true);
+    expect(answerRes.status).toBe("answered");
     expect(["inbox", "conversation"]).toContain(answerRes.via);
 
     await expect
@@ -406,7 +425,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: false,
       }),
     );
-    expect(JSON.stringify(draftRes.outcome)).toContain("hasDraft");
+    expect(draftRes.outcome).toMatchObject({ status: "has_draft" });
 
     const conflictSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-claude" }),
@@ -420,7 +439,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: true,
       }),
     );
-    expect(replaceRes.outcome).toBe("sent");
+    expect(replaceRes.outcome).toEqual({ status: "sent" });
 
     await expect
       .poll(
@@ -482,7 +501,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         replaceDraft: false,
       }),
     );
-    expect(codexSend.outcome).toBe("sent");
+    expect(codexSend.outcome).toEqual({ status: "sent" });
 
     await expect
       .poll(
@@ -512,7 +531,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const codexPermSnap = chatSnapshotSchema.parse(
       await session.client.call("chat.snapshot", { paneId: "pane-codex" }),
     );
-    const codexAnswer = z.object({ ok: z.boolean(), via: z.string(), status: z.string() }).parse(
+    const codexAnswer = z.object({ status: z.string() }).parse(
       await session.client.call("chat.answerPermission", {
         paneId: "pane-codex",
         entryId: codexPermSnap.activePermission!.entryId,
@@ -520,7 +539,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
         label: "1. Yes",
       }),
     );
-    expect(codexAnswer.ok).toBe(true);
+    expect(codexAnswer.status).toBe("answered");
     await expect
       .poll(
         async () => {
@@ -595,14 +614,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await session.close();
     session = undefined;
 
-    session = await launchNativeDesktop(root, {
-      coreSocket,
-      env: {
-        HOME: root,
-        SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_MANAGE_HOST_DAEMON: "1",
-      },
-    });
+    session = await launchDesktop(coreSocket, sigoBin!);
     await expect
       .poll(async () => (await session!.client.snapshot()).connectionState, { timeout: 25_000 })
       .toBe("connected");
@@ -618,5 +630,55 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     );
     expect(unseenPlain.mode).toBe("terminal");
     expect(unseenPlain.persisted).toBe(false);
+  });
+
+  test("SIGO-1219: a Stop the agent ignores says so in the conversation and opens the terminal", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { coreSocket, core } = startCore("/tmp/sigo-n1219-");
+    // The pane shows Chat only for a terminal that carries this label.
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+    const shown = async (label: string) =>
+      z
+        .object({ shown: z.boolean() })
+        .parse(await client.call("test.window.showsElement", { label })).shown;
+    const clicked = async (label: string) =>
+      z
+        .object({ clicked: z.boolean() })
+        .parse(await client.call("test.window.clickElement", { label })).clicked;
+
+    // Chat opens over a mounted terminal, as a user switches to it.
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    // The stand-in reports it is working and ignores the stop key.
+    core("keys", claude, "w", "enter");
+
+    await expect.poll(() => clicked("Stop turn"), { timeout: 25_000 }).toBe(true);
+    const notice = "Stop didn't take effect: the agent is still working.";
+    await expect.poll(() => shown(notice), { timeout: 15_000 }).toBe(true);
+    const snap = chatSnapshotSchema.parse(
+      await client.call("chat.snapshot", { paneId: "pane-claude" }),
+    );
+    expect(snap.rows.length).toBeGreaterThan(0);
+
+    expect(await clicked("Open in terminal")).toBe(true);
+    await expect
+      .poll(async () => (await client.paneMetrics("pane-claude")).visible, { timeout: 10_000 })
+      .toBe(true);
   });
 });
