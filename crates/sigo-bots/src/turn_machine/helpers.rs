@@ -95,11 +95,14 @@ pub(crate) fn make_card(
 }
 
 pub(crate) fn recompute_counts(state: &mut BotDurableState) {
-    let card_needs = state
-        .cards
-        .iter()
-        .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
-        .count() as u32;
+    let card_needs = u32::try_from(
+        state
+            .cards
+            .iter()
+            .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
+            .count(),
+    )
+    .unwrap_or(u32::MAX);
     state.needs_you_count = card_needs;
 }
 

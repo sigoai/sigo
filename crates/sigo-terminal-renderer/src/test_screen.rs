@@ -72,7 +72,7 @@ impl Screen {
                 let mut style = u32::from(*attrs) | (width_bits << 8);
                 if !rest.is_empty() {
                     style |= STYLE_GRAPHEME;
-                    extras[1 + used] = (1 << 24) | rest.len() as u32;
+                    extras[1 + used] = (1 << 24) | u32::try_from(rest.len()).unwrap();
                     extras[2 + used] = x;
                     extras[3 + used..3 + used + rest.len()].copy_from_slice(&rest);
                     used += 2 + rest.len();
@@ -81,7 +81,7 @@ impl Screen {
                 x += 1;
             }
         }
-        extras[0] = used as u32;
+        extras[0] = u32::try_from(used).unwrap();
         self.lines.push((y, cells, extras));
         self
     }

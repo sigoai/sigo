@@ -1056,7 +1056,7 @@ mod tests {
                 .open_stream(
                     &client,
                     CarrierOpenRequest {
-                        stream_id: (idx + 1) as u32,
+                        stream_id: u32::try_from(idx + 1).unwrap(),
                         priority: CarrierStreamPriority::Control,
                         compressible: false,
                         open_header: header,

@@ -316,7 +316,7 @@ impl SourceComparisonService<DaemonAuthorizer> for SourceComparison {
                                 return Ok(CompareSourcesResponse {
                                     target_commit: result.target_commit,
                                     branch: result.branch,
-                                    total: result.total as u32,
+                                    total: u32::try_from(result.total).unwrap_or(u32::MAX),
                                     changes: result
                                         .changes
                                         .into_iter()

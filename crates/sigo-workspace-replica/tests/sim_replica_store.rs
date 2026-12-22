@@ -534,7 +534,10 @@ impl Model {
                 .iter()
                 .position(|candidate| *candidate == category)
                 .unwrap_or(usize::MAX - 1);
-            buckets.entry(order as u8).or_default().push(task.clone());
+            buckets
+                .entry(u8::try_from(order).unwrap())
+                .or_default()
+                .push(task.clone());
         }
         let mut ordered = Vec::new();
         for (_, mut rows) in buckets {
@@ -991,7 +994,7 @@ fn build_change(change: Change) -> (Option<ReplicaChange>, ReplicaEntity, String
                 TASKS_COLLECTION,
                 task_value(
                     &task_id,
-                    id as i64 + 1,
+                    i64::try_from(id).unwrap() + 1,
                     &format!("Task update {title}"),
                     priority,
                     if id % 2 == 0 {
@@ -1084,7 +1087,7 @@ fn apply_change_to_model(model: &mut Model, workspace_id: &str, change: &Change)
                 ["urgent", "high", "medium", "low", "none"][*priority as usize % 5];
             let value = task_value(
                 task_id,
-                *id as i64 + 1,
+                i64::try_from(*id).unwrap() + 1,
                 &format!("Task update {title}"),
                 priority_value,
                 if id % 2 == 0 {

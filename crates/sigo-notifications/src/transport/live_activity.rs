@@ -89,10 +89,11 @@ impl PushTransport {
         let working_count = visible
             .iter()
             .filter(|e| e.group == InboxGroup::Active)
-            .count() as u32;
+            .count();
+        let working_count = u32::try_from(working_count).unwrap_or(u32::MAX);
 
         let counts = json!({
-            "waiting": (waiting.len() as u32).saturating_add(bot_waiting).min(9999),
+            "waiting": u32::try_from(waiting.len()).unwrap_or(u32::MAX).saturating_add(bot_waiting).min(9999),
             "working": working_count.saturating_add(bot_running).min(9999),
             "doneToday": done_today.min(9999),
         });

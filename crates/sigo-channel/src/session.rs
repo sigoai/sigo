@@ -204,8 +204,13 @@ impl StreamState {
             | (if compressed { DATA_COMPRESSED } else { 0 });
         payload.push(flags);
         if first {
-            payload.extend_from_slice(&(out.original_len as u32).to_be_bytes());
-            payload.extend_from_slice(&(out.encoded.len() as u32).to_be_bytes());
+            #[expect(
+                clippy::cast_possible_truncation,
+                reason = "send_with_options rejects messages above MAX_STREAM_MESSAGE (64 MiB), and compressed bytes are kept only when shorter"
+            )]
+            let (original_len, wire_len) = (out.original_len as u32, out.encoded.len() as u32);
+            payload.extend_from_slice(&original_len.to_be_bytes());
+            payload.extend_from_slice(&wire_len.to_be_bytes());
         }
         payload.extend(out.encoded.iter().skip(start).take(chunk_len));
         self.outgoing_credit -= payload.len();
@@ -216,6 +221,10 @@ impl StreamState {
     }
 
     fn grant_credit_frame(&mut self, complete: bool) -> Vec<u8> {
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "the grant is at most CREDIT_WINDOW (256 KiB)"
+        )]
         let amount = (CREDIT_WINDOW - self.incoming_credit) as u32;
         self.incoming_credit = CREDIT_WINDOW;
         let mut payload = Vec::with_capacity(5);
@@ -555,7 +564,7 @@ impl MuxSession {
             SessionRole::Initiator => 1,
             SessionRole::Responder => 2,
         };
-        let remote_parity = 1 - (next_id as u32 % 2);
+        let remote_parity = u32::from(next_id.is_multiple_of(2));
         let send_ack = security == SecurityMode::Noise && role == SessionRole::Initiator;
         let pending_auth = security == SecurityMode::Noise && role == SessionRole::Responder;
         let initially_auth = !send_ack && !pending_auth;
@@ -822,7 +831,7 @@ impl MuxSession {
             }
             let payload = encode_open(&options, state.frame_size)?;
             let normalized = decode_open(&payload)?;
-            let id = state.next_id as u32;
+            let id = u32::try_from(state.next_id).map_err(|_| MuxError::StreamLimitExceeded)?;
             state.next_id += 2;
             let max_incoming = state
                 .max_incoming_fn

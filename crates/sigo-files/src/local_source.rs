@@ -549,7 +549,8 @@ fn spawn_streaming_file_reader(
             if *parent_cancel.borrow() || *cancel_rx.borrow() {
                 return;
             }
-            let to_read = ((limit - sent) as usize).min(FILES_CHUNK_BYTES);
+            let to_read = usize::try_from(limit - sent)
+                .map_or(FILES_CHUNK_BYTES, |left| left.min(FILES_CHUNK_BYTES));
             match read_at_most(&mut file, &mut buf, to_read) {
                 Ok([]) => break,
                 Ok(chunk) => {
@@ -636,7 +637,7 @@ pub(crate) async fn prepare_local_file_read(
             .modified()
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-            .map_or(0, |d| d.as_millis() as i64);
+            .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
 
         if size == 0 {
             return Ok(PreparedSync::Empty(
@@ -663,7 +664,7 @@ pub(crate) async fn prepare_local_file_read(
         let mut file = File::open(&real_target).map_err(|e| map_io_error(e, false))?;
         check_cancelled(&cancel_blocking)?;
 
-        let sniff_size = (size as usize).min(SNIFF_BYTES);
+        let sniff_size = usize::try_from(size).map_or(SNIFF_BYTES, |size| size.min(SNIFF_BYTES));
         let mut sniff_buf = Vec::with_capacity(sniff_size);
         (&mut file)
             .take(sniff_size as u64)
@@ -725,7 +726,8 @@ pub(crate) async fn prepare_local_file_read(
         let mut file = File::open(&real_target).map_err(|e| map_io_error(e, false))?;
 
         if size <= FILES_TEXT_MAX_BYTES {
-            let limit = max_bytes.map_or(size, |m| size.min(m)) as usize;
+            let limit =
+                usize::try_from(max_bytes.map_or(size, |m| size.min(m))).unwrap_or(usize::MAX);
             let partial = max_bytes.is_some_and(|m| m < size);
             let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
             let lines = count_text_lines(&content);
@@ -754,7 +756,7 @@ pub(crate) async fn prepare_local_file_read(
         if purpose == FilesFileReadPurpose::Prefetch
             && let Some(max_b) = max_bytes
         {
-            let limit = size.min(max_b) as usize;
+            let limit = usize::try_from(size.min(max_b)).unwrap_or(usize::MAX);
             let content = read_up_to_sync(&mut file, limit, &cancel_blocking)?;
             let lines = count_text_lines(&content);
             return Ok(PreparedSync::Buffered(

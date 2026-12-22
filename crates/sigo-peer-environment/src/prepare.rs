@@ -345,7 +345,7 @@ pub(crate) async fn prepare_peer(
         }
 
         let opts = RpcCallOptions {
-            deadline_ms: timeout.as_millis() as u64,
+            deadline_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
             ..Default::default()
         };
         match PeerEnvironmentTargetServiceClient::new(peer.rpc.clone())

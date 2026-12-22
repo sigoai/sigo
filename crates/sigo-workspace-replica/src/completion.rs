@@ -186,7 +186,12 @@ fn format_i64_bytes(mut value: i64, buf: &mut [u8; 24]) -> &[u8] {
     let negative = value < 0;
     while value != 0 {
         i -= 1;
-        buf[i] = b'0' + (value % 10).unsigned_abs() as u8;
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "a remainder of 10 is below 10"
+        )]
+        let digit = (value % 10).unsigned_abs() as u8;
+        buf[i] = b'0' + digit;
         value /= 10;
     }
     if negative {

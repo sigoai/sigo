@@ -172,10 +172,10 @@ fn upload_chunk() -> impl Strategy<Value = (Vec<u8>, u32, u32)> {
         any::<bool>(),
     )
         .prop_map(|(data, before, after, last)| {
-            let room = MAX_TERMINAL_IMAGE_BYTES - data.len() as u32;
+            let room = MAX_TERMINAL_IMAGE_BYTES - u32::try_from(data.len()).unwrap();
             let offset = before % (room + 1);
             let remaining = if last { 0 } else { after % (room - offset + 1) };
-            let total = offset + data.len() as u32 + remaining;
+            let total = offset + u32::try_from(data.len()).unwrap() + remaining;
             (data, offset, total)
         })
 }
@@ -213,7 +213,7 @@ fn image() -> impl Strategy<Value = UpstreamRecord> {
                     image_type,
                     total,
                     offset,
-                    last: offset + data.len() as u32 == total,
+                    last: offset + u32::try_from(data.len()).unwrap() == total,
                     bracketed,
                     data,
                 }
@@ -496,7 +496,7 @@ fn invalid_downstream() -> impl Strategy<Value = DownstreamRecord> {
 }
 
 fn frame_of(body: &[u8]) -> Vec<u8> {
-    let mut frame = (body.len() as u32).to_le_bytes().to_vec();
+    let mut frame = (u32::try_from(body.len()).unwrap()).to_le_bytes().to_vec();
     frame.extend_from_slice(body);
     frame
 }
@@ -507,7 +507,7 @@ fn frames<T: Wire>(records: impl Strategy<Value = T>) -> impl Strategy<Value = V
         12 => records.prop_map(|record| record.encode().unwrap()),
         1 => vec(any::<u8>(), 1..32).prop_map(|body| frame_of(&body)),
         1 => Just(frame_of(&[])),
-        1 => (MAX_TERMINAL_RECORD_BYTES as u32 + 1..=u32::MAX)
+        1 => (u32::try_from(MAX_TERMINAL_RECORD_BYTES).unwrap() + 1..=u32::MAX)
             .prop_map(|len| len.to_le_bytes().to_vec()),
     ];
     vec(frame, 1..6)
@@ -772,7 +772,7 @@ proptest! {
     fn prop_damaged_upstream_frames_report_the_matching_code(
         record in upstream(),
         cut in any::<proptest::sample::Index>(),
-        oversize in MAX_TERMINAL_RECORD_BYTES as u32 + 1..=u32::MAX,
+        oversize in u32::try_from(MAX_TERMINAL_RECORD_BYTES).unwrap() + 1..=u32::MAX,
         code in any::<u8>(),
     ) {
         check_classification(&record, cut, oversize, code)?;
@@ -782,7 +782,7 @@ proptest! {
     fn prop_damaged_downstream_frames_report_the_matching_code(
         record in downstream(),
         cut in any::<proptest::sample::Index>(),
-        oversize in MAX_TERMINAL_RECORD_BYTES as u32 + 1..=u32::MAX,
+        oversize in u32::try_from(MAX_TERMINAL_RECORD_BYTES).unwrap() + 1..=u32::MAX,
         code in any::<u8>(),
     ) {
         check_classification(&record, cut, oversize, code)?;

@@ -58,5 +58,7 @@ pub(crate) fn ax_number_of_characters(pane: Option<&TerminalPane>) -> isize {
 /// 0-based visible row index of the VT cursor.
 pub(crate) fn ax_insertion_point_line_number(pane: Option<&TerminalPane>) -> isize {
     pane.and_then(|p| p.accessibility_snapshot().ok())
-        .map_or(0, |snap| snap.cursor_row as isize)
+        .map_or(0, |snap| {
+            isize::try_from(snap.cursor_row).unwrap_or(isize::MAX)
+        })
 }

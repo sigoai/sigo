@@ -284,8 +284,10 @@ where
             }
             None => None,
         };
-        self.manager
-            .report_handoff_focus(target, UnixMs(request.since as i64));
+        self.manager.report_handoff_focus(
+            target,
+            UnixMs(i64::try_from(request.since).unwrap_or(i64::MAX)),
+        );
         Ok(ReportHandoffFocusResponse { reported: true })
     }
 
@@ -294,8 +296,10 @@ where
         _caller: A::LocalOwnerCtx,
         request: ReportHandoffPresenceRequest,
     ) -> Result<ReportHandoffPresenceResponse, Trailer> {
-        self.manager
-            .report_handoff_presence(request.away, UnixMs(request.at as i64));
+        self.manager.report_handoff_presence(
+            request.away,
+            UnixMs(i64::try_from(request.at).unwrap_or(i64::MAX)),
+        );
         Ok(ReportHandoffPresenceResponse { reported: true })
     }
 }

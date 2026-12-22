@@ -336,7 +336,7 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
             uid,
             started,
             start_time_us: started,
-            started_at_ms: (started / 1_000) as i64,
+            started_at_ms: i64::try_from(started / 1_000).unwrap(),
         }
     }
     let root = proc_entry(100, 1, 501, 1_700_000_000_000_000, 200);
@@ -406,7 +406,7 @@ fn agent_context_lineage_classifies_ordinary_agent_and_bot_fail_closed() {
 #[tokio::test(start_paused = true)]
 async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
     let t0 = 1_700_000_000_000u64;
-    let clock = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
     let config = Config::new("env-1", "/tmp", TaskTracker::new())
         .with_clock(Arc::<FakeClock>::clone(&clock));
     let tracker = DesktopHandoffTracker::with_title_port(
@@ -415,17 +415,17 @@ async fn handoff_tracker_fake_clock_dwell_ttl_and_clear_paths() {
         HANDOFF_TTL_MS,
         Arc::new(StaticTitle),
     );
-    tracker.presence(false, UnixMs(t0 as i64));
+    tracker.presence(false, UnixMs(i64::try_from(t0).unwrap()));
     tracker.focus(
         Some(HandoffTarget {
             core_id: "c1".to_owned(),
             address: "t1".to_owned(),
         }),
-        UnixMs(t0 as i64),
+        UnixMs(i64::try_from(t0).unwrap()),
     );
     let away = t0 + 30_000;
-    clock.set(UnixMs(away as i64));
-    tracker.presence(true, UnixMs(away as i64));
+    clock.set(UnixMs(i64::try_from(away).unwrap()));
+    tracker.presence(true, UnixMs(i64::try_from(away).unwrap()));
     tokio::task::yield_now().await;
     tokio::task::yield_now().await;
     let handoff = tracker.current().expect("handoff");

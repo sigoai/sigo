@@ -448,7 +448,7 @@ impl TurnEngine {
                     adapter: adapter.to_owned(),
                     compaction_epoch: post_epoch,
                     cli_session_id,
-                    synced_message_count: post_history.len() as u32,
+                    synced_message_count: u32::try_from(post_history.len()).unwrap_or(u32::MAX),
                     prefix_hash,
                     updated_at: finished_at,
                 });

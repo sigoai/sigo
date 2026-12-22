@@ -339,6 +339,11 @@ impl SkillStore {
     }
 }
 
+/// A stored version number as `u32`: negative values read as 0, oversized ones saturate.
+fn saturating_u32(value: i64) -> u32 {
+    u32::try_from(value.max(0)).unwrap_or(u32::MAX)
+}
+
 fn commit_skill_version_conn(
     conn: &Connection,
     input: &CommitSkillVersionInput,
@@ -416,7 +421,8 @@ fn commit_skill_version_conn(
         params![skill_id],
         |row| row.get(0),
     )?;
-    let next_version_number = (max_ver + 1) as u32;
+    let next_version_number = u32::try_from(max_ver + 1)
+        .map_err(|_| rusqlite::Error::IntegralValueOutOfRange(0, max_ver + 1))?;
     let enabled = input
         .enabled
         .unwrap_or_else(|| existing.as_ref().is_none_or(|e| e.enabled));
@@ -634,7 +640,7 @@ fn row_to_stored_skill(row: &Row<'_>) -> rusqlite::Result<StoredSkillRow> {
         forked_from_official_slug: forked_from,
         enabled: row.get::<_, i64>("enabled")? != 0,
         active_version_id,
-        active_version_number: row.get::<_, i64>("active_version_number")?.max(0) as u32,
+        active_version_number: saturating_u32(row.get("active_version_number")?),
         created_at: row.get("created_at")?,
         updated_at: row.get("updated_at")?,
     })
@@ -659,7 +665,7 @@ fn row_to_version(row: &Row<'_>) -> rusqlite::Result<SkillVersionRecord> {
     Ok(SkillVersionRecord {
         id: row.get("id")?,
         skill_id: row.get("skill_id")?,
-        version_number: row.get::<_, i64>("version_number")?.max(0) as u32,
+        version_number: saturating_u32(row.get("version_number")?),
         content_sha256: row.get("content_sha256")?,
         name: row.get("name")?,
         description: row.get("description")?,

@@ -187,7 +187,7 @@ pub fn from_w3c_code(code: &str) -> (i32, u32) {
     let key = W3C_KEY_CODES
         .iter()
         .position(|&candidate| candidate == code)
-        .map_or(0, |index| (index + 1) as i32);
+        .map_or(0, |index| i32::try_from(index + 1).unwrap_or(0));
     (key, us_codepoint(code))
 }
 

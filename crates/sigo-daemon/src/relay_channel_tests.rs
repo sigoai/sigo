@@ -386,6 +386,12 @@ async fn real_miniflare_relay_registration_noise_nk_mux_fast_reconnect_and_remot
     }
     samples_ms.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let p50 = samples_ms[samples_ms.len() / 2];
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "nearest-rank percentile over a few thousand latency samples"
+    )]
     let p95_idx = ((samples_ms.len() as f64) * 0.95).ceil() as usize - 1;
     let p95 = samples_ms[p95_idx.min(samples_ms.len() - 1)];
     let max = *samples_ms.last().unwrap();

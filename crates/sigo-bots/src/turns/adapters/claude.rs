@@ -80,7 +80,7 @@ impl ClaudeStreamDecoder {
             .or_else(|| self.active_message_id.clone());
 
         if ev_type == "content_block_start" {
-            let index = wire.get("index").and_then(Value::as_u64)? as usize;
+            let index = usize::try_from(wire.get("index").and_then(Value::as_u64)?).ok()?;
             let block = wire.get("content_block")?;
             let block_type = block.get("type").and_then(Value::as_str)?;
             if block_type == "tool_use" {
@@ -100,7 +100,7 @@ impl ClaudeStreamDecoder {
             }
         }
         if ev_type == "content_block_delta" {
-            let index = wire.get("index").and_then(Value::as_u64)? as usize;
+            let index = usize::try_from(wire.get("index").and_then(Value::as_u64)?).ok()?;
             let delta = wire.get("delta")?;
             if delta.get("type").and_then(Value::as_str) == Some("text_delta") {
                 let text = delta.get("text").and_then(Value::as_str).unwrap_or("");

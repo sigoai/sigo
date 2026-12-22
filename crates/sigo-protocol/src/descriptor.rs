@@ -466,12 +466,16 @@ impl DescriptorRegistry {
                 out.extend_from_slice(&v.to_bits().to_le_bytes());
             }
             FieldType::Float => {
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "protobuf `float` is f32 on the wire; JSON numbers round to the nearest f32 as in every proto3 JSON codec"
+                )]
                 let v = parse_f64(value)? as f32;
                 out.extend_from_slice(&v.to_bits().to_le_bytes());
             }
             FieldType::Int64 => {
                 let v = parse_i64(value)?;
-                encode_varint(v as u64, out);
+                encode_varint(v.cast_unsigned(), out);
             }
             FieldType::Uint64 => {
                 let v = parse_u64(value)?;
@@ -479,7 +483,7 @@ impl DescriptorRegistry {
             }
             FieldType::Int32 => {
                 let v = parse_i32(value)?;
-                encode_varint(i64::from(v) as u64, out);
+                encode_varint(i64::from(v).cast_unsigned(), out);
             }
             FieldType::Uint32 => {
                 let v = parse_u32(value)?;
@@ -487,12 +491,12 @@ impl DescriptorRegistry {
             }
             FieldType::Sint32 => {
                 let v = parse_i32(value)?;
-                let zigzag = ((v << 1) ^ (v >> 31)) as u32;
+                let zigzag = ((v << 1) ^ (v >> 31)).cast_unsigned();
                 encode_varint(u64::from(zigzag), out);
             }
             FieldType::Sint64 => {
                 let v = parse_i64(value)?;
-                let zigzag = ((v << 1) ^ (v >> 63)) as u64;
+                let zigzag = ((v << 1) ^ (v >> 63)).cast_unsigned();
                 encode_varint(zigzag, out);
             }
             FieldType::Fixed64 => {
@@ -519,7 +523,7 @@ impl DescriptorRegistry {
             }
             FieldType::Enum => {
                 let num = self.parse_enum_value(&field.type_name, value)?;
-                encode_varint(i64::from(num) as u64, out);
+                encode_varint(i64::from(num).cast_unsigned(), out);
             }
             _ => return Err(CodecError::InvalidInput("unsupported scalar field type")),
         }
@@ -744,7 +748,7 @@ impl DescriptorRegistry {
             FieldType::Int64 => {
                 let v = decode_varint(buf)
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?
-                    as i64;
+                    .cast_signed();
                 Ok(i64_to_json(v, field.js_number))
             }
             FieldType::Uint64 => {
@@ -755,7 +759,7 @@ impl DescriptorRegistry {
             FieldType::Int32 => {
                 let raw = decode_varint(buf)
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
-                let v = i32::try_from(raw as i64)
+                let v = i32::try_from(raw.cast_signed())
                     .map_err(|_| CodecError::MalformedWire("int32 out of range"))?;
                 Ok(Value::Number(Number::from(v)))
             }
@@ -771,13 +775,13 @@ impl DescriptorRegistry {
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
                 let u = u32::try_from(raw)
                     .map_err(|_| CodecError::MalformedWire("sint32 out of range"))?;
-                let v = ((u >> 1) as i32) ^ -((u & 1) as i32);
+                let v = (u >> 1).cast_signed() ^ -(u & 1).cast_signed();
                 Ok(Value::Number(Number::from(v)))
             }
             FieldType::Sint64 => {
                 let raw = decode_varint(buf)
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
-                let v = ((raw >> 1) as i64) ^ -((raw & 1) as i64);
+                let v = (raw >> 1).cast_signed() ^ -(raw & 1).cast_signed();
                 Ok(i64_to_json(v, field.js_number))
             }
             FieldType::Fixed64 => {
@@ -812,7 +816,7 @@ impl DescriptorRegistry {
             FieldType::Enum => {
                 let raw = decode_varint(buf)
                     .map_err(|_| CodecError::MalformedWire("truncated varint"))?;
-                let v = i32::try_from(raw as i64)
+                let v = i32::try_from(raw.cast_signed())
                     .map_err(|_| CodecError::MalformedWire("enum value out of range"))?;
                 Ok(self.enum_number_to_json(&field.type_name, v))
             }

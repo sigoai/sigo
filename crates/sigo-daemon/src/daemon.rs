@@ -210,7 +210,7 @@ impl RunningDaemon {
         // Freeze core streams at frame boundaries, drain queued frames into 256 KiB rings, and
         // export live core fds.
         let (cores, streams, owned_core_fds) = self.streams.export_for_handoff().await;
-        let transferred_streams = streams.len() as u32;
+        let transferred_streams = u32::try_from(streams.len()).unwrap_or(u32::MAX);
 
         let inheritable_listener = std_listener
             .as_ref()

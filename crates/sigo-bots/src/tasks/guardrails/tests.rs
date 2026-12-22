@@ -231,3 +231,13 @@ fn answer_to_run_maps_picks_option_keys_typed_text_and_guardrail_keys() {
         })
     );
 }
+
+#[test]
+fn duration_minutes_round_half_up_with_a_one_minute_floor() {
+    assert_eq!(format_duration_minutes(-5), "1m");
+    assert_eq!(format_duration_minutes(89_999), "1m");
+    assert_eq!(format_duration_minutes(90_000), "2m");
+    assert_eq!(format_duration_minutes(3_570_000), "1h");
+    assert_eq!(format_duration_minutes(5_400_000), "1h 30m");
+    assert_eq!(format_duration_minutes(i64::MAX), "2562047788015h 12m");
+}

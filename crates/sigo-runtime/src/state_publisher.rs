@@ -337,14 +337,14 @@ fn build_card_alerts(
             bot_id: card.bot_id.clone(),
             bot_name: bot_name.clone(),
             card_id: card.id.clone(),
-            card_version: card.version.max(1) as u64,
+            card_version: u64::from(card.version.max(1)),
             task_id: card.task_id.clone(),
             task_number,
             title: bot_name.clone(),
             message: format_card_subtitle(category, payload, task_number),
             tail: format_card_tail(category, payload),
             options: extract_question_options(category, payload),
-            created_at: card.created_at.max(0) as u64,
+            created_at: u64::try_from(card.created_at).unwrap_or(0),
             resolved: muted.contains(&card.bot_id) || card.status != "pending",
             expires_at_ms: None,
         });
@@ -375,7 +375,7 @@ fn build_routine_alerts(
         } else {
             trimmed.to_owned()
         };
-        let created_at = output.created_at.max(0) as u64;
+        let created_at = u64::try_from(output.created_at).unwrap_or(0);
         alerts.push(RuntimeBotPushAlert {
             key: format!("bot:{environment_id}:{}:{card_id}", output.bot_id),
             category: "delivery".to_owned(),
@@ -420,7 +420,7 @@ fn build_live_activity(
         } else if task.status == "needs_you" {
             waiting = waiting.saturating_add(1);
             needs_you_task_ids.insert(task.id.clone());
-            let ts = task.updated_at.max(0) as u64;
+            let ts = u64::try_from(task.updated_at).unwrap_or(0);
             if latest_since.is_none_or(|prev| ts > prev) {
                 latest_since = Some(ts);
                 front_title = Some(bot_name.clone());
@@ -445,7 +445,7 @@ fn build_live_activity(
             continue;
         }
         waiting = waiting.saturating_add(1);
-        let ts = card.created_at.max(0) as u64;
+        let ts = u64::try_from(card.created_at).unwrap_or(0);
         if latest_since.is_none_or(|prev| ts > prev) {
             let task_number = card.task_number.map(u64::from);
             latest_since = Some(ts);

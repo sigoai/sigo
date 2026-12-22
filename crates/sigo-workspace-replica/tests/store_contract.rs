@@ -396,10 +396,14 @@ fn query_only_cli_and_access_reads_are_never_blocked_by_large_replica_batch_writ
     writer_handle.join().unwrap();
     cli_read_us.sort_unstable();
     access_read_us.sort_unstable();
-    let cli_p50_ms = cli_read_us[cli_read_us.len() / 2] as f64 / 1000.0;
-    let cli_p99_ms = cli_read_us[(cli_read_us.len() * 99) / 100] as f64 / 1000.0;
-    let access_p50_ms = access_read_us[access_read_us.len() / 2] as f64 / 1000.0;
-    let access_p99_ms = access_read_us[(access_read_us.len() * 99) / 100] as f64 / 1000.0;
+    let cli_p50_ms = f64::from(u32::try_from(cli_read_us[cli_read_us.len() / 2]).unwrap()) / 1000.0;
+    let cli_p99_ms =
+        f64::from(u32::try_from(cli_read_us[(cli_read_us.len() * 99) / 100]).unwrap()) / 1000.0;
+    let access_p50_ms =
+        f64::from(u32::try_from(access_read_us[access_read_us.len() / 2]).unwrap()) / 1000.0;
+    let access_p99_ms =
+        f64::from(u32::try_from(access_read_us[(access_read_us.len() * 99) / 100]).unwrap())
+            / 1000.0;
 
     eprintln!(
         "Concurrent batch-write latency (5000 rows, {} samples): CLI read p50={cli_p50_ms:.2}ms p99={cli_p99_ms:.2}ms | Access read p50={access_p50_ms:.2}ms p99={access_p99_ms:.2}ms",

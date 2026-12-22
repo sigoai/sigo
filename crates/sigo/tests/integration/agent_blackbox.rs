@@ -27,7 +27,7 @@ fn encode_core_frame(channel: u32, kind: u8, payload: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(9 + payload.len());
     out.extend_from_slice(&channel.to_le_bytes());
     out.push(kind);
-    out.extend_from_slice(&(payload.len() as u32).to_le_bytes());
+    out.extend_from_slice(&(u32::try_from(payload.len()).unwrap()).to_le_bytes());
     out.extend_from_slice(payload);
     out
 }

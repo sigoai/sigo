@@ -74,7 +74,9 @@ pub(super) fn reconcile_host_machines(
         }
 
         let (normalized, raw_state) = normalize_machine_state(&chosen.state);
-        let since_from_core = chosen.since_ms.map(|v| v as i64);
+        let since_from_core = chosen
+            .since_ms
+            .map(|v| i64::try_from(v).unwrap_or(i64::MAX));
 
         if let Some(existing) = host.tracked_machines.get_mut(&id) {
             if existing.identity_locked && mismatched_names.contains(&existing.name) {

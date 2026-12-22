@@ -298,7 +298,9 @@ impl<W: AsyncWrite + Unpin + Send + 'static> CarrierSender for FramedWriteHalf<W
             if frame.is_empty() || frame.len() > self.max_frame_size {
                 return Err(MuxError::InvalidCarrierFrame);
             }
-            let len_prefix = (frame.len() as u32).to_be_bytes();
+            let len_prefix = u32::try_from(frame.len())
+                .map_err(|_| MuxError::InvalidCarrierFrame)?
+                .to_be_bytes();
             let write_fut = async {
                 self.writer.write_all(&len_prefix).await?;
                 self.writer.write_all(&frame).await?;

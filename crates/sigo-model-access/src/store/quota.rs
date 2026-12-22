@@ -116,7 +116,8 @@ impl ModelAccessStore {
             )?;
             let batch_count = stmt
                 .query_map(params![key], |r| r.get::<_, String>(0))?
-                .count() as u32;
+                .count();
+            let batch_count = u32::try_from(batch_count).unwrap_or(u32::MAX);
             drop(stmt);
 
             tx.execute(

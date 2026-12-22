@@ -970,7 +970,11 @@ fn draw_glyph(
         CGContext::set_gray_fill_color(Some(&ctx), 0.0, 1.0);
     }
     CGContext::set_should_antialias(Some(&ctx), true);
-    CGContext::set_text_position(Some(&ctx), 0.0, CGFloat::from(h as f32 - baseline_px));
+    CGContext::set_text_position(
+        Some(&ctx),
+        0.0,
+        CGFloat::from(crate::numeric::f32_from_usize(h) - baseline_px),
+    );
     // SAFETY: `line` and `ctx` are valid CoreText/CoreGraphics objects on the current thread.
     unsafe {
         line.draw(&ctx);
@@ -1106,11 +1110,11 @@ mod tests {
             0,
             0,
             0, // col 1: continuation
-            b' ' as u32,
+            u32::from(b' '),
             0,
             0,
             1,
-            b' ' as u32,
+            u32::from(b' '),
             0,
             0,
             1,

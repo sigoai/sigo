@@ -261,7 +261,7 @@ impl CloudHostReporter {
         let now = self.now_ms();
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
         let delta_seconds = explicit_delta_seconds
-            .unwrap_or_else(|| now.saturating_sub(prev).max(0) as u64 / 1_000);
+            .unwrap_or_else(|| u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000);
         let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client() else {
@@ -312,7 +312,7 @@ impl CloudHostReporter {
         }
         let now = self.now_ms();
         let prev = self.inner.last_reported_at_ms.swap(now, Ordering::AcqRel);
-        let elapsed_seconds = now.saturating_sub(prev).max(0) as u64 / 1_000;
+        let elapsed_seconds = u64::try_from(now.saturating_sub(prev)).unwrap_or(0) / 1_000;
         let next_wake_at = self.next_scheduled_wake_at();
 
         let Some((client, environment_id, signer)) = self.load_signed_client() else {
@@ -367,9 +367,8 @@ impl CloudHostReporter {
         }
         let elapsed_ms = self
             .now_ms()
-            .saturating_sub(self.inner.last_activity_at_ms.load(Ordering::Acquire))
-            .max(0) as u64;
-        elapsed_ms >= idle_after.as_millis() as u64
+            .saturating_sub(self.inner.last_activity_at_ms.load(Ordering::Acquire));
+        u128::try_from(elapsed_ms).unwrap_or(0) >= idle_after.as_millis()
     }
 
     fn now_ms(&self) -> i64 {

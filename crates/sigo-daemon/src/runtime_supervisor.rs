@@ -844,7 +844,7 @@ impl RuntimeSupervisorActor {
         match wake_at_ms {
             Some(target_ms) => {
                 let now = SystemClock.now().0;
-                let delay_ms = target_ms.saturating_sub(now).max(0) as u64;
+                let delay_ms = u64::try_from(target_ms.saturating_sub(now)).unwrap_or(0);
                 self.state.wake_deadline = Some(Instant::now() + Duration::from_millis(delay_ms));
             }
             None => self.state.wake_deadline = None,
@@ -1016,7 +1016,8 @@ impl RuntimeSupervisorActor {
             .idle_check(
                 &IdleCheckRequest {},
                 RpcCallOptions {
-                    deadline_ms: RUNTIME_IDLE_CHECK_TIMEOUT.as_millis() as u64,
+                    deadline_ms: u64::try_from(RUNTIME_IDLE_CHECK_TIMEOUT.as_millis())
+                        .unwrap_or(u64::MAX),
                     ..Default::default()
                 },
             )
@@ -1056,7 +1057,7 @@ impl RuntimeSupervisorActor {
         let drain_future = internal.drain(
             &DrainRequest {},
             RpcCallOptions {
-                deadline_ms: drain_timeout.as_millis() as u64,
+                deadline_ms: u64::try_from(drain_timeout.as_millis()).unwrap_or(u64::MAX),
                 ..Default::default()
             },
         );
@@ -1116,7 +1117,7 @@ impl RuntimeSupervisorActor {
         if let Some(not_before) = self.state.retry_not_before_ms
             && now < not_before
         {
-            let remaining = (not_before - now) as u64;
+            let remaining = not_before.abs_diff(now);
             return Err(RuntimeUnavailable {
                 message: format!(
                     "Runtime is backing off after {} consecutive failure(s). Retry in {} ms.",
@@ -1205,7 +1206,8 @@ impl RuntimeSupervisorActor {
                     detail: Some("boot".to_owned()),
                 },
                 RpcCallOptions {
-                    deadline_ms: RUNTIME_BOOT_TIMEOUT.as_millis() as u64,
+                    deadline_ms: u64::try_from(RUNTIME_BOOT_TIMEOUT.as_millis())
+                        .unwrap_or(u64::MAX),
                     ..Default::default()
                 },
             ),
@@ -1290,7 +1292,7 @@ impl RuntimeSupervisorActor {
                 self.state.consecutive_failures = self.state.consecutive_failures.saturating_add(1);
                 let delay_ms = self.config.retry_max_ms;
                 self.state.retry_not_before_ms =
-                    Some(SystemClock.now().0.saturating_add(delay_ms as i64));
+                    Some(SystemClock.now().0.saturating_add_unsigned(delay_ms));
                 self.supervision.degrade(
                     RUNTIME_MODULE_NAME,
                     DegradedCapabilityCode::RuntimeUnavailable,
@@ -1309,7 +1311,7 @@ impl RuntimeSupervisorActor {
                     self.config.retry_max_ms,
                 );
                 self.state.retry_not_before_ms =
-                    (delay_ms > 0).then(|| SystemClock.now().0.saturating_add(delay_ms as i64));
+                    (delay_ms > 0).then(|| SystemClock.now().0.saturating_add_unsigned(delay_ms));
                 self.supervision.degrade(
                     RUNTIME_MODULE_NAME,
                     DegradedCapabilityCode::RuntimeUnavailable,
@@ -1344,7 +1346,7 @@ impl RuntimeSupervisorActor {
         };
         if delay_ms > 0 {
             self.state.retry_not_before_ms =
-                Some(SystemClock.now().0.saturating_add(delay_ms as i64));
+                Some(SystemClock.now().0.saturating_add_unsigned(delay_ms));
         }
         self.supervision.degrade(
             RUNTIME_MODULE_NAME,

@@ -563,7 +563,7 @@ pub(crate) fn cut_output(text: &str) -> (String, u32) {
     }
     let trimmed = text.strip_suffix('\n').unwrap_or(text);
     let lines: Vec<&str> = trimmed.split('\n').collect();
-    let line_count = lines.len() as u32;
+    let line_count = u32::try_from(lines.len()).unwrap_or(u32::MAX);
     let joined = lines
         .iter()
         .take(TOOL_OUTPUT_MAX_LINES)
@@ -1577,7 +1577,7 @@ pub(crate) fn now_iso_utc() -> String {
     let millis = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_millis());
-    format_unix_ms_iso(millis as i64)
+    format_unix_ms_iso(i64::try_from(millis).unwrap_or(i64::MAX))
 }
 
 pub(crate) fn format_unix_ms_iso(ms: i64) -> String {
@@ -1591,9 +1591,9 @@ pub(crate) fn format_unix_ms_iso(ms: i64) -> String {
     // Civil date from days since 1970-01-01 (Howard Hinnant's algorithm).
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
+    let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
+    let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
@@ -1655,12 +1655,12 @@ pub(crate) fn parse_iso_unix_ms(iso: &str) -> Option<i64> {
     // Howard Hinnant days_from_civil.
     let y = year - i64::from(month <= 2);
     let era = if y >= 0 { y } else { y - 399 } / 400;
-    let yoe = (y - era * 400) as u64;
-    let m = u64::from(month);
-    let d = u64::from(day);
+    let yoe = y - era * 400;
+    let m = i64::from(month);
+    let d = i64::from(day);
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    let days = era * 146_097 + (doe as i64) - 719_468;
+    let days = era * 146_097 + doe - 719_468;
     let total_secs = days * 86_400 + hour * 3600 + minute * 60 + second - tz_offset_secs;
     Some(total_secs * 1000 + frac_ms)
 }
@@ -1739,8 +1739,8 @@ pub(crate) fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<T
         lines.push(format!(" {line}"));
     }
     vec![ToolHunk {
-        old_start: (from + 1) as u32,
-        new_start: (from + 1) as u32,
+        old_start: u32::try_from(from + 1).unwrap_or(u32::MAX),
+        new_start: u32::try_from(from + 1).unwrap_or(u32::MAX),
         lines,
     }]
 }
@@ -1954,7 +1954,8 @@ pub(crate) fn read_claude_permission(
         .ok()?
         .duration_since(UNIX_EPOCH)
         .ok()?
-        .as_millis() as i64;
+        .as_millis();
+    let mtime_ms = i64::try_from(mtime_ms).unwrap_or(i64::MAX);
     let json: Value = serde_json::from_str(&raw).ok()?;
     let entry = claude_permission_entry(&json, session_id, mtime_ms)?;
     Some((entry, mtime_ms))
@@ -2340,6 +2341,23 @@ async fn start_claude_conversation_tail(
 mod tests {
     use super::*;
     use crate::tail::TranscriptReader;
+
+    #[test]
+    fn iso_timestamps_round_trip_on_both_sides_of_the_epoch() {
+        for (ms, iso) in [
+            (0, "1970-01-01T00:00:00.000Z"),
+            (-1, "1969-12-31T23:59:59.999Z"),
+            (951_782_400_000, "2000-02-29T00:00:00.000Z"),
+            (1_798_761_599_999, "2026-12-31T23:59:59.999Z"),
+        ] {
+            assert_eq!(format_unix_ms_iso(ms), iso);
+            assert_eq!(parse_iso_unix_ms(iso), Some(ms));
+        }
+        assert_eq!(
+            parse_iso_unix_ms("2000-02-29T08:00:00+08:00"),
+            Some(951_782_400_000)
+        );
+    }
 
     #[test]
     fn parses_real_shape_claude_fixture_with_exact_entry_counts() {

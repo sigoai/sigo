@@ -21,17 +21,12 @@ fn is_in_range(scalar: &[u8; 32]) -> bool {
 
 fn sub_from_order(s: &[u8; 32]) -> [u8; 32] {
     let mut out = [0u8; 32];
-    let mut borrow: u16 = 0;
+    let mut borrow = 0u8;
     for ((dst, &lhs), &rhs) in out.iter_mut().zip(&P256_ORDER).zip(s).rev() {
-        let lhs = u16::from(lhs);
-        let rhs = u16::from(rhs) + borrow;
-        if lhs >= rhs {
-            *dst = (lhs - rhs) as u8;
-            borrow = 0;
-        } else {
-            *dst = (lhs + 256 - rhs) as u8;
-            borrow = 1;
-        }
+        let (diff, under_rhs) = lhs.overflowing_sub(rhs);
+        let (diff, under_borrow) = diff.overflowing_sub(borrow);
+        *dst = diff;
+        borrow = u8::from(under_rhs || under_borrow);
     }
     out
 }
@@ -138,7 +133,12 @@ fn encode_der_integer(scalar: &[u8; 32], out: &mut Vec<u8>) {
     }
     let needs_pad = bytes.first().is_some_and(|byte| (byte & 0x80) != 0);
     out.push(0x02);
-    out.push((bytes.len() + usize::from(needs_pad)) as u8);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "a P-256 scalar is at most 32 bytes plus one pad byte"
+    )]
+    let len = (bytes.len() + usize::from(needs_pad)) as u8;
+    out.push(len);
     if needs_pad {
         out.push(0x00);
     }
@@ -156,7 +156,12 @@ pub fn device_signature_to_der(signature: &[u8]) -> Result<Vec<u8>, DeviceSignat
     encode_der_integer(&s, &mut body);
     let mut der = Vec::with_capacity(2 + body.len());
     der.push(0x30);
-    der.push(body.len() as u8);
+    #[expect(
+        clippy::cast_possible_truncation,
+        reason = "the body holds two DER integers of at most 35 bytes each"
+    )]
+    let body_len = body.len() as u8;
+    der.push(body_len);
     der.extend_from_slice(&body);
     Ok(der)
 }

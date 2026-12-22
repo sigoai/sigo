@@ -14,6 +14,8 @@ use sigo_terminal_client::{
     TerminalPane,
 };
 
+use crate::numeric::{narrow_f32, saturating_u16};
+
 /// Live CSS-pixel cell dimensions read from `PaneRenderShared`.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct CellMetricsCss {
@@ -56,14 +58,10 @@ pub(crate) fn event_cell(
 ) -> (f32, f32, u16, u16) {
     let win_point: NSPoint = event.locationInWindow();
     let local: NSPoint = view.convertPoint_fromView(win_point, None);
-    let x = (local.x as f32).max(0.0);
-    let y = (local.y as f32).max(0.0);
-    let col = (x / cell.width.max(1.0))
-        .floor()
-        .clamp(0.0, f32::from(u16::MAX)) as u16;
-    let row = (y / cell.height.max(1.0))
-        .floor()
-        .clamp(0.0, f32::from(u16::MAX)) as u16;
+    let x = narrow_f32(local.x).max(0.0);
+    let y = narrow_f32(local.y).max(0.0);
+    let col = saturating_u16((x / cell.width.max(1.0)).floor());
+    let row = saturating_u16((y / cell.height.max(1.0)).floor());
     (x, y, col, row)
 }
 
@@ -77,7 +75,7 @@ pub(crate) fn handle_scroll_wheel(
     let mods = mods_from_flags(event.modifierFlags());
     let (x, y, _, _) = event_cell(view, event, cell);
     let has_precise = event.hasPreciseScrollingDeltas();
-    let raw_dy = event.scrollingDeltaY() as f32;
+    let raw_dy = narrow_f32(event.scrollingDeltaY());
     let delta_y_px = if has_precise {
         raw_dy
     } else {

@@ -231,11 +231,13 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     // Snap back to bottom and verify link detection (OSC 7 file path + OSC 8 URL + plain URL).
     let _ = pane.scroll_to_bottom();
     let grid = pane.grid_text().unwrap();
-    let file_row = grid
-        .lines
-        .iter()
-        .position(|l| l.contains("src/main.rs:12"))
-        .expect("file row") as u16;
+    let file_row = u16::try_from(
+        grid.lines
+            .iter()
+            .position(|l| l.contains("src/main.rs:12"))
+            .expect("file row"),
+    )
+    .unwrap();
     let file_link = pane.hover_at(2, file_row).expect("file link");
     assert_eq!(
         file_link.target,
@@ -253,11 +255,13 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     );
 
     // Selection + Accessibility snapshot reflect CJK text cleanly.
-    let cjk_row = grid
-        .lines
-        .iter()
-        .position(|l| l.contains("中文世界"))
-        .expect("cjk row") as u16;
+    let cjk_row = u16::try_from(
+        grid.lines
+            .iter()
+            .position(|l| l.contains("中文世界"))
+            .expect("cjk row"),
+    )
+    .unwrap();
     pane.begin_selection(0, cjk_row, SelectionMode::Word);
     assert_eq!(pane.selected_text().as_deref(), Some("中文世界"));
     let ax = pane.accessibility_snapshot().unwrap();

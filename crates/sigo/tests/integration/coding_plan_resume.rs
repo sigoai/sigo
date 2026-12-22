@@ -1221,10 +1221,13 @@ async fn cli_turn_supervision_timeout_and_quota_exhaustion_writeback() {
     let state_dir = root.join("state");
     ensure_private_dir(&state_dir).unwrap();
 
-    let future_reset_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as i64
+    let future_reset_ms = i64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
         + 3_600_000;
 
     let codex_script = format!(

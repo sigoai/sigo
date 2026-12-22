@@ -286,11 +286,14 @@ impl SimDriver {
         assert_eq!(loaded_messages, oracle_messages, "turn messages parity");
         assert_eq!(
             loaded.needs_you_count,
-            self.oracle
-                .cards
-                .iter()
-                .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
-                .count() as u32,
+            u32::try_from(
+                self.oracle
+                    .cards
+                    .iter()
+                    .filter(|card| card.status == CardStatus::Pending && card.kind != "setting")
+                    .count()
+            )
+            .unwrap(),
             "needs_you_count parity"
         );
         let expected_pending = self
@@ -1081,7 +1084,7 @@ impl SimDriver {
                 serde_json::json!({ "target": "#sim", "body": format!("body {}", self.next_call) })
             }
         };
-        let expires_at = expires_ms.map(|ms| self.clock.now().0 + ms as i64);
+        let expires_at = expires_ms.map(|ms| self.clock.now().0 + i64::try_from(ms).unwrap());
         let event = TurnEvent::ToolCall {
             turn_id,
             call_id,

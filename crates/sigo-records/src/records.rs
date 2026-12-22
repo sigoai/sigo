@@ -29,6 +29,8 @@ pub const TERMINAL_IMAGE_CHUNK_BYTES: usize = 32 * 1024;
 pub const MAX_RECORD_VIEWERS: usize = 32;
 pub const NULL_NAME: u16 = 0xffff;
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+/// [`MAX_SAFE_INTEGER`] as an integer, for bounds checks before an exact `u64`-to-`f64` conversion.
+const MAX_SAFE_INTEGER_U64: u64 = 9_007_199_254_740_991;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -576,7 +578,7 @@ fn is_valid_upload_name(name: &str) -> bool {
 }
 
 fn check_cursor(cursor: &TerminalResumeCursor) -> Result<(), TerminalRecordError> {
-    if cursor.id.is_empty() || (cursor.offset as f64) > MAX_SAFE_INTEGER {
+    if cursor.id.is_empty() || cursor.offset > MAX_SAFE_INTEGER_U64 {
         return Err(TerminalRecordError::out_of_range("resume cursor"));
     }
     Ok(())
@@ -623,7 +625,9 @@ impl<'a> RecordWriter<'a> {
         if value.len() > max_bytes || value.len() > usize::from(u16::MAX) {
             return Err(TerminalRecordError::out_of_range("string"));
         }
-        self.u16(value.len() as u16);
+        let len =
+            u16::try_from(value.len()).map_err(|_| TerminalRecordError::out_of_range("string"))?;
+        self.u16(len);
         self.buf.extend_from_slice(value.as_bytes());
         Ok(())
     }
@@ -631,7 +635,12 @@ impl<'a> RecordWriter<'a> {
     fn cursor(&mut self, cursor: &TerminalResumeCursor) -> Result<(), TerminalRecordError> {
         check_cursor(cursor)?;
         self.str(&cursor.id, MAX_STRING_BYTES)?;
-        self.f64(cursor.offset as f64);
+        #[expect(
+            clippy::cast_precision_loss,
+            reason = "check_cursor bounds the offset to 2^53 - 1, which f64 represents exactly"
+        )]
+        let offset = cursor.offset as f64;
+        self.f64(offset);
         Ok(())
     }
 
@@ -663,11 +672,14 @@ impl<'a> RecordWriter<'a> {
 
     fn finish(self) -> Result<(), TerminalRecordError> {
         let payload_len = self.buf.len() - self.start - 4;
-        if payload_len > MAX_TERMINAL_RECORD_BYTES {
+        let Some(len) = u32::try_from(payload_len)
+            .ok()
+            .filter(|_| payload_len <= MAX_TERMINAL_RECORD_BYTES)
+        else {
             self.buf.truncate(self.start);
             return Err(TerminalRecordError::too_large("record"));
-        }
-        let len_bytes = (payload_len as u32).to_le_bytes();
+        };
+        let len_bytes = len.to_le_bytes();
         self.buf[self.start..self.start + 4].copy_from_slice(&len_bytes);
         Ok(())
     }
@@ -817,8 +829,9 @@ pub fn encode_upstream_into(
                 check_id(*seq, "seq")?;
                 check_bytes(data, TERMINAL_IMAGE_CHUNK_BYTES, "image chunk")?;
                 check_id(*total, "image total")?;
-                let end = offset
-                    .checked_add(data.len() as u32)
+                let end = u32::try_from(data.len())
+                    .ok()
+                    .and_then(|len| offset.checked_add(len))
                     .ok_or_else(|| TerminalRecordError::out_of_range("image range"))?;
                 if *total > MAX_TERMINAL_IMAGE_BYTES || end > *total {
                     return Err(TerminalRecordError::out_of_range("image range"));
@@ -883,8 +896,9 @@ pub fn encode_upstream_into(
                 if !is_valid_upload_name(name) {
                     return Err(TerminalRecordError::out_of_range("upload name"));
                 }
-                let end = offset
-                    .checked_add(data.len() as u32)
+                let end = u32::try_from(data.len())
+                    .ok()
+                    .and_then(|len| offset.checked_add(len))
                     .ok_or_else(|| TerminalRecordError::out_of_range("upload range"))?;
                 if *total > MAX_TERMINAL_IMAGE_BYTES || end > *total {
                     return Err(TerminalRecordError::out_of_range("upload range"));
@@ -1026,7 +1040,8 @@ pub fn encode_downstream_into(
                         w.holder(holder)?;
                     }
                 }
-                w.u8(viewers.len() as u8);
+                w.u8(u8::try_from(viewers.len())
+                    .map_err(|_| TerminalRecordError::out_of_range("viewers"))?);
                 for viewer in viewers {
                     w.holder(viewer)?;
                 }
@@ -1126,7 +1141,8 @@ pub fn encode_downstream_output_slices_into(
     if total > MAX_TERMINAL_OUTPUT_CHUNK_BYTES {
         return Err(TerminalRecordError::too_large("output"));
     }
-    let payload_len = (1 + 4 + total) as u32;
+    let payload_len =
+        u32::try_from(1 + 4 + total).map_err(|_| TerminalRecordError::too_large("output"))?;
     out.reserve(4 + payload_len as usize);
     out.extend_from_slice(&payload_len.to_le_bytes());
     out.push(0x44);
@@ -1234,10 +1250,13 @@ impl<'a> FieldReader<'a> {
         {
             return Err(TerminalRecordError::out_of_range("resume cursor"));
         }
-        Ok(TerminalResumeCursor {
-            id,
-            offset: offset_f as u64,
-        })
+        #[expect(
+            clippy::cast_possible_truncation,
+            clippy::cast_sign_loss,
+            reason = "offset_f is a finite, non-negative integer at most 2^53 - 1, so it converts exactly"
+        )]
+        let offset = offset_f as u64;
+        Ok(TerminalResumeCursor { id, offset })
     }
 
     fn time(&mut self) -> Result<f64, TerminalRecordError> {
@@ -1382,8 +1401,9 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                 let last = (flags & 1) == 1;
                 let bracketed = (flags & 2) == 2;
                 let data = r.rest(TERMINAL_IMAGE_CHUNK_BYTES, "image chunk")?;
-                let end = offset
-                    .checked_add(data.len() as u32)
+                let end = u32::try_from(data.len())
+                    .ok()
+                    .and_then(|len| offset.checked_add(len))
                     .ok_or_else(|| TerminalRecordError::out_of_range("image range"))?;
                 if total > MAX_TERMINAL_IMAGE_BYTES || end > total {
                     return Err(TerminalRecordError::out_of_range("image range"));
@@ -1443,8 +1463,9 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
                 } else {
                     r.rest(TERMINAL_IMAGE_CHUNK_BYTES, "upload chunk")?
                 };
-                let end = offset
-                    .checked_add(data.len() as u32)
+                let end = u32::try_from(data.len())
+                    .ok()
+                    .and_then(|len| offset.checked_add(len))
                     .ok_or_else(|| TerminalRecordError::out_of_range("upload range"))?;
                 if total > MAX_TERMINAL_IMAGE_BYTES || end > total {
                     return Err(TerminalRecordError::out_of_range("upload range"));

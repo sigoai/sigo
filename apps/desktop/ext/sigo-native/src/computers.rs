@@ -361,7 +361,8 @@ impl ComputerSessionEntry {
         let mut terminal_count = 0u32;
         if let Some(catalog) = &self.catalog {
             for target in &catalog.targets {
-                terminal_count = terminal_count.saturating_add(target.terminals.len() as u32);
+                terminal_count = terminal_count
+                    .saturating_add(u32::try_from(target.terminals.len()).unwrap_or(u32::MAX));
                 for space in &target.spaces {
                     let first_terminal_id = space
                         .tabs
@@ -1469,13 +1470,16 @@ impl ComputersManager {
                 .state
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let next_idx = state.history_index as isize + delta;
-            if next_idx < 0 || (next_idx as usize) >= state.history.len() {
+            let Some(next_idx) = state
+                .history_index
+                .checked_add_signed(delta)
+                .filter(|index| *index < state.history.len())
+            else {
                 return Err(ShellError::InvalidIntent(
                     "no cross-computer history entry in that direction".to_owned(),
                 ));
-            }
-            let target = state.history[next_idx as usize].clone();
+            };
+            let target = state.history[next_idx].clone();
             let prev_env = state.active_environment_id.clone();
             let prev_pane_id = state.active_pane_id.clone();
             if let Some(prev_entry) = state.computers.get(&prev_env)
@@ -1490,7 +1494,7 @@ impl ComputersManager {
                 next_pane.set_visible(true);
                 next_pane.set_focused(true);
             }
-            state.history_index = next_idx as usize;
+            state.history_index = next_idx;
             state.active_environment_id = target.environment_id;
             state.active_space_id = target.space_id;
             state.active_pane_id = target.pane_id;

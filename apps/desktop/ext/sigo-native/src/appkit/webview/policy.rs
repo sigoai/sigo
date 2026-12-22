@@ -254,7 +254,7 @@ fn percent_decode(input: &str) -> Option<String> {
                 .get(i + 2)
                 .copied()
                 .and_then(|b| (b as char).to_digit(16))?;
-            out.push(((h << 4) | l) as u8);
+            out.push(u8::try_from((h << 4) | l).ok()?);
             i += 3;
         } else {
             out.push(bytes[i]);
@@ -506,7 +506,9 @@ pub(crate) fn is_trusted_bridge_origin(
                 return false;
             };
             let expected_proto = if dev.is_https { "https" } else { "http" };
-            let expected_port = dev.port.map_or(0_isize, |p| p as isize);
+            let expected_port = dev
+                .port
+                .map_or(0_isize, |p| isize::try_from(p).unwrap_or(isize::MAX));
             let default_port: isize = if dev.is_https { 443 } else { 80 };
             let port_ok = if expected_port == 0 {
                 port == 0 || port == default_port

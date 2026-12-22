@@ -15,7 +15,7 @@ pub(super) async fn probe_remote_agent_availability(
     machine_name: &str,
 ) -> Option<GetAgentAvailabilityResponse> {
     let argv = target_login_argv(HOST_RUNTIME_DISCOVERY_COMMAND);
-    let timeout_secs = PROBE_TIMEOUT.as_secs().max(1) as u32;
+    let timeout_secs = u32::try_from(PROBE_TIMEOUT.as_secs().max(1)).unwrap_or(u32::MAX);
     let res = session
         .machine_exec(
             &argv,

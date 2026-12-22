@@ -2912,7 +2912,7 @@ impl LayoutController {
                     .filter(|n| !n.trim().is_empty())
                     .unwrap_or_else(|| s.id.clone()),
                 folder: s.folder.clone().unwrap_or_default(),
-                tab_count: s.tabs.len() as u32,
+                tab_count: u32::try_from(s.tabs.len()).unwrap_or(u32::MAX),
                 active: view.active_space_id.as_deref() == Some(s.id.as_str()),
             })
             .collect();
@@ -2934,7 +2934,7 @@ impl LayoutController {
                             .clone()
                             .filter(|n| !n.trim().is_empty())
                             .unwrap_or_else(|| t.id.clone()),
-                        pane_count: t.panes().len() as u32,
+                        pane_count: u32::try_from(t.panes().len()).unwrap_or(u32::MAX),
                         available: t.is_available(),
                         active: view.active_tab_id.as_deref() == Some(t.id.as_str()),
                     })
@@ -3060,7 +3060,7 @@ impl LayoutController {
             .map(|d| StageDividerRectVm {
                 split_id: d.split_id.clone(),
                 axis: d.axis.as_doc_type().to_owned(),
-                divider_index: d.divider_index as u32,
+                divider_index: u32::try_from(d.divider_index).unwrap_or(u32::MAX),
                 x: d.rect.x,
                 y: d.rect.y,
                 width: d.rect.width,
@@ -3119,7 +3119,7 @@ impl LayoutController {
                     cols,
                     rows,
                     menu_open: p.menu_open,
-                    depth: p.back_stack.len() as u32,
+                    depth: u32::try_from(p.back_stack.len()).unwrap_or(u32::MAX),
                     helpers: p
                         .helper_terminals
                         .iter()
@@ -3196,7 +3196,7 @@ impl LayoutController {
             peek,
             undo_toast,
             worktree_picker,
-            closed_history_len: view.closed_history_len as u32,
+            closed_history_len: u32::try_from(view.closed_history_len).unwrap_or(u32::MAX),
             edit_write_count: view.edit_write_count,
             live_resize_present_count: self.inner.live_resize_presents.load(Ordering::Acquire),
             last_copied_terminal_id: self.clipboard_text(),

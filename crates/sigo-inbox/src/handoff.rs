@@ -153,13 +153,13 @@ impl DesktopHandoffTracker {
         let mut guard = self.inner.state.lock_unpoisoned();
         guard.focus = target.map(|t| FocusState {
             target: t,
-            since: since.0.max(0) as u64,
+            since: u64::try_from(since.0).unwrap_or(0),
         });
     }
 
     /// Reports computer lock/idle (`away = true`) or user return (`away = false`).
     pub fn presence(&self, away: bool, at: UnixMs) {
-        let at = at.0.max(0) as u64;
+        let at = u64::try_from(at.0).unwrap_or(0);
         let mut guard = self.inner.state.lock_unpoisoned();
         let prev_desktop_away = guard.desktop_away;
         guard.desktop_away = Some(away);
@@ -392,7 +392,7 @@ mod tests {
         assert!(tracker.is_away());
 
         let now = 1_700_000_000_000u64;
-        tracker.presence(false, UnixMs(now as i64));
+        tracker.presence(false, UnixMs(i64::try_from(now).unwrap()));
         assert!(!tracker.is_away());
 
         tracker.focus(
@@ -400,15 +400,15 @@ mod tests {
                 core_id: "c1".to_owned(),
                 address: "t1".to_owned(),
             }),
-            UnixMs(now as i64),
+            UnixMs(i64::try_from(now).unwrap()),
         );
         // Only 5s dwell (< 30s)
-        tracker.presence(true, UnixMs((now + 5_000) as i64));
+        tracker.presence(true, UnixMs(i64::try_from(now + 5_000).unwrap()));
         assert!(tracker.is_away());
         tokio::time::sleep(Duration::from_millis(20)).await;
         assert!(tracker.current().is_none());
 
-        tracker.presence(false, UnixMs((now + 6_000) as i64));
+        tracker.presence(false, UnixMs(i64::try_from(now + 6_000).unwrap()));
         assert!(!tracker.is_away());
     }
 }

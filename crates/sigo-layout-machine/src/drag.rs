@@ -219,7 +219,8 @@ pub fn compute_drop_highlight_rect(
             }
             let w = geometry.stage.width;
             let h = geometry.stage.height;
-            let share = 1.0 / (root_child_count.max(1) + 1) as f64;
+            let share =
+                1.0 / f64::from(u32::try_from(root_child_count.max(1) + 1).unwrap_or(u32::MAX));
             match zone {
                 MovePaneZone::Left => {
                     let band_w = (w * share).clamp(MIN_PANE_SIZE.min(w * 0.5), w * 0.5);

@@ -3,7 +3,7 @@ use super::*;
 fn cells(text: &str) -> Vec<(char, u16)> {
     text.chars()
         .enumerate()
-        .map(|(index, c)| (c, index as u16))
+        .map(|(index, c)| (c, u16::try_from(index).unwrap()))
         .collect()
 }
 

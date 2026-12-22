@@ -29,7 +29,7 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 .map(|parent_index| format!("task-{parent_index}"));
             tasks.push(TaskRow {
                 id,
-                number: Some(index as i64 + 1),
+                number: Some(i64::try_from(index).unwrap() + 1),
                 identifier: Some(format!("PAY-{}", index + 1)),
                 title: format!("Task {index}"),
                 status_id: "status_planned".to_owned(),
@@ -48,8 +48,8 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
                 manual_order_key: "aV".to_owned(),
                 label_ids: vec![],
                 created_by: "acct-1".to_owned(),
-                created_at: 100 + index as i64,
-                updated_at: 100 + index as i64,
+                created_at: 100 + i64::try_from(index).unwrap(),
+                updated_at: 100 + i64::try_from(index).unwrap(),
                 deleted_at: None,
                 deleted_by: None,
             });

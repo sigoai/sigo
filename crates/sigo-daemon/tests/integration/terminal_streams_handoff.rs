@@ -128,6 +128,12 @@ fn nearest_rank_percentile(sorted: &[u64], pct: f64) -> u64 {
     if sorted.is_empty() {
         return 0;
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "nearest-rank percentile over a few thousand latency samples"
+    )]
     let idx = ((sorted.len() as f64) * pct).ceil() as usize;
     sorted[idx.saturating_sub(1).min(sorted.len() - 1)]
 }
@@ -443,10 +449,16 @@ async fn in_daemon_hop_latency_within_one_ms_p99() {
     input_hops.sort_unstable();
     output_hops.sort_unstable();
 
-    let in_p50_us = nearest_rank_percentile(&input_hops, 0.50) as f64 / 1_000.0;
-    let in_p99_us = nearest_rank_percentile(&input_hops, 0.99) as f64 / 1_000.0;
-    let out_p50_us = nearest_rank_percentile(&output_hops, 0.50) as f64 / 1_000.0;
-    let out_p99_us = nearest_rank_percentile(&output_hops, 0.99) as f64 / 1_000.0;
+    let in_p50_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.50)).as_secs_f64()
+        * 1_000_000.0;
+    let in_p99_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.99)).as_secs_f64()
+        * 1_000_000.0;
+    let out_p50_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.50))
+        .as_secs_f64()
+        * 1_000_000.0;
+    let out_p99_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.99))
+        .as_secs_f64()
+        * 1_000_000.0;
 
     eprintln!(
         "DAEMON_HOP_LATENCY input: p50={in_p50_us:.1}us p99={in_p99_us:.1}us | output: p50={out_p50_us:.1}us p99={out_p99_us:.1}us"
