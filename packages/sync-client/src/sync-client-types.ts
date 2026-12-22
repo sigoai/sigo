@@ -15,6 +15,7 @@ import type {
 } from "./sync-collections.ts";
 import type { SyncIdbFactory, SyncPersistedState, SyncReplicaOptions } from "./sync-idb.ts";
 import type { SyncClientMutateInput, SyncMutationRejection } from "./sync-outbox.ts";
+import type { SyncProtocolError } from "./sync-row-error.ts";
 import type { SyncScope } from "./sync-scope.ts";
 import type { SyncBroadcastChannelFactory } from "./tab-coordinator.ts";
 
@@ -26,7 +27,11 @@ export type {
 
 // Public types for the headless Sync client (ADR-0059, SIGO-649, SIGO-650).
 
-export type SyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
+/**
+ * `error`: synced data did not match the contract this client reads. The last valid rows stay
+ * readable and new changes wait in the outbox until a later sync succeeds.
+ */
+export type SyncStatus = "connecting" | "synced" | "disconnected" | "error" | "revoked" | "closed";
 
 export type SyncWebSocket = Pick<
   WebSocket,
@@ -91,6 +96,9 @@ export interface OpenSyncSessionOptions {
   readonly leaderHeartbeatMs?: number | undefined;
   readonly onProgress?: ((progress: SyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: SyncStatus) => void) | undefined;
+  /** Contract version this client reads, included in every reported protocol error. */
+  readonly contractVersion?: number | undefined;
+  readonly onProtocolError?: ((error: SyncProtocolError) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
   readonly onMutationAcknowledged?: ((type: string, ack: SyncMutateOutput) => void) | undefined;
   readonly upgradeReplica?:
@@ -145,6 +153,7 @@ export interface SyncRpcClient extends SyncHttpClient {
 export interface SyncTransport {
   connect(): Promise<{ readonly socket: SyncWebSocket; readonly client: SyncRpcClient }>;
   createHttpClient(): SyncHttpClient;
+  /** Returns undefined for an event type this client does not know. Throws `SyncRowError` when a known one is malformed. */
   decodeEvent(raw: unknown): SyncEvent | undefined;
   readRevokedCloseReason?(event: Event): string | undefined;
   probeRevocation?(sinceSeq: number): Promise<string | undefined>;

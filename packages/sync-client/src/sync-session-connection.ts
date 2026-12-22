@@ -1,8 +1,13 @@
+import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { isBrowserOffline } from "./sync-transport.ts";
 
+function canConnect(runtime: SyncSessionRuntime): boolean {
+  return !runtime.closed && !runtime.revoked && runtime.leader;
+}
+
 export function scheduleReconnect(runtime: SyncSessionRuntime): void {
-  if (!runtime.autoReconnect || runtime.closed || runtime.revoked || !runtime.leader) return;
+  if (!runtime.autoReconnect || runtime.halted || !canConnect(runtime)) return;
   if (runtime.reconnectTimer !== null) return;
   const delay = Math.min(
     runtime.reconnectMaxDelayMs,
@@ -16,7 +21,7 @@ export function scheduleReconnect(runtime: SyncSessionRuntime): void {
 }
 
 export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<void> {
-  if (runtime.closed || runtime.revoked || !runtime.leader || runtime.connecting) return;
+  if (runtime.halted || runtime.connecting || !canConnect(runtime)) return;
   if (isBrowserOffline()) {
     runtime.setStatus("disconnected");
     return;
@@ -72,7 +77,8 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
       const event = runtime.options.transport.decodeEvent(rawEvent);
       if (event) runtime.applyEvent(event);
     }
-  } catch {
+  } catch (error) {
     // Socket close listener handles disconnect, revocation, and reconnect.
+    if (error instanceof SyncRowError) runtime.failProtocol(error);
   }
 }

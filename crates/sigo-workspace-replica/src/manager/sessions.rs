@@ -541,6 +541,7 @@ impl WorkspaceReplicaManager {
                 PullOutcome::Synced { .. } => {
                     self.ensure_workspace_stream(store, credential, workspace_id);
                 }
+                PullOutcome::InvalidRow => return Err(ReplicaError::unreadable_sync_data()),
                 PullOutcome::Unavailable | PullOutcome::Offline => {}
             }
         }

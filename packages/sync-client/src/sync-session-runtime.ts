@@ -16,7 +16,9 @@ import type {
 import type { InternalCollectionState } from "./sync-collections.ts";
 import type { SyncIndexedDbStore } from "./sync-idb.ts";
 import type { SyncMutationRejection, SyncOptimisticOp, SyncOutboxStore } from "./sync-outbox.ts";
+import type { SyncProtocolError, SyncRowError } from "./sync-row-error.ts";
 import { connectLeaderSocket, scheduleReconnect } from "./sync-session-connection.ts";
+import { failProtocol, reportProtocolError } from "./sync-session-errors.ts";
 import { applySyncEvent } from "./sync-session-events.ts";
 import {
   enqueueStorageWrite,
@@ -60,6 +62,8 @@ export interface SyncSessionRuntime {
   activeRpcClient: SyncRpcClient | null;
   closed: boolean;
   revoked: boolean;
+  /** Set when retrying alone cannot help. Only an explicit `reconnect()` clears it. */
+  halted: boolean;
   reconnectAttempt: number;
   reconnectTimer: ReturnType<typeof setTimeout> | null;
   retryDrainTimer: ReturnType<typeof setTimeout> | null;
@@ -103,6 +107,8 @@ export interface SyncSessionRuntime {
   enqueueStorageWrite(task: () => Promise<void>): Promise<void>;
   hydrateFromStorage(): Promise<void>;
   handleRevoked(reason: string, fromPeerTab?: boolean): Promise<void>;
+  reportProtocolError(error: SyncRowError, source: SyncProtocolError["source"]): void;
+  failProtocol(error: SyncRowError): void;
   probeAccessRevocation(): Promise<boolean>;
   scheduleReconnect(): void;
   sendOverSocket(input: SyncMutateInput): Promise<SyncMutateOutput>;
@@ -143,6 +149,7 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     activeRpcClient: null,
     closed: false,
     revoked: false,
+    halted: false,
     reconnectAttempt: 0,
     reconnectTimer: null,
     retryDrainTimer: null,
@@ -214,6 +221,12 @@ export function createSyncRuntime(init: SyncRuntimeInit): SyncSessionRuntime {
     handleRevoked(reason, fromPeerTab) {
       return handleRevoked(runtime, reason, fromPeerTab);
     },
+    reportProtocolError(error, source) {
+      reportProtocolError(runtime, error, source);
+    },
+    failProtocol(error) {
+      failProtocol(runtime, error);
+    },
     probeAccessRevocation() {
       return probeAccessRevocation(runtime);
     },
@@ -265,6 +278,8 @@ function batchCollectionChanges(runtime: SyncSessionRuntime, apply: () => void):
 function setStatus(runtime: SyncSessionRuntime, next: SyncStatus): void {
   if (runtime.status === next) return;
   if (runtime.revoked && next !== "revoked" && next !== "closed") return;
+  // Losing or retrying the connection does not resolve a protocol error; only a completed sync does.
+  if (runtime.status === "error" && (next === "connecting" || next === "disconnected")) return;
   runtime.status = next;
   runtime.options.onStatusChange?.(next);
   runtime.notifySession();

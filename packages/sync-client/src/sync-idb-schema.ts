@@ -46,14 +46,6 @@ export const recordSchema: z.ZodRecord<z.ZodString, z.ZodUnknown> = z.record(
   z.unknown(),
 );
 
-export const storedSnapshotRecordSchema: z.ZodObject<{
-  key: z.ZodLiteral<"snapshot">;
-  collections: z.ZodRecord<z.ZodString, z.ZodArray<typeof recordSchema>>;
-}> = z.object({
-  key: z.literal(META_SNAPSHOT_KEY),
-  collections: z.record(z.string(), z.array(recordSchema)),
-});
-
 export const storedRowRecordSchema: z.ZodObject<{
   pk: z.ZodString;
   collection: z.ZodString;

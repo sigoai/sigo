@@ -185,7 +185,6 @@
       "type": "object"
     },
     "project_events": {
-      "additionalProperties": false,
       "properties": {
         "actorAccountId": {
           "anyOf": [
@@ -258,7 +257,6 @@
       "type": "object"
     },
     "projects": {
-      "additionalProperties": false,
       "properties": {
         "briefMarkdown": {
           "default": "",
@@ -2360,10 +2358,8 @@
         "type": "object"
       },
       "result": {
-        "additionalProperties": false,
         "properties": {
           "project": {
-            "additionalProperties": false,
             "properties": {
               "briefMarkdown": {
                 "default": "",
@@ -2574,10 +2570,8 @@
         "type": "object"
       },
       "result": {
-        "additionalProperties": false,
         "properties": {
           "project": {
-            "additionalProperties": false,
             "properties": {
               "briefMarkdown": {
                 "default": "",
@@ -2788,10 +2782,8 @@
         "type": "object"
       },
       "result": {
-        "additionalProperties": false,
         "properties": {
           "project": {
-            "additionalProperties": false,
             "properties": {
               "briefMarkdown": {
                 "default": "",
@@ -3077,10 +3069,8 @@
         "type": "object"
       },
       "result": {
-        "additionalProperties": false,
         "properties": {
           "project": {
-            "additionalProperties": false,
             "properties": {
               "briefMarkdown": {
                 "default": "",

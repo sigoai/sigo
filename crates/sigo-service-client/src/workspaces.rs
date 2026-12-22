@@ -19,7 +19,9 @@ use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 use crate::ServiceClient;
 use crate::connect_websocket;
 use crate::error::{ServiceError, ServiceResult};
-pub use crate::sync_contract::{WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL};
+pub use crate::sync_contract::{
+    WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
+};
 
 pub const WORKSPACES_PATH: &str = "/v1/workspaces";
 pub const TASKS_RESOLVE_PATH: &str = "/v1/workspaces/tasks/resolve";

@@ -4,6 +4,10 @@ import { useEffect } from "react";
 
 import { TaskUndoToast } from "../../tasks/task-undo-toast.tsx";
 import {
+  useWorkspaceSyncProblem,
+  WorkspaceSyncProblem,
+} from "../../tasks/workspace-sync-problem.tsx";
+import {
   useOptionalWorkspaceTasksSession,
   useWorkspaceTasksSession,
 } from "../../tasks/workspace-tasks-sync-context.tsx";
@@ -58,6 +62,7 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
     undoLast,
     dismissToast,
   } = context;
+  const syncProblem = useWorkspaceSyncProblem();
   const navigate = useNavigate();
   const { items } = useWorkspaceProjects(session);
   const active = items.filter(isActiveProject);
@@ -100,7 +105,10 @@ function LoadedProjects({ reference, newOpen, closeNew, openNew }: WorkspaceProj
           Projects will load when your connection is back.
         </p>
       )}
-      {!reference && ((!loading && !waitingForConnection) || active.length > 0) && (
+      {!reference && active.length === 0 && !loading && syncProblem && (
+        <WorkspaceSyncProblem kind={syncProblem} />
+      )}
+      {!reference && ((!loading && !waitingForConnection && !syncProblem) || active.length > 0) && (
         <ProjectList
           projects={active}
           workspaceId={workspace.id}

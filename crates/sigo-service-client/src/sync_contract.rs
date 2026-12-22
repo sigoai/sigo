@@ -5,3 +5,18 @@ pub const WORKSPACE_SYNC_CONTRACT_VERSION: u32 = 2;
 
 /// WebSocket subprotocol negotiated on `/v1/workspaces/:id/sync`.
 pub const WORKSPACE_SYNC_PROTOCOL: &str = "sigo-workspace-sync.v1";
+
+/// Fields every synced row must carry, by collection. A row without one is a contract violation.
+#[rustfmt::skip]
+pub const WORKSPACE_SYNC_REQUIRED_FIELDS: &[(&str, &[&str])] = &[
+    ("documents", &["createdAt", "id", "parentId", "shortId", "sortKey", "title", "updatedAt"]),
+    ("explainerShares", &["id", "projectId", "version"]),
+    ("project_events", &["actorAccountId", "actorName", "createdAt", "fromValue", "id", "kind", "projectId", "toValue"]),
+    ("projects", &["createdAt", "icon", "id", "leadAccountId", "name", "repositories", "status", "summary", "targetDate", "updatedAt"]),
+    ("task_comments", &["authorId", "body", "createdAt", "id", "taskId"]),
+    ("task_completions", &["actorAccountId", "actorName", "createdAt", "id", "taskId"]),
+    ("task_label_groups", &["id", "name", "nameKey", "selection"]),
+    ("task_labels", &["archivedAt", "color", "createdAt", "createdBy", "deletedAt", "description", "groupId", "id", "mergedIntoId", "name", "nameKey", "updatedAt", "updatedBy"]),
+    ("task_statuses", &["category", "color", "deletedAt", "description", "id", "mergedIntoId", "name", "nameKey", "position", "roles"]),
+    ("tasks", &["createdAt", "createdBy", "deletedAt", "deletedBy", "descriptionMarkdown", "descriptionSource", "dueDate", "id", "identifier", "manualOrderKey", "number", "ownerId", "parentTaskId", "priority", "projectId", "statusId", "subTaskOrderKey", "title", "updatedAt"]),
+];

@@ -12,6 +12,7 @@ import {
   upgradeCachedWorkspaceRow,
   upgradeWorkspaceOutboxMutation,
 } from "../contract/replica-upgrade.ts";
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import type {
   OpenWorkspaceSyncSessionOptions,
   WorkspaceSyncSession,
@@ -67,6 +68,7 @@ export function openWorkspaceSyncSession(
   const session = openSyncSession({
     ...options,
     scope: { serviceOrigin, id: workspaceId, kind: "workspace", accountId: accountId ?? "" },
+    contractVersion: WORKSPACE_SYNC_CONTRACT_VERSION,
     transport: createWorkspaceSyncTransport(options),
     replica: {
       dbName: options.dbName ?? (accountId ? undefined : legacyDb),

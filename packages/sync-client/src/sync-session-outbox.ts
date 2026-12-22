@@ -4,6 +4,7 @@ import {
   SyncMutationRejectedError,
   type SyncClientMutateInput,
 } from "./sync-outbox.ts";
+import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { isBrowserOffline } from "./sync-transport.ts";
 
@@ -178,6 +179,12 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         runtime.notifyMutationAcknowledged(originalInput.type, ack);
       } catch (error) {
         if (runtime.closed || runtime.revoked) break;
+        if (error instanceof SyncRowError) {
+          // The Service committed this write but returned rows this client cannot read. Keep the
+          // entry: replaying it is idempotent once a readable sync succeeds.
+          runtime.failProtocol(error);
+          break;
+        }
         const rejection = classifySyncMutationRejection(
           runtime.options.permanentRejectionCodes,
           error,

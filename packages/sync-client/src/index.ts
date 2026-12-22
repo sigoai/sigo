@@ -17,4 +17,5 @@ export {
   syncOptimisticOpSchema,
   syncPatchConditionSchema,
 } from "./sync-outbox.ts";
+export { parseSyncStreamEvent, SyncRowError, type SyncProtocolError } from "./sync-row-error.ts";
 export { syncEventSchema, type SyncEvent } from "./protocol.ts";

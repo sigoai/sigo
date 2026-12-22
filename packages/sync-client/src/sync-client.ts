@@ -22,6 +22,7 @@ import {
   type SyncClientMutateInput,
   type SyncOutboxStore,
 } from "./sync-outbox.ts";
+import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
@@ -239,9 +240,16 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         collectionsByName.set(descriptor.name, entry);
       }
       const target = entry;
+      const createFacade = () =>
+        createTypedFacade(target, descriptor, (error) => {
+          // Lists are read while rendering, so report after the current read.
+          queueMicrotask(() => {
+            if (!runtime.closed && !runtime.revoked) runtime.reportProtocolError(error, "replica");
+          });
+        });
       return descriptor.getCachedFacade
-        ? descriptor.getCachedFacade(target, () => createTypedFacade(target, descriptor))
-        : createTypedFacade(target, descriptor);
+        ? descriptor.getCachedFacade(target, createFacade)
+        : createFacade();
     },
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
@@ -268,6 +276,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
           runtime.notifyMutationAcknowledged(input.type, ack);
           return ack;
         } catch (error) {
+          if (error instanceof SyncRowError) runtime.failProtocol(error);
           runtime.clearOptimisticEverywhere(input.mutationId);
           const rejection = classifySyncMutationRejection(options.permanentRejectionCodes, error, {
             mutationId: input.mutationId,
@@ -298,6 +307,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
       if (runtime.closed || runtime.revoked || !runtime.leader) return;
       runtime.clearTimers();
       runtime.reconnectAttempt = 0;
+      runtime.halted = false;
       if (runtime.activeSocket && runtime.status === "synced") {
         void outboxStore
           .resetRetryDelays()

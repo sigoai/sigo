@@ -2,7 +2,7 @@ import { getDeletedTaskInfo } from "@sigo/tasks/client";
 import { parseTaskIdentifier, type DeletedTaskInfo, type TaskRow } from "@sigo/tasks/contract";
 import { useWorkspaceTaskStatuses, useWorkspaceTasks } from "@sigo/tasks/headless";
 import type { WorkspaceProject } from "@sigo/workspaces/contract";
-import { CloudOff, CloudUpload, Plus } from "lucide-react";
+import { CloudAlert, CloudOff, CloudUpload, Plus } from "lucide-react";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import {
@@ -27,31 +27,33 @@ import {
 
 export { WorkspaceTabsPill, type WorkspaceTab } from "../workspaces/workspace-tabs-pill.tsx";
 
+const STATUS_PRESENTATION = {
+  stopped: { prefix: "Sync stopped", icon: CloudAlert },
+  offline: { prefix: "Offline", icon: CloudOff },
+  pending: { prefix: undefined, icon: CloudUpload },
+} as const;
+
 export function WorkspaceOfflineStatus() {
   const ctx = useOptionalWorkspaceTasksSession();
   if (!ctx) return null;
-  const { isOffline, pendingCount } = ctx;
-  if (!isOffline && pendingCount <= 0) return null;
+  const { isOffline, pendingCount, syncStatus } = ctx;
+  const state = syncStatus === "error" ? "stopped" : isOffline ? "offline" : "pending";
+  if (state === "pending" && pendingCount <= 0) return null;
 
   const pendingLabel = `${String(pendingCount)} ${pendingCount === 1 ? "change" : "changes"} pending`;
-  const label = isOffline
-    ? pendingCount > 0
-      ? `Offline \u00B7 ${pendingLabel}`
-      : "Offline"
-    : pendingLabel;
+  const { prefix, icon: Icon } = STATUS_PRESENTATION[state];
+  const label = [prefix, ...(pendingCount > 0 ? [pendingLabel] : [])]
+    .filter((part) => part !== undefined)
+    .join(" \u00B7 ");
 
   return (
     <span
       role="status"
       data-slot="workspace-offline-status"
-      data-state={isOffline ? "offline" : "pending"}
+      data-state={state}
       className="inline-flex flex-none items-center gap-1.5 pr-2 text-label text-fg-subtle tabular-nums"
     >
-      {isOffline ? (
-        <CloudOff aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-      ) : (
-        <CloudUpload aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
-      )}
+      <Icon aria-hidden="true" className="size-3.5" strokeWidth={1.5} />
       <span>{label}</span>
     </span>
   );

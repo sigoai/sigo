@@ -51,6 +51,14 @@ impl ReplicaError {
         )
     }
 
+    pub fn unreadable_sync_data() -> Self {
+        Self::new(
+            ErrorKind::Internal,
+            codes::SERVICE_RESPONSE_INVALID,
+            "The Service sent Workspace data this Sigo build cannot read. Run `sigo update`, then try again.",
+        )
+    }
+
     pub fn usage(msg: impl Into<String>) -> Self {
         Self::new(ErrorKind::InvalidArgument, codes::USAGE, msg)
     }

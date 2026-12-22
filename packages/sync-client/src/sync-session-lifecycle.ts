@@ -1,3 +1,4 @@
+import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 
 // Session storage queue, local hydration, revocation, and HTTP probing.
@@ -10,7 +11,8 @@ export function enqueueStorageWrite(
     if (runtime.revoked) return;
     try {
       await task();
-    } catch {
+    } catch (error) {
+      if (error instanceof SyncRowError) runtime.reportProtocolError(error, "replica");
       // Non-fatal: storage errors on closing/purged DB must not break the sync loop.
     }
   });
@@ -24,6 +26,7 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
     try {
       const cached = await storage.loadInitialState();
       if (cached && !runtime.closed && !runtime.revoked) {
+        const invalidRows = [...(cached.invalidRows ?? [])];
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
         const upgrade = options.upgradeReplica;
@@ -35,11 +38,15 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
         if (cached.role !== undefined) runtime.role = cached.role;
         for (const [name, col] of runtime.collectionsByName) {
           const items = cached.collections[name];
-          if (items)
-            col.replaceAllSynced(
-              legacyReplica ? items.map((item) => upgrade.upgradeRow(name, item)) : items,
-            );
+          if (!items) continue;
+          const invalid = col.replaceAllSynced(
+            legacyReplica ? items.map((item) => upgrade.upgradeRow(name, item)) : items,
+          );
+          if (invalid) invalidRows.push(invalid);
         }
+        // The valid rows stay readable while a full snapshot replaces the damaged replica.
+        if (invalidRows.length > 0) runtime.needsCollectionSnapshot = true;
+        for (const invalid of invalidRows) runtime.reportProtocolError(invalid, "replica");
       }
     } catch {
       // Non-fatal: corrupted or unavailable IndexedDB falls back to server snapshot.

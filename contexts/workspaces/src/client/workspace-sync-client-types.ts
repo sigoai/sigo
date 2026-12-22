@@ -3,7 +3,11 @@ import type {
   SyncCollectionDescriptor as WorkspaceSyncCollectionDescriptor,
   SyncCollectionEntry as WorkspaceSyncCollectionEntry,
 } from "@sigo/sync-client";
-import type { SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory } from "@sigo/sync-client";
+import type {
+  SyncBroadcastChannelFactory as WorkspaceSyncBroadcastChannelFactory,
+  SyncProtocolError,
+  SyncStatus,
+} from "@sigo/sync-client";
 
 import type { WorkspaceRole } from "../contract.ts";
 import type {
@@ -27,7 +31,7 @@ export type {
 
 // Public types for the headless Workspace sync client (ADR-0059, SIGO-649, SIGO-650).
 
-export type WorkspaceSyncStatus = "connecting" | "synced" | "disconnected" | "revoked" | "closed";
+export type WorkspaceSyncStatus = SyncStatus;
 
 export type WorkspaceSyncWebSocket = Pick<
   WebSocket,
@@ -97,6 +101,8 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly leaderHeartbeatMs?: number | undefined;
   readonly onProgress?: ((progress: WorkspaceSyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: WorkspaceSyncStatus) => void) | undefined;
+  /** Reports synced rows or events that do not match the contract this client reads (ADR-0090). */
+  readonly onProtocolError?: ((error: SyncProtocolError) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
   /** Includes acknowledgements for persisted mutations replayed after reopening. */
   readonly onMutationAcknowledged?:

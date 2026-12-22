@@ -1,7 +1,7 @@
 import { createORPCClient, ORPCError } from "@orpc/client";
 import { RPCLink } from "@orpc/client/websocket";
 import type { ContractRouterClient } from "@orpc/contract";
-import type { SyncEvent, SyncTransport } from "@sigo/sync-client";
+import { parseSyncStreamEvent, type SyncEvent, type SyncTransport } from "@sigo/sync-client";
 import { z } from "zod";
 
 import {
@@ -125,10 +125,13 @@ export function createWorkspaceSyncTransport(
   };
 }
 
+const WORKSPACE_EVENT_TYPES: ReadonlySet<string> = new Set(
+  workspaceSyncEventSchema.options.map((event) => event.shape.type.value),
+);
+
 function decodeWorkspaceEvent(raw: unknown): SyncEvent | undefined {
-  const parsed = workspaceSyncEventSchema.safeParse(raw);
-  if (!parsed.success) return undefined;
-  const event = parsed.data;
+  const event = parseSyncStreamEvent(workspaceSyncEventSchema, WORKSPACE_EVENT_TYPES, raw);
+  if (!event) return undefined;
   switch (event.type) {
     case "snapshot_start":
     case "caught_up": {
