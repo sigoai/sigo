@@ -331,7 +331,7 @@ fn permission_matches(
 fn read_mtime_ms(path: &Path) -> Option<i64> {
     let meta = fs::metadata(path).ok()?;
     let dur = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?;
-    Some(dur.as_millis() as i64)
+    Some(i64::try_from(dur.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn read_claude_run_asked(

@@ -50,7 +50,7 @@ fn ascii_symbol_primary(ch: char) -> Option<u32> {
         .as_bytes()
         .iter()
         .position(|&b| u32::from(b) == ch as u32)
-        .map(|idx| (idx as u32) + 1)
+        .and_then(|idx| u32::try_from(idx + 1).ok())
 }
 
 fn latin1_decompose(ch: char) -> Option<(char, u16, bool)> {
@@ -143,6 +143,10 @@ fn collation_elements(input: &str) -> Vec<(u32, u16, u8)> {
                 '\u{0303}' => 0x26,
                 '\u{030A}' => 0x27,
                 '\u{0327}' => 0x28,
+                #[expect(
+                    clippy::cast_possible_truncation,
+                    reason = "`ch` is in U+0300..=U+036F, so the offset is below 0x70"
+                )]
                 _ => 0x30 + ((ch as u32 - 0x0300) as u16),
             };
             out.push((0, sec, 0x02));

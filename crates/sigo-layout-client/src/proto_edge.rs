@@ -527,7 +527,7 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
         } => edit_layout_request::Intent::MoveTab(MoveTabIntent {
             space_id,
             tab_id,
-            index: index as u32,
+            index: u32::try_from(index).unwrap_or(u32::MAX),
         }),
         LayoutIntent::ResizeSplit {
             space_id,
@@ -570,8 +570,8 @@ fn build_edit_request(core_id: &str, version: u64, intent: LayoutIntent) -> Edit
                 id: entry.id,
                 closed_space_json: entry.closed_space_json,
                 pane_id: entry.pane_id,
-                space_index: entry.space_index as u32,
-                tab_index: entry.tab_index as u32,
+                space_index: u32::try_from(entry.space_index).unwrap_or(u32::MAX),
+                tab_index: u32::try_from(entry.tab_index).unwrap_or(u32::MAX),
                 shared_terminals: entry.shared_terminals,
             })
         }

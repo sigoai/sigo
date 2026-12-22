@@ -90,8 +90,16 @@ pub fn split_conversation_archive_pages(
         let (Some(first), Some(last)) = (chunk.first(), chunk.last()) else {
             continue;
         };
-        let from_seq = first.get("seq").and_then(Value::as_u64).unwrap_or(1) as u32;
-        let to_seq = last.get("seq").and_then(Value::as_u64).unwrap_or(1) as u32;
+        let from_seq = first
+            .get("seq")
+            .and_then(Value::as_u64)
+            .and_then(|seq| u32::try_from(seq).ok())
+            .unwrap_or(1);
+        let to_seq = last
+            .get("seq")
+            .and_then(Value::as_u64)
+            .and_then(|seq| u32::try_from(seq).ok())
+            .unwrap_or(1);
         archive_chunks.push(ArchiveChunk {
             page_id: format!("v{BOT_CONVERSATION_PROTOCOL_VERSION}-page-{from_seq}-{to_seq}"),
             from_seq,

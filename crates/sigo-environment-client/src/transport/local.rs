@@ -133,7 +133,7 @@ impl LocalUnixConnection {
 
 fn rpc_options(timeout: Duration) -> RpcCallOptions {
     RpcCallOptions {
-        deadline_ms: timeout.as_millis().min(u128::from(u64::MAX)) as u64,
+        deadline_ms: u64::try_from(timeout.as_millis()).unwrap_or(u64::MAX),
         ..Default::default()
     }
 }

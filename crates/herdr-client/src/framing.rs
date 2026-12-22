@@ -450,7 +450,7 @@ mod tests {
         let mut buf = Vec::new();
         buf.extend_from_slice(&0u32.to_le_bytes());
         buf.push(FrameKind::Data.to_u8());
-        buf.extend_from_slice(&((MAX_MESSAGE_BYTES as u32) + 1).to_le_bytes());
+        buf.extend_from_slice(&(u32::try_from(MAX_MESSAGE_BYTES).unwrap() + 1).to_le_bytes());
         assert!(drain_frames(&mut buf).is_err());
     }
 

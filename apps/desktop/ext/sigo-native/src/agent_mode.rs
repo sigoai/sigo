@@ -319,9 +319,9 @@ pub fn format_unix_ms_iso8601(ms: i64) -> String {
     // Howard Hinnant's civil_from_days algorithm (days since 1970-01-01).
     let z = days + 719_468;
     let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = (z - era * 146_097) as u64;
+    let doe = z - era * 146_097;
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = (yoe as i64) + era * 400;
+    let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let day = doy - (153 * mp + 2) / 5 + 1;
@@ -336,6 +336,20 @@ mod tests {
     use sigo_service_client::pat::generate_personal_access_token;
 
     use super::*;
+
+    #[test]
+    fn formats_unix_ms_as_utc_iso8601_on_both_sides_of_the_epoch() {
+        assert_eq!(format_unix_ms_iso8601(0), "1970-01-01T00:00:00.000Z");
+        assert_eq!(format_unix_ms_iso8601(-1), "1969-12-31T23:59:59.999Z");
+        assert_eq!(
+            format_unix_ms_iso8601(951_782_400_000),
+            "2000-02-29T00:00:00.000Z"
+        );
+        assert_eq!(
+            format_unix_ms_iso8601(1_798_761_599_999),
+            "2026-12-31T23:59:59.999Z"
+        );
+    }
 
     #[test]
     fn without_agent_flag_ignores_sigo_token() {

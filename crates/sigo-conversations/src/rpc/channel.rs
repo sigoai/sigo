@@ -1547,7 +1547,7 @@ async fn answer_open_question(
     let Ok(claim) = service.inbox.claim_answer_handler(
         reference,
         holder.clone(),
-        since_ms.map(|ms| UnixMs(ms as i64)),
+        since_ms.map(|ms| UnixMs(i64::try_from(ms).unwrap_or(i64::MAX))),
     ) else {
         return Err(AnswerFailureReason::Stale);
     };
@@ -1691,7 +1691,9 @@ async fn answer_screen_permission(
     let Ok(claim) = service.inbox.claim_answer_handler(
         reference,
         holder.clone(),
-        Some(UnixMs(perm.detected_at_ms as i64)),
+        Some(UnixMs(
+            i64::try_from(perm.detected_at_ms).unwrap_or(i64::MAX),
+        )),
     ) else {
         remove_screen_permission(screen_permissions, sub_id, &perm.entry_id);
         return Err(AnswerFailureReason::Stale);

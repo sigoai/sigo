@@ -130,6 +130,12 @@ fn nearest_rank_percentile(sorted: &[u64], pct: f64) -> u64 {
     if sorted.is_empty() {
         return 0;
     }
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        reason = "nearest-rank percentile over a few thousand latency samples"
+    )]
     let idx = ((sorted.len() as f64) * pct).ceil() as usize;
     sorted[idx.saturating_sub(1).min(sorted.len() - 1)]
 }
@@ -218,7 +224,7 @@ fn valid_1x1_png() -> Vec<u8> {
         !crc
     }
     fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
-        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(&(u32::try_from(data.len()).unwrap()).to_be_bytes());
         let start = out.len();
         out.extend_from_slice(kind);
         out.extend_from_slice(data);
@@ -410,8 +416,11 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
     output_hops.drain(..20);
     input_hops.sort_unstable();
     output_hops.sort_unstable();
-    let in_p99_us = nearest_rank_percentile(&input_hops, 0.99) as f64 / 1_000.0;
-    let out_p99_us = nearest_rank_percentile(&output_hops, 0.99) as f64 / 1_000.0;
+    let in_p99_us = Duration::from_nanos(nearest_rank_percentile(&input_hops, 0.99)).as_secs_f64()
+        * 1_000_000.0;
+    let out_p99_us = Duration::from_nanos(nearest_rank_percentile(&output_hops, 0.99))
+        .as_secs_f64()
+        * 1_000_000.0;
     eprintln!(
         "LOOPBACK_WS_DAEMON_HOP_LATENCY input p99={in_p99_us:.1}us | output p99={out_p99_us:.1}us"
     );
@@ -645,7 +654,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             epoch: epoch1,
             seq: 2,
             image_type: TerminalImageType::Png,
-            total: png.len() as u32,
+            total: u32::try_from(png.len()).unwrap(),
             offset: 0,
             last: false,
             bracketed: false,
@@ -662,8 +671,8 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             epoch: epoch1,
             seq: 3,
             image_type: TerminalImageType::Png,
-            total: png.len() as u32,
-            offset: split as u32,
+            total: u32::try_from(png.len()).unwrap(),
+            offset: u32::try_from(split).unwrap(),
             last: true,
             bracketed: false,
             data: png[split..].to_vec(),
@@ -694,7 +703,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             epoch: epoch1,
             seq: 4,
             image_type: TerminalImageType::Png,
-            total: bad_png.len() as u32,
+            total: u32::try_from(bad_png.len()).unwrap(),
             offset: 0,
             last: true,
             bracketed: false,
@@ -724,7 +733,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             epoch: epoch1,
             seq: 5,
             image_type: TerminalImageType::Png,
-            total: png.len() as u32,
+            total: u32::try_from(png.len()).unwrap(),
             offset: 0,
             last: false,
             bracketed: false,
@@ -762,7 +771,7 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
             mount_id: 1,
             paste_id: 200,
             epoch: epoch1,
-            total: payload.len() as u32,
+            total: u32::try_from(payload.len()).unwrap(),
             offset: 0,
             name: "sample.txt".to_owned(),
             data: payload.clone(),

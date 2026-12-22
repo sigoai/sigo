@@ -23,6 +23,7 @@ use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
 
 use crate::appkit::pane::render_thread::PaneRenderShared;
 use crate::appkit::pane::resize_tx;
+use crate::numeric::{narrow_f32, saturating_u32};
 
 pub(crate) struct SurfaceIvars {
     shared: Arc<PaneRenderShared>,
@@ -235,10 +236,11 @@ impl SigoPaneSurfaceView {
         if let Some(layer) = self.metal_layer() {
             layer.setContentsScale(scale);
         }
-        let width = (bounds.size.width * scale).round().max(0.0) as u32;
-        let height = (bounds.size.height * scale).round().max(0.0) as u32;
-        let period_us = (1_000_000 / hz) as u32;
+        let width = saturating_u32((bounds.size.width * scale).round());
+        let height = saturating_u32((bounds.size.height * scale).round());
+        // `hz` is at least 30, so the period always fits; 60 Hz is the fallback.
+        let period_us = u32::try_from(1_000_000 / hz).unwrap_or(16_666);
         shared.set_window_visible(win_visible);
-        shared.set_geometry(width, height, scale as f32, period_us);
+        shared.set_geometry(width, height, narrow_f32(scale), period_us);
     }
 }

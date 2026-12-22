@@ -150,7 +150,7 @@ pub(crate) fn build_skill_catalog(
     let estimated_tokens = if prompt_text.is_empty() {
         0
     } else {
-        estimate_tokens(&prompt_text) as u32
+        u32::try_from(estimate_tokens(&prompt_text)).unwrap_or(u32::MAX)
     };
 
     SkillCatalogSnapshot {

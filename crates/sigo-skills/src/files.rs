@@ -454,7 +454,7 @@ fn read_skill_directory(dir_path: &Path) -> Result<LoadedSkillDirectory, SkillEr
         .modified()
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_millis() as i64);
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
 
     Ok(LoadedSkillDirectory {
         slug,

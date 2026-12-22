@@ -64,7 +64,7 @@ proptest! {
                     );
                     prop_assert_eq!(
                         ring.snapshot().bytes,
-                        reference[start as usize..].to_vec()
+                        reference[usize::try_from(start).unwrap()..].to_vec()
                     );
                 }
                 Op::Size(size) => {
@@ -92,7 +92,7 @@ proptest! {
             prop_assert!(ring.can_resume(mid));
             prop_assert_eq!(
                 ring.read_bytes(mid, usize::MAX).unwrap_or_default(),
-                reference[mid as usize..].to_vec()
+                reference[usize::try_from(mid).unwrap()..].to_vec()
             );
             if start > 0 {
                 prop_assert_eq!(ring.read_bytes(start - 1, 1), None);
@@ -101,13 +101,13 @@ proptest! {
             // Exact byte and SizeEvent interleaving in `encode_chunk_into`.
             let snap = ring.snapshot();
             let mut cursor = snap.start_offset;
-            let expected_bytes = &reference[snap.start_offset as usize..snap.end_offset as usize];
+            let expected_bytes = &reference[usize::try_from(snap.start_offset).unwrap()..usize::try_from(snap.end_offset).unwrap()];
             while cursor < snap.end_offset {
                 let next_size = ring.next_size_after(cursor, false).map(|ev| ev.offset);
-                let mut expected_len = (snap.end_offset - cursor) as usize;
+                let mut expected_len = usize::try_from(snap.end_offset - cursor).unwrap();
                 expected_len = expected_len.min(max_read).min(MAX_RING_READ_CHUNK);
                 if let Some(next) = next_size {
-                    expected_len = expected_len.min((next - cursor) as usize);
+                    expected_len = expected_len.min(usize::try_from(next - cursor).unwrap());
                 }
                 let mut out = Vec::new();
                 let encoded = ring.encode_chunk_into(42, cursor, max_read, &mut out).expect("encode");
@@ -115,7 +115,7 @@ proptest! {
                 match decode_downstream(&out).expect("decode") {
                     DownstreamRecord::Output { mount_id, data } => {
                         prop_assert_eq!(mount_id, 42);
-                        let offset = (cursor - snap.start_offset) as usize;
+                        let offset = usize::try_from(cursor - snap.start_offset).unwrap();
                         prop_assert_eq!(data, expected_bytes[offset..offset + expected_len].to_vec());
                     }
                     other => prop_assert!(false, "unexpected record {other:?}"),
@@ -136,7 +136,7 @@ proptest! {
         kept_grid in grid(),
         has_initial_grid in any::<bool>(),
     ) {
-        let bytes: Vec<u8> = (0..total_len).map(|i| (i % 251) as u8).collect();
+        let bytes: Vec<u8> = (0..total_len).map(|i| u8::try_from(i % 251).unwrap()).collect();
         let start_offset = 10_000u64;
         let end_offset = start_offset + total_len as u64;
         let size_events = vec![
@@ -158,7 +158,7 @@ proptest! {
         prop_assert_eq!(restored.end_offset(), end_offset);
         prop_assert_eq!(restored.len(), kept);
         let original_tail = (total_len - kept..total_len)
-            .map(|i| (i % 251) as u8)
+            .map(|i| u8::try_from(i % 251).unwrap())
             .collect::<Vec<_>>();
         prop_assert_eq!(
             restored.read_bytes(expected_start, usize::MAX).unwrap(),

@@ -118,7 +118,9 @@ impl TranscriptReader {
             });
         }
         file.seek(SeekFrom::Start(self.offset))?;
-        let to_read = (file_len - self.offset) as usize;
+        let to_read = usize::try_from(file_len - self.offset).map_err(|_| {
+            std::io::Error::other("transcript tail does not fit in memory on this platform")
+        })?;
         let mut buf = vec![0u8; to_read];
         let mut total_read = 0usize;
         while let Some(unread) = buf.get_mut(total_read..).filter(|rest| !rest.is_empty()) {

@@ -292,7 +292,7 @@ impl Pattern {
                 state ^= state << 13;
                 state ^= state >> 7;
                 state ^= state << 17;
-                ((state >> 32) % u64::from(self.alphabet)) as u8
+                u8::try_from((state >> 32) % u64::from(self.alphabet)).unwrap()
             })
             .collect()
     }

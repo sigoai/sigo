@@ -58,9 +58,9 @@ fn matches_fields(_cron: &ParsedCron, expr: &str, millis: i64) -> bool {
     let fields: Vec<&str> = expr.split_whitespace().collect();
     let total_minutes = millis.div_euclid(60_000);
     let days = total_minutes.div_euclid(1_440);
-    let minute_of_day = total_minutes.rem_euclid(1_440) as u32;
+    let minute_of_day = u32::try_from(total_minutes.rem_euclid(1_440)).unwrap();
     let (_, month, dom) = civil_from_days(days);
-    let dow = (days + 4).rem_euclid(7) as u32;
+    let dow = u32::try_from((days + 4).rem_euclid(7)).unwrap();
     let hour = minute_of_day / 60;
     let minute = minute_of_day % 60;
 

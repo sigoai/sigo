@@ -8,7 +8,7 @@ pub(super) fn project_machine(m: &MachineView) -> ProjectedMachineTarget {
         name: m.name.clone(),
         state: m.state.as_str().to_owned(),
         raw_state: None,
-        since_ms: m.since_ms.map(|v| v as i64),
+        since_ms: m.since_ms.map(|v| i64::try_from(v).unwrap_or(i64::MAX)),
         why: m.why.clone(),
         host: (!m.host.is_empty()).then(|| m.host.clone()),
         version: (!m.version.is_empty()).then(|| m.version.clone()),
@@ -90,7 +90,8 @@ pub(crate) fn project_terminal(term: &CoreTerminal) -> ProjectedTerminal {
         cwd,
         exit_code: if is_finished { term.exit_code } else { None },
         finished_at_ms: if is_finished {
-            term.finished_ms.map(|v| v as i64)
+            term.finished_ms
+                .map(|v| i64::try_from(v).unwrap_or(i64::MAX))
         } else {
             None
         },

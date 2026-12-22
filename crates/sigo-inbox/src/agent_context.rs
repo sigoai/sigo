@@ -230,7 +230,9 @@ pub fn classify_lineage(
     if foreground_identity <= 0 {
         return AgentContext::Unknown;
     }
-    let fg_pid = foreground_identity as u32;
+    let Ok(fg_pid) = u32::try_from(foreground_identity) else {
+        return AgentContext::Unknown;
+    };
     let Some(foreground) = read(fg_pid) else {
         return AgentContext::Unknown;
     };
@@ -395,7 +397,7 @@ mod tests {
             uid,
             started,
             start_time_us: started,
-            started_at_ms: (started / 1_000) as i64,
+            started_at_ms: i64::try_from(started / 1_000).unwrap(),
         }
     }
 

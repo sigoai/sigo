@@ -704,7 +704,7 @@ impl CoreManager {
                 // Immediately probe active core sockets on wake.
                 let started = Instant::now();
                 let report = probe_report(&source).await;
-                let elapsed = started.elapsed().as_millis().min(u128::from(u32::MAX)) as u32;
+                let elapsed = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                 if report.state == "reachable" {
                     self.inner.supervision.recover("core");
                     self.inner.log.record_connected(&source.sockets);
@@ -805,7 +805,7 @@ async fn probe_single_candidate(socket: &Path) -> CoreCandidate {
     )
     .await
     {
-        Ok(Ok(list)) => list.terminals.len().min(u32::MAX as usize) as u32,
+        Ok(Ok(list)) => u32::try_from(list.terminals.len()).unwrap_or(u32::MAX),
         _ => 0,
     };
     session.close("core candidate probe");
@@ -1056,7 +1056,7 @@ mod tests {
                 outcome: "reconnecting",
                 sockets: vec![format!("/tmp/s-{i}.sock")],
                 duration_ms: None,
-                attempt: Some(i as u32),
+                attempt: Some(u32::try_from(i).unwrap()),
                 generation: None,
             });
         }

@@ -505,7 +505,8 @@ fn extract_command_excerpt(prompt_text: &str, explicit: Option<&str>) -> String 
 }
 
 fn format_duration_minutes(ms: i64) -> String {
-    let mins = ((ms.max(0) as f64 / 60_000.0).round() as i64).max(1);
+    // Whole minutes, rounding half up.
+    let mins = (ms.max(0).saturating_add(30_000) / 60_000).max(1);
     if mins < 60 {
         format!("{mins}m")
     } else {

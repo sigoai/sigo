@@ -82,7 +82,7 @@ fn percent_decode_utf8(raw: &str) -> Option<String> {
             };
             let hi = char::from(*hi).to_digit(16)?;
             let lo = char::from(*lo).to_digit(16)?;
-            out.push(((hi << 4) | lo) as u8);
+            out.push(u8::try_from((hi << 4) | lo).ok()?);
             rest = tail;
         } else {
             out.push(byte);
@@ -326,7 +326,7 @@ pub(crate) async fn resolve_remote_terminal_path(
         },
         literal_candidate.map(|c| c.path).unwrap_or_default(),
     ];
-    let timeout_secs = timeout.as_secs().max(1) as u32;
+    let timeout_secs = u32::try_from(timeout.as_secs().max(1)).unwrap_or(u32::MAX);
 
     let exec_res = tokio::select! {
         res = session.machine_exec(

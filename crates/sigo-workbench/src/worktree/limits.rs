@@ -138,7 +138,7 @@ pub(super) fn read_claude_limit_file(text: &str) -> Option<ParsedLimitReading> {
                 .get("resets_at")
                 .and_then(Value::as_f64)
                 .filter(|v| v.is_finite() && *v > 0.0)
-                .map(|v| (v * 1000.0).round() as i64);
+                .map(seconds_to_ms);
             windows.push(ParsedLimitWindow {
                 kind,
                 label: None,
@@ -200,7 +200,7 @@ pub(super) fn read_codex_limit_line(line: &str) -> ParsedLimitReading {
                 .get("resets_at")
                 .and_then(Value::as_f64)
                 .filter(|v| v.is_finite() && *v > 0.0)
-                .map(|v| (v * 1000.0).round() as i64);
+                .map(seconds_to_ms);
             windows.push(ParsedLimitWindow {
                 kind,
                 label: None,
@@ -455,4 +455,13 @@ pub(super) fn clamp_percent(value: f64) -> f64 {
 
 pub(super) fn parse_rfc3339_ms(input: &str) -> Option<i64> {
     parse_rfc3339(input.trim()).ok().map(|time| time.0)
+}
+
+/// Unix seconds from a provider payload as whole milliseconds, rounded to nearest.
+#[expect(
+    clippy::cast_possible_truncation,
+    reason = "float-to-int `as` saturates; callers pass finite, positive epoch seconds"
+)]
+fn seconds_to_ms(seconds: f64) -> i64 {
+    (seconds * 1000.0).round() as i64
 }

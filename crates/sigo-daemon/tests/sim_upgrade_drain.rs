@@ -42,14 +42,14 @@ fn snapshot_from_handoff(stream: &HandoffStream) -> ResumeRingSnapshot {
             .map(|ev| sigo_terminal_streams::SizeEvent {
                 offset: ev.offset,
                 grid: TerminalGrid {
-                    cols: ev.cols as u16,
-                    rows: ev.rows as u16,
+                    cols: u16::try_from(ev.cols).unwrap(),
+                    rows: u16::try_from(ev.rows).unwrap(),
                 },
             })
             .collect(),
         last_evicted_grid: stream.has_last_evicted_grid.then_some(TerminalGrid {
-            cols: stream.last_evicted_cols as u16,
-            rows: stream.last_evicted_rows as u16,
+            cols: u16::try_from(stream.last_evicted_cols).unwrap(),
+            rows: u16::try_from(stream.last_evicted_rows).unwrap(),
         }),
     }
 }
@@ -242,7 +242,7 @@ proptest! {
         prop_assert_eq!(&all, &reference);
         let mid = export_mid_cursor(&exported);
         prop_assert!(adopted.can_resume(mid));
-        prop_assert_eq!(&adopted.read_bytes(mid, usize::MAX).unwrap(), &reference[mid as usize..]);
+        prop_assert_eq!(&adopted.read_bytes(mid, usize::MAX).unwrap(), &reference[usize::try_from(mid).unwrap()..]);
     }
 }
 

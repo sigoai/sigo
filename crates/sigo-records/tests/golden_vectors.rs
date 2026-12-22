@@ -62,8 +62,8 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
             }
             let mode = if let Some(grid) = v.get("initialGrid") {
                 MountMode::InitialGrid(TerminalGrid {
-                    cols: grid["cols"].as_u64()? as u16,
-                    rows: grid["rows"].as_u64()? as u16,
+                    cols: u16::try_from(grid["cols"].as_u64()?).ok()?,
+                    rows: u16::try_from(grid["rows"].as_u64()?).ok()?,
                 })
             } else if let Some(resume) = v.get("resume") {
                 let cursor = resume.get("cursor").map(|c| TerminalResumeCursor {
@@ -75,7 +75,7 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
                 MountMode::Standard
             };
             UpstreamRecord::Mount {
-                mount_id: v["mountId"].as_u64()? as u32,
+                mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
                 visible: v["visible"].as_bool()?,
                 screen_only: v
                     .get("screenOnly")
@@ -90,47 +90,47 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
             }
         }
         "unmount" => UpstreamRecord::Unmount {
-            mount_id: v["mountId"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
         },
         "visibility" => UpstreamRecord::Visibility {
-            mount_id: v["mountId"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
             visible: v["visible"].as_bool()?,
         },
         "take" => UpstreamRecord::Take {
-            mount_id: v["mountId"].as_u64()? as u32,
-            take_id: v["takeId"].as_u64()? as u32,
-            cols: v["cols"].as_u64()? as u16,
-            rows: v["rows"].as_u64()? as u16,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            take_id: u32::try_from(v["takeId"].as_u64()?).ok()?,
+            cols: u16::try_from(v["cols"].as_u64()?).ok()?,
+            rows: u16::try_from(v["rows"].as_u64()?).ok()?,
             resume: v.get("resume").and_then(Value::as_bool).unwrap_or(false),
         },
         "resize" => UpstreamRecord::Resize {
-            mount_id: v["mountId"].as_u64()? as u32,
-            epoch: v["epoch"].as_u64()? as u32,
-            cols: v["cols"].as_u64()? as u16,
-            rows: v["rows"].as_u64()? as u16,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            cols: u16::try_from(v["cols"].as_u64()?).ok()?,
+            rows: u16::try_from(v["rows"].as_u64()?).ok()?,
         },
         "input" => UpstreamRecord::Input {
-            mount_id: v["mountId"].as_u64()? as u32,
-            epoch: v["epoch"].as_u64()? as u32,
-            seq: v["seq"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            seq: u32::try_from(v["seq"].as_u64()?).ok()?,
             data: parse_hex_field(&v["data"]),
             trace: v.get("trace").and_then(Value::as_bool).unwrap_or(false),
         },
         "image" => UpstreamRecord::Image {
-            mount_id: v["mountId"].as_u64()? as u32,
-            paste_id: v["pasteId"].as_u64()? as u32,
-            epoch: v["epoch"].as_u64()? as u32,
-            seq: v["seq"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            paste_id: u32::try_from(v["pasteId"].as_u64()?).ok()?,
+            epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            seq: u32::try_from(v["seq"].as_u64()?).ok()?,
             image_type: serde_json::from_value::<TerminalImageType>(v["imageType"].clone()).ok()?,
-            total: v["total"].as_u64()? as u32,
-            offset: v["offset"].as_u64()? as u32,
+            total: u32::try_from(v["total"].as_u64()?).ok()?,
+            offset: u32::try_from(v["offset"].as_u64()?).ok()?,
             last: v["last"].as_bool()?,
             bracketed: v["bracketed"].as_bool()?,
             data: parse_hex_field(&v["data"]),
         },
         "paste_cancel" => UpstreamRecord::PasteCancel {
-            mount_id: v["mountId"].as_u64()? as u32,
-            paste_id: v["pasteId"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            paste_id: u32::try_from(v["pasteId"].as_u64()?).ok()?,
         },
         "budget" => {
             let bps = v["bytesPerSecond"].as_i64()?;
@@ -138,34 +138,34 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
                 return None;
             }
             UpstreamRecord::Budget {
-                bytes_per_second: bps as u32,
+                bytes_per_second: u32::try_from(bps).unwrap(),
             }
         }
         "cell" => UpstreamRecord::Cell {
-            mount_id: v["mountId"].as_u64()? as u32,
-            width: v["width"].as_u64()? as u16,
-            height: v["height"].as_u64()? as u16,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            width: u16::try_from(v["width"].as_u64()?).ok()?,
+            height: u16::try_from(v["height"].as_u64()?).ok()?,
         },
         "reply" => UpstreamRecord::Reply {
-            mount_id: v["mountId"].as_u64()? as u32,
-            epoch: v["epoch"].as_u64()? as u32,
-            seq: v["seq"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            seq: u32::try_from(v["seq"].as_u64()?).ok()?,
             data: parse_hex_field(&v["data"]),
         },
         "file_upload" => UpstreamRecord::FileUpload {
-            mount_id: v["mountId"].as_u64()? as u32,
-            paste_id: v["pasteId"].as_u64()? as u32,
-            epoch: v["epoch"].as_u64()? as u32,
-            total: v["total"].as_u64()? as u32,
-            offset: v["offset"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            paste_id: u32::try_from(v["pasteId"].as_u64()?).ok()?,
+            epoch: u32::try_from(v["epoch"].as_u64()?).ok()?,
+            total: u32::try_from(v["total"].as_u64()?).ok()?,
+            offset: u32::try_from(v["offset"].as_u64()?).ok()?,
             name: v["name"].as_str()?.to_owned(),
             data: parse_hex_field(&v["data"]),
         },
         "colors" => UpstreamRecord::Colors {
-            mount_id: v["mountId"].as_u64()? as u32,
-            fg: v["fg"].as_u64()? as u32,
-            bg: v["bg"].as_u64()? as u32,
-            cursor: v["cursor"].as_u64()? as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64()?).ok()?,
+            fg: u32::try_from(v["fg"].as_u64()?).ok()?,
+            bg: u32::try_from(v["bg"].as_u64()?).ok()?,
+            cursor: u32::try_from(v["cursor"].as_u64()?).ok()?,
         },
         other => panic!("unexpected upstream kind: {other}"),
     };
@@ -175,24 +175,24 @@ fn parse_upstream_value(v: &Value) -> Option<UpstreamRecord> {
 fn parse_downstream_value(v: &Value) -> DownstreamRecord {
     match v["kind"].as_str().expect("kind") {
         "hello" => DownstreamRecord::Hello {
-            version: v["version"].as_u64().unwrap() as u16,
-            max_record_bytes: v["maxRecordBytes"].as_u64().unwrap() as u32,
+            version: u16::try_from(v["version"].as_u64().unwrap()).unwrap(),
+            max_record_bytes: u32::try_from(v["maxRecordBytes"].as_u64().unwrap()).unwrap(),
         },
         "mounted" => DownstreamRecord::Mounted {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
         },
         "unmounted" => DownstreamRecord::Unmounted {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
             reason: serde_json::from_value::<UnmountReason>(v["reason"].clone()).unwrap(),
         },
         "output" => DownstreamRecord::Output {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
             data: parse_hex_field(&v["data"]),
         },
         "size" => DownstreamRecord::Size {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
-            cols: v["cols"].as_u64().unwrap() as u16,
-            rows: v["rows"].as_u64().unwrap() as u16,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+            cols: u16::try_from(v["cols"].as_u64().unwrap()).unwrap(),
+            rows: u16::try_from(v["rows"].as_u64().unwrap()).unwrap(),
         },
         "control" => {
             let owner = match v["owner"].as_str().unwrap() {
@@ -208,17 +208,17 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
                 .map(parse_holder)
                 .collect();
             DownstreamRecord::Control {
-                mount_id: v["mountId"].as_u64().unwrap() as u32,
-                epoch: v["epoch"].as_u64().unwrap() as u32,
-                take_id: v["takeId"].as_u64().unwrap() as u32,
+                mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+                epoch: u32::try_from(v["epoch"].as_u64().unwrap()).unwrap(),
+                take_id: u32::try_from(v["takeId"].as_u64().unwrap()).unwrap(),
                 take: serde_json::from_value::<TakeResult>(v["take"].clone()).unwrap(),
                 owner,
                 viewers,
             }
         }
         "paste" => DownstreamRecord::Paste {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
-            paste_id: v["pasteId"].as_u64().unwrap() as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+            paste_id: u32::try_from(v["pasteId"].as_u64().unwrap()).unwrap(),
             result: serde_json::from_value::<PasteResult>(v["result"].clone()).unwrap(),
         },
         "end" => DownstreamRecord::End {
@@ -235,15 +235,15 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
                 other => panic!("unknown receipt result: {other}"),
             };
             DownstreamRecord::InputReceipt {
-                mount_id: v["mountId"].as_u64().unwrap() as u32,
-                seq: v["seq"].as_u64().unwrap() as u32,
+                mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+                seq: u32::try_from(v["seq"].as_u64().unwrap()).unwrap(),
                 result,
             }
         }
         "file_uploaded" => {
             let status = match v["result"].as_str().unwrap() {
                 "progress" => FileUploadStatus::Progress {
-                    received: v["received"].as_u64().unwrap() as u32,
+                    received: u32::try_from(v["received"].as_u64().unwrap()).unwrap(),
                 },
                 "done" => FileUploadStatus::Done {
                     path: v["path"].as_str().unwrap().to_owned(),
@@ -254,13 +254,13 @@ fn parse_downstream_value(v: &Value) -> DownstreamRecord {
                 other => panic!("unknown file_uploaded result: {other}"),
             };
             DownstreamRecord::FileUploaded {
-                mount_id: v["mountId"].as_u64().unwrap() as u32,
-                paste_id: v["pasteId"].as_u64().unwrap() as u32,
+                mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
+                paste_id: u32::try_from(v["pasteId"].as_u64().unwrap()).unwrap(),
                 status,
             }
         }
         "resume_started" => DownstreamRecord::ResumeStarted {
-            mount_id: v["mountId"].as_u64().unwrap() as u32,
+            mount_id: u32::try_from(v["mountId"].as_u64().unwrap()).unwrap(),
             cursor: TerminalResumeCursor {
                 id: v["id"].as_str().unwrap().to_owned(),
                 offset: v["offset"].as_u64().unwrap(),
@@ -318,7 +318,7 @@ fn terminal_records_golden_vectors_rev7() {
 
     // Batch streaming decode (including 1-byte chunked streaming to verify partial frame assembly).
     let batch_bytes = from_hex(doc["batch"]["bytes"].as_str().unwrap());
-    let batch_count = doc["batch"]["count"].as_u64().unwrap() as usize;
+    let batch_count = usize::try_from(doc["batch"]["count"].as_u64().unwrap()).unwrap();
     assert_eq!(batch_count, downstream_expected.len());
 
     let mut decoder = RecordDecoder::downstream();

@@ -1619,11 +1619,13 @@ fn step_selection(ids: &[String], current: &str, delta: isize) -> Option<String>
     if ids.is_empty() {
         return None;
     }
-    let len = ids.len() as isize;
+    let len = isize::try_from(ids.len()).ok()?;
     let index = ids
         .iter()
         .position(|id| id == current)
-        .map_or(if delta > 0 { -1 } else { 0 }, |i| i as isize);
+        .map_or(Some(if delta > 0 { -1 } else { 0 }), |i| {
+            isize::try_from(i).ok()
+        })?;
     let next = (index + delta).rem_euclid(len) as usize;
     ids.get(next).cloned()
 }

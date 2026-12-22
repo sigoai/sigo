@@ -459,7 +459,9 @@ where
                 if active.ended {
                     break StreamOutcome::Closed;
                 }
-                active.loaded += items.len() as i64;
+                active.loaded = active
+                    .loaded
+                    .saturating_add(i64::try_from(items.len()).unwrap_or(i64::MAX));
                 if !is_replica_collection(&collection) {
                     continue;
                 }

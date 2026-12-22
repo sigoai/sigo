@@ -122,7 +122,7 @@ impl CarrierBridge {
         CarrierBridgeSnapshot {
             opened_streams: stats.opened_streams,
             denied_streams: stats.denied_streams,
-            active_streams: self.proxy.active_stream_count() as u32,
+            active_streams: u32::try_from(self.proxy.active_stream_count()).unwrap_or(u32::MAX),
             last_denied_service: stats.last_denied_service.clone(),
             last_denied_code: stats.last_denied_code.clone(),
             owner_actions_confirmed: stats.owner_actions_confirmed,

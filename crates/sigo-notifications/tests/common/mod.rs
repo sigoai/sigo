@@ -43,10 +43,13 @@ pub(crate) const ENV_ID: &str = "env-1";
 pub(crate) const CORE_ID: &str = "core-1";
 
 pub(crate) fn now_ms() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_millis() as u64
+    u64::try_from(
+        SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_millis(),
+    )
+    .unwrap()
 }
 
 pub(crate) fn temp_dir(prefix: &str) -> PathBuf {

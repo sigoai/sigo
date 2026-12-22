@@ -478,8 +478,7 @@ impl WorkbenchSceneMachine {
             .iter()
             .position(|t| Some(t.id.as_str()) == current_tab_id)
             .unwrap_or(0);
-        let len = available.len() as isize;
-        let next_pos = ((current_pos as isize + delta).rem_euclid(len)) as usize;
+        let next_pos = cyclic_step(current_pos, delta, available.len());
         let next_tab_id = available.get(next_pos)?.id.clone();
         self.select_tab(&space_id, &next_tab_id);
         self.focused_pane_id().map(str::to_owned)
@@ -563,7 +562,7 @@ impl WorkbenchSceneMachine {
             .focused_pane_id()
             .and_then(|id| panes.iter().position(|p| p == id))
             .unwrap_or(0);
-        let next = ((current as isize + delta).rem_euclid(panes.len() as isize)) as usize;
+        let next = cyclic_step(current, delta, panes.len());
         let target = panes.get(next)?.clone();
         self.focus_pane(&target).then_some(target)
     }
@@ -985,12 +984,33 @@ fn find_split_children<'a>(
     }
 }
 
+/// `index` moved `delta` places around a ring of `len` items (`len > 0`), wrapping both ways.
+fn cyclic_step(index: usize, delta: isize, len: usize) -> usize {
+    let start = index % len;
+    let step = delta.unsigned_abs() % len;
+    if delta >= 0 {
+        (start + step) % len
+    } else {
+        (start + len - step) % len
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;
 
     use super::*;
     use crate::edit::{CloseDisposition, apply_layout_intent, capture_closed_entry};
+
+    #[test]
+    fn cyclic_step_wraps_both_ways_for_any_delta() {
+        assert_eq!(cyclic_step(0, 1, 3), 1);
+        assert_eq!(cyclic_step(2, 1, 3), 0);
+        assert_eq!(cyclic_step(0, -1, 3), 2);
+        assert_eq!(cyclic_step(1, -7, 3), 0);
+        assert_eq!(cyclic_step(1, isize::MIN, 3), 2);
+        assert_eq!(cyclic_step(1, isize::MAX, 3), 2);
+    }
 
     fn sample_doc() -> VersionedLayoutDocument {
         let raw = json!({

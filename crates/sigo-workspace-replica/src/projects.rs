@@ -478,7 +478,10 @@ where
         ratio: if total == 0 {
             None
         } else {
-            Some(completed as f64 / total as f64)
+            Some(
+                f64::from(i32::try_from(completed).unwrap_or(i32::MAX))
+                    / f64::from(i32::try_from(total).unwrap_or(i32::MAX)),
+            )
         },
     }
 }

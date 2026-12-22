@@ -222,30 +222,37 @@ fn matches_day(parsed: &ParsedCron, dom: u32, dow: u32) -> bool {
 pub fn civil_from_days(z: i64) -> (i64, u32, u32) {
     let z = z + 719_468;
     let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097) as u64;
+    let doe = z.rem_euclid(146_097);
     let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe as i64 + era * 400;
+    let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = if m <= 2 { y + 1 } else { y };
-    (year, m as u32, d as u32)
+    #[expect(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "the algorithm yields month 1..=12 and day 1..=31"
+    )]
+    let (month, day) = (m as u32, d as u32);
+    (year, month, day)
 }
 
 /// Howard Hinnant's algorithm: converts `(year, month 1..=12, day 1..=31)` to days since 1970-01-01.
 pub fn days_from_civil(year: i64, month: u32, day: u32) -> i64 {
     let y = if month <= 2 { year - 1 } else { year };
     let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400) as u64;
-    let m = month as u64;
-    let d = day as u64;
+    let yoe = y.rem_euclid(400);
+    let m = i64::from(month);
+    let d = i64::from(day);
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe as i64 - 719_468
+    era * 146_097 + doe - 719_468
 }
 
 /// Day of week from days since 1970-01-01 (Thursday = 4), returning `0 = Sunday ..= 6 = Saturday`.
+#[expect(clippy::cast_possible_truncation, reason = "rem_euclid(7) is in 0..=6")]
 fn dow_from_days(days: i64) -> u32 {
     (days + 4).rem_euclid(7) as u32
 }
@@ -275,6 +282,10 @@ pub fn compute_next_schedule_at(trigger: &ScheduleTrigger, after_ms: UnixMs) -> 
 
     loop {
         let days = total_minutes.div_euclid(1_440);
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "rem_euclid(1_440) is in 0..1440"
+        )]
         let minute_of_day = total_minutes.rem_euclid(1_440) as u32;
         let (year, month, dom) = civil_from_days(days);
         if year > max_year {
@@ -319,7 +330,7 @@ pub fn compute_stagger_offset_ms(routine_id: &str, poll_interval_ms: i64) -> i64
         hash ^= u32::from(unit);
         hash = hash.wrapping_mul(16_777_619);
     }
-    let max_window = ((poll_interval_ms as f64) * 0.25).floor() as i64;
+    let max_window = poll_interval_ms.div_euclid(4);
     let max_window = max_window.min(15_000);
     if max_window <= 0 {
         return 0;
@@ -395,7 +406,8 @@ pub fn format_trigger_summary(trigger: &RoutineTrigger) -> String {
                     format!("Every {minutes} min")
                 };
             }
-            let secs = ((ms as f64) / 1000.0).round().max(1.0) as i64;
+            // Whole seconds, rounding half up.
+            let secs = (ms.saturating_add(500) / 1000).max(1);
             format!("Every {secs}s")
         }
         Some(TriggerOneof::Condition(cond)) => {

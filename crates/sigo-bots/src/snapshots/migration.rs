@@ -297,7 +297,8 @@ pub(crate) async fn export_bot_migration(
         .list_tasks(Some(&bot_id))
         .map_err(internal_err)?;
     let pending_acceptance_count =
-        all_tasks.iter().filter(|t| t.status == "needs_you").count() as u32;
+        u32::try_from(all_tasks.iter().filter(|t| t.status == "needs_you").count())
+            .unwrap_or(u32::MAX);
     let mut active_tasks: Vec<_> = all_tasks
         .into_iter()
         .filter(|t| t.status == "in_progress" || t.status == "waiting")
@@ -506,8 +507,8 @@ pub(crate) async fn import_bot_migration(
     let routines_for_import = bots.routines.clone();
     let sqlite = bots.core.bot_store.sqlite().clone();
     let timestamp = bots.core.now_ms();
-    let imported_tasks_count = bundle.core.tasks.len() as u32;
-    let imported_routines_count = bundle.routines.routines.len() as u32;
+    let imported_tasks_count = u32::try_from(bundle.core.tasks.len()).unwrap_or(u32::MAX);
+    let imported_routines_count = u32::try_from(bundle.routines.routines.len()).unwrap_or(u32::MAX);
     let target_bot_id = bot_id.clone();
 
     let (imported_bot, webhook_routes_to_repoint, imported_skills_count) =

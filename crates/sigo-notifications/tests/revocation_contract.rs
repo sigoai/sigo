@@ -136,7 +136,7 @@ async fn device_revoked_event_deletes_registration_immediately_while_running() {
     let state_dir = root.join("state");
     fs::create_dir_all(&state_dir).unwrap();
     let device = device_id('d');
-    let clock_impl = Arc::new(FakeClock::new(UnixMs(now_ms() as i64)));
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(i64::try_from(now_ms()).unwrap())));
     let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
     let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);
@@ -176,7 +176,7 @@ async fn startup_reconcile_cleans_registration_left_by_revoke_during_restart() {
     let state_dir = root.join("state");
     fs::create_dir_all(&state_dir).unwrap();
     let device = device_id('e');
-    let clock_impl = Arc::new(FakeClock::new(UnixMs(now_ms() as i64)));
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(i64::try_from(now_ms()).unwrap())));
     let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
 
     // First daemon lifetime: device trusted and registered, then revoked while the daemon is down.

@@ -362,6 +362,10 @@ impl InboxService {
         for byte in core_id.bytes().chain([0]).chain(address.bytes()) {
             hash = hash.wrapping_mul(31).wrapping_add(u64::from(byte));
         }
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "only the low bits of the hash pick a lock stripe"
+        )]
         let index = (hash as usize) % self.seen_locks.len();
         #[expect(
             clippy::indexing_slicing,

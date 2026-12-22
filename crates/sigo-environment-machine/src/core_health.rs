@@ -599,7 +599,7 @@ mod tests {
                     cause: CoreDisconnectCause::CoreFrozen,
                 },
                 UnixMs(1_000 + step * 5_000),
-                step as u32,
+                u32::try_from(step).unwrap(),
             );
             let _ = machine.transition(CoreHealthEvent::Tick, UnixMs(1_000 + step * 5_000), 0);
         }

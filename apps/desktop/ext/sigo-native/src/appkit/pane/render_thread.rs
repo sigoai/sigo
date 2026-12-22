@@ -33,6 +33,7 @@ use crate::appkit::pane::pointer::CellMetricsCss;
 use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
+use crate::numeric::{f32_from_u32, f32_from_u64};
 use crate::workbench::PaneRenderMetrics;
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
@@ -390,12 +391,12 @@ fn aligned_pacing_deadline(
         }
         let period_ns = period.as_nanos().max(1);
         let soft_next = last_present
-            + Duration::from_nanos(((period_ns * 3) / 4).min(u128::from(u64::MAX)) as u64);
+            + Duration::from_nanos(u64::try_from((period_ns * 3) / 4).unwrap_or(u64::MAX));
         let base = if now >= soft_next { now } else { soft_next };
         let since_epoch = base.saturating_duration_since(epoch).as_nanos();
         let slot = since_epoch.div_ceil(period_ns);
         let aligned =
-            epoch + Duration::from_nanos((slot * period_ns).min(u128::from(u64::MAX)) as u64);
+            epoch + Duration::from_nanos(u64::try_from(slot * period_ns).unwrap_or(u64::MAX));
         return (aligned > now).then_some(aligned);
     }
     (min_next > now).then_some(min_next)
@@ -599,9 +600,9 @@ fn render_loop(
             row_h_px: cell_h_px,
         });
         let target_cols =
-            (width / u32::from(cell_w_px.max(1))).clamp(2, u32::from(u16::MAX)) as u16;
+            u16::try_from((width / u32::from(cell_w_px.max(1))).max(2)).unwrap_or(u16::MAX);
         let target_rows =
-            (height / u32::from(cell_h_px.max(1))).clamp(1, u32::from(u16::MAX)) as u16;
+            u16::try_from((height / u32::from(cell_h_px.max(1))).max(1)).unwrap_or(u16::MAX);
         let fit_locked = crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked())
             || pane.view_model().control_state == "Observing";
         if !fit_locked && (target_cols, target_rows, cell_w_px, cell_h_px) != last_grid_sent {
@@ -720,18 +721,19 @@ fn render_loop(
                     .collect(),
                 extras.active_search_match,
             );
-            let viewport_w_css = width as f32 / dpr;
-            let viewport_h_css = height as f32 / dpr;
+            let viewport_w_css = f32_from_u32(width) / dpr;
+            let viewport_h_css = f32_from_u32(height) / dpr;
             let total = extras.scrollback.total_rows;
             let len = extras.scrollback.visible_rows;
             overlay.scrollbar = if total > len && len > 0 {
                 let max_offset = total - len;
                 let track_top = 4.0_f32;
                 let track_height = (viewport_h_css - 8.0).max(16.0);
-                let ratio = (len as f32 / total as f32).clamp(0.05, 1.0);
+                let ratio = (f32_from_u64(len) / f32_from_u64(total)).clamp(0.05, 1.0);
                 let thumb_height = (track_height * ratio).max(24.0).min(track_height);
-                let progress =
-                    (extras.scrollback.viewport_offset as f32 / max_offset as f32).clamp(0.0, 1.0);
+                let progress = (f32_from_u64(extras.scrollback.viewport_offset)
+                    / f32_from_u64(max_offset))
+                .clamp(0.0, 1.0);
                 let thumb_top = track_top + progress * (track_height - thumb_height);
                 Some(Scrollbar {
                     left: (viewport_w_css - 10.0).max(0.0),

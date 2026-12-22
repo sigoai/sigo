@@ -484,7 +484,7 @@ impl LivePreviewBroker {
             session_id,
             cookie_secret,
             redirect_target,
-            max_age_sec: (session_ttl_ms / 1_000).max(1) as u64,
+            max_age_sec: u64::try_from(session_ttl_ms / 1_000).unwrap_or(0).max(1),
         })
     }
 

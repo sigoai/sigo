@@ -274,7 +274,7 @@ impl AccountLinker {
         let expires_at_ms = SystemClock
             .now()
             .0
-            .saturating_add((code.expires_in as i64) * 1_000);
+            .saturating_add_unsigned(code.expires_in.saturating_mul(1_000));
         let verification_uri = if !code.verification_uri_complete.is_empty() {
             code.verification_uri_complete.clone()
         } else {
@@ -457,7 +457,7 @@ impl AccountLinker {
                 RegistrationResult::Linked
             }
             EnvironmentLinkOutcome::QuotaReached { quota } => {
-                RegistrationResult::QuotaReached(quota.min(u64::from(u32::MAX)) as u32)
+                RegistrationResult::QuotaReached(u32::try_from(quota).unwrap_or(u32::MAX))
             }
             EnvironmentLinkOutcome::EnvironmentTaken { reason } => {
                 let reason_str = reason.map(|r| match r {

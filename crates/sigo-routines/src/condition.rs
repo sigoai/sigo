@@ -367,7 +367,12 @@ pub(crate) fn evaluate_condition_step(
 
 fn format_number(val: f64) -> String {
     if val.fract() == 0.0 && val.abs() < 1e15 {
-        format!("{}", val as i64)
+        #[expect(
+            clippy::cast_possible_truncation,
+            reason = "an integral value below 1e15 in magnitude converts to i64 exactly"
+        )]
+        let whole = val as i64;
+        format!("{whole}")
     } else {
         format!("{val}")
     }
@@ -464,7 +469,7 @@ pub(crate) async fn read_local_repository_condition(
                         .filter(|line| !line.trim().is_empty())
                         .count();
                     ConditionReading {
-                        value: Some(count as f64),
+                        value: Some(f64::from(u32::try_from(count).unwrap_or(u32::MAX))),
                         fingerprint: Some(count.to_string()),
                         summary: format!(
                             "{count} modified {} in {repo_path}",
@@ -484,7 +489,7 @@ pub(crate) async fn read_local_repository_condition(
                 GitRunResult::Ok(stdout) => {
                     let count = stdout.trim().parse::<u64>().unwrap_or(0);
                     ConditionReading {
-                        value: Some(count as f64),
+                        value: Some(f64::from(u32::try_from(count).unwrap_or(u32::MAX))),
                         fingerprint: Some(count.to_string()),
                         summary: format!("{count} commits behind upstream in {repo_path}"),
                         checked_at,

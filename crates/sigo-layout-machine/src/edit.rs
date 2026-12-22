@@ -958,9 +958,12 @@ fn apply_patch_set(
         let arr = cursor.as_array_mut().ok_or_else(|| {
             LayoutMachineError::InvalidPatch(format!("expected array before index {idx}"))
         })?;
-        let slot = arr.get_mut(idx as usize).ok_or_else(|| {
-            LayoutMachineError::InvalidPatch(format!("array index {idx} out of bounds"))
-        })?;
+        let slot = usize::try_from(idx)
+            .ok()
+            .and_then(|i| arr.get_mut(i))
+            .ok_or_else(|| {
+                LayoutMachineError::InvalidPatch(format!("array index {idx} out of bounds"))
+            })?;
         *slot = value;
         Ok(())
     } else {
@@ -986,9 +989,10 @@ fn apply_patch_remove(target: &mut Value, path: &[Value]) -> Result<(), LayoutMa
         Ok(())
     } else if let Some(idx) = last.as_u64() {
         if let Some(arr) = cursor.as_array_mut()
-            && (idx as usize) < arr.len()
+            && let Ok(idx) = usize::try_from(idx)
+            && idx < arr.len()
         {
-            arr.remove(idx as usize);
+            arr.remove(idx);
         }
         Ok(())
     } else {
@@ -1013,7 +1017,9 @@ fn step_mut<'a>(
         let arr = cursor.as_array_mut().ok_or_else(|| {
             LayoutMachineError::InvalidPatch(format!("expected array at index {idx}"))
         })?;
-        arr.get_mut(idx as usize)
+        usize::try_from(idx)
+            .ok()
+            .and_then(|i| arr.get_mut(i))
             .ok_or_else(|| LayoutMachineError::InvalidPatch(format!("index {idx} out of bounds")))
     } else {
         Err(LayoutMachineError::InvalidPatch(String::from(

@@ -48,7 +48,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     access.add_trusted(device.clone());
 
     let t0 = now_ms();
-    let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
     let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
 
@@ -189,7 +189,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     let entry = inbox.current_entries().into_iter().next().unwrap();
     let identity = InboxEntryIdentity::from_entry(&entry);
     inbox.mark_snooze(&identity);
-    clock_impl.set(UnixMs((t0 + 250) as i64));
+    clock_impl.set(UnixMs(i64::try_from(t0 + 250).unwrap()));
     inbox.settle();
     wait_for(Duration::from_secs(5), || {
         http.recorded
@@ -231,7 +231,10 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
         delivery.state,
         sigo_notifications::DeliveryState::ProviderAccepted
     );
-    assert_eq!(delivery.read_at, Some(UnixMs((t0 + 250) as i64)));
+    assert_eq!(
+        delivery.read_at,
+        Some(UnixMs(i64::try_from(t0 + 250).unwrap()))
+    );
     assert!(delivery.handled_at.is_none());
 
     // Local owner OpenInboxFromPush with terminal reference works.
@@ -249,9 +252,9 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             core_id: CORE_ID.to_owned(),
             address: "t1".to_owned(),
         }),
-        UnixMs(handoff_now as i64 - 30_000 - 5_000),
+        UnixMs(i64::try_from(handoff_now).unwrap() - 30_000 - 5_000),
     );
-    manager.report_handoff_presence(true, UnixMs(handoff_now as i64));
+    manager.report_handoff_presence(true, UnixMs(i64::try_from(handoff_now).unwrap()));
     wait_for(Duration::from_secs(3), || inbox.handoff_current().is_some()).await;
     let handoff = inbox.handoff_current().unwrap();
     assert_eq!(handoff.title, "private-agent");
@@ -265,7 +268,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
     assert!(inbox.handoff_current().is_none());
 
     // Returning to Desktop suppresses Done push (already cleared handoff remains clear).
-    manager.report_handoff_presence(false, UnixMs(handoff_now as i64 + 1));
+    manager.report_handoff_presence(false, UnixMs(i64::try_from(handoff_now).unwrap() + 1));
     assert!(inbox.handoff_current().is_none());
 
     let sends_before_done = http
@@ -335,7 +338,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
                 key: "1".to_owned(),
                 label: "Yes".to_owned(),
             }],
-            created_at: UnixMs(handoff_now as i64),
+            created_at: UnixMs(i64::try_from(handoff_now).unwrap()),
             resolved: false,
         }]),
         live_activity: Mutex::new(BotLiveActivitySummary {
@@ -343,7 +346,7 @@ async fn direct_expo_push_remind_later_repush_and_handoff_lifecycle() {
             waiting: 1,
             front_title: Some("Deploy Bot".to_owned()),
             front_message: Some("Approve deploy?".to_owned()),
-            front_since: Some(UnixMs(handoff_now as i64)),
+            front_since: Some(UnixMs(i64::try_from(handoff_now).unwrap())),
         }),
     });
     manager.set_bot_push_source(stub_bots);
@@ -395,7 +398,7 @@ async fn service_push_gateway_sync_send_live_activity_and_revocation_cleanup() {
     access.add_trusted(device.clone());
 
     let t0 = now_ms();
-    let clock_impl = Arc::new(FakeClock::new(UnixMs(t0 as i64)));
+    let clock_impl = Arc::new(FakeClock::new(UnixMs(i64::try_from(t0).unwrap())));
     let clock: Arc<dyn Clock> = Arc::<FakeClock>::clone(&clock_impl);
     let tasks = TaskTracker::new();
     let inbox = FakeInbox::new(&state_dir, tasks.clone(), Arc::clone(&clock), 60_000);

@@ -447,7 +447,7 @@ impl TaskStore {
                 let task_number = payload
                     .get("taskNumber")
                     .and_then(Value::as_u64)
-                    .map(|n| n as u32);
+                    .and_then(|n| u32::try_from(n).ok());
                 if let Some(ref tid) = task_id {
                     updated_task = update_task_tx(
                         &tx,

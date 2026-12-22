@@ -185,7 +185,7 @@ fn parse_iso8601_utc_ms(raw: &str) -> Option<i64> {
     let adjusted_year = if month <= 2 { year - 1 } else { year };
     let era = adjusted_year.div_euclid(400);
     let yoe = adjusted_year - era * 400;
-    let m_adj = if month > 2 { month - 3 } else { month + 9 } as i64;
+    let m_adj = i64::from(if month > 2 { month - 3 } else { month + 9 });
     let doy = (153 * m_adj + 2) / 5 + i64::from(day) - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146_097 + doe - 719_468;
@@ -1388,7 +1388,7 @@ fn project_computer_spaces(
     for entry in grouped {
         space_name_by_id.insert(entry.space_id.clone(), entry.display_name.clone());
         let space_model = space_by_id.get(entry.space_id.as_str()).copied();
-        let tab_count = space_model.map_or(0, |s| s.tabs.len() as u32);
+        let tab_count = space_model.map_or(0, |s| u32::try_from(s.tabs.len()).unwrap_or(u32::MAX));
         let folder = space_model
             .and_then(|s| s.folder.clone())
             .unwrap_or_default();
@@ -1454,7 +1454,7 @@ fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSli
         for core in &dir.cores {
             if let Some(machine) = &core.machine {
                 *terminal_counts.entry(machine.id.clone()).or_insert(0) +=
-                    core.terminals.len() as u32;
+                    u32::try_from(core.terminals.len()).unwrap_or(u32::MAX);
             }
         }
     }
@@ -1712,7 +1712,7 @@ fn build_tab_item(
         id: tab.id.clone(),
         title,
         explicit_name: tab.name.clone(),
-        pane_count: panes.len() as u32,
+        pane_count: u32::try_from(panes.len()).unwrap_or(u32::MAX),
         active,
         zoomed,
         available: any_available,

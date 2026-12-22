@@ -135,7 +135,16 @@ impl Message {
         header.msg_iov = &mut self.part;
         header.msg_iovlen = 1;
         header.msg_control = self.control.as_mut_ptr().cast();
-        header.msg_controllen = self.control_bytes as _;
+        // glibc types the field as `size_t`; macOS and musl use the 32-bit `socklen_t`.
+        #[cfg_attr(
+            not(all(target_os = "linux", target_env = "gnu")),
+            expect(
+                clippy::cast_possible_truncation,
+                reason = "CMSG_SPACE for at most MAX_DESCRIPTORS descriptors is a few hundred bytes"
+            )
+        )]
+        let controllen = self.control_bytes as _;
+        header.msg_controllen = controllen;
         header
     }
 }

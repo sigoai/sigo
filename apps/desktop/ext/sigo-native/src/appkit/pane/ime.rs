@@ -304,7 +304,7 @@ fn extract_ns_text(obj: &AnyObject) -> String {
 }
 
 fn ns_range_not_found() -> NSRange {
-    NSRange::new(NSNotFound as usize, 0)
+    NSRange::new(NSNotFound.cast_unsigned(), 0)
 }
 
 define_class!(
@@ -530,7 +530,7 @@ define_class!(
 
         #[unsafe(method(characterIndexForPoint:))]
         fn character_index(&self, _point: NSPoint) -> NSUInteger {
-            NSNotFound as NSUInteger
+            NSNotFound.cast_unsigned()
         }
     }
 );
@@ -822,7 +822,7 @@ pub(crate) mod automation_bridge {
     }
 
     fn range_to_option(range: NSRange) -> Option<[usize; 2]> {
-        if range.location == NSNotFound as usize {
+        if range.location == NSNotFound.cast_unsigned() {
             None
         } else {
             Some([range.location, range.length])
@@ -860,7 +860,7 @@ pub(crate) mod automation_bridge {
                         view.setMarkedText_selectedRange_replacementRange(
                             any,
                             NSRange::new(selection_location, selection_length),
-                            NSRange::new(NSNotFound as usize, 0),
+                            NSRange::new(NSNotFound.cast_unsigned(), 0),
                         );
                     }
                 }
@@ -872,7 +872,10 @@ pub(crate) mod automation_bridge {
                     let any: &AnyObject = &ns;
                     // SAFETY: `any` is a valid `NSString` matching `NSTextInputClient`.
                     unsafe {
-                        view.insertText_replacementRange(any, NSRange::new(NSNotFound as usize, 0));
+                        view.insertText_replacementRange(
+                            any,
+                            NSRange::new(NSNotFound.cast_unsigned(), 0),
+                        );
                     }
                 }
                 ImeAutomationCommand::CommitWithStrayCommand { text, unmark_first } => {
@@ -893,7 +896,10 @@ pub(crate) mod automation_bridge {
                     let any: &AnyObject = &ns;
                     // SAFETY: `any` is a valid `NSString` and `sel!(insertNewline:)` is a valid selector.
                     unsafe {
-                        view.insertText_replacementRange(any, NSRange::new(NSNotFound as usize, 0));
+                        view.insertText_replacementRange(
+                            any,
+                            NSRange::new(NSNotFound.cast_unsigned(), 0),
+                        );
                         view.doCommandBySelector(sel!(insertNewline:));
                     }
                     view.ivars().session.borrow_mut().end_key_down();
@@ -916,7 +922,7 @@ pub(crate) mod automation_bridge {
                         view.setMarkedText_selectedRange_replacementRange(
                             any,
                             NSRange::new(0, 0),
-                            NSRange::new(NSNotFound as usize, 0),
+                            NSRange::new(NSNotFound.cast_unsigned(), 0),
                         );
                         view.doCommandBySelector(sel!(cancelOperation:));
                     }

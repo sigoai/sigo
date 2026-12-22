@@ -400,7 +400,8 @@ pub(crate) fn codex_session_meta(line: &str) -> Option<CodexSessionMeta> {
                 .get("thread_id")
                 .and_then(Value::as_str)
                 .filter(|s| !s.is_empty() && s.len() <= 256)?;
-            let end_byte_offset = hb.get("end_byte_offset").and_then(Value::as_u64)? as usize;
+            let end_byte_offset =
+                usize::try_from(hb.get("end_byte_offset").and_then(Value::as_u64)?).ok()?;
             Some(CodexBaseRef {
                 thread_id: thread_id.to_owned(),
                 end_byte_offset,
@@ -1518,7 +1519,8 @@ pub(crate) fn read_codex_permission(
         .ok()?
         .duration_since(UNIX_EPOCH)
         .ok()?
-        .as_millis() as i64;
+        .as_millis();
+    let mtime_ms = i64::try_from(mtime_ms).unwrap_or(i64::MAX);
     let json: Value = serde_json::from_str(&raw).ok()?;
     let entry = codex_permission_entry(&json, session_id, mtime_ms)?;
     Some((entry, mtime_ms))

@@ -58,10 +58,11 @@ impl NotificationsManager {
         }
         let cutoff = self.now_ms().saturating_sub(PUSH_TTL_SECONDS * 1000);
         let delivered = self.inner.store.unread_blocked_keys(device, cutoff);
-        active_groups
+        let count = active_groups
             .values()
             .filter(|own| own.iter().any(|k| delivered.contains(k)))
-            .count() as u32
+            .count();
+        u32::try_from(count).unwrap_or(u32::MAX)
     }
 
     pub(super) async fn withdraw_handled(

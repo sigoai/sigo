@@ -884,7 +884,10 @@ pub fn maybe_update_older_local_daemon_if_running(
         client.close();
         match hello {
             Ok(resp) => {
-                let daemon_pid = resp.daemon.as_ref().map_or(0, |d| d.pid as u32);
+                let daemon_pid = resp
+                    .daemon
+                    .as_ref()
+                    .map_or(0, |d| u32::try_from(d.pid).unwrap_or(0));
                 if daemon_pid != holder.pid {
                     return Err(());
                 }

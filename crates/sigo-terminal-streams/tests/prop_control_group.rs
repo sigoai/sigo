@@ -79,7 +79,7 @@ fn op() -> impl Strategy<Value = ControlOp> {
 }
 
 fn active_lease_count(state: &ControlState) -> usize {
-    state.lease().is_some_and(|lease| !lease.suspended) as usize
+    usize::from(state.lease().is_some_and(|lease| !lease.suspended))
 }
 
 proptest! {

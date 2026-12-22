@@ -35,17 +35,12 @@ pub fn normalize_p256_low_s(sig: &mut [u8; 64]) {
         return;
     };
     if *s > P256_HALF_ORDER {
-        let mut borrow = 0u16;
+        let mut borrow = 0u8;
         for (s_byte, &order_byte) in s.iter_mut().zip(P256_ORDER.iter()).rev() {
-            let lhs = u16::from(order_byte);
-            let rhs = u16::from(*s_byte) + borrow;
-            if lhs >= rhs {
-                *s_byte = (lhs - rhs) as u8;
-                borrow = 0;
-            } else {
-                *s_byte = (lhs + 256 - rhs) as u8;
-                borrow = 1;
-            }
+            let (diff, under_rhs) = order_byte.overflowing_sub(*s_byte);
+            let (diff, under_borrow) = diff.overflowing_sub(borrow);
+            *s_byte = diff;
+            borrow = u8::from(under_rhs || under_borrow);
         }
     }
 }

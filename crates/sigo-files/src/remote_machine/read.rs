@@ -231,8 +231,8 @@ async fn prepare_remote_text_reply(
             });
         }
         let total = svg_bytes.len();
-        let limit = max_bytes.map_or(total, |m| total.min(m as usize));
-        let partial = max_bytes.is_some_and(|m| (m as usize) < total);
+        let limit = max_bytes.map_or(total, |m| total.min(saturating_usize(m)));
+        let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
                 root: root_handle.to_owned(),
@@ -259,7 +259,9 @@ async fn prepare_remote_text_reply(
     if first_read.last >= first_read.lines {
         let total_size = first_bytes.len() as u64;
         if total_size <= FILES_TEXT_MAX_BYTES {
-            let limit = max_bytes.map_or(first_bytes.len(), |m| first_bytes.len().min(m as usize));
+            let limit = max_bytes.map_or(first_bytes.len(), |m| {
+                first_bytes.len().min(saturating_usize(m))
+            });
             let partial = max_bytes.is_some_and(|m| m < total_size);
             let slice = byte_prefix(first_bytes, limit).to_vec();
             let line_count = count_text_lines(&slice);
@@ -287,7 +289,7 @@ async fn prepare_remote_text_reply(
 
         let is_prefetch_window = purpose == FilesFileReadPurpose::Prefetch && max_bytes.is_some();
         let preview = if let Some(m) = max_bytes.filter(|_| is_prefetch_window) {
-            byte_prefix(first_bytes, m as usize).to_vec()
+            byte_prefix(first_bytes, saturating_usize(m)).to_vec()
         } else {
             trim_preview_budget(first_bytes)
         };
@@ -322,7 +324,7 @@ async fn prepare_remote_text_reply(
     if purpose == FilesFileReadPurpose::Prefetch
         && let Some(m) = max_bytes
     {
-        let slice = byte_prefix(first_bytes, m as usize).to_vec();
+        let slice = byte_prefix(first_bytes, saturating_usize(m)).to_vec();
         let line_count = count_text_lines(&slice);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
@@ -521,8 +523,8 @@ async fn prepare_remote_binary_or_image(
         && (raw_bytes.len() as u64) <= FILES_IMAGE_MAX_BYTES
     {
         let total = raw_bytes.len();
-        let limit = max_bytes.map_or(total, |m| total.min(m as usize));
-        let partial = max_bytes.is_some_and(|m| (m as usize) < total);
+        let limit = max_bytes.map_or(total, |m| total.min(saturating_usize(m)));
+        let partial = max_bytes.is_some_and(|m| saturating_usize(m) < total);
         return Ok(LocalFileReadPrepared {
             meta: FilesFileReadMeta {
                 root: root_handle.to_owned(),
@@ -570,4 +572,9 @@ async fn prepare_remote_binary_or_image(
         partial: false,
         body: LocalFileBody::Empty,
     })
+}
+
+/// A `max_bytes` cap as `usize`; caps beyond the address space mean "no cap".
+fn saturating_usize(bytes: u64) -> usize {
+    usize::try_from(bytes).unwrap_or(usize::MAX)
 }

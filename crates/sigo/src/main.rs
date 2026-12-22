@@ -209,9 +209,9 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
             ));
             return 1;
         }
-        let elapsed_ms = started.elapsed().as_millis() as u64;
+        let elapsed_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
         if elapsed_ms > 2_000 {
-            let secs = (elapsed_ms as f64) / 1000.0;
+            let secs = started.elapsed().as_secs_f64();
             let completed = idx + 1;
             output::error_line(format_args!(
                 "{MIGRATION_PROGRESS_PREFIX}Migrating {namespace} ({completed}/{total}, {secs:.1}s)..."

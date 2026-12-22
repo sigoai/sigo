@@ -32,13 +32,13 @@ impl UnixMs {
     #[must_use]
     pub fn saturating_add(self, duration: Duration) -> Self {
         // `Duration` can exceed `i64` milliseconds, so clamp after adding in `i128`.
-        let ms = i128::from(self.0) + duration.as_millis() as i128;
+        let ms = i128::from(self.0).saturating_add_unsigned(duration.as_millis());
         Self(i64::try_from(ms).unwrap_or(i64::MAX))
     }
 
     #[must_use]
     pub fn saturating_sub(self, duration: Duration) -> Self {
-        let ms = i128::from(self.0) - duration.as_millis() as i128;
+        let ms = i128::from(self.0).saturating_sub_unsigned(duration.as_millis());
         Self(i64::try_from(ms).unwrap_or(i64::MIN))
     }
 

@@ -144,7 +144,7 @@ mod inspect {
 mod inspect {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
-    use std::time::{SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
     use super::ProcessIdentity;
 
@@ -192,7 +192,13 @@ mod inspect {
         let uptime_seconds: f64 = uptime.split_whitespace().next()?.parse().ok()?;
         let now = SystemTime::now().duration_since(UNIX_EPOCH).ok()?;
         let now_ms = i64::try_from(now.as_millis()).ok()?;
-        Some(now_ms.saturating_sub((uptime_seconds * 1_000.0) as i64))
+        let uptime_ms = i64::try_from(
+            Duration::try_from_secs_f64(uptime_seconds)
+                .ok()?
+                .as_millis(),
+        )
+        .ok()?;
+        Some(now_ms.saturating_sub(uptime_ms))
     }
 }
 
@@ -257,7 +263,7 @@ mod platform {
         }
 
         let fd_size = size_of::<libc::proc_fdinfo>();
-        let estimated = (required as usize / fd_size).saturating_add(32);
+        let estimated = (usize::try_from(required).unwrap_or(0) / fd_size).saturating_add(32);
         let mut fds = vec![MaybeUninit::<libc::proc_fdinfo>::zeroed(); estimated];
         let buf_bytes = libc::c_int::try_from(estimated.saturating_mul(fd_size))
             .map_err(|_| io::Error::new(io::ErrorKind::OutOfMemory, "fd buffer overflow"))?;
@@ -275,9 +281,10 @@ mod platform {
         if written < 0 {
             return Err(io::Error::last_os_error());
         }
-        let count = (written as usize / fd_size).min(fds.len());
+        let count = (usize::try_from(written).unwrap_or(0) / fd_size).min(fds.len());
 
-        let expected_vnode = size_of::<VnodeFdInfoWithPath>() as libc::c_int;
+        let expected_vnode = libc::c_int::try_from(size_of::<VnodeFdInfoWithPath>())
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "vnode info size overflow"))?;
         let mut paths = Vec::new();
         for slot in fds.get(..count).unwrap_or_default() {
             // SAFETY: `proc_pidinfo` initialized the first `count` `proc_fdinfo` entries.
@@ -312,7 +319,7 @@ mod platform {
                 .get(..nul_pos)
                 .unwrap_or_default()
                 .iter()
-                .map(|&b| b as u8)
+                .map(|&b| b.cast_unsigned())
                 .collect();
             paths.push(PathBuf::from(OsStr::from_bytes(&bytes)));
         }

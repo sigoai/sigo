@@ -573,7 +573,7 @@ impl TurnEngine {
                             adapter: adapter.clone(),
                             compaction_epoch: epoch,
                             cli_session_id: sid,
-                            synced_message_count: messages.len() as u32,
+                            synced_message_count: u32::try_from(messages.len()).unwrap_or(u32::MAX),
                             prefix_hash,
                             updated_at: self.core.now_ms(),
                         });

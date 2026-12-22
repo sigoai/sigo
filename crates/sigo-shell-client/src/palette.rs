@@ -194,6 +194,7 @@ struct Candidate {
 
 /// Deterministic 1..=4 tile tone from an item key.
 #[must_use]
+#[expect(clippy::cast_possible_truncation, reason = "hash % 4 + 1 is in 1..=4")]
 pub fn tile_tone_for_key(key: &str) -> u8 {
     let mut hash: u32 = 2166136261;
     for byte in key.as_bytes() {
@@ -313,7 +314,9 @@ fn score_candidate(
 
     let tier = best_tier?;
     let kind_bonus = u16::from(20u8.saturating_sub(cand.kind_rank));
-    let recent_bonus = recent_rank.map_or(0, |idx| 30u16.saturating_sub(idx.min(30) as u16));
+    let recent_bonus = recent_rank.map_or(0, |idx| {
+        30u16.saturating_sub(u16::try_from(idx).unwrap_or(u16::MAX))
+    });
     Some((tier + kind_bonus + recent_bonus, title_span, meta_span))
 }
 
@@ -1170,9 +1173,9 @@ fn project_spaces_scope(
         }
 
         let score = if trimmed.is_empty() {
-            let recent_bonus = recent_map
-                .get(cand.row.id.as_str())
-                .map_or(0, |r| 100u16.saturating_sub((*r).min(100) as u16));
+            let recent_bonus = recent_map.get(cand.row.id.as_str()).map_or(0, |r| {
+                100u16.saturating_sub(u16::try_from(*r).unwrap_or(u16::MAX))
+            });
             Some(recent_bonus)
         } else {
             score_candidate(
@@ -1229,9 +1232,9 @@ fn project_commands_scope(
         let mut cand = command_candidate(cmd);
         cand.row.kind_label.clear();
         if trimmed.is_empty() {
-            let recent_bonus = recent_map
-                .get(cand.row.id.as_str())
-                .map_or(0, |r| 100u16.saturating_sub((*r).min(100) as u16));
+            let recent_bonus = recent_map.get(cand.row.id.as_str()).map_or(0, |r| {
+                100u16.saturating_sub(u16::try_from(*r).unwrap_or(u16::MAX))
+            });
             scored.push((recent_bonus, idx, cand.row));
         } else if let Some((s, t_span, m_span)) = score_candidate(
             &cand,

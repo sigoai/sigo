@@ -261,9 +261,19 @@ pub fn presize_grid_from_rect(
     }
     let width_frac = (rect.width / stage.width).clamp(0.0, 1.0);
     let height_frac = (rect.height / stage.height).clamp(0.0, 1.0);
-    let cols = ((f64::from(total_cols) * width_frac).round() as u16).max(20);
-    let rows = ((f64::from(total_rows) * height_frac).round() as u16).max(8);
+    let cols = saturating_u16((f64::from(total_cols) * width_frac).round()).max(20);
+    let rows = saturating_u16((f64::from(total_rows) * height_frac).round()).max(8);
     (cols, rows)
+}
+
+/// `value` as `u16`, saturating at the bounds; NaN becomes 0.
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "float-to-int `as` saturates and maps NaN to 0; callers pass a grid size scaled by a fraction in [0, 1]"
+)]
+fn saturating_u16(value: f64) -> u16 {
+    value as u16
 }
 
 fn contains_leaf(node: &SplitNode) -> bool {
@@ -286,7 +296,7 @@ fn subtree_min_size(node: &SplitNode, gap: f64) -> (f64, f64) {
             if let [only] = valid.as_slice() {
                 return subtree_min_size(only, gap);
             }
-            let gap_total = gap * (valid.len() - 1) as f64;
+            let gap_total = gap * f64::from(u32::try_from(valid.len() - 1).unwrap_or(u32::MAX));
             match axis {
                 SplitAxis::Row => {
                     let mut sum_w = gap_total;
@@ -475,7 +485,7 @@ fn solve_node(
                 SplitAxis::Row => bounds.width,
                 SplitAxis::Column => bounds.height,
             };
-            let gap_count = (n - 1) as f64;
+            let gap_count = f64::from(u32::try_from(n - 1).unwrap_or(u32::MAX));
             let eff_gap = if total_extent > gap * gap_count {
                 gap
             } else {

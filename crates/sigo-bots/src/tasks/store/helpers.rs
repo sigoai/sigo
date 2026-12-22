@@ -653,7 +653,7 @@ pub(crate) fn map_card_row_local(row: &Row<'_>) -> rusqlite::Result<DecisionCard
     let task_number = payload
         .get("taskNumber")
         .and_then(Value::as_u64)
-        .map(|n| n as u32);
+        .and_then(|n| u32::try_from(n).ok());
     Ok(DecisionCardView {
         id: row.get(0)?,
         bot_id: row.get(1)?,

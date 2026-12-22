@@ -31,7 +31,7 @@ pub fn encode_ascii8(text: &str, max_len: usize) -> Result<Vec<u8>, HandshakeErr
         return Err(HandshakeError::InvalidIdentifier);
     }
     let mut out = Vec::with_capacity(1 + bytes.len());
-    out.push(bytes.len() as u8);
+    out.push(u8::try_from(bytes.len()).map_err(|_| HandshakeError::InvalidIdentifier)?);
     out.extend_from_slice(bytes);
     Ok(out)
 }
