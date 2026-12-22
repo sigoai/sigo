@@ -127,6 +127,27 @@ test("the rust job gates its toolchain setup on the plan's single work output", 
   }
 });
 
+test("sccache picks read-write or read-only credentials in one place (ADR-0096 section 7)", () => {
+  const action = readFileSync(
+    new URL("../../.github/actions/setup-sccache/action.yml", import.meta.url),
+    "utf8",
+  );
+  // Only trusted runs (push to main, the nightly schedule) may write, and only with both RW keys.
+  assert.match(action, /github\.event_name == 'push' && github\.ref == 'refs\/heads\/main'/);
+  assert.match(action, /github\.event_name == 'schedule'/);
+  assert.doesNotMatch(workflow, /SCCACHE_RW_[A-Z_]+ != ''/);
+  assert.doesNotMatch(workflow, /'schedule'\) && secrets\.SCCACHE/);
+  const uses = workflow
+    .split(/^ {6}- /m)
+    .filter((step) => step.includes("uses: ./.github/actions/setup-sccache"));
+  assert.ok(uses.length >= 2);
+  for (const step of uses) {
+    assert.match(step, /read-write-access-key-id: \$\{\{ secrets\.SCCACHE_RW_ACCESS_KEY_ID \}\}/);
+    assert.match(step, /access-key-id: \$\{\{ secrets\.SCCACHE_RO_ACCESS_KEY_ID \}\}/);
+    assert.doesNotMatch(step, /read-only:|recache:/);
+  }
+});
+
 test("the real-hc contract runs under nextest", () => {
   const step = rustStep("Run herdr-client real-hc contract tests");
   assert.match(
