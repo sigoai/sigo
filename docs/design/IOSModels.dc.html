@@ -55,7 +55,9 @@ body{margin:0}
               <sc-if value="{{r.hasAction}}" hint-placeholder-val="{{ false }}">
                 <button type="button" style="{{r.actionStyle}}">{{r.action}}</button>
               </sc-if>
-              <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M1.5 1.5l5 5-5 5"></path></svg>
+              <sc-if value="{{r.opens}}" hint-placeholder-val="{{ true }}">
+                <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M1.5 1.5l5 5-5 5"></path></svg>
+              </sc-if>
             </a>
           </sc-for>
           <sc-if value="{{c.isBare}}" hint-placeholder-val="{{ false }}">
@@ -85,7 +87,8 @@ class Component extends DCLogic {
     const dotStyle = (t) => 'width: 8px; height: 8px; flex: none; border-radius: 999px; background: ' + tone[t] + ';';
     const small = (primary) => 'height: 30px; flex: none; padding: 0 12px; border: 0; border-radius: 999px; font: inherit; font-size: 14px; font-weight: 600; ' + (primary ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--fill-key); color: var(--fg);');
     const attention = view === 'attention';
-    const row = (mark, name, kind, status, t, action, primaryAction) => ({ name, kind, status, vb: M[mark].vb, d: M[mark].d,
+    // Only a key row opens a page (manage the key), so only it has a chevron; a coding plan is managed on its computer
+    const row = (mark, name, kind, status, t, action, primaryAction) => ({ name, kind, status, opens: kind === 'Key', vb: M[mark].vb, d: M[mark].d,
       dotStyle: dotStyle(t), hasAction: !!action, action: action || '', actionStyle: small(primaryAction),
       statusStyle: 'display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px; color: ' + (t === 'bad' ? 'var(--danger);' : t === 'warn' ? 'var(--status-attention);' : 'var(--fg-muted);') });
     const local = view === 'empty' ? [] : [

@@ -3,7 +3,7 @@
 # iOS · Join a Workspace (IOSWorkspaceJoin)
 
 - Source: [IOSWorkspaceJoin.dc.html](../IOSWorkspaceJoin.dc.html)
-- Source hash: `sha256:0fb87215d338f015`
+- Source hash: `sha256:c0b7053f422aaa1b`
 - Page title: Sigo iOS Join a Workspace
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | ready / otherAccount / upgrade / expired / removed | "ready" |
+| `state` | enum | ready / otherAccount / upgrade / joinLimit / expired / removed | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / otherAccount / upgrade / expired / removed | ios | implemented | 0 |
+| state=ready / otherAccount / upgrade / joinLimit / expired / removed | ios | implemented | 1 |
 
 State screenshots (run `pnpm design:render IOSWorkspaceJoin` into `docs/design/export/IOSWorkspaceJoin/`, 2×, not committed):
 
@@ -34,6 +34,8 @@ State screenshots (run `pnpm design:render IOSWorkspaceJoin` into `docs/design/e
 | state=otherAccount | light | `IOSWorkspaceJoin/state-otherAccount.light.png` |
 | state=upgrade | dark | `IOSWorkspaceJoin/state-upgrade.dark.png` |
 | state=upgrade | light | `IOSWorkspaceJoin/state-upgrade.light.png` |
+| state=joinLimit | dark | `IOSWorkspaceJoin/state-joinLimit.dark.png` |
+| state=joinLimit | light | `IOSWorkspaceJoin/state-joinLimit.light.png` |
 | state=expired | dark | `IOSWorkspaceJoin/state-expired.dark.png` |
 | state=expired | light | `IOSWorkspaceJoin/state-expired.light.png` |
 | state=removed | dark | `IOSWorkspaceJoin/state-removed.dark.png` |
@@ -98,11 +100,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ask Leen for a new one.”
 - “This invitation was sent to mei@example.com. You're signed in as mei.w@gmail.com.”
 - “You're already a member of Design Crit. On Free, you can join one other Workspace as a Member.”
+- “You're already a member of Design Crit. On Free, you can join one other Workspace as a Member. You can't buy a plan yet. Ask Leen to invite you as a Guest instead, which is always free.”
 - “Join Payments”
 - “Join as mei.w@gmail.com”
 - “Upgrade to join”
-- “Request access”
 - “Go to Inbox”
+- “Request access”
 - “Decline”
 - “Use another account”
 - “Not now”

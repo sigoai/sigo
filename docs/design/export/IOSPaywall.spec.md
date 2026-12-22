@@ -3,7 +3,7 @@
 # iOS · Upgrade (In-App Purchase) (IOSPaywall)
 
 - Source: [IOSPaywall.dc.html](../IOSPaywall.dc.html)
-- Source hash: `sha256:dc3d9a6791a299f0`
+- Source hash: `sha256:a56293f140abe50a`
 - Page title: iOS · Upgrade
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | buy / onWeb | "buy" |
+| `state` | enum | buy / onWeb / notAvailable | "buy" |
 | `plan` | enum | pro / max | "pro" |
 | `period` | enum | yearly / monthly | "yearly" |
 
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=buy / onWeb, plan=pro / max, period=yearly / monthly | ios | partial | 1 |
+| state=buy / onWeb / notAvailable, plan=pro / max, period=yearly / monthly | ios | partial | 1 |
 
 State screenshots (run `pnpm design:render IOSPaywall` into `docs/design/export/IOSPaywall/`, 2×, not committed):
 
@@ -46,6 +46,14 @@ State screenshots (run `pnpm design:render IOSPaywall` into `docs/design/export/
 | state=onWeb, plan=max, period=yearly | light | `IOSPaywall/state-onWeb__plan-max__period-yearly.light.png` |
 | state=onWeb, plan=max, period=monthly | dark | `IOSPaywall/state-onWeb__plan-max__period-monthly.dark.png` |
 | state=onWeb, plan=max, period=monthly | light | `IOSPaywall/state-onWeb__plan-max__period-monthly.light.png` |
+| state=notAvailable, plan=pro, period=yearly | dark | `IOSPaywall/state-notAvailable__plan-pro__period-yearly.dark.png` |
+| state=notAvailable, plan=pro, period=yearly | light | `IOSPaywall/state-notAvailable__plan-pro__period-yearly.light.png` |
+| state=notAvailable, plan=pro, period=monthly | dark | `IOSPaywall/state-notAvailable__plan-pro__period-monthly.dark.png` |
+| state=notAvailable, plan=pro, period=monthly | light | `IOSPaywall/state-notAvailable__plan-pro__period-monthly.light.png` |
+| state=notAvailable, plan=max, period=yearly | dark | `IOSPaywall/state-notAvailable__plan-max__period-yearly.dark.png` |
+| state=notAvailable, plan=max, period=yearly | light | `IOSPaywall/state-notAvailable__plan-max__period-yearly.light.png` |
+| state=notAvailable, plan=max, period=monthly | dark | `IOSPaywall/state-notAvailable__plan-max__period-monthly.dark.png` |
+| state=notAvailable, plan=max, period=monthly | light | `IOSPaywall/state-notAvailable__plan-max__period-monthly.light.png` |
 
 ## Shared components
 
@@ -63,9 +71,9 @@ Only semantic elements, control flow (if / each) and component references are ke
   - svg
 - if `{{canBuy}}`
   - button type=“button” “Restore”
-- h1 “Choose a plan”
+- h1 “{{heading}}”
 - p “{{intro}}”
-- if `{{canBuy}}`
+- if `{{canCompare}}`
   - span role=“radiogroup” aria-label=“Plan”
     - button role=“radio” aria-checked=“{{proOn}}” type=“button” “Pro”
     - button role=“radio” aria-checked=“{{maxOn}}” type=“button” “Max”
@@ -86,6 +94,10 @@ Only semantic elements, control flow (if / each) and component references are ke
   - div role=“note”
     - svg
     - “You pay for Pro on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it’s turned off.”
+- if `{{notAvailable}}`
+  - div role=“note”
+    - svg
+    - “You can’t buy a plan in this version of Sigo yet. You stay on Free, and everything in Free keeps working.”
 - button type=“button” “{{cta}}”
 - if `{{canBuy}}`
   - p
@@ -100,13 +112,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Close”
 - “Restore”
-- “Choose a plan”
 - “Plan”
 - “Pro”
 - “Max”
 - “Billing period”
 - “Save 20%”
 - “You pay for Pro on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it’s turned off.”
+- “You can’t buy a plan in this version of Sigo yet. You stay on Free, and everything in Free keeps working.”
 - “Terms”
 - “·”
 - “Privacy”
@@ -125,6 +137,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Cancel any time”
 - “Max”
 - “Pro”
+- “Plans”
+- “Choose a plan”
 - “You’re on Pro.”
 - “You’re on Free. Plans unlock what Sigo can do; AI models aren’t sold, so use Sigo’s free model or your own key.”
 - “Included in your plan”

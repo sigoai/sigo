@@ -2481,6 +2481,15 @@
           "reason": "SIGO-378 integrates BotTask Decision cards into the 'Handle one by one' queue while preserving terminal fallback",
           "ticket": "SIGO-378"
         }
+      ],
+      "exceptions": [
+        {
+          "state": {
+            "step": "request"
+          },
+          "what": "The footer reads `Advances to the next after reply · Skip leaves this one for later`, and only while another item waits; a left or right swipe does nothing",
+          "reason": "The queue has no swipe gesture yet, so the copy names the Skip button that works"
+        }
       ]
     },
     {
@@ -2640,6 +2649,13 @@
           },
           "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
           "reason": "The mobile terminal renders with bundled JetBrains Mono"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Input > Dictation is hidden",
+          "reason": "The app has no `SigoVoiceDictation` native module, so the setting has nothing to control"
         }
       ],
       "legacyDeviations": [
@@ -2678,6 +2694,13 @@
           },
           "what": "Look > Font displays the bundled JetBrains Mono font (JetBrains Mono · 13 pt) instead of SF Mono",
           "reason": "The mobile terminal renders with bundled JetBrains Mono"
+        },
+        {
+          "state": {
+            "scroll": "top"
+          },
+          "what": "Input > Dictation is hidden",
+          "reason": "The app has no `SigoVoiceDictation` native module, so the setting has nothing to control"
         }
       ],
       "legacyDeviations": [
@@ -4797,6 +4820,14 @@
           "what": "The active turn has a live activity row above its reply. The settled disclosure reads 'Worked for 6m' for a six-minute turn",
           "reason": "Decision 0125 specifies the live disclosure and duration copy. The board shows only the settled disclosure and uses 'Worked 6m'.",
           "ticket": "SIGO-674"
+        },
+        {
+          "state": {
+            "page": "chat",
+            "voice": "idle"
+          },
+          "what": "The hold-to-talk microphone is hidden, and the message field takes its width",
+          "reason": "The app has no `SigoVoiceDictation` native module, so the button could never record. It returns by itself once the module reports that dictation is available"
         }
       ]
     },
@@ -4814,10 +4845,13 @@
       },
       "fixture": "manual:verify-mobile",
       "status": "partial",
-      "legacyDeviations": [
+      "exceptions": [
         {
-          "what": "Hold-to-dictate mic button implements full recording/cancel/transcribed draft-box state machine via optional native SigoVoiceDictation bridge, falling back to an explicit device-unavailable notice when native speech recognition is not linked",
-          "reason": "Speech recognition requires native iOS SFSpeechRecognizer / Android SpeechRecognizer entitlements verified on device",
+          "state": {
+            "voice": "recording|transcribed"
+          },
+          "what": "Not reachable in current builds: recording, cancel and transcribed draft are implemented and tested, but the microphone is hidden",
+          "reason": "Speech recognition needs the `SigoVoiceDictation` native module (iOS SFSpeechRecognizer, Android SpeechRecognizer) and a check on a device",
           "ticket": "SIGO-378"
         }
       ]
@@ -8985,7 +9019,7 @@
     {
       "board": "IOSPaywall",
       "state": {
-        "state": "buy|onWeb",
+        "state": "buy|onWeb|notAvailable",
         "plan": "pro|max",
         "period": "yearly|monthly"
       },
@@ -9002,8 +9036,8 @@
             "plan": "pro|max",
             "period": "yearly|monthly"
           },
-          "what": "Purchase CTA routes through the StoreKit upgrade seam (storekit-upgrade.ts) and reports App Store IAP unavailable until App Store Connect products and receipt verification are configured",
-          "reason": "StoreKit product IDs and receipt verification are out of scope for local client builds (ADR-0046, ADR-0052)"
+          "what": "Not reachable in current builds: `planPurchase` (storekit-upgrade.ts) is undefined, so a Free account sees `notAvailable`. Restore is not implemented",
+          "reason": "App Store Connect products and receipt verification do not exist yet (ADR-0046, ADR-0052); a button that cannot sell is not shown"
         }
       ]
     },
@@ -9238,14 +9272,23 @@
     {
       "board": "IOSWorkspaceJoin",
       "state": {
-        "state": "ready|otherAccount|upgrade|expired|removed"
+        "state": "ready|otherAccount|upgrade|joinLimit|expired|removed"
       },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/workspaces/workspace-join-sheet.tsx#WorkspaceJoinSheet"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "implemented",
+      "exceptions": [
+        {
+          "state": {
+            "state": "upgrade"
+          },
+          "what": "Not reachable in current builds: without a purchase channel the sheet shows `joinLimit`",
+          "reason": "App Store Connect products and receipt verification do not exist yet (ADR-0046, ADR-0052)"
+        }
+      ]
     },
     {
       "board": "IOSInbox",
