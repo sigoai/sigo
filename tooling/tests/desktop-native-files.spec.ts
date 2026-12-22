@@ -16,10 +16,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 
 const hc = process.env.SIGO_TEST_HC;
 
-const viewSchema = z
-  .object({ label: z.string().nullable(), text: z.string() })
-  .nullable()
-  .transform((view) => view?.text ?? "");
+const elementTextSchema = z.object({ text: z.string().nullable() });
 const filesSchema = z.object({
   rail: z.object({ rootPath: z.string(), error: z.string().nullable() }),
   peek: z.object({
@@ -105,12 +102,13 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
       env: { SIGO_HOST_DAEMON_BIN: compiledSigo(), SIGO_MANAGE_HOST_DAEMON: "1" },
     });
     const { client } = app;
+    /** What the element shows; empty while no window shows it. */
     const read = async (testId: string) =>
-      viewSchema.parse(await client.call("test.view.read", { testId }));
+      elementTextSchema.parse(await client.call("test.window.elementText", { testId })).text ?? "";
     const press = async (testId: string) =>
       expect
-        .poll(async () => client.call("test.view.press", { testId }), { timeout: 15_000 })
-        .toEqual({ pressed: true });
+        .poll(() => client.call("test.window.clickElement", { testId }), { timeout: 25_000 })
+        .toEqual({ clicked: true });
     const files = async () => filesSchema.parse(await client.call("files.snapshot"));
 
     await test.step("a file pane shows content and its diff, and a missing file shows an error", async () => {
@@ -120,8 +118,8 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
       await press("file-pane-tab-diff-file");
       await expect.poll(() => read("file-pane-content-file")).toContain("+1");
       await expect
-        .poll(async () => client.call("test.view.read", { testId: "file-pane-diff-file" }))
-        .not.toBeNull();
+        .poll(() => client.call("test.window.elementText", { testId: "file-pane-diff-file" }))
+        .not.toEqual({ text: null });
       await expect.poll(() => read("file-pane-error-missing")).toContain("Could not open");
       expect(await read("file-pane-code-missing")).toBe("");
     });

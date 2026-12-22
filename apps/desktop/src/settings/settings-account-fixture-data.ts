@@ -63,7 +63,7 @@ export function makeSettingsSidebarBots(): SidebarBotsSliceVm {
         quotaExhausted: false,
         lastMessagePreview: "",
         lastActivityLabel: "",
-        route: "/bots/bot-iris",
+        route: "/?bot=bot-iris&env=env-cloud-1",
       },
       {
         botId: "bot-juno",
@@ -79,11 +79,12 @@ export function makeSettingsSidebarBots(): SidebarBotsSliceVm {
         quotaExhausted: false,
         lastMessagePreview: "",
         lastActivityLabel: "",
-        route: "/bots/bot-juno",
+        route: "/?bot=bot-juno&env=env-local",
       },
     ],
     pausedBots: [],
     hiddenBotIds: [],
+    newBotRoute: "/?bot=new&env=env-local",
     // oxlint-disable-next-line sigo/terminology -- matches SidebarBotsSliceVm contract field from SIGO-1106
     hasWorkspacesEntry: true,
     // oxlint-disable-next-line sigo/terminology -- matches SidebarBotsSliceVm contract field from SIGO-1106

@@ -8,7 +8,7 @@ import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
-import { createBot } from "../../contexts/bots/src/client.ts";
+import { createBot, listBots } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
 import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
@@ -211,21 +211,13 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     root = undefined;
   });
 
-  test("DP-137: Bots, Routines, and Connectors run over Rust carrier with zero WebView Relay/TS channels and default-deny enforcement", async () => {
-    test.setTimeout(150_000);
-    const sigoBin = resolveSigoBin();
-    test.skip(
-      !sigoBin || !process.env.SIGO_TEST_HC,
-      "Requires compiled sigo daemon and SIGO_TEST_HC.",
-    );
-
-    root = mkdtempSync("/tmp/sigo-n1060-dp137-");
+  /** Launches Desktop on an isolated core and signs in, with no Web surface opened yet. */
+  async function launchSignedIn(name: string, sigoBin: string | undefined) {
+    root = mkdtempSync(`/tmp/sigo-n1060-${name}-`);
     chmodSync(root, 0o700);
-    core = await startCore(join(root, "core"), "carrier-dp137");
-    mcp = await startMcpServer();
+    core = await startCore(join(root, "core"), `carrier-${name}`);
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
     site = await startAccountSite({ github });
-
     session = await launchNativeDesktop(root, {
       coreSocket: core.socketPath,
       serviceOrigin: site.service.origin.origin,
@@ -235,12 +227,12 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         SIGO_TEST_MODE: "1",
       },
     });
-
+    const { client } = session;
     await expect
       .poll(
         async () => {
           try {
-            return (await session!.client.daemonStatus()).daemon?.pid ?? 0;
+            return (await client.daemonStatus()).daemon?.pid ?? 0;
           } catch {
             return 0;
           }
@@ -248,29 +240,60 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         { timeout: 25_000 },
       )
       .toBeGreaterThan(0);
+    const account = await signInNativeDesktop(session, site.service, github);
+    return { session, client, account, site, stateDirectory: join(root, "state") };
+  }
 
-    const signedIn = await signInNativeDesktop(session, site.service, github);
-    expect((await session.client.webviewState()).host.kind).toBe("dormant");
+  /** Clicks a native shell element once it is on screen. */
+  async function clickNative(testId: string) {
+    await expect
+      .poll(() => session!.client.call("test.window.clickElement", { testId }), { timeout: 25_000 })
+      .toEqual({ clicked: true });
+  }
+
+  async function botSurfaceText() {
+    return z
+      .string()
+      .parse(
+        await session!.client.webviewEval(
+          `document.querySelector('[data-active="true"] [data-slot="desktop-bot-surface"]')?.innerText ?? ""`,
+        ),
+      );
+  }
+
+  test("DP-137: Bots, Routines, and Connectors run over Rust carrier with zero WebView Relay/TS channels and default-deny enforcement", async () => {
+    test.setTimeout(150_000);
+    const sigoBin = resolveSigoBin();
+    test.skip(
+      !sigoBin || !process.env.SIGO_TEST_HC,
+      "Requires compiled sigo daemon and SIGO_TEST_HC.",
+    );
+
+    const { session, client, account, stateDirectory, site } = await launchSignedIn(
+      "dp137",
+      sigoBin,
+    );
+    mcp = await startMcpServer();
+    expect((await client.webviewState()).host.kind).toBe("dormant");
 
     // First demand happens after sign-in so the initial WKWebView binds the signed-in account store.
-    await session.client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
+    await client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
     await expect
       .poll(
         async () => {
-          const st = await session!.client.webviewState();
-          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
+          const st = await client.webviewState();
+          return st.host.kind === "ready" && st.accountId === account.accountId;
         },
         { timeout: 25_000 },
       )
       .toBe(true);
 
-    const stateDirectory = join(root, "state");
     const created = await withLocalDaemon(stateDirectory, ({ rpc }) =>
       createBot(rpc, { name: "Nova", preset: "blank", avatar: { seed: 5, tone: 5 } }),
     );
 
     // Instrument WebSocket & fetch inside WKWebView to prove zero TS Secure channel / zero Relay / zero Host daemon loopback dials.
-    await session.client.webviewEval(`(() => {
+    await client.webviewEval(`(() => {
       const wsUrls = [];
       const fetchUrls = [];
       const OrigWS = window.WebSocket;
@@ -289,13 +312,12 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       return true;
     })()`);
 
-    // 1. Open Bot surface over carrier -> Bot "Nova" loads from isolated Host daemon.
-    await session.client.webviewOpenTab({
-      tabId: "bot-nova",
-      route: `/?bot=${encodeURIComponent(created.bot.id)}`,
-      title: "Nova",
-    });
-    await waitForWebViewText(session, "Nova", 25_000);
+    // 1. Click the sidebar row -> Bot "Nova" loads from isolated Host daemon.
+    await clickNative(`sidebar-bot-row-${created.bot.id}`);
+    await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Nova");
+    expect((await client.webviewState()).activeRoute).toBe(
+      `/?bot=${created.bot.id}&env=${created.bot.environmentId}`,
+    );
 
     // 2. Open Bot settings -> add MCP Connector + Routine over carrier.
     await clickWebViewSelector(session, '[data-slot="bot-header-capsule"]');
@@ -332,7 +354,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     // 3. Prove WebView opened ZERO WebSockets to Relay and ZERO fetches to Relay or Host daemon.
     const audit = z
       .object({ wsUrls: z.array(z.string()), fetchUrls: z.array(z.string()) })
-      .parse(await session.client.webviewEval(`window.__sigoCarrierAudit()`));
+      .parse(await client.webviewEval(`window.__sigoCarrierAudit()`));
     const relayHost = site.service.relayOrigin.host;
     const allowedHosts = new Set([site.service.origin.host, new URL(site.webOrigin).host]);
     expect(audit.wsUrls.filter((u) => new URL(u).host === relayHost)).toEqual([]);
@@ -371,7 +393,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
         },
       });
       const resetRes = z.object({ received: z.boolean(), containsDeniedCode: z.boolean() }).parse(
-        await session.client.webviewEval(
+        await client.webviewEval(
           `(async () => {
               const b64 = ${JSON.stringify(openFrameB64)};
               const bin = atob(b64);
@@ -396,12 +418,47 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       expect(resetRes.containsDeniedCode).toBe(true);
     }
 
-    const carrierState = carrierStateSchema.parse(
-      await session.client.call("webview.carrierState"),
-    );
+    const carrierState = carrierStateSchema.parse(await client.call("webview.carrierState"));
     expect(carrierState.openedStreams).toBeGreaterThan(0);
     expect(carrierState.deniedStreams).toBeGreaterThanOrEqual(3);
     expect(carrierState.lastDeniedCode).toBe("carrier_service_denied");
+  });
+
+  test("New Bot in the sidebar opens the dialog, and creating a Bot shows it in the same tab", async () => {
+    test.setTimeout(150_000);
+    const sigoBin = resolveSigoBin();
+    test.skip(
+      !sigoBin || !process.env.SIGO_TEST_HC,
+      "Requires compiled sigo daemon and SIGO_TEST_HC.",
+    );
+    const { session, client, stateDirectory } = await launchSignedIn("new-bot", sigoBin);
+
+    await clickNative("sidebar-bots-new-button");
+    await expect
+      .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
+      .toBe("ready");
+    await waitForWebViewSelector(session, '[data-slot="new-bot-dialog"]', 25_000);
+    await setWebViewInputValue(session, '[data-slot="new-bot-dialog"] input', "Juniper");
+    await client.webviewEval(
+      `[...document.querySelectorAll('[data-slot="new-bot-dialog"] footer button')].at(-1).click()`,
+    );
+
+    await expect.poll(botSurfaceText, { timeout: 25_000 }).toContain("Juniper");
+    const { bots } = await withLocalDaemon(stateDirectory, ({ rpc }) => listBots(rpc));
+    expect(bots.map((bot) => bot.name)).toEqual(["Juniper"]);
+    await expect
+      .poll(async () => {
+        const { activeTabId, activeRoute, openTabs } = await client.webviewState();
+        return { activeTabId, activeRoute, tabs: openTabs.length };
+      })
+      .toEqual({
+        activeTabId: "bot:new",
+        activeRoute: `/?bot=${bots[0]?.id}&env=${bots[0]?.environmentId}`,
+        tabs: 1,
+      });
+    expect(
+      await client.webviewEval(`Boolean(document.querySelector('[data-slot="new-bot-dialog"]'))`),
+    ).toBe(false);
   });
 
   test("DP-044: the bridge routes OwnerAccess through native ConfirmationBroker (cancel skips daemon, confirm approves/revokes/toggles policy)", async ({
@@ -619,7 +676,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(await revokeIpad()).toEqual({ done: true });
     expect((await session.client.confirmDialogs()).at(-1)).toMatchObject({
       title: "Revoke iPad Air?",
-      confirmLabel: "Revoke device",
+      confirmLabel: "Revoke",
       decision: "confirm",
     });
     await asked.reply.session?.closed;

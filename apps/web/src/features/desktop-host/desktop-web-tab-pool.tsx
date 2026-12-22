@@ -5,10 +5,14 @@ import { BrowserAccountServiceContext } from "../account/account-transport.ts";
 import { MyComputersPage } from "../computers/my-computers-page.tsx";
 import { ExplainersView } from "../explainers/explainers-view.tsx";
 import { WorkspacesView } from "../workspaces/workspaces-view.tsx";
-import { DesktopBotSurface } from "./desktop-environment-views.tsx";
+import { DesktopBotSurface, DesktopNewBotSurface } from "./desktop-environment-views.tsx";
 import type { DesktopHost } from "./desktop-host.ts";
 import { createDesktopTabFocusHandle, type DesktopTabFocusHandle } from "./desktop-tab-focus.ts";
-import { parseDesktopWebRoute, type MountedWebTab } from "./desktop-web-tab-pool-state.ts";
+import {
+  desktopBotRoute,
+  parseDesktopWebRoute,
+  type MountedWebTab,
+} from "./desktop-web-tab-pool-state.ts";
 import { useDesktopHostTabPool } from "./use-desktop-host.ts";
 
 interface DesktopHostSurfaceProps {
@@ -21,11 +25,15 @@ interface DesktopHostSurfaceProps {
 
 function DesktopWebTabContent({
   tab,
+  active,
+  onReplaceRoute,
   service,
   accountName,
   accountImage,
 }: {
   readonly tab: MountedWebTab;
+  readonly active: boolean;
+  readonly onReplaceRoute: (route: string) => void;
   readonly service: URL;
   readonly accountName: string;
   readonly accountImage?: string | null | undefined;
@@ -38,6 +46,18 @@ function DesktopWebTabContent({
         service={service}
         botId={target.botId}
         environmentId={target.environmentId}
+      />
+    );
+  }
+
+  if (target.kind === "new-bot") {
+    return (
+      <DesktopNewBotSurface
+        service={service}
+        environmentId={target.environmentId}
+        active={active}
+        onClose={() => onReplaceRoute("/")}
+        onCreated={(bot) => onReplaceRoute(desktopBotRoute(bot.id, bot.environmentId))}
       />
     );
   }
@@ -152,6 +172,23 @@ export function DesktopHostSurface({
     });
   }, [desktopHost, pool.activeTabId, pool.tabs]);
 
+  // The tab that asked keeps its new route even if the user switched tabs meanwhile.
+  function replaceTabRoute(tab: MountedWebTab, route: string) {
+    desktopHost.updateTabRoute(tab.tabId, route);
+    if (desktopHost.getTabPool().activeTabId === tab.tabId) {
+      history.replace(route, undefined, { ignoreBlocker: true });
+      return;
+    }
+    // The effect above reports only the active tab; native reopens this one from its stored route.
+    desktopHost.reportWebRoute({
+      requestId: tab.requestId,
+      tabId: tab.tabId,
+      route,
+      title: document.title || "Sigo",
+      peek: tab.peek,
+    });
+  }
+
   return (
     <BrowserAccountServiceContext value={service}>
       <div
@@ -184,6 +221,8 @@ export function DesktopHostSurface({
             >
               <DesktopWebTabContent
                 tab={tab}
+                active={active}
+                onReplaceRoute={(route) => replaceTabRoute(tab, route)}
                 service={service}
                 accountName={accountName}
                 accountImage={accountImage}

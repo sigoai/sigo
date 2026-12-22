@@ -25,7 +25,7 @@ test("SidebarBots, Explainers, and Footer render signed-in & signed-out states a
   // 3. Click a Bot -> main stage switches to Web surface while sidebar & titlebar stay visible.
   await app.press("id:sidebar-bot-row-bot-iris");
   await app.waitFor("id:fixture-web-surface-stage");
-  expect(app.shows("/?bots=bot-iris")).toBe(true);
+  expect(app.shows("/?bot=bot-iris&env=env-local")).toBe(true);
   expect(app.shows("id:desk-titlebar")).toBe(true);
   expect(app.shows("id:workbench-sidebar")).toBe(true);
 

@@ -78,7 +78,9 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
-    "test.view",
+    "test.window.clickElement",
+    #[cfg(target_os = "macos")]
+    "test.window.elementText",
     "files",
     "pane.ime",
     "glyphCache.stats",
@@ -1575,17 +1577,12 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         #[cfg(target_os = "macos")]
-        "test.view.read" | "test.view.press" => {
+        "test.window.elementText" => {
             let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: testId", None);
+                return RpcResponse::err(id, -32602, "expected test ID", None);
             };
-            let test_id = test_id.to_owned();
-            if method == "test.view.press" {
-                let pressed = crate::appkit::view_probe::press(test_id).await;
-                RpcResponse::ok(id, json!({ "pressed": pressed }))
-            } else {
-                RpcResponse::ok(id, crate::appkit::view_probe::read(test_id).await)
-            }
+            let text = crate::appkit::view_probe::element_text(test_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "text": text }))
         }
         #[cfg(target_os = "macos")]
         "test.window.clickTerminal" => {
@@ -1593,6 +1590,14 @@ async fn dispatch_method(
                 return RpcResponse::err(id, -32602, "expected pane ID", None);
             };
             let clicked = crate::appkit::pane::automation::click_terminal(pane_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.clickElement" => {
+            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let clicked = crate::appkit::pane::automation::click_element(test_id.to_owned()).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
