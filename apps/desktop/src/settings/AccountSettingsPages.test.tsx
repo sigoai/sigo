@@ -42,7 +42,7 @@ const DESKTOP_OPEN = { width: 1440, height: 900, platform: "macos" as const };
 
 test("DeskPlanUsage renders native Plan and usage section with zero WebViews", async () => {
   const app = await open("./DeskPlanUsage.fixture.tsx", DESKTOP_OPEN);
-  await app.waitFor("id:desk-settings-dialog");
+  await app.waitFor("id:desk-settings-content");
   await app.waitFor("id:desk-settings-page-plan");
   await app.waitFor("id:desk-settings-plan-name");
   expect(app.shows("Plan and usage")).toBe(true);
@@ -51,7 +51,7 @@ test("DeskPlanUsage renders native Plan and usage section with zero WebViews", a
 
 test("DeskModels expands Add provider, Custom endpoint, and Manage inline without stacked modals", async () => {
   const app = await open("./DeskModels.fixture.tsx", DESKTOP_OPEN);
-  await app.waitFor("id:desk-settings-dialog");
+  await app.waitFor("id:desk-settings-content");
   await app.waitFor("id:desk-settings-page-models");
   await app.waitFor("id:desk-settings-models-computer-env-local");
 
@@ -88,7 +88,7 @@ test("DeskModels expands Add provider, Custom endpoint, and Manage inline withou
 
 test("DeskAccessTokens supports inline create, no-expiry warning, revoke confirmation, and one-time secret wipe", async () => {
   const app = await open("./DeskAccessTokens.fixture.tsx", DESKTOP_OPEN);
-  await app.waitFor("id:desk-settings-dialog");
+  await app.waitFor("id:desk-settings-content");
   await app.waitFor("id:desk-settings-page-tokens");
   await app.waitFor("id:desk-settings-tokens-list");
   expect(app.shows("id:desk-settings-token-row-pat-1")).toBe(true);
