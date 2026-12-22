@@ -29,22 +29,25 @@ interface TerminalSurfaceProps {
 }
 
 export function TerminalSurface(props: TerminalSurfaceProps) {
-  const palette = computed(() => {
+  const scheme = computed(() => {
     const kept = shell().terminalColorScheme;
-    const scheme = TERMINAL_SCHEME_NAMES.find((name) => name === kept) ?? "theme";
-    const base = terminalPalette(scheme, colorScheme());
-    // Only terminals that follow the theme blend into the pane around them.
-    const backgroundToken = scheme === "theme" ? props.backgroundToken?.() : undefined;
+    return TERMINAL_SCHEME_NAMES.find((name) => name === kept) ?? "theme";
+  });
+  // Only terminals that follow the theme blend into the pane around them.
+  const inCard = computed(() => scheme() === "theme" && props.backgroundToken !== undefined);
+  const palette = computed(() => {
+    const base = terminalPalette(scheme(), colorScheme());
+    const backgroundToken = inCard() ? props.backgroundToken?.() : undefined;
     // NSH returns #RRGGBBAA. Terminal backgrounds are opaque RGB.
     return backgroundToken ? { ...base, background: token(backgroundToken).slice(0, 7) } : base;
   });
   // What programs see when they query colors (OSC 10/11). Cards always report the focused surface,
   // so moving focus never makes programs repaint (ADR-0028).
   const defaultColors = computed(() => {
-    const { background, foreground } = terminalPalette("theme", colorScheme());
+    const { background, foreground } = terminalPalette(scheme(), colorScheme());
     return {
       foreground,
-      background: props.backgroundToken ? token("surface-pane").slice(0, 7) : background,
+      background: inCard() ? token("surface-pane").slice(0, 7) : background,
     };
   });
 

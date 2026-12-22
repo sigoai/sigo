@@ -142,6 +142,18 @@ test("mounted terminal panes share the card background across focus, solo, and a
 
   await app.setColorScheme("dark");
   expectPaneColors("p1", "#15151a", "#D4D4D9");
+
+  // Colors chosen in Settings replace the card's, also in what programs are told.
+  await app.press("id:btn-contrast-colors");
+  await app.waitUntil(() =>
+    JSON.stringify(app.nativeProps("id:pane-surface-p1")).includes("#000000"),
+  );
+  for (const paneId of ["p1", "p2"]) {
+    expect(app.nativeProps(`id:pane-surface-${paneId}`)).toMatchObject({
+      props: { palette: { background: "#000000", foreground: "#FFFFFF" } },
+    });
+  }
+  expectReportedColors("#000000", "#FFFFFF");
 });
 
 test("terminal keyboard status follows attachment and control while preserving the terminal surface", async () => {
