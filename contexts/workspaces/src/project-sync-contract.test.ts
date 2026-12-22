@@ -12,7 +12,7 @@ it("declares every synced collection and mutation in the Workspace sync contract
 
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [module] });
+    const kernel = new WorkspaceStoreKernel({ verifyOutgoing: true, store, modules: [module] });
     await kernel.applyRosterSnapshot(
       {
         workspaceId: "ws-1",

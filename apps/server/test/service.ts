@@ -270,6 +270,8 @@ export async function startService(options: ServiceOptions = {}): Promise<TestSe
         SIGO_RELAY_ORIGIN: relayOrigin.origin,
         BETTER_AUTH_SECRET: TEST_AUTH_SECRET,
         ...TEST_PROVIDER_BINDINGS,
+        // Performance budgets measure the store as deployed, without outgoing row checks.
+        ...(!options.bulkTasksHost && { SIGO_VERIFY_SYNC_CONTRACT: "1" }),
         ...options.bindings,
       },
       ...(relayFault && {
