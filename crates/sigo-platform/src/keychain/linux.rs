@@ -89,7 +89,10 @@ pub(super) fn get(service: &str, name: &str) -> Result<Option<SecretString>, Key
         } else {
             return Ok(None);
         };
-        let bytes = item.get_secret().await.map_err(|err| classify_ss_error(&err))?;
+        let bytes = item
+            .get_secret()
+            .await
+            .map_err(|err| classify_ss_error(&err))?;
         String::from_utf8(bytes)
             .map(|value| Some(SecretString::new(value)))
             .map_err(|_| KeychainError::Other("secret item is not valid UTF-8".to_owned()))
@@ -105,8 +108,15 @@ pub(super) fn set(service: &str, name: &str, value: &str) -> Result<(), Keychain
             .get_default_collection()
             .await
             .map_err(|err| classify_ss_error(&err))?;
-        if collection.is_locked().await.map_err(|err| classify_ss_error(&err))? {
-            collection.unlock().await.map_err(|err| classify_ss_error(&err))?;
+        if collection
+            .is_locked()
+            .await
+            .map_err(|err| classify_ss_error(&err))?
+        {
+            collection
+                .unlock()
+                .await
+                .map_err(|err| classify_ss_error(&err))?;
         }
         collection
             .create_item(
@@ -133,7 +143,11 @@ pub(super) fn delete(service: &str, name: &str) -> Result<bool, KeychainError> {
             .map_err(|err| classify_ss_error(&err))?;
         let mut deleted = false;
         for item in search.unlocked.into_iter().chain(search.locked) {
-            if item.is_locked().await.map_err(|err| classify_ss_error(&err))? {
+            if item
+                .is_locked()
+                .await
+                .map_err(|err| classify_ss_error(&err))?
+            {
                 item.unlock().await.map_err(|err| classify_ss_error(&err))?;
             }
             item.delete().await.map_err(|err| classify_ss_error(&err))?;
