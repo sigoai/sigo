@@ -489,11 +489,20 @@ impl TerminalMachine {
             }
             TerminalEvent::ControlUpdate {
                 epoch,
-                take_id: _,
+                take_id,
                 take,
                 owner,
             } => {
                 if matches!(self.state, ControlState::Unmounted) {
+                    return actions;
+                }
+                // Mounted is followed by an unsolicited control snapshot. It cannot
+                // reject the Take that Mounted triggered or discard its queued input.
+                if matches!(self.state, ControlState::Taking { .. })
+                    && take_id == 0
+                    && take == TakeOutcome::None
+                    && !matches!(owner, LeaseOwner::SelfOwned)
+                {
                     return actions;
                 }
                 self.last_take_outcome = take;
@@ -765,6 +774,53 @@ mod tests {
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
             vec![TerminalAction::SendColors { colors: light }, take(2)]
+        );
+    }
+
+    #[test]
+    fn initial_control_snapshot_preserves_input_until_the_mount_take_is_answered() {
+        let mut machine = TerminalMachine::new();
+        let grid = GridSize::new(80, 24);
+        machine.transition(TerminalEvent::MountRequested {
+            grid,
+            cell: None,
+            visible: true,
+            auto_take: true,
+        });
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendTake {
+                take_id: 1,
+                grid,
+                resume: false
+            }]
+        );
+        machine.transition(TerminalEvent::UserInput {
+            data: b"z".to_vec(),
+        });
+        assert!(
+            machine
+                .transition(TerminalEvent::ControlUpdate {
+                    epoch: 0,
+                    take_id: 0,
+                    take: TakeOutcome::None,
+                    owner: LeaseOwner::None,
+                })
+                .is_empty()
+        );
+        assert_eq!(machine.state(), &ControlState::Taking { take_id: 1, grid });
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 1,
+                take_id: 1,
+                take: TakeOutcome::Taken,
+                owner: LeaseOwner::SelfOwned,
+            }),
+            vec![TerminalAction::SendInput {
+                epoch: 1,
+                seq: 1,
+                data: b"z".to_vec()
+            }]
         );
     }
 

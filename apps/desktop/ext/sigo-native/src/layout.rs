@@ -4,6 +4,7 @@
 //! Zero `unsafe` code and zero `sigo-protocol` types appear here.
 
 use std::collections::{BTreeMap, HashSet};
+use std::io::Write as _;
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use std::sync::atomic::AtomicBool;
@@ -59,12 +60,26 @@ fn current_input_binding<'a>(
 mod shell_completion;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
+const CLOSED_HISTORY_VERSION: u32 = 2;
 const METADATA_COALESCE_INTERVAL: Duration = Duration::from_millis(50);
 
-/// File-backed closed-history store (`0600` on Unix) so single-step Reopen Closed survives
+/// File-backed closed-history store (`0600` on Unix) so Reopen Closed survives
 /// Desktop restarts (`DP-060`).
 struct FileClosedHistoryStore {
     path: PathBuf,
+}
+
+#[derive(Serialize, Deserialize)]
+struct ClosedHistoryFile<T> {
+    version: u32,
+    entries: T,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum StoredClosedHistory {
+    Versioned(ClosedHistoryFile<Vec<ClosedEntry>>),
+    Unversioned(Vec<ClosedEntry>),
 }
 
 impl FileClosedHistoryStore {
@@ -89,23 +104,43 @@ impl ClosedHistoryStore for FileClosedHistoryStore {
         let Ok(raw) = std::fs::read_to_string(&self.path) else {
             return Vec::new();
         };
-        serde_json::from_str(&raw).unwrap_or_default()
+        match serde_json::from_str(&raw) {
+            Ok(StoredClosedHistory::Versioned(file)) if file.version == CLOSED_HISTORY_VERSION => {
+                file.entries
+            }
+            Ok(StoredClosedHistory::Unversioned(entries)) => entries,
+            _ => Vec::new(),
+        }
     }
 
     fn save(&self, entries: &[ClosedEntry]) {
-        if let Some(parent) = self.path.parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-        let Ok(serialized) = serde_json::to_string(entries) else {
+        let Some(parent) = self.path.parent() else {
             return;
         };
-        if std::fs::write(&self.path, serialized).is_ok() {
+        let temp_path = parent.join(format!(".closed-history.{}.tmp", uuid::Uuid::new_v4()));
+        let result = (|| -> std::io::Result<()> {
+            std::fs::create_dir_all(parent)?;
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create_new(true);
             #[cfg(unix)]
             {
-                use std::os::unix::fs::PermissionsExt;
-                let _ =
-                    std::fs::set_permissions(&self.path, std::fs::Permissions::from_mode(0o600));
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
             }
+            let mut file = options.open(&temp_path)?;
+            serde_json::to_writer(
+                &mut file,
+                &ClosedHistoryFile {
+                    version: CLOSED_HISTORY_VERSION,
+                    entries,
+                },
+            )?;
+            file.flush()?;
+            std::fs::rename(&temp_path, &self.path)
+        })();
+        if let Err(error) = result {
+            let _ = std::fs::remove_file(&temp_path);
+            tracing::warn!(%error, "could not save Reopen Closed history");
         }
     }
 }
@@ -3421,6 +3456,42 @@ fn same_connected_core(a: &ConnectedCoreHandle, b: &ConnectedCoreHandle) -> bool
 mod tests {
     use super::*;
     use crate::state::ShellStore;
+
+    #[test]
+    fn closed_history_upgrades_unversioned_entries_and_persists_tab_focus() {
+        let dir =
+            std::env::temp_dir().join(format!("sigo-closed-history-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let store = FileClosedHistoryStore {
+            path: dir.join(CLOSED_HISTORY_FILE),
+        };
+        std::fs::write(
+            &store.path,
+            r#"[{
+            "id": "undo",
+            "label": "Cargo",
+            "isTab": true,
+            "closedSpaceJson": "{}",
+            "paneId": null,
+            "spaceIndex": 0,
+            "tabIndex": 1,
+            "sharedTerminals": []
+        }]"#,
+        )
+        .unwrap();
+        let mut entries = store.load();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].focused_pane_id, None);
+        entries[0].focused_pane_id = Some(String::from("p-right"));
+        store.save(&entries);
+        assert_eq!(store.load(), entries);
+        let saved = std::fs::read_to_string(&store.path).unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&saved).unwrap()["version"],
+            2
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn default_layout_snapshot_uses_canonical_title_and_windowed_chrome_metrics() {

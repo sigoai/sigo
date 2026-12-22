@@ -94,7 +94,7 @@ pub enum CloseDisposition {
     EndIfIdle,
 }
 
-/// Persisted snapshot of a closed pane or tab for single-step Reopen Closed (`DP-060`).
+/// Persisted snapshot of a closed pane or tab for Reopen Closed (`DP-060`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ClosedEntry {
@@ -108,6 +108,9 @@ pub struct ClosedEntry {
     pub closed_space_json: String,
     /// Closed pane ID, or `None` when the whole Tab was closed.
     pub pane_id: Option<String>,
+    /// Window-local focus of a Tab before it closed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub focused_pane_id: Option<String>,
     /// Original zero-based index of the Space.
     pub space_index: usize,
     /// Original zero-based index of the Tab within the Space.
@@ -379,8 +382,7 @@ pub fn apply_layout_intent(
                     return settled_noop(true);
                 }
             }
-            let (changed, next_focus) = close_pane_in_doc(&mut doc, space_id, tab_id, pane_id);
-            if !changed {
+            if !close_pane_in_doc(&mut doc, space_id, tab_id, pane_id) {
                 return settled_noop(true);
             }
             PureEditOutcome::Settled {
@@ -388,15 +390,14 @@ pub fn apply_layout_intent(
                 created_space_id: None,
                 created_tab_id: None,
                 created_pane_id: None,
-                focused_pane_id: next_focus,
+                focused_pane_id: None,
                 after: Some(doc),
             }
         }
         LayoutIntent::CloseTab {
             space_id, tab_id, ..
         } => {
-            let (changed, next_focus) = close_tab_in_doc(&mut doc, space_id, tab_id);
-            if !changed {
+            if !close_tab_in_doc(&mut doc, space_id, tab_id) {
                 return settled_noop(true);
             }
             PureEditOutcome::Settled {
@@ -404,7 +405,7 @@ pub fn apply_layout_intent(
                 created_space_id: None,
                 created_tab_id: None,
                 created_pane_id: None,
-                focused_pane_id: next_focus,
+                focused_pane_id: None,
                 after: Some(doc),
             }
         }
@@ -789,6 +790,7 @@ pub fn capture_closed_entry(
         is_tab: pane_id.is_none(),
         closed_space_json,
         pane_id: pane_id.map(str::to_owned),
+        focused_pane_id: None,
         space_index,
         tab_index,
         shared_terminals,
@@ -1371,84 +1373,44 @@ fn swap_panes(root: &mut Value, a_id: &str, b_id: &str) -> bool {
     true
 }
 
-fn close_pane_in_doc(
-    doc: &mut Value,
-    space_id: &str,
-    tab_id: &str,
-    pane_id: &str,
-) -> (bool, Option<String>) {
-    let Some(spaces) = doc.get_mut("spaces").and_then(Value::as_array_mut) else {
-        return (false, None);
-    };
-    let Some(space_idx) = spaces
-        .iter()
-        .position(|s| s.get("id").and_then(Value::as_str) == Some(space_id))
-    else {
-        return (false, None);
-    };
-    let Some(tabs) = spaces[space_idx]
-        .get_mut("tabs")
-        .and_then(Value::as_array_mut)
-    else {
-        return (false, None);
-    };
-    let Some(tab_idx) = tabs
-        .iter()
-        .position(|t| t.get("id").and_then(Value::as_str) == Some(tab_id))
-    else {
-        return (false, None);
-    };
-    let Some(root) = tabs[tab_idx].get_mut("root") else {
-        return (false, None);
+fn close_pane_in_doc(doc: &mut Value, space_id: &str, tab_id: &str, pane_id: &str) -> bool {
+    let Some(root) = find_tab_root_mut(doc, space_id, tab_id) else {
+        return false;
     };
     if root.get("id").and_then(Value::as_str) == Some(pane_id) {
         // Closing the sole root pane closes the tab (and space if last tab).
         return close_tab_in_doc(doc, space_id, tab_id);
     }
-    if remove_node_from_tree(root, pane_id).is_none() {
-        return (false, None);
-    }
-    let next_focus = first_block_id(root);
-    (true, next_focus)
+    remove_node_from_tree(root, pane_id).is_some()
 }
 
-fn close_tab_in_doc(doc: &mut Value, space_id: &str, tab_id: &str) -> (bool, Option<String>) {
+fn close_tab_in_doc(doc: &mut Value, space_id: &str, tab_id: &str) -> bool {
     let Some(spaces) = doc.get_mut("spaces").and_then(Value::as_array_mut) else {
-        return (false, None);
+        return false;
     };
     let Some(space_idx) = spaces
         .iter()
         .position(|s| s.get("id").and_then(Value::as_str) == Some(space_id))
     else {
-        return (false, None);
+        return false;
     };
     let Some(tabs) = spaces[space_idx]
         .get_mut("tabs")
         .and_then(Value::as_array_mut)
     else {
-        return (false, None);
+        return false;
     };
     let Some(tab_idx) = tabs
         .iter()
         .position(|t| t.get("id").and_then(Value::as_str) == Some(tab_id))
     else {
-        return (false, None);
+        return false;
     };
     tabs.remove(tab_idx);
     if tabs.is_empty() {
         spaces.remove(space_idx);
-        let fallback_space = spaces.get(space_idx.min(spaces.len().saturating_sub(1)));
-        let next_focus = fallback_space
-            .and_then(|s| s.get("tabs"))
-            .and_then(Value::as_array)
-            .and_then(|ts| ts.first())
-            .and_then(|t| t.get("root"))
-            .and_then(first_block_id);
-        return (true, next_focus);
     }
-    let next_tab_idx = tab_idx.min(tabs.len() - 1);
-    let next_focus = tabs[next_tab_idx].get("root").and_then(first_block_id);
-    (true, next_focus)
+    true
 }
 
 fn restore_closed_in_doc(
