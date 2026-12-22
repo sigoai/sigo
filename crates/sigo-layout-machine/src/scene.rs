@@ -239,6 +239,9 @@ impl DividerDragSession {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoToastState {
+    /// Increases every time the notice is shown or its text changes, so a shell timer that
+    /// expires an older notice cannot dismiss a newer one.
+    pub seq: u64,
     /// Board variant: `"offer"`, `"several"`, `"fallback"`, `"partial"`, `"failed"`.
     pub variant: String,
     pub text: String,
@@ -289,6 +292,11 @@ pub struct WorkbenchSceneMachine {
     divider_drag: Option<DividerDragSession>,
     closed_history: Vec<ClosedEntry>,
     undo_toast: Option<UndoToastState>,
+    /// Last `seq` handed to a notice; never reused within this machine.
+    undo_toast_seq: u64,
+    /// How many entries at the top of `closed_history` the current close notice counts: only
+    /// the closes made in a row while it is showing, not the whole history.
+    undo_streak: usize,
     full_screen: bool,
     sidebar_collapsed: bool,
     theme: ThemeMode,
@@ -315,6 +323,8 @@ impl WorkbenchSceneMachine {
             divider_drag: None,
             closed_history: Vec::new(),
             undo_toast: None,
+            undo_toast_seq: 0,
+            undo_streak: 0,
             full_screen: false,
             sidebar_collapsed: false,
             theme: ThemeMode::Dark,
@@ -855,43 +865,67 @@ impl WorkbenchSceneMachine {
     /// Pushes a closed pane or tab onto the Reopen Closed undo stack (`DP-060`) and updates the
     /// `MainUndoClose` toast state.
     pub fn record_closed(&mut self, entry: ClosedEntry) {
-        let label = entry.label.clone();
+        let in_streak = self
+            .undo_toast
+            .as_ref()
+            .is_some_and(|t| t.variant == "offer" || t.variant == "several");
         self.closed_history.push(entry);
         while self.closed_history.len() > MAX_CLOSED_HISTORY {
             self.closed_history.remove(0);
         }
-        let count = self.closed_history.len();
-        self.undo_toast = Some(if count == 1 {
-            UndoToastState {
-                variant: String::from("offer"),
-                text: format!("Closed \"{label}\", still running"),
-                detail: None,
-                can_undo: true,
+        self.undo_streak = if in_streak { self.undo_streak + 1 } else { 1 };
+        self.show_streak_toast();
+    }
+
+    /// Shows the close notice for the current streak, or hides it when the streak is empty.
+    fn show_streak_toast(&mut self) {
+        self.undo_streak = self.undo_streak.min(self.closed_history.len());
+        let streak = &self.closed_history[self.closed_history.len() - self.undo_streak..];
+        let (variant, text) = match streak {
+            [] => {
+                self.undo_toast = None;
+                return;
             }
-        } else {
-            let tabs = self.closed_history.iter().filter(|e| e.is_tab).count();
-            let panes = count - tabs;
-            let text = match (panes, tabs) {
-                (p, 0) => format!("Closed {p} panes, still running"),
-                (0, t) => format!("Closed {t} tabs, still running"),
-                (p, t) => format!(
-                    "Closed {p} {} and {t} {}, still running",
-                    if p == 1 { "pane" } else { "panes" },
-                    if t == 1 { "tab" } else { "tabs" },
-                ),
-            };
-            UndoToastState {
-                variant: String::from("several"),
-                text,
-                detail: None,
-                can_undo: true,
+            [only] => ("offer", format!("Closed \"{}\", still running", only.label)),
+            _ => {
+                let tabs = streak.iter().filter(|e| e.is_tab).count();
+                let panes = streak.len() - tabs;
+                let text = match (panes, tabs) {
+                    (p, 0) => format!("Closed {p} panes, still running"),
+                    (0, t) => format!("Closed {t} tabs, still running"),
+                    (p, t) => format!(
+                        "Closed {p} {} and {t} {}, still running",
+                        if p == 1 { "pane" } else { "panes" },
+                        if t == 1 { "tab" } else { "tabs" },
+                    ),
+                };
+                ("several", text)
             }
+        };
+        self.set_undo_toast(variant, text, None, true);
+    }
+
+    fn set_undo_toast(
+        &mut self,
+        variant: &str,
+        text: String,
+        detail: Option<String>,
+        can_undo: bool,
+    ) {
+        self.undo_toast_seq += 1;
+        self.undo_toast = Some(UndoToastState {
+            seq: self.undo_toast_seq,
+            variant: variant.to_owned(),
+            text,
+            detail,
+            can_undo,
         });
     }
 
     /// Replaces the closed-history stack (used when hydrating persisted history across restart).
     pub fn load_closed_history(&mut self, entries: Vec<ClosedEntry>) {
         self.closed_history = entries;
+        self.undo_streak = 0;
         if self.closed_history.len() > MAX_CLOSED_HISTORY {
             let drain = self.closed_history.len() - MAX_CLOSED_HISTORY;
             self.closed_history.drain(..drain);
@@ -900,7 +934,9 @@ impl WorkbenchSceneMachine {
 
     /// Pops the most recently closed entry for Reopen Closed (`⇧⌘T`).
     pub fn pop_closed(&mut self) -> Option<ClosedEntry> {
-        self.closed_history.pop()
+        let entry = self.closed_history.pop()?;
+        self.undo_streak = self.undo_streak.saturating_sub(1);
+        Some(entry)
     }
 
     /// Records the user-facing toast result after attempting a Reopen Closed restore (`MainUndoClose`).
@@ -911,37 +947,52 @@ impl WorkbenchSceneMachine {
         moved: bool,
         exited: u32,
     ) {
-        self.undo_toast = Some(if !restored {
-            UndoToastState {
-                variant: String::from("failed"),
-                text: format!("Could not reopen \"{}\"", entry.label),
-                detail: Some(String::from("Its program has ended.")),
-                can_undo: !self.closed_history.is_empty(),
-            }
+        if restored && !moved && exited == 0 {
+            // A full restore says nothing: the pane coming back is the feedback. The close
+            // notice counts what is left of its streak, or goes away.
+            self.show_streak_toast();
+            return;
+        }
+        // Any other outcome replaces the close notice with a result notice and ends the streak.
+        self.undo_streak = 0;
+        if !restored {
+            let can_undo = !self.closed_history.is_empty();
+            self.set_undo_toast(
+                "failed",
+                format!("Could not reopen \"{}\"", entry.label),
+                Some(String::from("Its program has ended.")),
+                can_undo,
+            );
         } else if moved {
-            UndoToastState {
-                variant: String::from("fallback"),
-                text: format!("Reopened \"{}\" in a new tab", entry.label),
-                detail: Some(String::from("Its original place in the layout is gone.")),
-                can_undo: false,
-            }
-        } else if exited > 0 {
-            UndoToastState {
-                variant: String::from("partial"),
-                text: format!("Reopened tab \"{}\"", entry.label),
-                detail: Some(format!(
+            self.set_undo_toast(
+                "fallback",
+                format!("Reopened \"{}\" in a new tab", entry.label),
+                Some(String::from("Its original place in the layout is gone.")),
+                false,
+            );
+        } else {
+            self.set_undo_toast(
+                "partial",
+                format!("Reopened tab \"{}\"", entry.label),
+                Some(format!(
                     "{exited} {} had already ended.",
                     if exited == 1 { "terminal" } else { "terminals" }
                 )),
-                can_undo: false,
-            }
-        } else {
-            return;
-        });
+                false,
+            );
+        }
     }
 
-    pub fn dismiss_undo_toast(&mut self) {
+    /// Hides the notice. With `Some(seq)` (a shell timer expiring), only the notice with that
+    /// `seq` is hidden, so a timer started for an older notice never hides a newer one.
+    pub fn dismiss_undo_toast(&mut self, seq: Option<u64>) {
+        if let (Some(seq), Some(current)) = (seq, self.undo_toast.as_ref())
+            && current.seq != seq
+        {
+            return;
+        }
         self.undo_toast = None;
+        self.undo_streak = 0;
     }
 
     fn remember_tab(&mut self, space_id: &str, tab_id: &str) {
@@ -1335,5 +1386,105 @@ mod tests {
         };
         machine.apply_document(VersionedLayoutDocument::from_value(3, Some(after2)).unwrap());
         assert_eq!(machine.active_tab().unwrap().panes().len(), 2);
+    }
+
+    fn closed(label: &str, is_tab: bool) -> ClosedEntry {
+        ClosedEntry {
+            id: format!("restore-{label}"),
+            label: label.to_owned(),
+            is_tab,
+            closed_space_json: String::from("{}"),
+            pane_id: (!is_tab).then(|| format!("p-{label}")),
+            focused_pane_id: None,
+            space_index: 0,
+            tab_index: 0,
+            shared_terminals: Vec::new(),
+        }
+    }
+
+    fn toast_text(machine: &WorkbenchSceneMachine) -> Option<&str> {
+        machine.undo_toast().map(|t| t.text.as_str())
+    }
+
+    #[test]
+    fn undo_notice_counts_only_closes_made_while_it_shows() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.load_closed_history(vec![closed("old-1", false), closed("old-2", true)]);
+        assert_eq!(machine.undo_toast(), None);
+
+        machine.record_closed(closed("zsh", false));
+        assert_eq!(toast_text(&machine), Some("Closed \"zsh\", still running"));
+        machine.record_closed(closed("Main", true));
+        assert_eq!(
+            toast_text(&machine),
+            Some("Closed 1 pane and 1 tab, still running")
+        );
+
+        // Once the notice is gone, the next close starts a new count.
+        machine.dismiss_undo_toast(None);
+        machine.record_closed(closed("vim", false));
+        assert_eq!(toast_text(&machine), Some("Closed \"vim\", still running"));
+        assert_eq!(machine.closed_history().len(), 5);
+    }
+
+    #[test]
+    fn full_restore_counts_down_the_notice_then_hides_it() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.load_closed_history(vec![closed("old", false)]);
+        machine.record_closed(closed("a", false));
+        machine.record_closed(closed("b", false));
+        machine.record_closed(closed("c", false));
+        assert_eq!(toast_text(&machine), Some("Closed 3 panes, still running"));
+
+        let c = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&c, true, false, 0);
+        assert_eq!(toast_text(&machine), Some("Closed 2 panes, still running"));
+        let b = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&b, true, false, 0);
+        assert_eq!(toast_text(&machine), Some("Closed \"a\", still running"));
+        let a = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&a, true, false, 0);
+        assert_eq!(machine.undo_toast(), None);
+
+        // Older history stays reachable by the key with no notice.
+        let old = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&old, true, false, 0);
+        assert_eq!(machine.undo_toast(), None);
+    }
+
+    #[test]
+    fn restore_problems_replace_the_close_notice() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.record_closed(closed("a", false));
+        machine.record_closed(closed("b", false));
+        let b = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&b, false, false, 0);
+        let toast = machine.undo_toast().unwrap();
+        assert_eq!(toast.variant, "failed");
+        assert_eq!(toast.text, "Could not reopen \"b\"");
+        assert!(toast.can_undo);
+
+        // A close after a result notice starts its own count.
+        machine.record_closed(closed("c", true));
+        assert_eq!(toast_text(&machine), Some("Closed \"c\", still running"));
+    }
+
+    #[test]
+    fn expiring_an_older_notice_keeps_the_newer_one() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.record_closed(closed("a", false));
+        let first = machine.undo_toast().unwrap().seq;
+        machine.record_closed(closed("b", false));
+        let second = machine.undo_toast().unwrap().seq;
+        assert_ne!(first, second);
+
+        machine.dismiss_undo_toast(Some(first));
+        assert_eq!(machine.undo_toast().map(|t| t.seq), Some(second));
+        machine.dismiss_undo_toast(Some(second));
+        assert_eq!(machine.undo_toast(), None);
+
+        // The streak ended with the notice.
+        machine.record_closed(closed("c", false));
+        assert_eq!(toast_text(&machine), Some("Closed \"c\", still running"));
     }
 }

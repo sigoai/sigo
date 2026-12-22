@@ -1,4 +1,4 @@
-import { type Accessor, computed, Text, View } from "nsh";
+import { type Accessor, computed, effect, linkedSignal, Text, untracked, View } from "nsh";
 import { type LayoutShellSnapshot, SigoLayout } from "sigo-native";
 
 import { Icon, IconButton } from "../../ui/index.ts";
@@ -7,6 +7,17 @@ export interface UndoCloseToastProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
   readonly onUndo?: () => void;
   readonly onDismiss?: () => void;
+  /** Called when the notice with `seq` has been shown for its full time. */
+  readonly onExpire?: (seq: number) => void;
+}
+
+/** A close notice is a hint: `Shift+Cmd+T` keeps working after it goes (decision 0153). */
+const CLOSE_NOTICE_MS = 5_000;
+/** A restore result says what could not be put back, so it stays longer. */
+const RESULT_NOTICE_MS = 8_000;
+
+function noticeDurationMs(variant: string): number {
+  return variant === "offer" || variant === "several" ? CLOSE_NOTICE_MS : RESULT_NOTICE_MS;
 }
 
 /**
@@ -15,9 +26,37 @@ export interface UndoCloseToastProps {
  *
  * Uses the `src/ui` toast visual tokens (`bg-surface-popover`, `border-line`, squircle card)
  * with an `Undo` action button, `Shift+Cmd+T` shortcut capsule, and dismiss button.
+ * It hides itself after 5 seconds (8 for restore results), paused while hovered.
  */
 export function UndoCloseToast(props: UndoCloseToastProps) {
   const toastState = computed(() => props.layout().undoToast);
+  // Keyed on `seq` alone: layout publishes for unrelated changes must not restart the timer.
+  const shownSeq = computed(() => (toastState().visible ? toastState().seq : null));
+  // Starts unhovered for every new notice: one that went away under the pointer never heard
+  // `onMouseLeave`, and must not keep the next notice on screen.
+  const hovered = linkedSignal(() => {
+    shownSeq();
+    return false;
+  });
+
+  const expire = (seq: number) => {
+    if (props.onExpire) {
+      props.onExpire(seq);
+      return;
+    }
+    void SigoLayout.dispatch(JSON.stringify({ type: "dismissUndoToast", seq })).catch(() => {
+      // Non-fatal in standalone fixtures.
+    });
+  };
+
+  // The timer pauses while the pointer is on the notice and starts over when it leaves.
+  effect(() => {
+    const seq = shownSeq();
+    if (seq === null || hovered()) return;
+    const ms = noticeDurationMs(untracked(() => toastState().variant));
+    const timer = setTimeout(() => expire(seq), ms);
+    return () => clearTimeout(timer);
+  });
 
   const handleUndo = () => {
     if (props.onUndo) {
@@ -56,6 +95,8 @@ export function UndoCloseToast(props: UndoCloseToastProps) {
             accessibilityLabel={
               current.detail.length > 0 ? `${current.text}. ${current.detail}` : current.text
             }
+            onMouseEnter={() => hovered.set(true)}
+            onMouseLeave={() => hovered.set(false)}
             class="flex-row items-center gap-3 px-3.5 py-2.5 bg-surface-popover border border-line rounded-(--radius-card) corner-squircle select-none"
           >
             {isFailed ? <Icon name="alert-circle" size="sm" tone="danger" /> : null}

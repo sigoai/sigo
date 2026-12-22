@@ -146,6 +146,8 @@ export interface WorktreePickerVm {
 
 export interface UndoToastVm {
   readonly visible: boolean;
+  /** Identity of the shown notice; changes whenever it is shown again or its text changes. */
+  readonly seq: number;
   readonly variant: string;
   readonly text: string;
   readonly detail: string;

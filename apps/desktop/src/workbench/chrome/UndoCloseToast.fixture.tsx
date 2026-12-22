@@ -22,6 +22,7 @@ type UndoVariant = "offer" | "several" | "fallback" | "partial" | "failed";
 const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   offer: {
     visible: true,
+    seq: 1,
     variant: "offer",
     text: 'Closed "zsh", still running',
     detail: "",
@@ -29,6 +30,7 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   },
   several: {
     visible: true,
+    seq: 2,
     variant: "several",
     text: "Closed 2 panes and 1 tab, still running",
     detail: "",
@@ -36,6 +38,7 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   },
   fallback: {
     visible: true,
+    seq: 3,
     variant: "fallback",
     text: 'Reopened "zsh" in a new tab',
     detail: "Its original place in the layout is gone.",
@@ -43,6 +46,7 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   },
   partial: {
     visible: true,
+    seq: 4,
     variant: "partial",
     text: 'Reopened tab "main"',
     detail: "1 pane could not be restored.",
@@ -50,6 +54,7 @@ const TOAST_BY_VARIANT: Readonly<Record<UndoVariant, UndoToastVm>> = {
   },
   failed: {
     visible: true,
+    seq: 5,
     variant: "failed",
     text: 'Could not reopen "zsh"',
     detail: "Its program has ended.",

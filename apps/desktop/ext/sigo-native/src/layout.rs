@@ -254,6 +254,8 @@ pub struct WorktreePickerVm {
 #[serde(rename_all = "camelCase")]
 pub struct UndoToastVm {
     pub visible: bool,
+    /// Identity of the shown notice; changes whenever it is shown again or its text changes.
+    pub seq: u64,
     pub variant: String,
     pub text: String,
     pub detail: String,
@@ -685,7 +687,12 @@ pub enum LayoutShellIntent {
     SetTheme {
         theme: ThemeMode,
     },
-    DismissUndoToast,
+    /// Hides the Reopen Closed notice. `seq` is set when the notice's timer expires, so an
+    /// older timer cannot hide a newer notice; the dismiss button omits it.
+    DismissUndoToast {
+        #[serde(default)]
+        seq: Option<u64>,
+    },
     /// Opens the header Create -> Open/New worktree picker via `WorktreeService/GetWorktreeCatalog` (`DP-078`, `DU-012`).
     OpenWorktreePicker {
         mode: Option<String>,
@@ -2253,8 +2260,8 @@ impl LayoutController {
                 let view = client.set_theme(theme);
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::DismissUndoToast => {
-                let view = client.dismiss_undo_toast();
+            LayoutShellIntent::DismissUndoToast { seq } => {
+                let view = client.dismiss_undo_toast(seq);
                 Ok(self.publish_from_view(&view))
             }
             LayoutShellIntent::OpenWorktreePicker { mode } => {
@@ -3301,6 +3308,7 @@ impl LayoutController {
         let undo_toast = match &view.undo_toast {
             Some(t) => UndoToastVm {
                 visible: true,
+                seq: t.seq,
                 variant: t.variant.clone(),
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
