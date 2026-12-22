@@ -1609,6 +1609,10 @@ impl ComputerController {
         });
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "stream reader task carries supervisor, layout, and scratch lifecycle handles"
+    )]
     fn spawn_environment_stream_reader(
         &self,
         env: EnvironmentClient,
