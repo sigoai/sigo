@@ -277,8 +277,7 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
                         .access
                         .device_enrollment(&device_id)
                         .flatten()
-                        .map(|time| time.0)
-                        .unwrap_or(0);
+                        .map_or(0, |time| time.0);
                     (device_id, enrollment)
                 });
             let caller = RecordsCaller {

@@ -4,13 +4,6 @@
 //! integer-to-float helpers only round for values no window can show. Float-to-integer `as`
 //! casts saturate at the target bounds and map NaN to 0, which is the clamp these UI paths want.
 
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test), not(feature = "automation")),
-    expect(
-        dead_code,
-        reason = "only AppKit and automation code call it; its unit test runs on every platform"
-    )
-)]
 /// `value` (an AppKit `CGFloat` point or scale) narrowed to `f32`.
 #[expect(
     clippy::cast_possible_truncation,
@@ -20,13 +13,6 @@ pub(crate) fn narrow_f32(value: f64) -> f32 {
     value as f32
 }
 
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the AppKit modules call it; its unit test runs on every platform"
-    )
-)]
 /// `value` as `f32` pixel geometry.
 #[expect(
     clippy::cast_precision_loss,
@@ -78,13 +64,6 @@ pub(crate) fn saturating_u16(value: f32) -> u16 {
     value as u16
 }
 
-#[cfg_attr(
-    all(not(target_os = "macos"), not(test)),
-    expect(
-        dead_code,
-        reason = "only the AppKit modules call it; its unit test runs on every platform"
-    )
-)]
 /// `value` as `u32`, saturating at the bounds; NaN becomes 0.
 #[expect(
     clippy::cast_possible_truncation,

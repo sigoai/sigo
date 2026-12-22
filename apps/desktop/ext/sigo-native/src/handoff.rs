@@ -107,7 +107,7 @@ impl HandoffController {
                 let mut last_connected = false;
                 let connected_handle = core_rx.borrow_and_update().clone();
                 if connected_handle.is_some() {
-                    let _ = controller.report_initial_presence_and_focus().await;
+                    let () = controller.report_initial_presence_and_focus().await;
                     last_connected = true;
                 }
                 let snap = layout_rx.borrow_and_update().clone();
@@ -130,7 +130,7 @@ impl HandoffController {
                             if now_connected && !last_connected {
                                 // Announce Desktop is actively present (`away = false`) when connecting
                                 // to the local Host daemon, then re-report current focus if any.
-                                let _ = controller.report_initial_presence_and_focus().await;
+                                let () = controller.report_initial_presence_and_focus().await;
                             }
                             last_connected = now_connected;
                         }

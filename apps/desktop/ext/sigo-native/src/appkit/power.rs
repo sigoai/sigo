@@ -15,8 +15,8 @@ static OBSERVER_INSTALLED: AtomicBool = AtomicBool::new(false);
 
 /// Installs one process-lifetime `NSWorkspace` sleep/wake observer that sends events to `tx`.
 ///
-/// The notification center retains the observer and its blocks until process exit; the opaque
-/// observer tokens are intentionally kept alive for the process lifetime.
+/// The notification center retains the observers and their blocks until they are removed, which
+/// never happens.
 pub(crate) fn observe_system_power(tx: tokio::sync::mpsc::UnboundedSender<CorePowerEvent>) {
     if OBSERVER_INSTALLED.swap(true, Ordering::AcqRel) {
         return;
@@ -31,22 +31,24 @@ pub(crate) fn observe_system_power(tx: tokio::sync::mpsc::UnboundedSender<CorePo
     let wake_block = RcBlock::new(move |_notification: NonNull<NSNotification>| {
         let _ = tx.send(CorePowerEvent::Resume);
     });
-    // SAFETY: the strings are immutable framework constants; the blocks are copied by the
-    // notification center and only send on a Tokio channel. Observer tokens live for the process.
-    unsafe {
-        let sleep_observer = center.addObserverForName_object_queue_usingBlock(
+    // The center retains each observer until it is removed, so the returned tokens can be dropped.
+    // SAFETY: the name is an immutable framework constant; the center copies the block, which only
+    // sends on a Tokio channel.
+    let _ = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
             Some(NSWorkspaceWillSleepNotification),
             None,
             Some(&queue),
             &sleep_block,
-        );
-        let wake_observer = center.addObserverForName_object_queue_usingBlock(
+        )
+    };
+    // SAFETY: as above, for the wake notification.
+    let _ = unsafe {
+        center.addObserverForName_object_queue_usingBlock(
             Some(NSWorkspaceDidWakeNotification),
             None,
             Some(&queue),
             &wake_block,
-        );
-        std::mem::forget(sleep_observer);
-        std::mem::forget(wake_observer);
-    }
+        )
+    };
 }

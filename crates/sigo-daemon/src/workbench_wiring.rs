@@ -36,7 +36,7 @@ impl CoreStatePort for DaemonCoreState {
         self.core_manager.subscribe_selection_changes()
     }
 
-    fn source_roots(&self) -> Vec<std::path::PathBuf> {
+    fn source_roots(&self) -> Vec<PathBuf> {
         self.core_manager.source_roots()
     }
 }

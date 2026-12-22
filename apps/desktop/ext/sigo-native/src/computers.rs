@@ -618,7 +618,7 @@ impl ComputersManager {
             .inner
             .window_pause
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let next = CancellationToken::new();
         std::mem::replace(&mut *guard, next)
     }
@@ -634,7 +634,7 @@ impl ComputersManager {
                 .inner
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut sessions = Vec::new();
             let mut clients = Vec::new();
             for entry in state.computers.values_mut() {
@@ -715,7 +715,7 @@ impl ComputersManager {
                             .inner
                             .state
                             .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         state.signed_in = true;
                     }
                 } else if next.phase == "signedOut" {
@@ -1168,7 +1168,7 @@ impl ComputersManager {
             .inner
             .window_pause
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         let _guard = self.inner.runtime_handle.enter();
         drop(self.inner.watcher_tracker.spawn(async move {

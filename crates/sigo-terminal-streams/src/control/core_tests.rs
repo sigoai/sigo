@@ -216,7 +216,11 @@ fn grace_expiry_releases_like_a_departure() {
     assert!(!core.is_idle());
 
     assert_eq!(
-        core.tick(now + CONTROL_GRACE - Duration::from_millis(1)),
+        core.tick(
+            (now + CONTROL_GRACE)
+                .checked_sub(Duration::from_millis(1))
+                .unwrap()
+        ),
         None
     );
     assert!(core.tick(now + CONTROL_GRACE).is_some());

@@ -931,7 +931,7 @@ impl LayoutController {
             .inner
             .preferred_theme
             .write()
-            .unwrap_or_else(|p| p.into_inner()) = theme;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = theme;
         let mut next = self.snapshot();
         next.theme = match theme {
             ThemeMode::Light => String::from("light"),
@@ -1133,7 +1133,7 @@ impl LayoutController {
             .inner
             .active_task_cancel
             .lock()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(cancel) = cancel {
             cancel.cancel();
@@ -1142,7 +1142,7 @@ impl LayoutController {
             .inner
             .client
             .write()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(active) = active {
             #[cfg(target_os = "macos")]
@@ -2769,7 +2769,7 @@ impl LayoutController {
             .inner
             .active_task_cancel
             .lock()
-            .unwrap_or_else(|p| p.into_inner()) = Some(task_cancel.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(task_cancel.clone());
         spawner.spawn_tracked(async move {
             let _work = controller
                 .inner

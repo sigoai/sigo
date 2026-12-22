@@ -279,7 +279,7 @@ impl WorkbenchManager {
             .inner
             .stream_work_lease
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = Some(lease);
         self.inner.streams_suspended.store(false, Ordering::Release);
     }
@@ -289,7 +289,7 @@ impl WorkbenchManager {
             .inner
             .stream_work_lease
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *guard = None;
     }
 
@@ -301,7 +301,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
             return Ok(existing);
@@ -318,7 +318,7 @@ impl WorkbenchManager {
             .inner
             .session
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(created.clone());
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
         self.acquire_terminal_stream_lease();
         Ok(created)
     }
@@ -333,7 +333,7 @@ impl WorkbenchManager {
             .inner
             .session
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         if let Some(session) = session {
             session.close_streams();
@@ -357,7 +357,7 @@ impl WorkbenchManager {
                 .inner
                 .session
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
             if let Some(session) = session {
                 session
@@ -371,14 +371,14 @@ impl WorkbenchManager {
             .inner
             .pending_fallback_terminal
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .take();
         if let Some(terminal_id) = pending {
             let panes_empty = self
                 .inner
                 .pane_order
                 .read()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .is_empty();
             if panes_empty {
                 let _ = self
@@ -743,7 +743,7 @@ impl WorkbenchManager {
             .inner
             .connect_cancel
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
         self.connect_local_locked(None, &mut recovery_attempt, &cancel)
             .await
@@ -758,7 +758,7 @@ impl WorkbenchManager {
             .inner
             .connect_cancel
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         cancel.cancel();
     }
 
@@ -768,7 +768,7 @@ impl WorkbenchManager {
             .inner
             .local_protocol_mismatch
             .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if *guard != mismatch {
             *guard = mismatch;
         }
@@ -904,7 +904,7 @@ impl WorkbenchManager {
             .inner
             .pending_fallback_terminal
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// Shuts down the active terminal session and Environment client and clears their signals.
@@ -1443,7 +1443,7 @@ impl WorkbenchManager {
                 .inner
                 .connect_cancel
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             slot.cancel();
             let next = CancellationToken::new();
             *slot = next.clone();
@@ -1495,7 +1495,7 @@ impl WorkbenchManager {
             .inner
             .pending_fallback_terminal
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         let prev_session = self
             .inner
             .session
@@ -1601,7 +1601,7 @@ impl WorkbenchManager {
                             .inner
                             .environment
                             .write()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+                            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
                         env.shutdown().await;
                         return Err(ShellError::Workbench(err.to_string()));
                     }
@@ -1610,7 +1610,7 @@ impl WorkbenchManager {
                     .inner
                     .session
                     .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(session);
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(session);
                 self.acquire_terminal_stream_lease();
 
                 // When a layout document already exists on this core, `LayoutController`
@@ -1647,7 +1647,7 @@ impl WorkbenchManager {
                     .inner
                     .pending_fallback_terminal
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) = fallback;
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = fallback;
             }
             let _ = self
                 .inner

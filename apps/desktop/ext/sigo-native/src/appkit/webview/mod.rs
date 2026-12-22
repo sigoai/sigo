@@ -876,18 +876,20 @@ pub(crate) async fn content_process_id() -> Option<i32> {
             let (state, _) = guard.as_ref()?;
             let state = state.borrow();
             let live = state.live.as_ref()?;
-            // SAFETY: Private WKWebView getter on the main thread, compiled into test builds only.
-            unsafe {
-                let supported: Bool = msg_send![
+            // SAFETY: main thread; `respondsToSelector:` takes a selector and returns a BOOL.
+            let supported: Bool = unsafe {
+                msg_send![
                     &live.web,
                     respondsToSelector: sel!(_webProcessIdentifier)
-                ];
-                if !supported.as_bool() {
-                    return None;
-                }
-                let pid: i32 = msg_send![&live.web, _webProcessIdentifier];
-                (pid > 0).then_some(pid)
+                ]
+            };
+            if !supported.as_bool() {
+                return None;
             }
+            // SAFETY: main thread; the view responds to this private getter, which returns a
+            // `pid_t`. Compiled into test builds only.
+            let pid: i32 = unsafe { msg_send![&live.web, _webProcessIdentifier] };
+            (pid > 0).then_some(pid)
         });
         let _ = tx.send(pid);
     });

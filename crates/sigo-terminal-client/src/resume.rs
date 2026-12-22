@@ -585,7 +585,7 @@ mod tests {
                 viewers: vec![],
             },
         );
-        assert!(drain_upstream(&mut up2).await.is_empty());
+        assert_eq!(drain_upstream(&mut up2).await, Vec::<UpstreamRecord>::new());
         let vm = session.pane("pane-0").unwrap().view_model();
         assert_eq!(vm.control_state, "Observing");
         assert_eq!(vm.other_holder.as_deref(), Some("iPhone"));

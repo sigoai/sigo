@@ -30,7 +30,7 @@ impl SigoPaneImeView {
         let focused = self
             .window()
             .and_then(|window| window.firstResponder())
-            .is_some_and(|first| std::ptr::eq(responder, &*first));
+            .is_some_and(|first| std::ptr::eq(responder, &raw const *first));
         focused && self.route_key(event)
     }
 
@@ -102,7 +102,7 @@ impl SigoPaneImeView {
         }
 
         if route == TerminalKeyRoute::Program && mods.contains(KeyMods::SUPER) {
-            self.send_command_key(&pane, event);
+            send_command_key(&pane, event);
             return true;
         }
 
@@ -185,7 +185,7 @@ impl SigoPaneImeView {
             // Without a selection the program may want the chord (Kitty keyboard, `DP-092`).
             TerminalKeyCommand::Copy => {
                 if !self.copy_selection() {
-                    self.send_command_key(pane, event);
+                    send_command_key(pane, event);
                 }
             }
             TerminalKeyCommand::Paste => self.paste_clipboard(),
@@ -212,12 +212,12 @@ impl SigoPaneImeView {
             }
         }
     }
+}
 
-    /// Encodes a Command chord; the legacy protocol has no bytes for one, so nothing is sent.
-    fn send_command_key(&self, pane: &TerminalPane, event: &NSEvent) {
-        if types_into(pane) {
-            let _ = pane.send_key_with_pane_option(&key_input(event));
-        }
+/// Encodes a Command chord; the legacy protocol has no bytes for one, so nothing is sent.
+fn send_command_key(pane: &TerminalPane, event: &NSEvent) {
+    if types_into(pane) {
+        let _ = pane.send_key_with_pane_option(&key_input(event));
     }
 }
 

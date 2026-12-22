@@ -1732,7 +1732,10 @@ impl TerminalPane {
         self.pending_redraw_token.store(0, Ordering::Release);
         let actions = {
             let mut core = self.lock_core();
-            *self.upstream_tx.lock().unwrap_or_else(|p| p.into_inner()) = new_tx;
+            *self
+                .upstream_tx
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = new_tx;
             let actions = core.machine.transition(TerminalEvent::Remount);
             core.unmounted_reason = None;
             core.next_capture = CaptureScope::Full;
@@ -1924,7 +1927,7 @@ impl TerminalPane {
     fn lock_wheel(&self) -> std::sync::MutexGuard<'_, WheelState> {
         self.wheel
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     fn lock_core(&self) -> std::sync::MutexGuard<'_, PaneCore> {

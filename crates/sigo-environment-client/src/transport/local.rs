@@ -927,7 +927,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
         let wait = self
             .client
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .map(LocalDaemonClient::wait_closed);
         Box::pin(async move {
@@ -1260,7 +1260,7 @@ mod tests {
             .await
             .expect("wait_closed must resolve on session close")
             .expect("closed session reports a reason");
-        assert!(!reason.is_empty());
+        assert_ne!(reason, "");
         server.await.unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }

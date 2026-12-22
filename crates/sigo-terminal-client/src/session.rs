@@ -409,7 +409,7 @@ impl TerminalSession {
             .inner
             .lanes
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         lanes.interactive.cancel.cancel();
         lanes.interactive.stream.close();
         if let Some(bg) = &lanes.background {
@@ -474,7 +474,7 @@ async fn spawn_lane(
     let cancel_on_failure = cancel.clone().drop_guard();
     let (tx, mut rx) = mpsc::unbounded_channel::<UpstreamRecord>();
     let hello_notify = Arc::new(Notify::new());
-    let hello_seen = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let hello_seen = Arc::new(AtomicBool::new(false));
 
     let reader_stream = Arc::clone(&stream);
     let reader_mounts = Arc::clone(&mounts_by_id);

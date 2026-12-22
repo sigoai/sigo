@@ -468,9 +468,9 @@ impl TestHarness {
     fn with_origin(origin: &str) -> Self {
         let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
         let backend = InterruptibleKeychain::default();
-        let deny_writes = backend.deny_writes.clone();
-        let deny_reads = backend.deny_reads.clone();
-        let raw_keychain = backend.backend.clone();
+        let deny_writes = Arc::<AtomicBool>::clone(&backend.deny_writes);
+        let deny_reads = Arc::<AtomicBool>::clone(&backend.deny_reads);
+        let raw_keychain = Arc::<FakeKeychain>::clone(&backend.backend);
         let keychain = Arc::new(PlatformKeychainPort::with_backend(
             backend,
             DESKTOP_KEYCHAIN_SERVICE,
@@ -510,12 +510,12 @@ impl TestHarness {
         AccountClient::new(AccountClientPorts {
             service_origin: self.client.service_origin(),
             official: false,
-            keychain: self.keychain.clone(),
-            service: self.service.clone(),
-            browser: self.browser.clone(),
-            confirmation: self.confirmation.clone(),
-            sign_out_listener: self.sign_out_listener.clone(),
-            clock: self.clock.clone(),
+            keychain: Arc::<PlatformKeychainPort<InterruptibleKeychain>>::clone(&self.keychain),
+            service: Arc::<FakeService>::clone(&self.service),
+            browser: Arc::<FakeBrowser>::clone(&self.browser),
+            confirmation: Arc::<FakeConfirmation>::clone(&self.confirmation),
+            sign_out_listener: Arc::<FakeSignOutListener>::clone(&self.sign_out_listener),
+            clock: Arc::<FakeClock>::clone(&self.clock),
             computer_name: None,
         })
     }
@@ -662,13 +662,13 @@ async fn account_jwt_validates_claims_caches_refreshes_before_expiry_and_handles
     assert_eq!(*h.service.minted_count.lock().unwrap(), 1);
 
     // Calling again before refresh lead window hits cache (no second HTTP call).
-    h.clock.advance(std::time::Duration::from_millis(60_000));
+    h.clock.advance(Duration::from_millis(60_000));
     let jwt2 = h.client.account_jwt(false).await.unwrap();
     assert_eq!(jwt2.token.expose_secret(), jwt1.token.expose_secret());
     assert_eq!(*h.service.minted_count.lock().unwrap(), 1);
 
     // Advancing into the proactive refresh window (< 2m remaining) triggers automatic refresh.
-    h.clock.advance(std::time::Duration::from_millis(
+    h.clock.advance(Duration::from_millis(
         (900_000 - 60_000 - ACCOUNT_JWT_REFRESH_LEAD_MS + 1_000) as u64,
     ));
     let jwt3 = h.client.account_jwt(false).await.unwrap();
@@ -1246,7 +1246,7 @@ async fn offline_and_keychain_write_interruption_resume_through_a_lost_confirmat
     h.deny_writes.store(true, Ordering::Relaxed);
     let client = Arc::new(h.restart());
     let poll = {
-        let client = client.clone();
+        let client = Arc::<AccountClient>::clone(&client);
         let reference = reference.clone();
         tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
     };
@@ -1340,7 +1340,7 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
         .await;
     let client = Arc::new(h.restart());
     let poll = {
-        let client = client.clone();
+        let client = Arc::<AccountClient>::clone(&client);
         let reference = reference.clone();
         tokio::spawn(async move { client.complete_desktop_sign_in_request(&reference).await })
     };
@@ -1355,7 +1355,10 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
         Duration::from_secs(1),
         client.switch_service_origin(
             ServiceOrigin::parse(&replacement.origin).unwrap(),
-            Arc::new(FakeService::new(h.clock.clone(), &replacement.origin)),
+            Arc::new(FakeService::new(
+                Arc::<FakeClock>::clone(&h.clock),
+                &replacement.origin,
+            )),
             false,
             || Ok(()),
         ),
@@ -1379,7 +1382,7 @@ async fn service_switch_retires_an_in_flight_attempt_before_its_confirmation_ret
     assert_eq!(restarted.view_model().phase, AccountPhase::SignedOut);
     assert!(restarted.pending_desktop_sign_in().await.is_none());
     let cleanup = {
-        let restarted = restarted.clone();
+        let restarted = Arc::<AccountClient>::clone(&restarted);
         tokio::spawn(async move { restarted.reconcile_retired_desktop_sign_ins().await })
     };
     send_desktop_response(
@@ -1436,7 +1439,7 @@ async fn canceled_creation_cannot_open_its_browser_or_replace_the_next_request()
     let h = TestHarness::with_origin(&service.origin);
     let client = Arc::new(h.restart());
     let creating = {
-        let client = client.clone();
+        let client = Arc::<AccountClient>::clone(&client);
         tokio::spawn(async move { client.begin_desktop_sign_in_request().await.unwrap() })
     };
     let old_start = service.next_request("/v1/desktop/sign-in-requests").await;
@@ -1488,12 +1491,18 @@ async fn service_switch_retires_durable_request_after_startup_keychain_read_fail
     );
 
     let target = ServiceOrigin::parse(&replacement.origin).unwrap();
-    let service = Arc::new(FakeService::new(h.clock.clone(), &replacement.origin));
+    let service = Arc::new(FakeService::new(
+        Arc::<FakeClock>::clone(&h.clock),
+        &replacement.origin,
+    ));
     assert!(
         client
-            .switch_service_origin(target.clone(), service.clone(), false, || panic!(
-                "must read Keychain before persisting"
-            ))
+            .switch_service_origin(
+                target.clone(),
+                Arc::<FakeService>::clone(&service),
+                false,
+                || panic!("must read Keychain before persisting")
+            )
             .await
             .is_err()
     );

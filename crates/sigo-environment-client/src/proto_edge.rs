@@ -890,7 +890,7 @@ mod tests {
                 status: status as i32,
                 domain_code: String::new(),
                 message: "SQLite error: no such column: stale_reason".to_owned(),
-                details: Default::default(),
+                details: std::collections::HashMap::default(),
             });
             assert!(
                 matches!(&error, EnvironmentClientError::Domain { .. }),

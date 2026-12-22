@@ -61,10 +61,6 @@ pub enum WebSurfacePresentation {
 /// Acyclic, secret-free Web surface snapshot exposed from Rust to NSH TSX signals.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
-#[expect(
-    clippy::struct_excessive_bools,
-    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
-)]
 pub struct WebSurfaceSnapshot {
     pub host: WebHostPhase,
     pub presentation: WebSurfacePresentation,
@@ -183,8 +179,8 @@ enum Destination {
 }
 
 impl WebSurfaceInner {
-    fn enqueue(&mut self, outgoing: BridgeOutgoing) {
-        self.enqueue_frame(BASE64_STD.encode(encode_bridge_outgoing(&outgoing)));
+    fn enqueue(&mut self, outgoing: &BridgeOutgoing) {
+        self.enqueue_frame(BASE64_STD.encode(encode_bridge_outgoing(outgoing)));
     }
 
     fn enqueue_frame(&mut self, frame: String) {
@@ -208,7 +204,7 @@ impl WebSurfaceInner {
     fn navigate(&mut self, tab_id: String, route: String, peek: bool) {
         let request_id = self.navigation_epoch.to_string();
         self.tab_requests.insert(tab_id.clone(), request_id.clone());
-        self.enqueue(BridgeOutgoing::NavigateWebSurface {
+        self.enqueue(&BridgeOutgoing::NavigateWebSurface {
             request_id,
             tab_id,
             route,
@@ -221,7 +217,7 @@ impl WebSurfaceInner {
         self.tab_requests.remove(&tab_id);
         self.visits
             .retain(|visit| !matches!(visit, Destination::WebTab(id) if id == &tab_id));
-        self.enqueue(BridgeOutgoing::CloseWebTab {
+        self.enqueue(&BridgeOutgoing::CloseWebTab {
             request_id: String::new(),
             tab_id,
         });
@@ -349,7 +345,7 @@ impl WebSurfaceController {
     ) -> Self {
         let data_dir = default_data_dir();
         let (theme, density) = load_persisted_appearance(&data_dir);
-        let reduced_motion = store.snapshot().map(|s| s.reduced_motion).unwrap_or(false);
+        let reduced_motion = store.snapshot().is_ok_and(|s| s.reduced_motion);
         let account_snap = account.snapshot();
         let launch_system_browser = {
             #[cfg(feature = "automation")]
@@ -619,7 +615,10 @@ impl WebSurfaceController {
         generation: Option<u64>,
         event: WebHostEvent,
     ) -> (WebHostEffect, u64, Option<RuntimeSpawner>) {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let effect = match generation {
             Some(generation) => guard.host.apply_from(generation, event),
             None => guard.host.apply(event),
@@ -652,7 +651,7 @@ impl WebSurfaceController {
         #[cfg(target_os = "macos")]
         crate::appkit::webview::replace(Some(generation), wipe, self.clone(), spawner);
         #[cfg(not(target_os = "macos"))]
-        let _ = wipe;
+        drop(wipe);
     }
 
     /// Attaches the unified `ShellProjectionController` so validated bridge messages
@@ -745,7 +744,10 @@ impl WebSurfaceController {
             self.shortcuts.set_settings_state(true, section);
             return self.snapshot();
         }
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let tid = tab_id
             .filter(|id| !id.trim().is_empty())
             .unwrap_or_else(|| {
@@ -790,13 +792,17 @@ impl WebSurfaceController {
         guard.dismiss_peek();
         guard.select_page(&tid, &normalized_route, &title);
         guard.navigate(tid, normalized_route, false);
-        guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
+        guard.snapshot.mounted_tabs =
+            u32::try_from(guard.snapshot.open_tabs.len()).unwrap_or(u32::MAX);
         self.publish_locked(&mut guard)
     }
 
     /// Selects an existing Web tab without unmounting the tab pool.
     pub fn select_tab(&self, tab_id: &str) -> WebSurfaceSnapshot {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let Some(tab) = guard
             .snapshot
             .open_tabs
@@ -821,7 +827,10 @@ impl WebSurfaceController {
     }
 
     fn close_tab_at(&self, tab_id: &str, epoch: Option<u64>) -> WebSurfaceSnapshot {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if epoch.is_some_and(|value| guard.navigation_epoch != value) {
             return guard.snapshot.clone();
         }
@@ -857,14 +866,18 @@ impl WebSurfaceController {
                 }
             }
         }
-        guard.snapshot.mounted_tabs = guard.snapshot.open_tabs.len() as u32;
+        guard.snapshot.mounted_tabs =
+            u32::try_from(guard.snapshot.open_tabs.len()).unwrap_or(u32::MAX);
         self.publish_locked(&mut guard)
     }
 
     /// Hides the Web surface (without unmounting `WKWebView` or evicting mounted Web tabs) so
     /// switching back to native terminal panes preserves all Web state and latency stays < 20 ms.
     pub fn hide(&self) -> WebSurfaceSnapshot {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.reveal_workbench();
         self.publish_locked(&mut guard)
     }
@@ -878,7 +891,10 @@ impl WebSurfaceController {
             .unwrap_or_else(|| "Explainer".to_owned());
         let peek_tab_id = "explainer-peek".to_owned();
 
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.navigation_epoch = guard.navigation_epoch.wrapping_add(1);
         guard.focus_request = Some(WebFocusRequest::AwaitingRoute);
         guard.snapshot.presentation = WebSurfacePresentation::Peek;
@@ -911,7 +927,10 @@ impl WebSurfaceController {
 
     /// Closes the floating Explainer Peek and hides `sigo.webview` if no regular Web tab is active.
     pub fn close_explainer_peek(&self) -> WebSurfaceSnapshot {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.snapshot.presentation == WebSurfacePresentation::Peek {
             guard.reveal_workbench();
         }
@@ -919,9 +938,20 @@ impl WebSurfaceController {
     }
 
     /// Routes a window close gesture to the foreground Web presentation, if any.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn close_foreground(&self) -> bool {
         let (snap, epoch) = {
-            let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             (guard.snapshot.clone(), guard.navigation_epoch)
         };
         match snap.presentation {
@@ -957,13 +987,19 @@ impl WebSurfaceController {
     }
 
     pub fn begin_workbench_navigation(&self) -> u64 {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.navigation_epoch = guard.navigation_epoch.wrapping_add(1);
         guard.navigation_epoch
     }
 
     pub fn complete_workbench_navigation(&self, epoch: u64) {
-        let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.navigation_epoch == epoch {
             guard.reveal_workbench();
             self.publish_locked(&mut guard);
@@ -1012,19 +1048,10 @@ impl WebSurfaceController {
             && self
                 .inner
                 .lock()
-                .map(|guard| guard.focus_generation == token)
-                .unwrap_or(false)
+                .is_ok_and(|guard| guard.focus_generation == token)
     }
 
     /// Moves AppKit first responder into `sigo.webview` and notifies the SPA to restore caret.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(
-            clippy::unused_async,
-            clippy::unused_async_trait_impl,
-            reason = "awaits AppKit focus on macOS; other platforms build a stub"
-        )
-    )]
     pub async fn focus_web(&self, restore_caret: bool) -> (bool, WebSurfaceSnapshot) {
         let token = self.begin_focus_generation();
         self.focus_web_guarded(token, restore_caret).await
@@ -1078,6 +1105,14 @@ impl WebSurfaceController {
             .await
     }
 
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     async fn focus_web_with_token(
         &self,
         token: u64,
@@ -1125,14 +1160,20 @@ impl WebSurfaceController {
 
     pub async fn focus_reported_page(&self) {
         let epoch = {
-            let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.focus_request != Some(WebFocusRequest::Ready) {
                 return;
             }
             guard.navigation_epoch
         };
         if self.focus_web_for_navigation(Some(epoch), true).await.0 {
-            let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.navigation_epoch == epoch {
                 guard.focus_request = None;
             }
@@ -1146,14 +1187,6 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
-    #[cfg_attr(
-        not(target_os = "macos"),
-        expect(
-            clippy::unused_async,
-            clippy::unused_async_trait_impl,
-            reason = "awaits AppKit focus on macOS; other platforms build a stub"
-        )
-    )]
     pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
         let token = self.begin_focus_generation();
         self.focus_pane_with_token(pane_id, token).await
@@ -1171,6 +1204,14 @@ impl WebSurfaceController {
         self.focus_pane_with_token(pane_id, token).await
     }
 
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     async fn focus_pane_with_token(
         &self,
         pane_id: Option<String>,
@@ -1337,7 +1378,10 @@ impl WebSurfaceController {
         frame_b64: &str,
     ) -> Result<Option<String>, ShellError> {
         let generation = {
-            let guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+            let guard = self
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.host.generation()
         };
         self.dispatch_bridge_frame(generation, frame_b64).await
@@ -1429,7 +1473,10 @@ impl WebSurfaceController {
                 peek,
             } => {
                 let focus = {
-                    let mut guard = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+                    let mut guard = self
+                        .inner
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                     if guard.tab_requests.get(&tab_id) != Some(&request_id) {
                         return Ok(None);
                     }
@@ -1531,7 +1578,7 @@ impl WebSurfaceController {
                         })
                     });
                     if let Some(navigation) = replay {
-                        guard.enqueue(navigation);
+                        guard.enqueue(&navigation);
                     }
                     self.publish_locked(&mut guard)
                 };
@@ -1685,8 +1732,8 @@ impl WebSurfaceController {
     async fn handle_account_signed_in(&self, service_origin: &str, account_id: &str) {
         let previous_account = self.snapshot().account_id;
         self.update_snapshot(|snap| {
-            snap.service_origin = service_origin.to_owned();
-            snap.account_id = account_id.to_owned();
+            service_origin.clone_into(&mut snap.service_origin);
+            account_id.clone_into(&mut snap.account_id);
         });
         if previous_account != account_id && !account_id.is_empty() {
             self.apply_host_event(None, WebHostEvent::Replaced);
@@ -1704,7 +1751,7 @@ impl WebSurfaceController {
 
         if let Ok(mut guard) = self.inner.lock() {
             guard.snapshot.account_id.clear();
-            guard.snapshot.service_origin = service_origin.to_owned();
+            service_origin.clone_into(&mut guard.snapshot.service_origin);
             guard.pending_palette_search = None;
             self.publish_locked(&mut guard);
             if let Some(proj) = &guard.projection {

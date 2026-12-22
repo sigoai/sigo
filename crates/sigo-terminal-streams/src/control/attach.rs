@@ -106,7 +106,8 @@ impl AttachTerminal for HerdrAttach {
                 DynLeaseIo::close(Box::new(io));
                 return None;
             }
-            Some(Box::new(io) as BoxLeaseIo)
+            let io: BoxLeaseIo = Box::new(io);
+            Some(io)
         })
     }
 }

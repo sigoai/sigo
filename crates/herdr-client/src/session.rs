@@ -1566,8 +1566,8 @@ async fn run_idle_heartbeat(session: CoreSession, interval: Duration) {
             if last_event_heartbeat != 0 && heartbeat_age_ms < heartbeat_limit_ms {
                 let wait = Duration::from_millis(heartbeat_limit_ms - heartbeat_age_ms);
                 tokio::select! {
-                    _ = tokio::time::sleep(wait) => {}
-                    _ = session.inner.activity_notify.notified() => {}
+                    () = tokio::time::sleep(wait) => {}
+                    () = session.inner.activity_notify.notified() => {}
                 }
                 continue;
             }
@@ -1762,13 +1762,9 @@ impl DriverState {
                     match parse_event_notification(&method, params) {
                         Ok(notif) => {
                             if matches!(notif, CoreEventNotification::Heartbeat) {
-                                let now_ms = self
-                                    .inner
-                                    .started_at
-                                    .elapsed()
-                                    .as_millis()
-                                    .min(u128::from(u64::MAX))
-                                    as u64;
+                                let now_ms =
+                                    u64::try_from(self.inner.started_at.elapsed().as_millis())
+                                        .unwrap_or(u64::MAX);
                                 self.inner
                                     .last_event_heartbeat_ms
                                     .store(now_ms, Ordering::Release);
@@ -1863,13 +1859,10 @@ impl DriverState {
                                     }) => match parse_event_notification(&method, params) {
                                         Ok(notif) => {
                                             if matches!(notif, CoreEventNotification::Heartbeat) {
-                                                let now_ms = self
-                                                    .inner
-                                                    .started_at
-                                                    .elapsed()
-                                                    .as_millis()
-                                                    .min(u128::from(u64::MAX))
-                                                    as u64;
+                                                let now_ms = u64::try_from(
+                                                    self.inner.started_at.elapsed().as_millis(),
+                                                )
+                                                .unwrap_or(u64::MAX);
                                                 self.inner
                                                     .last_event_heartbeat_ms
                                                     .store(now_ms, Ordering::Release);

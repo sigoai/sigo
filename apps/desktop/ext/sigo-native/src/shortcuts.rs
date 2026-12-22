@@ -391,7 +391,7 @@ impl ShortcutsController {
         let scratch = self
             .scratch
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()?;
         let snap = scratch.snapshot();
         let owns = snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target);
@@ -420,7 +420,7 @@ impl ShortcutsController {
         let guard = self
             .inner
             .read()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         resolve_terminal_key(
             keystroke,
             &guard.snapshot.registered_bindings,
@@ -434,7 +434,7 @@ impl ShortcutsController {
             let mut guard = self
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.terminal_command_sequence = guard.terminal_command_sequence.saturating_add(1);
             guard.terminal_command_sequence
         };
@@ -608,7 +608,7 @@ impl ShortcutsController {
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
-                        item.target_space_id = payload.target_space_id.clone();
+                        item.target_space_id.clone_from(&payload.target_space_id);
                         if item.id == "toggle-scratch" {
                             let enabled = item.enabled && scratch_available;
                             let status_dot = item.status_dot && !scratch_open && scratch_available;

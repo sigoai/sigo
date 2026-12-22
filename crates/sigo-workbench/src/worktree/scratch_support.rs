@@ -2,9 +2,8 @@ use super::{
     BTreeMap, Component, CoreError, CoreSession, CoreTerminal, GIT_READ_TIMEOUT,
     HERDR_APP_DOC_NAME, HashSet, Path, SCRATCH_CLEANUP_TIMEOUT, SCRATCH_LABEL,
     SCRATCH_SUMMON_TIMEOUT, StatusCode, SummonScratchResponse, TerminalListParams, TerminalRef,
-    TerminalRunParams, TerminalState, Trailer, Value, VersionedSnapshot, canonicalize_path, codes,
-    fs, is_valid_absolute_file_path, login_shell, path_basename, run_hardened_git,
-    validate_layout_document,
+    TerminalRunParams, TerminalState, Trailer, Value, VersionedSnapshot, codes, fs,
+    is_valid_absolute_file_path, login_shell, validate_layout_document,
 };
 
 // ---------------------------------------------------------------------------

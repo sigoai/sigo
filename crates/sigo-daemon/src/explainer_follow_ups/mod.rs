@@ -217,8 +217,8 @@ async fn run_loop(
                     return;
                 }
             }
-            _ = state.follow_ups_wake.notified() => {}
-            _ = wait => {}
+            () = state.follow_ups_wake.notified() => {}
+            () = wait => {}
         }
     }
 }

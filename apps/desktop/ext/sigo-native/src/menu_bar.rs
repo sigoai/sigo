@@ -136,7 +136,7 @@ impl MenuBarController {
                 .filter(|item| item.enabled || item.id == "desktop-update-action")
                 .map(|item| item.label.clone())
                 .collect();
-            tray.status = projection.status_line.to_owned();
+            projection.status_line.clone_into(&mut tray.status);
             tray.labels = labels;
             tray.items = items;
         })

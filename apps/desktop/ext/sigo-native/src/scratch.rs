@@ -33,6 +33,7 @@ use crate::files_root::{
     resolve_target_from_scene, target_root_hint, workspace_space_target,
 };
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::numeric::{f32_from_u32, narrow_f32, saturating_u16, saturating_u32};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, SplitPlacementFailure};
@@ -61,7 +62,7 @@ pub fn scratch_pane_id_for_root(environment_id: &str, core_id: &str, root: &str)
     hasher.update(root.as_bytes());
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(16);
-    for byte in &digest[..8] {
+    for byte in digest.iter().take(8) {
         use std::fmt::Write as _;
         let _ = write!(hex, "{byte:02x}");
     }
@@ -185,11 +186,11 @@ impl Default for ScratchSnapshot {
             needs_space: false,
             open_as_pane_busy: false,
             height_ratio: DEFAULT_HEIGHT_RATIO,
-            height_px: (DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round() as u32,
-            stage_width_px: DEFAULT_STAGE_WIDTH as u32,
-            stage_height_px: DEFAULT_STAGE_HEIGHT as u32,
-            sheet_width_px: DEFAULT_STAGE_WIDTH as u32,
-            sheet_height_px: (DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round() as u32,
+            height_px: pixels((DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round()),
+            stage_width_px: pixels(DEFAULT_STAGE_WIDTH),
+            stage_height_px: pixels(DEFAULT_STAGE_HEIGHT),
+            sheet_width_px: pixels(DEFAULT_STAGE_WIDTH),
+            sheet_height_px: pixels((DEFAULT_STAGE_HEIGHT * DEFAULT_HEIGHT_RATIO).round()),
             cols,
             rows,
             pending_input_bytes: 0,
@@ -238,11 +239,16 @@ impl OpenAsPaneOutcome {
     }
 }
 
+/// A sheet or stage length in whole pixels.
+fn pixels(length: f32) -> u32 {
+    saturating_u32(f64::from(length))
+}
+
 fn compute_grid(sheet_width: f32, sheet_height: f32) -> (u16, u16) {
     let body_w = (sheet_width - SCRATCH_PADDING_X_PX).max(1.0);
     let body_h = (sheet_height - SCRATCH_HEADER_PX - SCRATCH_PADDING_Y_PX).max(1.0);
-    let cols = ((body_w / SCRATCH_CELL_W_PX).floor() as i64).clamp(20, 400) as u16;
-    let rows = ((body_h / SCRATCH_CELL_H_PX).floor() as i64).clamp(4, 200) as u16;
+    let cols = saturating_u16((body_w / SCRATCH_CELL_W_PX).floor()).clamp(20, 400);
+    let rows = saturating_u16((body_h / SCRATCH_CELL_H_PX).floor()).clamp(4, 200);
     (cols, rows)
 }
 
@@ -440,7 +446,7 @@ fn load_sheet_height(path: &Path) -> Option<f32> {
     {
         return None;
     }
-    Some(parsed.height_px as f32)
+    Some(narrow_f32(parsed.height_px))
 }
 
 fn save_sheet_height(path: &Path, height_px: f32) {
@@ -477,6 +483,10 @@ fn save_sheet_height(path: &Path, height_px: f32) {
     }
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent sheet facts (zoom, search, drag preference, placement in flight, root available); the lifecycle itself is the `Phase` enum"
+)]
 struct ScratchCore {
     phase: Phase,
     generation: u64,
@@ -589,10 +599,10 @@ impl ScratchCore {
 
     fn set_stage_geometry(&mut self, width: f64, height: f64) {
         if width.is_finite() && width > 0.0 {
-            self.stage_width = width as f32;
+            self.stage_width = narrow_f32(width);
         }
         if height.is_finite() && height > 0.0 {
-            self.stage_height = height as f32;
+            self.stage_height = narrow_f32(height);
         }
         self.recompute_geometry();
     }
@@ -604,7 +614,7 @@ impl ScratchCore {
         let stage_h = self.stage_height.max(1.0);
         let min = MIN_HEIGHT_PX.min(stage_h);
         let max = (stage_h * MAX_HEIGHT_RATIO).floor().max(min);
-        self.height_px = (height_px as f32).clamp(min, max);
+        self.height_px = narrow_f32(height_px).clamp(min, max);
         self.height_user_set = true;
         self.height_ratio = (self.height_px / stage_h).clamp(0.0, MAX_HEIGHT_RATIO);
         self.sheet_height_px = if self.zoomed { stage_h } else { self.height_px };
@@ -617,16 +627,16 @@ impl ScratchCore {
     /// remembered height ratio / drag preference (`SIGO-1190`).
     fn set_sheet_size(&mut self, width_px: f64, height_px: f64) {
         if width_px.is_finite() && width_px > 0.0 {
-            self.sheet_width_px = width_px as f32;
+            self.sheet_width_px = narrow_f32(width_px);
         }
         if height_px.is_finite() && height_px > 0.0 {
             let stage_h = self.stage_height.max(1.0);
             let min = MIN_HEIGHT_PX.min(stage_h);
             let max = (stage_h * MAX_HEIGHT_RATIO).floor().max(min);
             self.sheet_height_px = if self.zoomed {
-                (height_px as f32).max(1.0)
+                narrow_f32(height_px).max(1.0)
             } else {
-                (height_px as f32).clamp(min, max)
+                narrow_f32(height_px).clamp(min, max)
             };
         }
         let (cols, rows) = compute_grid(self.sheet_width_px, self.sheet_height_px);
@@ -660,8 +670,7 @@ impl ScratchCore {
         let paste_enabled = is_paste_enabled_for_focus(&self.focus_target, &self.phase);
         let search_enabled = match self.focus_target.as_str() {
             "scratch-input" => ready,
-            "scratch-search" => true,
-            "main-pane" => true,
+            "scratch-search" | "main-pane" => true,
             _ => false,
         };
         let has_live_session = active
@@ -669,29 +678,26 @@ impl ScratchCore {
             .is_some_and(|key| self.sessions.contains_key(&key));
         let env_id = self.connectivity.environment_id.clone();
         let core_id = self.connectivity.core_id.clone();
-        let busy_root = if !root.is_empty() {
-            Some(root.clone())
-        } else {
+        let busy_root = if root.is_empty() {
             self.retained_target
                 .as_ref()
                 .map(|t| t.root_path_hint.clone())
                 .filter(|r| !r.is_empty())
+        } else {
+            Some(root.clone())
         };
-        let foreground_busy = busy_root
-            .as_ref()
-            .map(|root| {
-                self.busy_roots
-                    .get(&(env_id.clone(), core_id.clone(), root.clone()))
-                    .copied()
-                    .unwrap_or(false)
-                    || self.sessions.values().any(|session| {
-                        session.environment_id == env_id
-                            && session.core_id == core_id
-                            && &session.root_path == root
-                            && session.foreground_busy
-                    })
-            })
-            .unwrap_or(false);
+        let foreground_busy = busy_root.as_ref().is_some_and(|root| {
+            self.busy_roots
+                .get(&(env_id.clone(), core_id.clone(), root.clone()))
+                .copied()
+                .unwrap_or(false)
+                || self.sessions.values().any(|session| {
+                    session.environment_id == env_id
+                        && session.core_id == core_id
+                        && &session.root_path == root
+                        && session.foreground_busy
+                })
+        });
         let disabled_reason = self.disabled_reason();
         let can_open = !matches!(self.phase, Phase::CoreLost)
             && self.connectivity.connected
@@ -723,14 +729,14 @@ impl ScratchCore {
             needs_space,
             open_as_pane_busy: self.open_as_pane_busy,
             height_ratio: self.height_ratio,
-            height_px: self.height_px.round().max(0.0) as u32,
-            stage_width_px: self.stage_width.round().max(0.0) as u32,
-            stage_height_px: self.stage_height.round().max(0.0) as u32,
-            sheet_width_px: self.sheet_width_px.round().max(0.0) as u32,
-            sheet_height_px: self.sheet_height_px.round().max(0.0) as u32,
+            height_px: pixels(self.height_px.round()),
+            stage_width_px: pixels(self.stage_width.round()),
+            stage_height_px: pixels(self.stage_height.round()),
+            sheet_width_px: pixels(self.sheet_width_px.round()),
+            sheet_height_px: pixels(self.sheet_height_px.round()),
             cols: self.cols,
             rows: self.rows,
-            pending_input_bytes: self.pending_input_bytes as u32,
+            pending_input_bytes: u32::try_from(self.pending_input_bytes).unwrap_or(u32::MAX),
             has_live_session,
             revision: self.revision,
         }
@@ -761,7 +767,7 @@ impl ScratchCore {
 
     fn apply_focus_locked(&mut self, target: &str) {
         if self.focus_target != target {
-            self.focus_target = target.to_owned();
+            target.clone_into(&mut self.focus_target);
             self.paste_generation = self.paste_generation.saturating_add(1);
         }
     }
@@ -1172,9 +1178,10 @@ impl ScratchCore {
         Some((active.terminal_id.clone(), active.pane_id.clone()))
     }
 
-    fn on_core_lost(&mut self, disabled_reason: &str) -> Option<(bool, Option<FocusReturn>)> {
+    /// Ends every session after the core went away; returns whether the sheet was shown.
+    fn on_core_lost(&mut self, disabled_reason: &str) -> bool {
         self.connectivity.connected = false;
-        self.connectivity.disabled_reason = disabled_reason.to_owned();
+        disabled_reason.clone_into(&mut self.connectivity.disabled_reason);
         self.connectivity.input_allowed = false;
         self.root_available = self.retained_target.is_some();
         let was_open = self.phase.is_shown();
@@ -1196,7 +1203,7 @@ impl ScratchCore {
             self.recovery_action = String::from("reconnect");
             self.focus_target = String::from("scratch-input");
             self.paste_generation = self.paste_generation.saturating_add(1);
-            return Some((true, self.return_focus.clone()));
+            return true;
         }
         if matches!(
             self.phase,
@@ -1204,7 +1211,7 @@ impl ScratchCore {
         ) {
             self.phase = Phase::CoreLost;
         }
-        Some((false, None))
+        false
     }
 
     fn on_core_replaced(&mut self) -> bool {
@@ -1343,7 +1350,7 @@ impl ScratchCore {
                     .as_ref()
                     .is_some_and(|a| a.root == session.root_path && a.core_id == core_id)
             {
-                return self.clear_active_after_exit(&session);
+                return Some(self.clear_active_after_exit(&session));
             }
             return None;
         }
@@ -1413,12 +1420,12 @@ impl ScratchCore {
                 foreground_busy: false,
                 terminal_live: false,
             });
-            return self.clear_active_after_exit(&session);
+            return Some(self.clear_active_after_exit(&session));
         }
         None
     }
 
-    fn clear_active_after_exit(&mut self, session: &ScratchSession) -> Option<ShellExitOutcome> {
+    fn clear_active_after_exit(&mut self, session: &ScratchSession) -> ShellExitOutcome {
         let was_open = self.phase.is_shown();
         let pane_to_unmount = self
             .active
@@ -1433,14 +1440,14 @@ impl ScratchCore {
             self.return_focus = None;
             None
         };
-        Some(ShellExitOutcome {
+        ShellExitOutcome {
             was_open,
             restore_focus,
             pane_to_unmount,
             terminal_id: session.terminal_id.clone(),
             environment_id: session.environment_id.clone(),
             core_id: session.core_id.clone(),
-        })
+        }
     }
 
     fn finish_exit_state(&mut self) {
@@ -1711,11 +1718,9 @@ impl ScratchController {
         scene: Option<&LayoutSceneView>,
     ) -> FilesRootTarget {
         if target.root_path_hint.trim().is_empty() {
-            let hint = self
-                .inner
-                .lock()
-                .map(|guard| target_root_hint(&target, scene, &guard.core.terminal_cwds))
-                .unwrap_or(None);
+            let hint = self.inner.lock().map_or(None, |guard| {
+                target_root_hint(&target, scene, &guard.core.terminal_cwds)
+            });
             if let Some(hint) = hint {
                 target.root_path_hint = hint;
             }
@@ -1735,7 +1740,7 @@ impl ScratchController {
         let guard = self
             .inner
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.core.find_session_for_target(&lookup)
     }
 
@@ -1746,7 +1751,7 @@ impl ScratchController {
             let mut guard = self
                 .inner
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let before = guard.core.snapshot();
             let result = f(&mut guard);
             let mut after = guard.core.snapshot();
@@ -1820,15 +1825,14 @@ impl ScratchController {
         let retained = self
             .inner
             .lock()
-            .map(|guard| guard.core.retained_target.clone())
-            .unwrap_or(None);
+            .map_or(None, |guard| guard.core.retained_target.clone());
         let target = match forced_target {
             Some(target) => Some(target),
             None => self.resolve_target(retained.as_ref()),
         };
         let Some(target) = target else {
             self.web_surface.suspend_web_focus_for_native();
-            let (_, snap) = self.update_core(|core| {
+            let ((), snap) = self.update_core(|core| {
                 core.apply_connectivity(
                     true,
                     &environment_id,
@@ -1889,7 +1893,7 @@ impl ScratchController {
                 let guard = self
                     .inner
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.core.find_session_for_target(&target)
             };
             let _ = self.web_surface.suspend_web_focus_for_native();
@@ -2000,7 +2004,7 @@ impl ScratchController {
                         let guard = self
                             .inner
                             .lock()
-                            .unwrap_or_else(|poisoned| poisoned.into_inner());
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
                         guard.core.current_grid()
                     };
                     if let Err(err) = self
@@ -2029,22 +2033,18 @@ impl ScratchController {
                     }
                     return;
                 }
-                let busy = self
-                    .inner
-                    .lock()
-                    .map(|guard| {
-                        guard
-                            .core
-                            .busy_roots
-                            .get(&(
-                                environment_id.to_owned(),
-                                core_id.to_owned(),
-                                info.root.clone(),
-                            ))
-                            .copied()
-                            .unwrap_or(false)
-                    })
-                    .unwrap_or(false);
+                let busy = self.inner.lock().is_ok_and(|guard| {
+                    guard
+                        .core
+                        .busy_roots
+                        .get(&(
+                            environment_id.to_owned(),
+                            core_id.to_owned(),
+                            info.root.clone(),
+                        ))
+                        .copied()
+                        .unwrap_or(false)
+                });
                 let (complete, _) = self.update_core(|core| {
                     core.complete_open(
                         generation,
@@ -2096,8 +2096,7 @@ impl ScratchController {
     fn pane_is_cached(&self, pane_id: &str) -> bool {
         self.inner
             .lock()
-            .map(|guard| guard.core.sessions.values().any(|s| s.pane_id == pane_id))
-            .unwrap_or(false)
+            .is_ok_and(|guard| guard.core.sessions.values().any(|s| s.pane_id == pane_id))
     }
 
     fn is_opening_generation(&self, generation: u64) -> bool {
@@ -2168,12 +2167,12 @@ impl ScratchController {
             match restore {
                 FocusReturn::Web { tab_id, route } => {
                     let ws = this.web_surface.snapshot();
-                    if ws.presentation != WebSurfacePresentation::Workbench {
-                        let (active_id, active_route) = match ws.presentation {
-                            WebSurfacePresentation::Page => (ws.active_tab_id, ws.active_route),
-                            WebSurfacePresentation::Peek => (ws.peek_tab_id, ws.peek_route),
-                            WebSurfacePresentation::Workbench => unreachable!(),
-                        };
+                    let shown = match ws.presentation {
+                        WebSurfacePresentation::Page => Some((ws.active_tab_id, ws.active_route)),
+                        WebSurfacePresentation::Peek => Some((ws.peek_tab_id, ws.peek_route)),
+                        WebSurfacePresentation::Workbench => None,
+                    };
+                    if let Some((active_id, active_route)) = shown {
                         let same_page = allow_restore_caret
                             && active_id == tab_id
                             && (route.is_empty() || active_route == route);
@@ -2193,11 +2192,7 @@ impl ScratchController {
                 }
                 FocusReturn::Pane { pane_id } => {
                     let ws = this.web_surface.snapshot();
-                    if ws.presentation != WebSurfacePresentation::Workbench {
-                        // The user moved to a Workspace page while Scratch was open: hide returns
-                        // focus to the current page, not the old Workbench pane.
-                        let _ = this.web_surface.focus_web_guarded(focus_token, false).await;
-                    } else {
+                    if ws.presentation == WebSurfacePresentation::Workbench {
                         let target = this.valid_or_focused_pane(Some(pane_id));
                         let _ = this
                             .web_surface
@@ -2205,6 +2200,10 @@ impl ScratchController {
                             .await;
                         this.web_surface
                             .emit_web_focus_state_guarded(true, focus_token);
+                    } else {
+                        // The user moved to a Workspace page while Scratch was open: hide returns
+                        // focus to the current page, not the old Workbench pane.
+                        let _ = this.web_surface.focus_web_guarded(focus_token, false).await;
                     }
                 }
             }
@@ -2226,7 +2225,7 @@ impl ScratchController {
     /// Closes/hides the Scratch sheet without killing the underlying Scratch terminal; restores
     /// focus immediately at hide start to the still-valid previous owner (`Decision 0113`).
     pub fn close(&self) -> ScratchSnapshot {
-        let (outcome, snap) = self.update_core(|core| core.hide());
+        let (outcome, snap) = self.update_core(ScratchCore::hide);
         if let Some(pane_id) = &outcome.pane_to_hide {
             let _ = self.workbench.set_pane_visibility_quiet(pane_id, false);
         }
@@ -2259,13 +2258,12 @@ impl ScratchController {
         let retained = self
             .inner
             .lock()
-            .map(|guard| guard.core.retained_target.clone())
-            .unwrap_or(None);
+            .map_or(None, |guard| guard.core.retained_target.clone());
         let resolved = self.resolve_target(retained.as_ref());
         let (attempt, snap) = self.update_core(|core| {
             core.connectivity.connected = true;
-            core.connectivity.environment_id = environment_id.clone();
-            core.connectivity.core_id = core_id.clone();
+            core.connectivity.environment_id.clone_from(&environment_id);
+            core.connectivity.core_id.clone_from(&core_id);
             core.connectivity.disabled_reason.clear();
             core.refresh_root_available(resolved.as_ref());
             core.retry()
@@ -2319,7 +2317,7 @@ impl ScratchController {
             let mut guard = self
                 .inner
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.pending_space_picker_focus = Some((snap.generation, restore));
         }
         snap
@@ -2331,7 +2329,7 @@ impl ScratchController {
             let mut guard = self
                 .inner
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.pending_space_picker_focus.take()
         };
         if let Some((generation, restore)) = pending {
@@ -2341,7 +2339,7 @@ impl ScratchController {
     }
 
     pub fn dismiss_error(&self) -> ScratchSnapshot {
-        let (_, snap) = self.update_core(|core| core.clear_placement_error());
+        let ((), snap) = self.update_core(ScratchCore::clear_placement_error);
         snap
     }
 
@@ -2359,7 +2357,7 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(&pane, grid);
+        self.resize_active_scratch_pane(pane.as_deref(), grid);
         self.snapshot()
     }
 
@@ -2404,7 +2402,7 @@ impl ScratchController {
                 let _ = pane.close_search();
             }
         }
-        let (_, snap) = self.update_core(|core| {
+        let ((), snap) = self.update_core(|core| {
             core.search_open = open;
             if open {
                 core.apply_focus_locked("scratch-search");
@@ -2460,8 +2458,7 @@ impl ScratchController {
     pub fn has_pending_held_paste(&self) -> bool {
         self.inner
             .lock()
-            .map(|guard| guard.core.pending_held_paste.is_some())
-            .unwrap_or(false)
+            .is_ok_and(|guard| guard.core.pending_held_paste.is_some())
     }
 
     /// Resolves a held async paste with `text` and discards it if focus/generation changed (`DP-091`).
@@ -2569,8 +2566,7 @@ impl ScratchController {
         let phase = self
             .inner
             .lock()
-            .map(|guard| guard.core.phase.clone())
-            .unwrap_or(Phase::Hidden);
+            .map_or(Phase::Hidden, |guard| guard.core.phase.clone());
         if !is_paste_enabled_for_focus(&snap.focus_target, &phase) {
             return Ok(GuardedPasteOutcome {
                 target: snap.focus_target,
@@ -2604,8 +2600,7 @@ impl ScratchController {
         let hold_enabled = self
             .inner
             .lock()
-            .map(|guard| guard.core.held_paste_enabled)
-            .unwrap_or(false);
+            .is_ok_and(|guard| guard.core.held_paste_enabled);
         if hold_enabled {
             let (tx, _rx) = oneshot::channel();
             let _ = self.update_core(|core| {
@@ -2652,7 +2647,7 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(&pane, grid);
+        self.resize_active_scratch_pane(pane.as_deref(), grid);
         self.snapshot()
     }
 
@@ -2667,9 +2662,9 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(&pane, grid);
+        self.resize_active_scratch_pane(pane.as_deref(), grid);
         let snap = self.snapshot();
-        save_sheet_height(&self.sheet_store_path, snap.height_px as f32);
+        save_sheet_height(&self.sheet_store_path, f32_from_u32(snap.height_px));
         snap
     }
 
@@ -2683,11 +2678,11 @@ impl ScratchController {
                 .filter(|_| matches!(core.phase, Phase::Ready { .. }));
             (grid, pane)
         });
-        self.resize_active_scratch_pane(&pane, grid);
+        self.resize_active_scratch_pane(pane.as_deref(), grid);
         self.snapshot()
     }
 
-    fn resize_active_scratch_pane(&self, pane: &Option<String>, grid: (u16, u16)) {
+    fn resize_active_scratch_pane(&self, pane: Option<&str>, grid: (u16, u16)) {
         if let Some(pane_id) = pane
             && let Some(pane) = self.workbench.terminal_pane(pane_id)
         {
@@ -2702,7 +2697,7 @@ impl ScratchController {
     /// Converts the current Scratch session into a normal layout pane via the existing layout
     /// edit path (`Decision 0113`, `SIGO-1189`; `SIGO-1191` wires Workspace UI).
     pub async fn open_as_pane(&self) -> Result<OpenAsPaneOutcome, ShellError> {
-        let started = self.update_core(|core| core.begin_open_as_pane());
+        let started = self.update_core(ScratchCore::begin_open_as_pane);
         let Some((token, terminal_id, pane_id, target)) = started.0 else {
             return Ok(OpenAsPaneOutcome::failure(
                 "",
@@ -2877,8 +2872,7 @@ impl ScratchController {
         let is_current = || {
             self.inner
                 .lock()
-                .map(|guard| guard.core.placement_token_current(token))
-                .unwrap_or(false)
+                .is_ok_and(|guard| guard.core.placement_token_current(token))
         };
         let layout = self.layout.clone();
         let snap = layout.snapshot();
@@ -3112,8 +3106,7 @@ impl ScratchController {
         if self
             .inner
             .lock()
-            .map(|guard| guard.core.open_as_pane_busy)
-            .unwrap_or(false)
+            .is_ok_and(|guard| guard.core.open_as_pane_busy)
         {
             return;
         }
@@ -3127,8 +3120,7 @@ impl ScratchController {
         let current_retained = self
             .inner
             .lock()
-            .map(|guard| guard.core.retained_target.clone())
-            .unwrap_or(None);
+            .map_or(None, |guard| guard.core.retained_target.clone());
         let resolved = resolve_target_from_scene(
             scene,
             &env_id,
@@ -3180,7 +3172,7 @@ impl ScratchController {
                 let guard = self
                     .inner
                     .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
                 guard.core.find_session_for_target(&target)
             };
             self.capture_focus_from_web(snap.generation);
@@ -3206,18 +3198,18 @@ impl ScratchController {
             let guard = self
                 .inner
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.core.connectivity.clone()
         };
-        let env_id = connected
-            .as_ref()
-            .map(|h| h.env.snapshot().environment_id)
-            .unwrap_or_else(|| self.environment_id());
+        let env_id = connected.as_ref().map_or_else(
+            || self.environment_id(),
+            |h| h.env.snapshot().environment_id,
+        );
         let core_id = connected
             .as_ref()
             .map(|h| h.core_id.clone())
             .unwrap_or_default();
-        let epoch = connected.as_ref().map(|h| h.epoch).unwrap_or(0);
+        let epoch = connected.as_ref().map_or(0, |h| h.epoch);
         let input_allowed = computer.input_allowed;
         let is_connected = connected.is_some() && input_allowed;
         let service_disabled = matches!(computer.service_phase.as_str(), "offline" | "removed");
@@ -3286,8 +3278,7 @@ impl ScratchController {
         let retained = self
             .inner
             .lock()
-            .map(|guard| guard.core.retained_target.clone())
-            .unwrap_or(None);
+            .map_or(None, |guard| guard.core.retained_target.clone());
         let resolved = connected
             .as_ref()
             .filter(|_| input_allowed)
@@ -3333,13 +3324,12 @@ impl ScratchController {
         let retained = self
             .inner
             .lock()
-            .map(|guard| guard.core.retained_target.clone())
-            .unwrap_or(None);
+            .map_or(None, |guard| guard.core.retained_target.clone());
         let resolved = self.resolve_target(retained.as_ref());
         let attempt = self.update_core(|core| {
             core.connectivity.connected = true;
-            core.connectivity.environment_id = env_id.clone();
-            core.connectivity.core_id = core_id.clone();
+            core.connectivity.environment_id.clone_from(&env_id);
+            core.connectivity.core_id.clone_from(&core_id);
             core.connectivity.disabled_reason.clear();
             core.refresh_root_available(resolved.as_ref());
             core.begin_recovery()
@@ -3378,9 +3368,8 @@ impl ScratchController {
             match tokio::time::timeout(remaining.min(Duration::from_millis(200)), rx.changed())
                 .await
             {
-                Ok(Ok(())) => {}
+                Ok(Ok(())) | Err(_) => {}
                 Ok(Err(_)) => return self.snapshot(),
-                Err(_) => {}
             }
         }
     }
@@ -3460,6 +3449,10 @@ impl ScratchController {
     }
 }
 
+#[expect(
+    clippy::struct_field_names,
+    reason = "the three layout ids of one placement keep the names used by the layout document"
+)]
 struct Placement {
     space_id: String,
     tab_id: String,
@@ -3541,9 +3534,7 @@ fn global_capture() -> Option<ScratchController> {
 /// aimed at Scratch and must not reach the previously focused pane or editor.
 #[cfg(target_os = "macos")]
 pub(crate) fn capture_should_claim(source_pane_id: Option<&str>) -> bool {
-    global_capture()
-        .map(|c| c.should_claim_native(source_pane_id))
-        .unwrap_or(false)
+    global_capture().is_some_and(|c| c.should_claim_native(source_pane_id))
 }
 
 /// Returns whether `generation` is still the active open Scratch or Space-chooser generation for
@@ -3559,9 +3550,7 @@ pub(crate) fn capture_generation_current(generation: u64) -> bool {
 /// Routes typed text or a CJK IME commit into Scratch while gated/opening (`SIGO-1189`).
 #[cfg(target_os = "macos")]
 pub(crate) fn capture_text(source_pane_id: Option<&str>, text: &str) -> bool {
-    global_capture()
-        .map(|c| c.handle_native_text(source_pane_id, text))
-        .unwrap_or(false)
+    global_capture().is_some_and(|c| c.handle_native_text(source_pane_id, text))
 }
 
 /// Routes paste into Scratch while `opening`/ready instead of pasting into the old pane.
@@ -3584,12 +3573,10 @@ pub(crate) fn scratch_pane_should_focus(pane_id: &str) -> bool {
     if !is_scratch_pane_id(pane_id) {
         return false;
     }
-    global_capture()
-        .map(|c| {
-            let snap = c.snapshot();
-            snap.open && snap.phase == "ready" && owns_scratch_focus(&snap.focus_target)
-        })
-        .unwrap_or(false)
+    global_capture().is_some_and(|c| {
+        let snap = c.snapshot();
+        snap.open && snap.phase == "ready" && owns_scratch_focus(&snap.focus_target)
+    })
 }
 
 /// Returns whether `Cmd+Enter` while Scratch owns focus should trigger `Open as pane`.
@@ -3598,15 +3585,13 @@ pub(crate) fn capture_should_open_as_pane(source_pane_id: Option<&str>) -> bool 
     if source_pane_id.is_some_and(|id| !is_scratch_pane_id(id)) {
         return false;
     }
-    global_capture()
-        .map(|c| {
-            let snap = c.snapshot();
-            snap.open
-                && snap.phase == "ready"
-                && !snap.open_as_pane_busy
-                && owns_scratch_focus(&snap.focus_target)
-        })
-        .unwrap_or(false)
+    global_capture().is_some_and(|c| {
+        let snap = c.snapshot();
+        snap.open
+            && snap.phase == "ready"
+            && !snap.open_as_pane_busy
+            && owns_scratch_focus(&snap.focus_target)
+    })
 }
 
 /// Starts `Open as pane` from the native shortcut path; errors remain on the sheet snapshot.
@@ -3947,8 +3932,8 @@ mod tests {
         let snap = core.snapshot();
         assert_eq!(snap.phase, "hidden");
         assert!(!snap.open);
-        assert!(snap.terminal_id.is_empty());
-        assert!(snap.root.is_empty());
+        assert_eq!(snap.terminal_id, "");
+        assert_eq!(snap.root, "");
         assert!(core.find_session_for_target(&target).is_none());
     }
 
@@ -3968,8 +3953,8 @@ mod tests {
             false,
         );
         core.queue_input("late");
-        let lost = core.on_core_lost("core_lost").expect("lost");
-        assert!(lost.0);
+        let lost = core.on_core_lost("core_lost");
+        assert!(lost);
         let snap = core.snapshot();
         assert_eq!(snap.phase, "core_lost");
         assert!(snap.open);

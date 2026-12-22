@@ -1263,7 +1263,7 @@ mod tests {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-sigo-generation"),
             },
-            Arc::clone(connector) as Arc<dyn EnvironmentConnector>,
+            Arc::<FakeConnector>::clone(connector),
             Arc::new(FakeClock::new(UnixMs(10_000))),
             EnvironmentClientOptions::default(),
         )

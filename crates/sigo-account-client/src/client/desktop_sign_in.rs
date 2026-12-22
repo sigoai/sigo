@@ -4,7 +4,11 @@ use serde::{Deserialize, Serialize};
 use sigo_service_client::ServiceClient;
 use sigo_service_client::desktop_sign_in::{DesktopSignInAction, DesktopSignInResult};
 
-use super::*;
+use super::{
+    AccountClient, AccountError, AccountLifecycle, AccountProfile, AccountState, CredentialSource,
+    KeychainPort, SecretString, ServiceError, ServiceOrigin, SignInFailure, StoredDesktopSession,
+    generate_pkce,
+};
 use crate::lifecycle::sanitize_computer_name;
 use crate::ports::{PendingDesktopConfirmation, serialize_pending_confirmation};
 
@@ -39,6 +43,10 @@ struct SignInRecord {
     retired: Vec<RetiredRequest>,
 }
 
+#[expect(
+    clippy::ref_option,
+    reason = "serde `serialize_with` passes the field by reference"
+)]
 fn serialize_optional_secret<S>(
     secret: &Option<SecretString>,
     serializer: S,
@@ -418,8 +426,10 @@ impl AccountClient {
         }
         let reason = match result {
             None
-            | Some(Ok(DesktopSignInResult::Expired | DesktopSignInResult::Canceled))
-            | Some(Err(ServiceError::NotFound)) => SignInFailure::RequestExpired,
+            | Some(
+                Ok(DesktopSignInResult::Expired | DesktopSignInResult::Canceled)
+                | Err(ServiceError::NotFound),
+            ) => SignInFailure::RequestExpired,
             _ => SignInFailure::SignInFailed,
         };
         if self.cancel_browser_request(&mut state).is_err() {
@@ -457,7 +467,7 @@ impl AccountClient {
         if let Some(bearer) = bearer
             && matches!(
                 result,
-                None | Some(Err(ServiceError::NotFound)) | Some(Ok(DesktopSignInResult::Expired))
+                None | Some(Err(ServiceError::NotFound) | Ok(DesktopSignInResult::Expired))
             )
         {
             // A completed request may already have been pruned, but an activated session
@@ -556,7 +566,7 @@ impl AccountClient {
             };
             match retired {
                 Some(retired) if retired.is_empty() => {
-                    self.desktop_sign_in_cleanup.notified().await
+                    self.desktop_sign_in_cleanup.notified().await;
                 }
                 Some(retired) => {
                     for request in retired {

@@ -153,16 +153,14 @@ fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
                     WheelDelta::Lines { x, y }
                 },
                 phase,
-                mods: KeyMods::from_bits(
-                    params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16
-                ),
+                mods: KeyMods::from_bits(uint_param(params, "mods", 0u16)?),
             };
             let pointer = WheelPointer {
-                x: number("x", 4.0) as f32,
-                y: number("y", 4.0) as f32,
+                x: f32_param(params, "x").unwrap_or(4.0),
+                y: f32_param(params, "y").unwrap_or(4.0),
                 cell: CellPoints {
-                    width: number("cellWidth", 8.0) as f32,
-                    height: number("cellHeight", 16.0) as f32,
+                    width: f32_param(params, "cellWidth").unwrap_or(8.0),
+                    height: f32_param(params, "cellHeight").unwrap_or(16.0),
                 },
             };
             let outcome = match pane.handle_wheel(&input, pointer) {

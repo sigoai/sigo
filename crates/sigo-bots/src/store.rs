@@ -1040,7 +1040,7 @@ mod tests {
         let fresh = BotStore::open_in_state_dir(&fresh_dir).unwrap();
 
         let legacy_dir = std::env::temp_dir().join(format!("sigo-bots-legacy-{}", Uuid::new_v4()));
-        std::fs::DirBuilder::new()
+        fs::DirBuilder::new()
             .mode(0o700)
             .create(&legacy_dir)
             .unwrap();

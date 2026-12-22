@@ -878,22 +878,23 @@ mod tests {
             take: TakePolicy::Observe,
         });
         // Mounting: a wheel report is dropped, so the mount ack does not take control for it.
-        assert!(
-            machine
-                .transition(TerminalEvent::PointerInput {
-                    data: b"\x1b[<64;1;1M".to_vec(),
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::PointerInput {
+                data: b"\x1b[<64;1;1M".to_vec(),
+            }),
+            Vec::<TerminalAction>::new()
         );
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
 
         // Observing: scrolling and hovering leave ownership unchanged (GLOSSARY "Take control").
-        assert!(
-            machine
-                .transition(TerminalEvent::PointerInput {
-                    data: b"\x1b[<65;1;1M".to_vec(),
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::PointerInput {
+                data: b"\x1b[<65;1;1M".to_vec(),
+            }),
+            Vec::<TerminalAction>::new()
         );
         assert_eq!(
             machine.state(),
@@ -904,12 +905,11 @@ mod tests {
         let _ = machine.transition(TerminalEvent::UserInput {
             data: b"\x1b[<0;2;2M".to_vec(),
         });
-        assert!(
-            machine
-                .transition(TerminalEvent::PointerInput {
-                    data: b"\x1b[<0;2;2m".to_vec(),
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::PointerInput {
+                data: b"\x1b[<0;2;2m".to_vec(),
+            }),
+            Vec::<TerminalAction>::new()
         );
         let taken = machine.transition(TerminalEvent::ControlUpdate {
             epoch: 3,
@@ -972,20 +972,29 @@ mod tests {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(mount());
         let changed = |colors| TerminalEvent::DefaultColorsChanged { colors };
-        assert!(machine.transition(changed(light)).is_empty());
+        assert_eq!(
+            machine.transition(changed(light)),
+            Vec::<TerminalAction>::new()
+        );
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
             vec![TerminalAction::SendColors { colors: light }, take(1)]
         );
 
-        assert!(machine.transition(changed(light)).is_empty());
+        assert_eq!(
+            machine.transition(changed(light)),
+            Vec::<TerminalAction>::new()
+        );
         assert_eq!(
             machine.transition(changed(dark)),
             vec![TerminalAction::SendColors { colors: dark }]
         );
 
         let _ = machine.transition(TerminalEvent::StreamReset);
-        assert!(machine.transition(changed(light)).is_empty());
+        assert_eq!(
+            machine.transition(changed(light)),
+            Vec::<TerminalAction>::new()
+        );
         let _ = machine.transition(mount());
         assert_eq!(
             machine.transition(TerminalEvent::MountedAck),
@@ -1014,15 +1023,14 @@ mod tests {
         machine.transition(TerminalEvent::UserInput {
             data: b"z".to_vec(),
         });
-        assert!(
-            machine
-                .transition(TerminalEvent::ControlUpdate {
-                    epoch: 0,
-                    take_id: 0,
-                    take: TakeOutcome::None,
-                    owner: LeaseOwner::None,
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 0,
+                take_id: 0,
+                take: TakeOutcome::None,
+                owner: LeaseOwner::None,
+            }),
+            Vec::<TerminalAction>::new()
         );
         assert_eq!(
             machine.state(),
@@ -1160,15 +1168,14 @@ mod tests {
             }]
         );
         // The Host daemon's own snapshot of the graced lease is vacant from our point of view.
-        assert!(
-            machine
-                .transition(TerminalEvent::ControlUpdate {
-                    epoch: 2,
-                    take_id: 0,
-                    take: TakeOutcome::None,
-                    owner: LeaseOwner::None,
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 2,
+                take_id: 0,
+                take: TakeOutcome::None,
+                owner: LeaseOwner::None,
+            }),
+            Vec::<TerminalAction>::new()
         );
         assert!(
             machine
@@ -1231,7 +1238,10 @@ mod tests {
             machine.transition(TerminalEvent::Remount),
             vec![TerminalAction::SendMount { visible: false }]
         );
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
         assert!(machine.is_observing());
     }
 
@@ -1243,7 +1253,10 @@ mod tests {
             machine.transition(TerminalEvent::Remount),
             vec![TerminalAction::SendMount { visible: false }]
         );
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
         // Becoming visible later is passive: it does not take control either.
         assert_eq!(
             machine.transition(TerminalEvent::VisibilityChanged { visible: true }),
@@ -1257,22 +1270,24 @@ mod tests {
         let mut machine = controlling_machine();
         let _ = machine.transition(TerminalEvent::Remount);
         let _ = machine.transition(TerminalEvent::MountedAck);
-        assert!(
-            machine
-                .transition(TerminalEvent::ControlUpdate {
-                    epoch: 4,
-                    take_id: 2,
-                    take: TakeOutcome::Conflict,
-                    owner: LeaseOwner::Other {
-                        holder: Some(String::from("iPhone")),
-                    },
-                })
-                .is_empty()
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 4,
+                take_id: 2,
+                take: TakeOutcome::Conflict,
+                owner: LeaseOwner::Other {
+                    holder: Some(String::from("iPhone")),
+                },
+            }),
+            Vec::<TerminalAction>::new()
         );
         assert_eq!(machine.other_holder(), Some("iPhone"));
         // A second reconnect does not try again: this pane no longer held control.
         let _ = machine.transition(TerminalEvent::Remount);
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
     }
 
     #[test]
@@ -1287,7 +1302,10 @@ mod tests {
             }),
             vec![TerminalAction::SendMount { visible: true }]
         );
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
         assert!(machine.is_observing());
         assert_eq!(
             machine.transition(TerminalEvent::GridResized {
@@ -1307,7 +1325,10 @@ mod tests {
         let mut machine = controlling_machine();
         let _ = machine.transition(TerminalEvent::Unmounted);
         let _ = machine.transition(TerminalEvent::Remount);
-        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            Vec::<TerminalAction>::new()
+        );
     }
 
     fn arb_terminal_event() -> impl Strategy<Value = TerminalEvent> {

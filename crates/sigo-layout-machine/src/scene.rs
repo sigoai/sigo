@@ -889,7 +889,8 @@ impl WorkbenchSceneMachine {
     /// Shows the close notice for the current streak, or hides it when the streak is empty.
     fn show_streak_toast(&mut self) {
         self.undo_streak = self.undo_streak.min(self.closed_history.len());
-        let streak = &self.closed_history[self.closed_history.len() - self.undo_streak..];
+        let first = self.closed_history.len() - self.undo_streak;
+        let streak = self.closed_history.get(first..).unwrap_or_default();
         let (variant, text) = match streak {
             [] => {
                 self.undo_toast = None;
@@ -1034,9 +1035,11 @@ impl WorkbenchSceneMachine {
             return Some(&tab.id);
         }
         let index = previous.tabs.iter().position(|tab| tab.id == removed)?;
-        previous.tabs[index + 1..]
+        previous
+            .tabs
             .iter()
-            .chain(previous.tabs[..index].iter().rev())
+            .skip(index + 1)
+            .chain(previous.tabs.iter().take(index).rev())
             .find_map(|tab| available(&tab.id))
             .map(|tab| tab.id.as_str())
     }
@@ -1102,18 +1105,19 @@ fn surviving_split_neighbor<'a>(
     let SplitNode::Split { children, .. } = previous else {
         return None;
     };
-    let index = children
+    let (index, child) = children
         .iter()
-        .position(|child| child.find_pane(removed).is_some())?;
-    if let Some(neighbor) = surviving_split_neighbor(&children[index], removed, next) {
+        .enumerate()
+        .find(|(_, child)| child.find_pane(removed).is_some())?;
+    if let Some(neighbor) = surviving_split_neighbor(child, removed, next) {
         return Some(neighbor);
     }
     let mut before = Vec::new();
     let mut after = Vec::new();
-    for child in &children[..index] {
+    for child in children.iter().take(index) {
         child.collect_panes(&mut before);
     }
-    for child in &children[index + 1..] {
+    for child in children.iter().skip(index + 1) {
         child.collect_panes(&mut after);
     }
     before.into_iter().rev().chain(after).find_map(|pane| {

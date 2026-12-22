@@ -167,14 +167,14 @@ pub struct AccountViewModel {
 
 /// Generated PKCE material for one Desktop browser sign-in attempt.
 #[derive(Debug, Clone)]
-pub struct PkceMaterial {
+pub(crate) struct PkceMaterial {
     pub state: String,
     pub code_verifier: SecretString,
     pub code_challenge: String,
 }
 
 /// Generates cryptographic PKCE verifier, S256 challenge, and CSRF state.
-pub fn generate_pkce() -> Result<PkceMaterial, AccountError> {
+pub(crate) fn generate_pkce() -> Result<PkceMaterial, AccountError> {
     let rng = SystemRandom::new();
     let mut verifier_bytes = Zeroizing::new([0u8; 32]);
     rng.fill(verifier_bytes.as_mut_slice()).map_err(|_| {

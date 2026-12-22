@@ -98,7 +98,7 @@ impl RuntimeMetrics {
             .inner
             .last_tray_signature
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         let equivalent = last.as_deref() == Some(signature);
         if equivalent {
             let _ = self

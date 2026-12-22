@@ -215,14 +215,14 @@ impl AgentProjectionManager {
         self.inner.config.tasks.spawn(async move {
             loop {
                 tokio::select! {
-                    _ = mgr.inner.cache_dirty.notified() => {}
+                    () = mgr.inner.cache_dirty.notified() => {}
                     _ = shutdown_cache.wait_for(|&v| v) => break,
                 }
                 // Coalesce bursts of core events before writing atomically; cancel cleanly
                 // on shutdown (matching `apps/host-daemon/src/cli-agent-cache.ts`) so the
                 // offline overview retains the last live observation timestamp.
                 tokio::select! {
-                    _ = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
+                    () = tokio::time::sleep(CACHE_COALESCE_DELAY) => {}
                     _ = shutdown_cache.wait_for(|&v| v) => break,
                 }
                 mgr.flush_local_agent_cache();
@@ -446,11 +446,11 @@ mod lazy_feed_tests {
         ) -> crate::ports::PortFuture<'a, Option<CoreSessionRef>> {
             Box::pin(async { None })
         }
-        fn subscribe_core_feed<'a>(
-            &'a self,
+        fn subscribe_core_feed(
+            &self,
             _environment_id: String,
             _shutdown: watch::Receiver<bool>,
-        ) -> crate::ports::PortFuture<'a, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+        ) -> crate::ports::PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
             self.subscriptions.fetch_add(1, Ordering::SeqCst);
             let (_tx, rx) = mpsc::unbounded_channel();
             Box::pin(async move { rx })
@@ -472,8 +472,9 @@ mod lazy_feed_tests {
         let port = Arc::new(CountingCorePort {
             subscriptions: AtomicUsize::new(0),
         });
-        let config = crate::config::Config::new("env-test", &dir, TaskTracker::new());
-        let agents = AgentProjectionManager::new(config.clone(), port.clone());
+        let config = Config::new("env-test", &dir, TaskTracker::new());
+        let agents =
+            AgentProjectionManager::new(config.clone(), Arc::<CountingCorePort>::clone(&port));
         let (stop_tx, stop_rx) = watch::channel(false);
         agents.spawn(stop_rx);
         tokio::task::yield_now().await;

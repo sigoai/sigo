@@ -41,11 +41,11 @@ pub async fn browser_sign_in(
 ) -> Result<CliSignInSession, CliError> {
     let verifier = random_verifier()?;
     let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.expose_secret().as_bytes()));
-    let client = ServiceClient::new(service.clone()).map_err(|err| map_error(err.into()))?;
+    let client = ServiceClient::new(service.clone()).map_err(|err| map_error(&err.into()))?;
     let request = client
         .start_cli_sign_in(&challenge)
         .await
-        .map_err(map_error)?;
+        .map_err(|error| map_error(&error))?;
 
     if !no_browser && launch_browser(request.browser_url.as_str()).await {
         output.progress("Finish signing in in your browser.");
@@ -61,7 +61,7 @@ pub async fn browser_sign_in(
         wait_for_sign_in(&client, &request, &verifier),
     )
     .await
-    .map_err(|_| map_error(CliSignInError::RequestUnavailable))?
+    .map_err(|_| map_error(&CliSignInError::RequestUnavailable))?
 }
 
 async fn wait_for_sign_in(
@@ -87,13 +87,13 @@ async fn wait_for_sign_in(
                     || error
                         .status()
                         .is_some_and(|status| status.is_server_error()) => {}
-            Err(error) => return Err(map_error(error)),
+            Err(error) => return Err(map_error(&error)),
         }
         tokio::time::sleep(POLL_INTERVAL).await;
     }
 }
 
-fn map_error(error: CliSignInError) -> CliError {
+fn map_error(error: &CliSignInError) -> CliError {
     let message = match error {
         CliSignInError::ServiceUpdateRequired => {
             "This Service does not support CLI browser sign-in. Update the Service or choose a newer Service."

@@ -296,7 +296,8 @@ impl EnvironmentConnector for FakeConnector {
             };
             self.connections.lock().unwrap().push(conn.clone());
             self.active_connects.fetch_sub(1, Ordering::AcqRel);
-            Ok(Box::new(conn) as Box<dyn EnvironmentConnectionPort>)
+            let conn: Box<dyn EnvironmentConnectionPort> = Box::new(conn);
+            Ok(conn)
         })
     }
 }
@@ -331,7 +332,7 @@ async fn local_close_event_drives_silent_reconnect_without_rpc_probes() {
         TransportTarget::Local {
             state_dir: PathBuf::from("/tmp/fake-local"),
         },
-        Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+        Arc::<FakeConnector>::clone(&connector),
         clock,
         options(500),
     )
@@ -360,7 +361,7 @@ async fn stale_error_from_retired_generation_cannot_overwrite_current_connection
         TransportTarget::Local {
             state_dir: PathBuf::from("/tmp/fake-stale"),
         },
-        Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+        Arc::<FakeConnector>::clone(&connector),
         clock,
         options(500),
     )
@@ -406,7 +407,7 @@ async fn suspend_pauses_recovery_attempts_and_wake_reopens_transport() {
         TransportTarget::Local {
             state_dir: PathBuf::from("/tmp/fake-suspend"),
         },
-        Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+        Arc::<FakeConnector>::clone(&connector),
         clock,
         opts,
     )
@@ -446,7 +447,7 @@ async fn concurrent_recovery_requests_run_one_active_attempt_per_generation() {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-concurrent"),
             },
-            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            Arc::<FakeConnector>::clone(&connector),
             clock,
             options(500),
         )
@@ -500,7 +501,7 @@ async fn connection_attempt_timeout_and_shutdown_are_cancellable() {
             TransportTarget::Local {
                 state_dir: PathBuf::from("/tmp/fake-timeout"),
             },
-            Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+            Arc::<FakeConnector>::clone(&connector),
             clock,
             options(40),
         ),
@@ -516,7 +517,7 @@ async fn connection_attempt_timeout_and_shutdown_are_cancellable() {
         TransportTarget::Local {
             state_dir: PathBuf::from("/tmp/fake-shutdown"),
         },
-        connector as Arc<dyn EnvironmentConnector>,
+        connector,
         clock,
         options(5_000),
     );
@@ -536,7 +537,7 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
         TransportTarget::Local {
             state_dir: PathBuf::from("/tmp/fake-mismatch"),
         },
-        Arc::clone(&connector) as Arc<dyn EnvironmentConnector>,
+        Arc::<FakeConnector>::clone(&connector),
         clock,
         options(500),
     );

@@ -22,6 +22,10 @@ pub fn shared() -> &'static MenuProbeController {
 /// Serialized item from a native `Menu.popup` invocation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "mirrors the TSX popup menu item: each flag is one independent item attribute"
+)]
 pub struct MenuProbeItem {
     #[serde(default)]
     pub id: Option<String>,

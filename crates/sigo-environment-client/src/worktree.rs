@@ -365,9 +365,9 @@ impl EnvironmentClient {
         &self,
         core_id: &str,
         space_id: &str,
-        source: Option<crate::worktree::WorktreeSourceInfo>,
+        source: Option<WorktreeSourceInfo>,
         branch: Option<String>,
-    ) -> Result<crate::worktree::WorktreeCatalogInfo, EnvironmentClientError> {
+    ) -> Result<WorktreeCatalogInfo, EnvironmentClientError> {
         let core_id = core_id.to_owned();
         let space_id = space_id.to_owned();
         self.call(Replay::Safe, move |conn, opts| {
@@ -395,9 +395,9 @@ impl EnvironmentClient {
         &self,
         core_id: &str,
         space_id: &str,
-        source: &crate::worktree::WorktreeSourceInfo,
-        choice: &crate::worktree::EnterWorktreeChoice,
-    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
+        source: &WorktreeSourceInfo,
+        choice: &EnterWorktreeChoice,
+    ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
         conn.enter_worktree(core_id, space_id, source, choice, self.rpc_timeout())
             .await
@@ -408,10 +408,10 @@ impl EnvironmentClient {
         &self,
         core_id: &str,
         space_id: &str,
-        source: &crate::worktree::WorktreeSourceInfo,
+        source: &WorktreeSourceInfo,
         path: &str,
-    ) -> Result<crate::worktree::EnterWorktreeInfo, EnvironmentClientError> {
-        let choice = crate::worktree::EnterWorktreeChoice::Open {
+    ) -> Result<EnterWorktreeInfo, EnvironmentClientError> {
+        let choice = EnterWorktreeChoice::Open {
             path: path.to_owned(),
         };
         self.enter_worktree(core_id, space_id, source, &choice)
@@ -422,7 +422,7 @@ impl EnvironmentClient {
     pub async fn get_agent_availability(
         &self,
         core_id: &str,
-    ) -> Result<crate::worktree::AgentAvailabilityInfo, EnvironmentClientError> {
+    ) -> Result<AgentAvailabilityInfo, EnvironmentClientError> {
         let core_id = core_id.to_owned();
         self.call(Replay::Safe, move |conn, opts| {
             let core_id = core_id.clone();
@@ -437,8 +437,8 @@ impl EnvironmentClient {
     /// Executes `WorktreeService/SummonScratch` (`DP-091`, `DP-112`).
     pub async fn summon_scratch(
         &self,
-        target: crate::worktree::ScratchSummonTarget,
-    ) -> Result<crate::worktree::ScratchTerminalInfo, EnvironmentClientError> {
+        target: ScratchSummonTarget,
+    ) -> Result<ScratchTerminalInfo, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
         conn.summon_scratch(target, self.rpc_timeout()).await
     }

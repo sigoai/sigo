@@ -76,10 +76,7 @@ pub(crate) fn current() -> &'static LaunchConfig {
     static CONFIG: OnceLock<LaunchConfig> = OnceLock::new();
     CONFIG.get_or_init(|| match from_process() {
         Ok(config) => config,
-        Err(error) => {
-            eprintln!("ERROR {error}");
-            std::process::exit(1);
-        }
+        Err(error) => crate::agent_output::fail(format_args!("ERROR {error}")),
     })
 }
 

@@ -430,14 +430,7 @@ fn ensure_lifecycle_bridge(store: &ShellStore) {
             let computers = active_root.computers.clone();
             let web_surface = active_root.web_surface.clone();
             active_root.runtime.spawn_tracked(async move {
-                match crate::deep_link::handle_workbench_deep_link(
-                    &url,
-                    &layout,
-                    &computers,
-                    &web_surface,
-                )
-                .await
-                {
+                match handle_workbench_deep_link(&url, &layout, &computers, &web_surface).await {
                     Ok(outcome) => {
                         tracing::info!(
                             workbench_handled = outcome.handled,
@@ -686,6 +679,10 @@ pub struct SigoNativeMetrics;
 impl SigoNativeMetrics {
     /// Records one native `Tray.set` commit and returns whether the displayed projection matched
     /// the immediately previous commit.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn record_tray_commit(signature_json: String) -> bool {
         native_metrics::shared().record_tray_commit(&signature_json)
     }
@@ -710,18 +707,20 @@ async fn dispatch_desktop_layout_intent(
     intent: LayoutShellIntent,
 ) -> Result<LayoutShellSnapshot, ShellError> {
     use LayoutShellIntent::{ClosePane, CloseTab, FocusTerminal, OpenPeek, SelectSpace, SelectTab};
+
+    enum Target {
+        Space(String),
+        Tab(String),
+        Terminal(String),
+        Peek(String),
+    }
+
     if matches!(
         &intent,
         ClosePane { pane_id: None, .. } | CloseTab { tab_id: None, .. }
     ) && web_surface.close_foreground().await
     {
         return Ok(layout.snapshot());
-    }
-    enum Target {
-        Space(String),
-        Tab(String),
-        Terminal(String),
-        Peek(String),
     }
     let navigation = match &intent {
         SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
@@ -1811,6 +1810,10 @@ impl SigoShortcuts {
     }
 
     /// Writes the current keyboard preferences to a path from the system's save dialog.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn export_preferences(path: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         active
@@ -1952,6 +1955,11 @@ impl SigoShortcuts {
     }
 
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
+    )]
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
         let _ = active.scratch.toggle();
@@ -2593,12 +2601,22 @@ impl SigoScratch {
     }
 
     /// Toggles Scratch open/closed immediately (returns `opening` or `ready`; never awaits Host).
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
+    )]
     pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         active.scratch.toggle()
     }
 
     /// Opens Scratch immediately for the current Files root (warm reopen never calls Host).
+    #[expect(
+        clippy::unused_async,
+        clippy::unused_async_trait_impl,
+        reason = "NSH exposes an `async` module function to TSX as a Promise; that is the binding's contract"
+    )]
     pub async fn open() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         active.scratch.open()
@@ -2648,6 +2666,10 @@ impl SigoScratch {
     }
 
     /// Opens Scratch for a chosen Workspace Space (`SIGO-1191` chooser binding).
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_for_space(space_id: String) -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
         active.scratch.open_for_space(&space_id)

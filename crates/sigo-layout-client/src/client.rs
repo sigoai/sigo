@@ -361,7 +361,7 @@ impl LayoutClient {
         self.inner
             .state
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .focus_revision
     }
 
@@ -906,7 +906,7 @@ impl LayoutClient {
             .inner
             .state
             .read()
-            .unwrap_or_else(|p| p.into_inner())
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
             .machine
             .closed_history()
             .last()
@@ -932,7 +932,11 @@ impl LayoutClient {
             ..
         } = outcome
         {
-            let mut guard = self.inner.state.write().unwrap_or_else(|p| p.into_inner());
+            let mut guard = self
+                .inner
+                .state
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             let _ = guard.machine.pop_closed();
             if obsolete || restored.is_none() {
                 guard
@@ -2793,7 +2797,7 @@ mod tests {
         let server = Arc::new(FakeLayoutServer::new(seed()));
         let client = LayoutClient::connect_with_transport(
             String::from("core-1"),
-            server.clone(),
+            Arc::<FakeLayoutServer>::clone(&server),
             LayoutClientConfig::default(),
         )
         .await

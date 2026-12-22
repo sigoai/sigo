@@ -31,16 +31,6 @@ pub(crate) fn saturating_u16(value: f32) -> u16 {
     value as u16
 }
 
-/// `value` as `u32`, saturating at the bounds; NaN becomes 0.
-#[expect(
-    clippy::cast_possible_truncation,
-    clippy::cast_sign_loss,
-    reason = "float-to-int `as` saturates and maps NaN to 0, the intended clamp"
-)]
-pub(crate) fn saturating_u32(value: f32) -> u32 {
-    value as u32
-}
-
 /// `value` as `u64`, saturating at the bounds; NaN becomes 0.
 #[expect(
     clippy::cast_possible_truncation,
@@ -51,13 +41,13 @@ pub(crate) fn saturating_u64(value: f64) -> u64 {
     value as u64
 }
 
-/// `value` as `isize`, saturating at the bounds; NaN becomes 0.
+/// `value` as `i32`, saturating at the bounds; NaN becomes 0.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "float-to-int `as` saturates and maps NaN to 0, the intended clamp"
 )]
-pub(crate) fn saturating_isize(value: f32) -> isize {
-    value as isize
+pub(crate) fn saturating_i32(value: f64) -> i32 {
+    value as i32
 }
 
 #[cfg(test)]
@@ -70,11 +60,10 @@ mod tests {
         assert_eq!(saturating_u16(1.0e9), u16::MAX);
         assert_eq!(saturating_u16(-4.0), 0);
         assert_eq!(saturating_u16(f32::NAN), 0);
-        assert_eq!(saturating_u32(f32::INFINITY), u32::MAX);
         assert_eq!(saturating_u64(-1.0), 0);
         assert_eq!(saturating_u64(f64::MAX), u64::MAX);
-        assert_eq!(saturating_isize(-1.0e30), isize::MIN);
-        assert_eq!(saturating_isize(f32::NAN), 0);
+        assert_eq!(saturating_i32(-1.0e30), i32::MIN);
+        assert_eq!(saturating_i32(f64::NAN), 0);
     }
 
     #[test]

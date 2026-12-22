@@ -45,6 +45,7 @@ use crate::appkit::pane::render_thread::{
     LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
 };
 pub(crate) use crate::appkit::pane::submitter::GpuContext;
+use crate::numeric::saturating_u32;
 
 /// Registered NSH native component tag name consumed by `nativeComponent("sigo.pane", ...)`.
 pub(crate) const NAME: &str = "sigo.pane";
@@ -65,7 +66,7 @@ thread_local! {
 /// focused pane or Web editor, even before the async Host summon settles (`SIGO-1189`).
 fn focus_scratch_capture_on_main() -> bool {
     SCRATCH_CAPTURE_VIEW.with(|slot| {
-        let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else {
+        let Some(mtm) = MainThreadMarker::new() else {
             return false;
         };
         let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
@@ -87,10 +88,7 @@ fn focus_scratch_capture_on_main() -> bool {
             let Some(content) = window.contentView() else {
                 return false;
             };
-            let view = SigoPaneImeView::new(
-                mtm,
-                Arc::new(crate::appkit::pane::render_thread::PaneRenderShared::new()),
-            );
+            let view = SigoPaneImeView::new(mtm, Arc::new(PaneRenderShared::new()));
             content.addSubview(&view);
             *slot.borrow_mut() = Some(view.clone());
             view
@@ -98,7 +96,7 @@ fn focus_scratch_capture_on_main() -> bool {
         let Some(window) = view.window() else {
             return false;
         };
-        let responder: &nsh_platform_macos::objc2_app_kit::NSResponder = &view;
+        let responder: &NSResponder = &view;
         window.makeFirstResponder(Some(responder))
     })
 }
@@ -165,7 +163,7 @@ pub(crate) async fn has_focused_terminal() -> bool {
                     && view.window().is_some_and(|window| {
                         window
                             .firstResponder()
-                            .is_some_and(|first| std::ptr::eq(responder, &*first))
+                            .is_some_and(|first| std::ptr::eq(responder, &raw const *first))
                     })
             })
         });
@@ -320,7 +318,7 @@ impl NativeComponent for PaneComponent {
             "padding" => {
                 let points = value.and_then(JsonValue::as_f64).unwrap_or(0.0);
                 self.shared
-                    .set_padding(points.clamp(0.0, f64::from(u16::MAX)) as u32);
+                    .set_padding(saturating_u32(points.min(f64::from(u16::MAX))));
             }
             "paneId" => {
                 if let Some(id) = value.and_then(JsonValue::as_str) {

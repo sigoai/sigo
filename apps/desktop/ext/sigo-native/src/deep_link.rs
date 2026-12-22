@@ -350,7 +350,7 @@ mod tests {
             shortcuts,
         );
 
-        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces".into(), None);
+        let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces", None);
         assert_eq!(
             web_surface.snapshot().presentation,
             crate::web_surface::WebSurfacePresentation::Page

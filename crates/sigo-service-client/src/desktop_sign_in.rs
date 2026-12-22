@@ -143,16 +143,16 @@ impl ServiceClient {
             .json(&serde_json::json!({ "verifier": verifier.expose_secret() }))
             .send()
             .await
-            .map_err(|error| error.without_url())?;
-        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            .map_err(reqwest::Error::without_url)?;
+        if response.status() == StatusCode::NOT_FOUND {
             return Err(ServiceError::NotFound);
         }
         let result: DesktopSignInResult = response
             .error_for_status()
-            .map_err(|error| error.without_url())?
+            .map_err(reqwest::Error::without_url)?
             .json()
             .await
-            .map_err(|error| error.without_url())?;
+            .map_err(reqwest::Error::without_url)?;
         if let DesktopSignInResult::Claimed {
             ref bearer,
             ref account,
@@ -224,7 +224,7 @@ mod tests {
         ] {
             match client.start_desktop_sign_in(&"a".repeat(43), None).await {
                 Err(ServiceError::Status { code, .. }) => {
-                    assert_eq!(code.as_deref(), Some(expected))
+                    assert_eq!(code.as_deref(), Some(expected));
                 }
                 _ => panic!("Expected a version mismatch during Desktop sign-in"),
             }

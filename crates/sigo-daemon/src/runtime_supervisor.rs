@@ -146,7 +146,7 @@ pub(crate) fn inspect_runtime_demand(state_dir: &Path, _now_ms: i64) -> RuntimeD
 }
 
 /// Reports whether the Runtime snapshot records configured Bots or Routines.
-pub fn has_configured_work(state_dir: &Path) -> bool {
+pub(crate) fn has_configured_work(state_dir: &Path) -> bool {
     read_runtime_state(state_dir)
         .ok()
         .flatten()

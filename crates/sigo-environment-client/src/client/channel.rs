@@ -191,7 +191,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         detail.local_protocol_mismatch = None;
         match err {
             EnvironmentClientError::ApprovalPending {
@@ -231,7 +231,7 @@ impl EnvironmentClient {
             .inner
             .relay_detail
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *detail = RelayStateDetail::default();
     }
 
@@ -240,7 +240,7 @@ impl EnvironmentClient {
             .inner
             .attempt
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         attempt.epoch = attempt.epoch.wrapping_add(1);
         attempt.cancel.cancel();
         attempt.cancel = CancellationToken::new();
@@ -251,7 +251,7 @@ impl EnvironmentClient {
             .inner
             .attempt
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         attempt.epoch = attempt.epoch.wrapping_add(1);
         attempt.cancel.cancel();
         attempt.cancel = CancellationToken::new();
@@ -266,7 +266,7 @@ impl EnvironmentClient {
             .inner
             .attempt
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         attempt.epoch == epoch && !attempt.cancel.is_cancelled()
     }
 

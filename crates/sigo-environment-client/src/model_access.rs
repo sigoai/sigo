@@ -1366,8 +1366,9 @@ mod tests {
             {
                 let seen_paths = Arc::clone(&self.seen_paths);
                 Box::pin(async move {
-                    Ok(Box::new(ModelAccessFakeConn { seen_paths })
-                        as Box<dyn EnvironmentConnectionPort>)
+                    Ok::<Box<dyn EnvironmentConnectionPort>, _>(Box::new(ModelAccessFakeConn {
+                        seen_paths,
+                    }))
                 })
             }
         }

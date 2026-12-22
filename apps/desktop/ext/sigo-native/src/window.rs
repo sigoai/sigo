@@ -60,7 +60,7 @@ impl Drop for WindowWorkLease {
             .inner
             .active_work
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if let Some(count) = active.get_mut(self.label) {
             *count = count.saturating_sub(1);
             if *count == 0 {
@@ -209,7 +209,7 @@ impl WindowDemand {
             .inner
             .active_work
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *active.entry(label).or_insert(0) += 1;
         WindowWorkLease {
             inner: Arc::clone(&self.inner),
@@ -228,7 +228,7 @@ impl WindowDemand {
                 .inner
                 .active_work
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .keys()
                 .map(|label| (*label).to_owned())
                 .collect(),
@@ -281,7 +281,7 @@ mod tests {
         assert!(*rx.borrow_and_update());
 
         drop(lease);
-        assert!(demand.snapshot().active_work.is_empty());
+        assert_eq!(demand.snapshot().active_work, Vec::<String>::new());
     }
 
     #[test]
@@ -306,7 +306,7 @@ mod tests {
             vec![String::from("layout.subscription")]
         );
         drop(third);
-        assert!(demand.snapshot().active_work.is_empty());
+        assert_eq!(demand.snapshot().active_work, Vec::<String>::new());
     }
 
     #[tokio::test]
@@ -318,7 +318,7 @@ mod tests {
             _ = gate.enter() => panic!("closed window must park enter"),
             () = tokio::task::yield_now() => {}
         }
-        assert!(demand.snapshot().active_work.is_empty());
+        assert_eq!(demand.snapshot().active_work, Vec::<String>::new());
         demand.set_open(true);
         assert!(gate.enter().await);
         assert_eq!(
@@ -334,6 +334,6 @@ mod tests {
         assert!(gate.closed().await);
         shutdown.cancel();
         assert!(!gate.enter().await);
-        assert!(demand.snapshot().active_work.is_empty());
+        assert_eq!(demand.snapshot().active_work, Vec::<String>::new());
     }
 }

@@ -112,7 +112,7 @@ impl ControlRegistry {
         });
         Entry {
             id,
-            control: Arc::new(TerminalControl::spawn(self.tasks.clone(), core, on_idle)),
+            control: Arc::new(TerminalControl::spawn(&self.tasks, core, on_idle)),
         }
     }
 }

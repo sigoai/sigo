@@ -10,6 +10,8 @@ use sigo_vt::{
     RenderState, TerminalModes, VtError,
 };
 
+use crate::numeric::saturating_i32;
+
 /// Kitty keyboard flag 1 (disambiguate escape codes): plain arrows stay CSI sequences.
 const KITTY_DISAMBIGUATE: u8 = 1;
 
@@ -156,7 +158,7 @@ enum Axis {
 /// before the program sees a step, each gesture starts from nothing, and turning back is
 /// immediate.
 #[derive(Debug, Clone, Default)]
-pub struct WheelAccumulator {
+pub(crate) struct WheelAccumulator {
     remainder_cols: f64,
     remainder_rows: f64,
     axis: Option<Axis>,
@@ -165,7 +167,7 @@ pub struct WheelAccumulator {
 
 impl WheelAccumulator {
     /// Adds one event. `limit_rows` bounds the steps a single event emits (one screen).
-    pub fn push(
+    pub(crate) fn push(
         &mut self,
         input: &WheelInput,
         route: WheelRoute,
@@ -263,7 +265,7 @@ fn take_whole(remainder: &mut f64, delta: f64, limit: i32) -> i32 {
     let whole = remainder.trunc();
     *remainder -= whole;
     let limit = f64::from(limit);
-    whole.clamp(-limit, limit) as i32
+    saturating_i32(whole.clamp(-limit, limit))
 }
 
 /// Where the pointer is, in the same points as pixel deltas, for wheel reports.

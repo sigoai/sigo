@@ -1417,13 +1417,11 @@ impl ShellProjectionController {
                             if !closed {
                                 break 'outer;
                             }
-                            continue 'outer;
                         }
                         res = connected_rx.changed() => {
                             if res.is_err() {
                                 break 'outer;
                             }
-                            continue 'outer;
                         }
                         () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
                     }
@@ -1434,7 +1432,6 @@ impl ShellProjectionController {
                             if !closed {
                                 break 'outer;
                             }
-                            continue 'outer;
                         }
                         res = connected_rx.changed() => {
                             if res.is_err() {

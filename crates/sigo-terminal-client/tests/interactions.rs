@@ -568,10 +568,9 @@ async fn alternate_screen_wheel_sends_cursor_keys_only_while_alternate_scroll_is
         pane.handle_wheel(&trackpad(WheelPhase::Changed, 32.0), POINTER),
         WheelMotion::None
     );
-    assert!(
-        drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150))
-            .await
-            .is_empty()
+    assert_eq!(
+        drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150)).await,
+        Vec::<UpstreamRecord>::new()
     );
 
     session.shutdown().await;

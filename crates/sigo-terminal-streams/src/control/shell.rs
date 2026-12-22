@@ -111,7 +111,7 @@ pub(crate) struct TerminalControl {
 impl TerminalControl {
     /// Spawns the actor; `on_idle` runs once when it exits because the group became idle.
     pub(crate) fn spawn(
-        tasks: TaskTracker,
+        tasks: &TaskTracker,
         core: ControlCore<BoxLeaseIo>,
         on_idle: Box<dyn FnOnce() + Send>,
     ) -> Self {

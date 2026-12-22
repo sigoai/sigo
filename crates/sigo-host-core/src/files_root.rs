@@ -27,8 +27,7 @@ fn path_basename(path: &Path) -> String {
     path.file_name()
         .and_then(|name| name.to_str())
         .filter(|name| !name.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+        .map_or_else(|| path.to_string_lossy().into_owned(), str::to_owned)
 }
 
 /// Resolves `cwd` through the single canonical Files root rule.

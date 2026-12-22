@@ -127,7 +127,8 @@ impl WebHost {
         use WebHostPhase as Phase;
 
         match (self.phase, event) {
-            (Phase::Dormant, Event::Demanded) => self.load(),
+            (Phase::Dormant, Event::Demanded)
+            | (Phase::Loading { slow: true }, Event::RetryRequested) => self.load(),
             (Phase::Loading { .. } | Phase::Failed { .. }, Event::BridgeReady) => {
                 self.phase = Phase::Ready;
                 self.failed_attempts = 0;
@@ -164,7 +165,6 @@ impl WebHost {
                 self.last_crash = None;
                 self.load()
             }
-            (Phase::Loading { slow: true }, Event::RetryRequested) => self.load(),
             (Phase::Loading { .. } | Phase::Ready | Phase::Failed { .. }, Event::Replaced) => {
                 self.failed_attempts = 0;
                 self.load()

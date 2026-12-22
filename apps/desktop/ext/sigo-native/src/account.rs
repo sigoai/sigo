@@ -483,7 +483,7 @@ impl AccountController {
                 resumed.poll_sign_in_request(request_id);
             }
         });
-        let client = controller.client.clone();
+        let client = Arc::<AccountClient>::clone(&controller.client);
         let shutdown = runtime.spawner().shutdown_token();
         runtime.spawn_tracked(async move {
             tokio::select! {
@@ -718,7 +718,7 @@ impl AccountController {
     }
 
     fn poll_sign_in_request(&self, request_id: String) {
-        let client = self.client.clone();
+        let client = Arc::<AccountClient>::clone(&self.client);
         let shutdown = self.runtime.shutdown_token();
         self.runtime.spawn_tracked(async move {
             tokio::select! {

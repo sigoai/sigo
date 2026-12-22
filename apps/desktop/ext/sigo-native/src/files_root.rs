@@ -76,8 +76,8 @@ impl FilesRootTarget {
     #[must_use]
     pub fn with_hint(mut self, root_path: &str, name: &str) -> Self {
         if !root_path.is_empty() {
-            self.root_path_hint = root_path.to_owned();
-            self.name_hint = name.to_owned();
+            root_path.clone_into(&mut self.root_path_hint);
+            name.clone_into(&mut self.name_hint);
         }
         self
     }

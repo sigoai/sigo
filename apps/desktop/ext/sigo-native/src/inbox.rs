@@ -274,7 +274,6 @@ impl InboxController {
                             if !closed {
                                 break 'outer;
                             }
-                            continue 'outer;
                         }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {
@@ -291,7 +290,6 @@ impl InboxController {
                             if !closed {
                                 break 'outer;
                             }
-                            continue 'outer;
                         }
                         changed = connected_rx.changed() => {
                             if changed.is_err() {

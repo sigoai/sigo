@@ -32,7 +32,8 @@ impl AttachTerminal for FakeAttach {
         Box::pin(async move {
             self.0.attaches.fetch_add(1, Ordering::SeqCst);
             self.0.open.fetch_add(1, Ordering::SeqCst);
-            Some(Box::new(FakeIo(Arc::clone(&self.0))) as BoxLeaseIo)
+            let io: BoxLeaseIo = Box::new(FakeIo(Arc::clone(&self.0)));
+            Some(io)
         })
     }
 }
@@ -104,7 +105,7 @@ impl Harness {
         let idle = Arc::new(AtomicBool::new(false));
         let flag = Arc::clone(&idle);
         let control = TerminalControl::spawn(
-            tasks.clone(),
+            &tasks,
             ControlCore::new(),
             Box::new(move || flag.store(true, Ordering::SeqCst)),
         );

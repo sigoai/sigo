@@ -91,7 +91,7 @@ async fn supervisor_waits_event_driven_without_polling_and_rescans_on_socket_cha
     let host = Arc::new(CountingHost {
         resolved_calls: AtomicUsize::new(0),
     });
-    let host_port: Arc<dyn CoreHostPort> = host.clone();
+    let host_port: Arc<dyn CoreHostPort> = Arc::<CountingHost>::clone(&host);
     let streams = TerminalStreams::new(Config::new(state_dir.clone()), host_port);
     let (selection_tx, _) = watch::channel(0u64);
     let core_state: Arc<dyn CoreStatePort> = Arc::new(RootsCoreState {
@@ -237,7 +237,7 @@ async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
         socket: socket.clone(),
         resolved_calls: AtomicUsize::new(0),
     });
-    let host_port: Arc<dyn CoreHostPort> = host.clone();
+    let host_port: Arc<dyn CoreHostPort> = Arc::<LiveHostSocket>::clone(&host);
     let streams = TerminalStreams::new(Config::new(state_dir.clone()), host_port);
     let (selection_tx, _) = watch::channel(0u64);
     let core_state: Arc<dyn CoreStatePort> = Arc::new(RootsCoreState {

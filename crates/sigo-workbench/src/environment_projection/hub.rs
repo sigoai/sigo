@@ -700,9 +700,9 @@ impl EnvironmentProjectionHub {
             let retry = tokio::time::sleep(Duration::from_millis(reconnect_base_ms));
             tokio::select! {
                 _ = shutdown.wait_for(|&v| v) => break,
-                _ = self.inner.watcher_exited.notified() => {}
+                () = self.inner.watcher_exited.notified() => {}
                 _ = core_events.recv() => {}
-                _ = async {
+                () = async {
                     match source_watch.as_mut() {
                         Some(watch) => {
                             let _ = watch.rx.recv().await;
@@ -710,7 +710,7 @@ impl EnvironmentProjectionHub {
                         None => std::future::pending::<()>().await,
                     }
                 } => {}
-                _ = retry, if retry_allowed => {}
+                () = retry, if retry_allowed => {}
                 changed = selection_rx.changed() => {
                     if changed.is_ok() {
                         let old_ids: Vec<String> = {
@@ -757,14 +757,16 @@ fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
         return None;
     }
     let (tx, rx) = mpsc::unbounded_channel();
-    let sink: FsEventSink = std::sync::Arc::new(move |event| {
+    let sink: FsEventSink = Arc::new(move |event| {
         let relevant = match &event {
             FsEvent::Overflow => true,
             FsEvent::Changed { path, .. } => {
-                let name_match = path
-                    .file_name()
-                    .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.ends_with(".sock") || name.contains("herdr-core"));
+                let name_match =
+                    path.file_name()
+                        .and_then(|name| name.to_str())
+                        .is_some_and(|name| {
+                            name.strip_suffix(".sock").is_some() || name.contains("herdr-core")
+                        });
                 name_match
                     || path
                         .components()
@@ -781,9 +783,8 @@ fn start_source_watch(roots: Vec<std::path::PathBuf>) -> Option<SourceWatch> {
             root,
             excluded: Vec::new(),
         };
-        match SystemFsWatcher.watch(&scope, std::sync::Arc::clone(&sink)) {
-            Ok(handle) => handles.push(handle),
-            Err(_) => continue,
+        if let Ok(handle) = SystemFsWatcher.watch(&scope, Arc::clone(&sink)) {
+            handles.push(handle);
         }
     }
     if handles.is_empty() {

@@ -248,7 +248,7 @@ impl PaneRenderShared {
         let mut wake = self
             .wake
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         loop {
             if done() {
                 return false;
@@ -260,7 +260,7 @@ impl PaneRenderShared {
             wake = self
                 .cv
                 .wait_timeout(wake, deadline - now)
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .0;
         }
     }
@@ -269,7 +269,7 @@ impl PaneRenderShared {
         *self
             .wake
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = false;
     }
 
     /// One display refresh from the scroll display link (main thread).
@@ -624,7 +624,7 @@ fn render_loop(
                     || !shared.vsync_active()
                     || shared.viewport_frame_pending()
                     || shared.quit.load(Ordering::Acquire)
-                    || !shared.effective_visible(&pane)
+                    || !shared.effective_visible(pane)
                     || pane.has_pending_key_echo()
             });
             shared.clear_wake();
@@ -635,7 +635,7 @@ fn render_loop(
             if shared.quit.load(Ordering::Acquire) {
                 break;
             }
-            if !shared.effective_visible(&pane) {
+            if !shared.effective_visible(pane) {
                 was_hidden = true;
                 continue;
             }
@@ -1042,7 +1042,7 @@ fn render_loop(
         };
         let _ = renderer.prepare_draw(
             clip,
-            [inset as f32; 2],
+            [f32_from_u32(inset); 2],
             [0.0; 4],
             [1.0, 1.0],
             backdrop,
@@ -1081,7 +1081,7 @@ fn render_loop(
             renderer.record_pane(&mut pass, clip);
         }
 
-        if !shared.effective_visible(&pane) {
+        if !shared.effective_visible(pane) {
             was_hidden = true;
             shared.signal();
             continue;
@@ -1122,19 +1122,22 @@ mod tests {
 
     #[test]
     fn fractional_cells_fill_the_viewport_between_the_insets() {
-        for dpr in [1, 2] {
+        for dpr in [1_u16, 2] {
             let metrics = Metrics {
                 cell_width: 8.4,
-                dpr: dpr as f32,
+                dpr: f32::from(dpr),
                 ..Metrics::default()
             };
             let width = 1086 * dpr;
             let inset = 8 * dpr;
             let (cell_width, _) = metrics.device_cell();
-            let cols = fitting_cells(width, inset, cell_width, 2);
-            let right = width as i32 - inset as i32 - metrics.column_edge(usize::from(cols));
+            let cols = fitting_cells(u32::from(width), u32::from(inset), cell_width, 2);
+            let right =
+                i32::from(width) - i32::from(inset) - metrics.column_edge(usize::from(cols));
             assert_eq!(cols, 127);
-            assert!((inset as i32..(inset as f32 + cell_width).ceil() as i32).contains(&right));
+            // The right inset is at least the left one and never fits another cell.
+            assert!(right >= i32::from(inset));
+            assert!(f64::from(right) < f64::from((f32::from(inset) + cell_width).ceil()));
         }
         assert_eq!(fitting_cells(8, 8, 8.4, 2), 2);
     }

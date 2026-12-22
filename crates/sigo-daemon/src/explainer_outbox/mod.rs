@@ -210,8 +210,8 @@ impl ExplainerOutbox {
                 biased;
                 _ = shutdown.changed() => break,
                 _ = link_changes.changed() => {}
-                _ = self.0.wake.notified() => {}
-                _ = wait_future => {}
+                () = self.0.wake.notified() => {}
+                () = wait_future => {}
             }
         }
     }

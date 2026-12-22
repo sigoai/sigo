@@ -472,12 +472,13 @@ pub(crate) async fn restore_main_window() -> WindowPlacementSnapshot {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         // SAFETY: Executing on `DispatchQueue::main()`.
-        unsafe {
-            if let Some(window) = find_main_window_on_main() {
-                let _: () = msg_send![&*window, deminiaturize: std::ptr::null::<AnyObject>()];
-                let _: () =
-                    msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
-            }
+        if let Some(window) = unsafe { find_main_window_on_main() } {
+            // SAFETY: main queue; `deminiaturize:` accepts a nil sender.
+            let _: () =
+                unsafe { msg_send![&*window, deminiaturize: std::ptr::null::<AnyObject>()] };
+            // SAFETY: main queue; `makeKeyAndOrderFront:` accepts a nil sender.
+            let _: () =
+                unsafe { msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()] };
         }
         let _ = tx.send(());
     });

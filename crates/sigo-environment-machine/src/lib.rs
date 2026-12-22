@@ -756,7 +756,7 @@ mod tests {
             UnixMs(1_300),
             0,
         );
-        assert!(stale.is_empty());
+        assert_eq!(stale, Vec::<ConnectionAction>::new());
         assert_eq!(
             machine.state(),
             &ConnectionState::Connected {
@@ -810,10 +810,10 @@ mod tests {
 
         let ignored_connect =
             machine.transition(ConnectionEvent::ConnectRequested, UnixMs(2_200), 0);
-        assert!(ignored_connect.is_empty());
+        assert_eq!(ignored_connect, Vec::<ConnectionAction>::new());
         let ignored_retry =
             machine.transition(ConnectionEvent::RetryTimerElapsed, UnixMs(2_300), 0);
-        assert!(ignored_retry.is_empty());
+        assert_eq!(ignored_retry, Vec::<ConnectionAction>::new());
 
         let wake_actions = machine.transition(ConnectionEvent::SystemResumed, UnixMs(3_000), 0);
         assert!(wake_actions.contains(&ConnectionAction::OpenTransport { attempt: 1 }));

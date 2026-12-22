@@ -900,7 +900,10 @@ impl ComputerController {
     }
 
     fn set_persistent_failure(&self, active: bool) {
-        let mut guard = self.inner.write().unwrap_or_else(|p| p.into_inner());
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if guard.persistent_failure != active {
             guard.persistent_failure = active;
         }
@@ -1134,7 +1137,7 @@ impl ComputerController {
         let persistent_failure = guard.persistent_failure;
         let previous = self.snapshot_tx.borrow().clone();
         let snap = &mut guard.snapshot;
-        snap.service_phase = coord.phase.label().to_owned();
+        coord.phase.label().clone_into(&mut snap.service_phase);
         if persistent_failure
             && matches!(
                 snap.service_phase.as_str(),
@@ -1639,6 +1642,12 @@ impl ComputerController {
         scratch: crate::scratch::ScratchController,
         spawner: RuntimeSpawner,
     ) -> CancellationToken {
+        enum Wait {
+            Cancelled,
+            Changed(Result<(), watch::error::RecvError>),
+            Event(Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>),
+        }
+
         let controller = self.clone();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
@@ -1646,11 +1655,6 @@ impl ComputerController {
             async move {
                 let mut cursor = None;
                 let mut rx = env.subscribe();
-                enum Wait {
-                    Cancelled,
-                    Changed(Result<(), tokio::sync::watch::error::RecvError>),
-                    Event(Result<Option<EnvironmentStreamEvent>, EnvironmentClientError>),
-                }
                 loop {
                     if task_cancel.is_cancelled() || shutdown.is_cancelled() {
                         break;
@@ -1771,17 +1775,18 @@ impl ComputerController {
                                     let guard = controller
                                         .inner
                                         .read()
-                                        .unwrap_or_else(|poisoned| poisoned.into_inner());
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
                                     guard.snapshot.core_phase.clone()
                                 };
                                 {
                                     let mut guard = controller
                                         .inner
                                         .write()
-                                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                                    guard.snapshot.core_phase = core_snap.phase.to_owned();
-                                    guard.snapshot.directory_freshness =
-                                        core_snap.directory_freshness.to_owned();
+                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                                    core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+                                    core_snap
+                                        .directory_freshness
+                                        .clone_into(&mut guard.snapshot.directory_freshness);
                                     guard.snapshot.directory_event_count =
                                         guard.snapshot.directory_event_count.saturating_add(1);
                                     guard.connection_history.push(format!(
@@ -1821,7 +1826,7 @@ impl ComputerController {
                                 }
                                 break;
                             }
-                            Wait::Event(Ok(None)) | Wait::Event(Err(_)) => {
+                            Wait::Event(Ok(None) | Err(_)) => {
                                 // Server streams may end or fail independently of the healthy local
                                 // mux connection (for example a core-selection change closes the
                                 // stream cleanly). Reopen on the same connection; socket EOF is
@@ -2024,9 +2029,11 @@ async fn apply_coordinator_transition(
             let mut guard = controller
                 .inner
                 .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            guard.snapshot.core_phase = core_snap.phase.to_owned();
-            guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+            core_snap
+                .directory_freshness
+                .clone_into(&mut guard.snapshot.directory_freshness);
         }
     }
     if next_pid.is_some() && next_pid != previous_pid {
@@ -2146,9 +2153,11 @@ async fn handle_supervisor_environment_snapshot(
                 let mut guard = controller
                     .inner
                     .write()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                guard.snapshot.core_phase = core_snap.phase.to_owned();
-                guard.snapshot.directory_freshness = core_snap.directory_freshness.to_owned();
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+                core_snap
+                    .directory_freshness
+                    .clone_into(&mut guard.snapshot.directory_freshness);
             }
         }
     }

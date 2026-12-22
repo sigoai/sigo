@@ -63,6 +63,16 @@ struct PendingDesktopConfirmationWire<'a> {
     expires_at: i64,
 }
 
+impl<'a> From<&'a PendingDesktopConfirmation> for PendingDesktopConfirmationWire<'a> {
+    fn from(proof: &'a PendingDesktopConfirmation) -> Self {
+        Self {
+            request_id: &proof.request_id,
+            verifier: proof.verifier.expose_secret(),
+            expires_at: proof.expires_at,
+        }
+    }
+}
+
 pub(crate) fn serialize_pending_confirmation<S>(
     proof: &PendingDesktopConfirmation,
     serializer: S,
@@ -70,25 +80,7 @@ pub(crate) fn serialize_pending_confirmation<S>(
 where
     S: serde::Serializer,
 {
-    PendingDesktopConfirmationWire {
-        request_id: &proof.request_id,
-        verifier: proof.verifier.expose_secret(),
-        expires_at: proof.expires_at,
-    }
-    .serialize(serializer)
-}
-
-fn serialize_optional_pending_confirmation<S>(
-    proof: &Option<&PendingDesktopConfirmation>,
-    serializer: S,
-) -> Result<S::Ok, S::Error>
-where
-    S: serde::Serializer,
-{
-    match proof {
-        Some(proof) => serialize_pending_confirmation(proof, serializer),
-        None => serializer.serialize_none(),
-    }
+    PendingDesktopConfirmationWire::from(proof).serialize(serializer)
 }
 
 #[derive(Serialize)]
@@ -98,11 +90,8 @@ struct StoredDesktopSessionWire<'a> {
     bearer: &'a str,
     account: &'a AccountProfile,
     credential_source: CredentialSource,
-    #[serde(
-        skip_serializing_if = "Option::is_none",
-        serialize_with = "serialize_optional_pending_confirmation"
-    )]
-    pending_confirmation: Option<&'a PendingDesktopConfirmation>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_confirmation: Option<PendingDesktopConfirmationWire<'a>>,
 }
 
 /// Computes the deterministic Keychain item name for a Service origin.
@@ -232,7 +221,10 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             bearer: session.bearer.expose_secret(),
             account: &session.account,
             credential_source: session.credential_source,
-            pending_confirmation: session.pending_confirmation.as_ref(),
+            pending_confirmation: session
+                .pending_confirmation
+                .as_ref()
+                .map(PendingDesktopConfirmationWire::from),
         };
         let encoded = serde_json::to_string(&wire)
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;
