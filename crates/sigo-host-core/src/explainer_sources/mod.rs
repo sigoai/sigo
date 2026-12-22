@@ -214,12 +214,12 @@ async fn check_committed_paths(
     let current: HashSet<&[u8]> = output
         .split(|byte| *byte == 0)
         .filter_map(|entry| {
-            let tab = entry.iter().position(|byte| *byte == b'\t')?;
-            let metadata = &entry[..tab];
+            let mut parts = entry.splitn(2, |byte| *byte == b'\t');
+            let (metadata, path) = (parts.next()?, parts.next()?);
             (metadata.starts_with(b"100644 ")
                 || metadata.starts_with(b"100755 ")
                 || metadata.starts_with(b"120000 "))
-            .then_some(&entry[tab + 1..])
+            .then_some(path)
         })
         .collect();
     if paths.iter().any(|path| !current.contains(path.as_bytes())) {

@@ -196,7 +196,8 @@ impl Atlas {
 
     /// Current side length of a page (used by the GPU side to create/resize textures).
     pub fn page_size(&self, color: bool) -> u16 {
-        self.pages[usize::from(color)].size
+        let [mono, rgba] = &self.pages;
+        if color { rgba.size } else { mono.size }
     }
 
     /// Clears all glyphs (on font, size, or DPR change, or full-page eviction); page side lengths are kept without shrinking.
@@ -235,7 +236,8 @@ impl Atlas {
         } else {
             bitmap.width
         };
-        let page = &mut self.pages[usize::from(bitmap.color)];
+        let [mono, rgba] = &mut self.pages;
+        let page = if bitmap.color { rgba } else { mono };
         let slot = loop {
             if let Some(slot) = page.allocate(packed_width, bitmap.height) {
                 break slot;

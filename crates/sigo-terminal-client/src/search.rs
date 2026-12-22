@@ -191,7 +191,7 @@ impl SearchController {
             Ok(None)
         } else {
             self.active_index = Some(0);
-            Ok(Some(u64::from(self.matches[0].start_row)))
+            Ok(self.matches.first().map(|first| u64::from(first.start_row)))
         }
     }
 }

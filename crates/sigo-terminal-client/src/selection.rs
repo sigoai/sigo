@@ -274,37 +274,39 @@ pub fn word_bounds_in_row(cells: &[DecodedCell], col: u16) -> (u16, u16) {
     if cells.is_empty() {
         return (col, col);
     }
+    let width = |index: usize| cells.get(index).map(|cell| cell.width);
+    let class = |index: usize| cells.get(index).map(classify_cell);
     let mut idx = usize::from(col).min(cells.len().saturating_sub(1));
     // If the user clicked the trailing spacer of a wide character, step back to its head cell.
-    if cells[idx].width == 0 && idx > 0 {
+    if width(idx) == Some(0) && idx > 0 {
         idx -= 1;
     }
-    let target = classify_cell(&cells[idx]);
+    let target = class(idx);
     let mut start = idx;
     while start > 0 {
         let mut prev = start - 1;
-        if cells[prev].width == 0 && prev > 0 {
+        if width(prev) == Some(0) && prev > 0 {
             prev -= 1;
         }
-        if classify_cell(&cells[prev]) == target {
+        if class(prev) == target {
             start = prev;
         } else {
             break;
         }
     }
     let mut end = idx;
-    if cells[end].width == 2 && end + 1 < cells.len() && cells[end + 1].width == 0 {
+    if width(end) == Some(2) && width(end + 1) == Some(0) {
         end += 1;
     }
     while end + 1 < cells.len() {
         let next = end + 1;
-        if cells[next].width == 0 {
+        if width(next) == Some(0) {
             end = next;
             continue;
         }
-        if classify_cell(&cells[next]) == target {
+        if class(next) == target {
             end = next;
-            if cells[end].width == 2 && end + 1 < cells.len() && cells[end + 1].width == 0 {
+            if width(end) == Some(2) && width(end + 1) == Some(0) {
                 end += 1;
             }
         } else {
@@ -332,11 +334,12 @@ pub fn extract_row_slice(
     let mut lo = usize::from(start_col).min(cells.len().saturating_sub(1));
     let hi = usize::from(end_col).min(cells.len().saturating_sub(1));
     // Include the full wide character if selection starts on its trailing spacer.
-    if cells[lo].width == 0 && lo > 0 && cells[lo - 1].width == 2 {
+    let width = |index: usize| cells.get(index).map(|cell| cell.width);
+    if width(lo) == Some(0) && lo > 0 && width(lo - 1) == Some(2) {
         lo -= 1;
     }
     let mut out = String::new();
-    for cell in &cells[lo..=hi] {
+    for cell in cells.get(lo..=hi).unwrap_or_default() {
         if cell.width == 0 {
             continue;
         }

@@ -786,10 +786,11 @@ fn decode_row_graphemes(extras: &[u32]) -> Vec<(u16, Vec<char>)> {
         let limit = (1 + used).min(extras.len());
         let mut cursor = 1usize;
         while cursor + 2 <= limit {
-            let tag = extras[cursor];
+            let Some(&[tag, span]) = extras.get(cursor..cursor + 2) else {
+                break;
+            };
             let kind = tag >> 24;
             let len = usize::try_from(tag & 0x00ff_ffff).unwrap_or(0);
-            let span = extras[cursor + 1];
             let x = (span & 0xffff) as u16;
             let payload_words = if kind == EXTRA_KIND_GRAPHEME {
                 len
@@ -802,7 +803,9 @@ fn decode_row_graphemes(extras: &[u32]) -> Vec<(u16, Vec<char>)> {
                 break;
             }
             if kind == EXTRA_KIND_GRAPHEME {
-                let extra_chars = extras[payload_start..payload_end]
+                let extra_chars = extras
+                    .get(payload_start..payload_end)
+                    .unwrap_or_default()
                     .iter()
                     .filter_map(|&cp| char::from_u32(cp))
                     .collect();
@@ -897,10 +900,11 @@ fn decode_row_spans(extras: &[u32], wanted_kind: u32) -> Vec<RowSpan> {
     let limit = (1 + used).min(extras.len());
     let mut cursor = 1usize;
     while cursor + 2 <= limit {
-        let tag = extras[cursor];
+        let Some(&[tag, span]) = extras.get(cursor..cursor + 2) else {
+            break;
+        };
         let kind = tag >> 24;
         let len = usize::try_from(tag & 0x00ff_ffff).unwrap_or(0);
-        let span = extras[cursor + 1];
         let start_col = (span & 0xffff) as u16;
         let end_col = ((span >> 16) & 0xffff) as u16;
         let payload_words = if kind == EXTRA_KIND_GRAPHEME {
@@ -915,7 +919,7 @@ fn decode_row_spans(extras: &[u32], wanted_kind: u32) -> Vec<RowSpan> {
         }
         if kind == wanted_kind {
             let mut bytes = Vec::with_capacity(len);
-            for &word in &extras[payload_start..payload_end] {
+            for &word in extras.get(payload_start..payload_end).unwrap_or_default() {
                 bytes.extend_from_slice(&word.to_le_bytes());
             }
             bytes.truncate(len);
@@ -936,14 +940,10 @@ fn decode_events(raw: &[u8]) -> Vec<TerminalEvent> {
     let mut out = Vec::new();
     let mut cursor = 0usize;
     while cursor + 6 <= raw.len() {
-        let kind = raw[cursor];
-        let sub = raw[cursor + 1];
-        let len = u32::from_le_bytes([
-            raw[cursor + 2],
-            raw[cursor + 3],
-            raw[cursor + 4],
-            raw[cursor + 5],
-        ]) as usize;
+        let Some(&[kind, sub, l0, l1, l2, l3]) = raw.get(cursor..cursor + 6) else {
+            break;
+        };
+        let len = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
         let start = cursor + 6;
         let Some(end) = start.checked_add(len) else {
             break;
@@ -971,12 +971,10 @@ fn decode_answers(raw: &[u8]) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     let mut cursor = 0usize;
     while cursor + 4 <= raw.len() {
-        let len = u32::from_le_bytes([
-            raw[cursor],
-            raw[cursor + 1],
-            raw[cursor + 2],
-            raw[cursor + 3],
-        ]) as usize;
+        let Some(&[l0, l1, l2, l3]) = raw.get(cursor..cursor + 4) else {
+            break;
+        };
+        let len = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
         let start = cursor + 4;
         let Some(end) = start.checked_add(len) else {
             break;

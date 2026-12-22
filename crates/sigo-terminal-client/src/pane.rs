@@ -1364,7 +1364,7 @@ impl TerminalPane {
                 offset: u32::try_from(offset).unwrap_or(total),
                 last,
                 bracketed,
-                data: bytes[offset..end].to_vec(),
+                data: bytes.get(offset..end).unwrap_or_default().to_vec(),
             };
             let send_failed = self
                 .upstream_tx

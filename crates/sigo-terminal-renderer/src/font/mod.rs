@@ -268,7 +268,8 @@ impl FontStack {
     pub fn has_shared_face(&self, bytes: &Arc<[u8]>, family: &str, style: u8) -> bool {
         let family = family.trim().to_lowercase();
         let style = style & (Style::BOLD | Style::ITALIC);
-        self.faces[self.builtin_count..].iter().any(|face| {
+        let local = self.faces.get(self.builtin_count..).unwrap_or_default();
+        local.iter().any(|face| {
             Arc::ptr_eq(&face.bytes, bytes)
                 && face.family.as_deref() == Some(family.as_str())
                 && face.style == style
@@ -282,7 +283,9 @@ impl FontStack {
     }
 
     fn has_local_family(&self, name: &str) -> bool {
-        self.faces[self.builtin_count..]
+        self.faces
+            .get(self.builtin_count..)
+            .unwrap_or_default()
             .iter()
             .any(|face| face.family.as_deref() == Some(name))
     }
@@ -336,8 +339,11 @@ impl FontStack {
         let single = chars.next().is_none();
         let style = style & (Style::BOLD | Style::ITALIC);
         if single && first.is_ascii() {
-            let slot = &mut self.ascii[usize::from(style)][first as usize];
-            if let Some(found) = *slot {
+            if let Some(&Some(found)) = self
+                .ascii
+                .get(usize::from(style))
+                .and_then(|row| row.get(first as usize))
+            {
                 return found;
             }
         } else if single && let Some(found) = self.resolved.get(&(first, style)) {
@@ -345,7 +351,13 @@ impl FontStack {
         }
         let found = self.resolve_uncached(text, first, style);
         if single && first.is_ascii() {
-            self.ascii[usize::from(style)][first as usize] = Some(found);
+            if let Some(slot) = self
+                .ascii
+                .get_mut(usize::from(style))
+                .and_then(|row| row.get_mut(first as usize))
+            {
+                *slot = Some(found);
+            }
         } else if single {
             self.resolved.insert((first, style), found);
         }
@@ -358,7 +370,9 @@ impl FontStack {
         }
         // Multi-code-point grapheme clusters (emoji sequences, combining marks) require the face to cover every non-control code point, otherwise delegate to the platform.
         let covers = |id: FaceId| {
-            let face = &self.faces[usize::from(id.0)];
+            let Some(face) = self.faces.get(usize::from(id.0)) else {
+                return false;
+            };
             text.chars()
                 .filter(|c| !matches!(c, '\u{200d}' | '\u{fe0e}' | '\u{fe0f}'))
                 .all(|c| face.has(c))
@@ -375,7 +389,7 @@ impl FontStack {
         }
         // Local fallback families: families registered beyond the primary font (Nerd Font, etc.), in registration order.
         let mut seen: Vec<&str> = Vec::new();
-        for face in &self.faces[self.builtin_count..] {
+        for face in self.faces.get(self.builtin_count..).unwrap_or_default() {
             if let Some(name) = face.family.as_deref()
                 && Some(name) != self.primary_family.as_deref()
                 && !seen.contains(&name)
@@ -439,7 +453,10 @@ impl FontStack {
         // Terminals do not perform bidirectional layout: always shape left-to-right.
         buffer.set_direction(rustybuzz::Direction::LeftToRight);
         let script = buffer.script();
-        let face = &mut self.faces[usize::from(id.0)];
+        let Some(face) = self.faces.get_mut(usize::from(id.0)) else {
+            self.buffer = Some(buffer);
+            return Vec::new();
+        };
         let Some(shaper) = rustybuzz::Face::from_slice(&face.bytes, face.index) else {
             self.buffer = Some(buffer);
             return Vec::new();
@@ -483,7 +500,10 @@ impl FontStack {
         buffer.guess_segment_properties();
         buffer.set_direction(rustybuzz::Direction::LeftToRight);
         let script = buffer.script();
-        let face = &mut self.faces[usize::from(id.0)];
+        let Some(face) = self.faces.get_mut(usize::from(id.0)) else {
+            self.buffer = Some(buffer);
+            return 0.0;
+        };
         let Some(shaper) = rustybuzz::Face::from_slice(&face.bytes, face.index) else {
             self.buffer = Some(buffer);
             return 0.0;
@@ -518,7 +538,9 @@ impl FontStack {
 
     /// Ascent and descent of `face` (both positive) in device pixels at the current size.
     pub fn line_metrics(&self, face: FaceId) -> (f32, f32) {
-        let face = &self.faces[usize::from(face.0)];
+        let Some(face) = self.faces.get(usize::from(face.0)) else {
+            return (0.0, 0.0);
+        };
         let metrics = face.swash().metrics(&[]);
         let scale = self.size / f32::from(metrics.units_per_em.max(1));
         (metrics.ascent * scale, metrics.descent * scale)
@@ -526,7 +548,9 @@ impl FontStack {
 
     /// Glyph ID for this character in the face (for tests and diagnostics).
     pub fn glyph_id(&self, face: FaceId, c: char) -> u16 {
-        self.faces[usize::from(face.0)].swash().charmap().map(c)
+        self.faces
+            .get(usize::from(face.0))
+            .map_or(0, |face| face.swash().charmap().map(c))
     }
 
     /// Rasterizes a glyph with swash: color glyphs (COLR, sbix/CBDT bitmaps) produce premultiplied RGBA, others produce grayscale coverage. Returns `None` for empty glyphs.
@@ -536,7 +560,7 @@ impl FontStack {
         glyph: u16,
         synthesis: Synthesis,
     ) -> Option<RasterGlyph> {
-        let face = &self.faces[usize::from(face.0)];
+        let face = self.faces.get(usize::from(face.0))?;
         let font = face.swash();
         let mut scaler = self.scale.builder(font).size(self.size).hint(false).build();
         let sources = [

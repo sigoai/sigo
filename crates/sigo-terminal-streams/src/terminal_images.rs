@@ -695,8 +695,10 @@ async fn run_transfer_worker(
                 finish_bracketed,
             } => {
                 let end = offset as usize + data.len();
-                if !image_or_machine_buf.is_empty() && end <= image_or_machine_buf.len() {
-                    image_or_machine_buf[offset as usize..end].copy_from_slice(&data);
+                if !image_or_machine_buf.is_empty()
+                    && let Some(slot) = image_or_machine_buf.get_mut(offset as usize..end)
+                {
+                    slot.copy_from_slice(&data);
                 }
 
                 if !data.is_empty()

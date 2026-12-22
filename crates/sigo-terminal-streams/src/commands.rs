@@ -212,8 +212,14 @@ impl TerminalStreams {
             || kept_stderr_len < raw_stderr.len();
 
         ExecProgramResponse {
-            stdout: raw_stdout[..kept_stdout_len].to_vec(),
-            stderr: raw_stderr[..kept_stderr_len].to_vec(),
+            stdout: raw_stdout
+                .get(..kept_stdout_len)
+                .unwrap_or_default()
+                .to_vec(),
+            stderr: raw_stderr
+                .get(..kept_stderr_len)
+                .unwrap_or_default()
+                .to_vec(),
             has_exit_code: exec_res.code.is_some(),
             exit_code: exec_res.code.unwrap_or(0),
             timed_out: exec_res.timed_out,

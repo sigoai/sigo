@@ -155,17 +155,18 @@ fn box_pass(values: &mut [f32], width: usize, height: usize, size: usize, horizo
     let scale = 1.0 / f32_from_usize(size);
     for line in 0..lines {
         for (at, value) in line_values.iter_mut().enumerate() {
-            *value = values[index(line, at)];
+            *value = values.get(index(line, at)).copied().unwrap_or(0.0);
         }
         let mut sum: f32 = line_values.iter().take(radius + 1).sum();
         for at in 0..length {
-            values[index(line, at)] = sum * scale;
-            let add = at + radius + 1;
-            if add < length {
-                sum += line_values[add];
+            if let Some(value) = values.get_mut(index(line, at)) {
+                *value = sum * scale;
             }
-            if at >= radius {
-                sum -= line_values[at - radius];
+            if let Some(next) = line_values.get(at + radius + 1) {
+                sum += next;
+            }
+            if let Some(prev) = at.checked_sub(radius).and_then(|at| line_values.get(at)) {
+                sum -= prev;
             }
         }
     }
@@ -214,7 +215,9 @@ fn gradient_at(stops: &[(f32, Rgba)], t: f32) -> Rgba {
         return first;
     }
     for pair in stops.windows(2) {
-        let [(a_offset, a), (b_offset, b)] = [pair[0], pair[1]];
+        let &[(a_offset, a), (b_offset, b)] = pair else {
+            continue;
+        };
         if t <= b_offset {
             let span = b_offset - a_offset;
             let k = if span > 0.0 {
@@ -248,7 +251,7 @@ fn composite(
     for y in 0..size {
         for x in 0..size {
             let at = (y * size + x) as usize;
-            let cover = covered[at].clamp(0.0, 1.0);
+            let cover = covered.get(at).copied().unwrap_or(0.0).clamp(0.0, 1.0);
             if cover <= 0.0 {
                 continue;
             }
@@ -257,13 +260,14 @@ fn composite(
                 ((f32_from_u32(y) + 0.5) - dy) / scale,
             ];
             let color = premultiply(paint_at(paint, tint, point));
-            let pixel = &mut target[at * 4..at * 4 + 4];
+            let Some(pixel) = target.get_mut(at * 4..at * 4 + 4) else {
+                continue;
+            };
             let source_alpha = color[3] * cover;
-            for channel in 0..4 {
-                let source = color[channel] * cover;
-                let dest = f32::from(pixel[channel]) / 255.0;
-                pixel[channel] =
-                    saturating_u8(((source + dest * (1.0 - source_alpha)) * 255.0).round());
+            for (channel, color_channel) in pixel.iter_mut().zip(color) {
+                let source = color_channel * cover;
+                let dest = f32::from(*channel) / 255.0;
+                *channel = saturating_u8(((source + dest * (1.0 - source_alpha)) * 255.0).round());
             }
         }
     }
@@ -310,11 +314,17 @@ pub fn rasterize_icon(icon: &VectorIcon, size: u32, tint: Rgba) -> Option<Sprite
             let mut covered = vec![0f32; (size * size) as usize];
             for y in 0..size {
                 for x in 0..size {
-                    let mut value = values[((y + margin) * padded + x + margin) as usize];
+                    let mut value = values
+                        .get(((y + margin) * padded + x + margin) as usize)
+                        .copied()
+                        .unwrap_or(0.0);
                     if let Some(clip) = &clip {
-                        value *= f32::from(clip[(y * size + x) as usize]) / 255.0;
+                        value *= f32::from(clip.get((y * size + x) as usize).copied().unwrap_or(0))
+                            / 255.0;
                     }
-                    covered[(y * size + x) as usize] = value;
+                    if let Some(slot) = covered.get_mut((y * size + x) as usize) {
+                        *slot = value;
+                    }
                 }
             }
             composite(&mut target, size, &covered, paint, tint, mapping);

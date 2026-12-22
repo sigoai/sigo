@@ -512,7 +512,10 @@ impl RawTerminal {
             let rows = u16::try_from(got).ok()?;
             let info =
                 std::slice::from_raw_parts(ffi::sigo_vt_info(self.raw.as_ptr()), ffi::INFO_LEN);
-            let cols = u16::try_from(info[ffi::INFO_HISTORY_COLS]).unwrap_or(0);
+            let cols = info
+                .get(ffi::INFO_HISTORY_COLS)
+                .and_then(|&cols| u16::try_from(cols).ok())
+                .unwrap_or(0);
             let row_count = usize::from(rows);
             let col_count = usize::from(cols);
             let cells_len = row_count
@@ -596,8 +599,9 @@ impl RawTerminal {
                 ffi::sigo_vt_image_info(self.raw.as_ptr()),
                 ffi::IMAGE_INFO_LEN,
             );
-            let width = meta[0];
-            let height = meta[1];
+            let &[width, height, image_width, image_height, generation] = meta else {
+                return None;
+            };
             let len = usize::try_from(width)
                 .ok()?
                 .checked_mul(usize::try_from(height).ok()?)?
@@ -606,9 +610,9 @@ impl RawTerminal {
             Some(RawImage {
                 width,
                 height,
-                image_width: meta[2],
-                image_height: meta[3],
-                generation: meta[4],
+                image_width,
+                image_height,
+                generation,
                 rgba,
             })
         }
@@ -793,7 +797,7 @@ impl RawKeyEncoder {
                 &raw mut written,
             );
             let out = if res == ffi::GHOSTTY_SUCCESS {
-                stack_buf[..written].to_vec()
+                stack_buf.get(..written).unwrap_or_default().to_vec()
             } else if written > stack_buf.len() {
                 let mut dynamic = vec![0u8; written];
                 let mut dynamic_written = 0usize;
@@ -946,7 +950,7 @@ impl RawMouseEncoder {
         if result != ffi::GHOSTTY_SUCCESS {
             return Vec::new();
         }
-        out[..written].to_vec()
+        out.get(..written).unwrap_or_default().to_vec()
     }
 }
 

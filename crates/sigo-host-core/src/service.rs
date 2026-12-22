@@ -766,7 +766,7 @@ pub fn read_service_logs(reg: &ServiceRegistration) -> Result<String, ServiceErr
     };
     let lines: Vec<&str> = contents.lines().collect();
     let start = lines.len().saturating_sub(100);
-    let mut out = lines[start..].join("\n");
+    let mut out = lines.get(start..).unwrap_or_default().join("\n");
     if !out.is_empty() && contents.ends_with('\n') {
         out.push('\n');
     }

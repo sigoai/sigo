@@ -96,6 +96,46 @@ fn validates_gif_jpeg_and_webp() {
 }
 
 #[test]
+fn rejects_truncated_and_oversized_images_without_panicking() {
+    let png = build_png(16, 16, &[0x78, 0x9c, 0x01, 0x00]);
+    let mut gif = b"GIF89a".to_vec();
+    gif.extend_from_slice(&[10, 0, 10, 0, 0, 0, 0, 0x2c, 0, 0x3b]);
+    let jpeg: Vec<u8> = vec![
+        0xff, 0xd8, 0xff, 0xc0, 0x00, 0x0b, 0x08, 0x00, 0x04, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+        0xff, 0xda, 0x00, 0x02, 0xff, 0xd9,
+    ];
+    let mut webp = b"RIFF".to_vec();
+    webp.extend_from_slice(&22u32.to_le_bytes());
+    webp.extend_from_slice(b"WEBPVP8X");
+    webp.extend_from_slice(&10u32.to_le_bytes());
+    webp.extend_from_slice(&[0; 10]);
+    for (image, kind) in [
+        (&png, TerminalImageType::Png),
+        (&gif, TerminalImageType::Gif),
+        (&jpeg, TerminalImageType::Jpeg),
+        (&webp, TerminalImageType::Webp),
+    ] {
+        for len in 0..image.len() {
+            assert!(
+                !valid_terminal_image(&image[..len], kind),
+                "{kind:?} prefix of {len} bytes must be rejected"
+            );
+        }
+    }
+
+    // A chunk length close to `u32::MAX` must not wrap into a valid-looking offset.
+    let mut huge_chunk = png;
+    huge_chunk[33..37].copy_from_slice(&(u32::MAX - 3).to_be_bytes());
+    assert!(!valid_terminal_image(&huge_chunk, TerminalImageType::Png));
+    let mut huge_segment = jpeg;
+    huge_segment[4..6].copy_from_slice(&u16::MAX.to_be_bytes());
+    assert!(!valid_terminal_image(
+        &huge_segment,
+        TerminalImageType::Jpeg
+    ));
+}
+
+#[test]
 fn quotes_posix_and_windows_paths_like_host_daemon() {
     assert_eq!(
         terminal_image_path_argument("/tmp/sigo-clipboard.png", None).as_deref(),

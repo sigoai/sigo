@@ -10,6 +10,10 @@ const MAX_PIXELS: u64 = 16 * 1024 * 1024;
 
 // ---- Structural image format validation (mirrors `terminal-image-format.ts`) ----
 
+#[expect(
+    clippy::indexing_slicing,
+    reason = "`i < 256` is the loop guard and the table has 256 slots; the function only runs in const evaluation, so a bad index would fail compilation"
+)]
 const fn build_crc32_table() -> [u32; 256] {
     let mut table = [0u32; 256];
     let mut i = 0;
@@ -40,7 +44,12 @@ fn crc32(bytes: &[u8]) -> u32 {
     let mut crc = 0xffff_ffffu32;
     for &b in bytes {
         let idx = ((crc ^ u32::from(b)) & 0xff) as usize;
-        crc = CRC32_TABLE[idx] ^ (crc >> 8);
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`& 0xff` bounds `idx` to 0..=255 and the table has 256 entries"
+        )]
+        let entry = CRC32_TABLE[idx];
+        crc = entry ^ (crc >> 8);
     }
     !crc
 }
@@ -74,7 +83,7 @@ fn read_le_u32(bytes: &[u8], offset: usize) -> Option<u32> {
 }
 
 fn valid_png(bytes: &[u8]) -> bool {
-    if bytes.len() < 8 || &bytes[..8] != b"\x89PNG\r\n\x1a\n" {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return false;
     }
     let mut offset = 8usize;
@@ -93,11 +102,16 @@ fn valid_png(bytes: &[u8]) -> bool {
         if end > bytes.len() {
             return false;
         }
-        let chunk_type = &bytes[offset + 4..offset + 8];
+        let Some(chunk_type) = bytes.get(offset + 4..offset + 8) else {
+            return false;
+        };
         let Some(expected_crc) = read_be_u32(bytes, end - 4) else {
             return false;
         };
-        if crc32(&bytes[offset + 4..offset + 8 + length as usize]) != expected_crc {
+        let Some(crc_input) = bytes.get(offset + 4..end - 4) else {
+            return false;
+        };
+        if crc32(crc_input) != expected_crc {
             return false;
         }
         if index == 0 {
@@ -127,7 +141,7 @@ fn valid_png(bytes: &[u8]) -> bool {
 }
 
 fn valid_gif(bytes: &[u8]) -> bool {
-    if bytes.len() < 14 || (&bytes[..6] != b"GIF87a" && &bytes[..6] != b"GIF89a") {
+    if bytes.len() < 14 || !(bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a")) {
         return false;
     }
     let Some(w) = read_le_u16(bytes, 6) else {
@@ -139,26 +153,25 @@ fn valid_gif(bytes: &[u8]) -> bool {
     if !size_ok(u64::from(w), u64::from(h)) {
         return false;
     }
-    if bytes[bytes.len() - 1] != 0x3b {
+    if bytes.last() != Some(&0x3b) {
         return false;
     }
-    bytes[13..].contains(&0x2c)
+    bytes.get(13..).is_some_and(|rest| rest.contains(&0x2c))
 }
 
 fn valid_jpeg(bytes: &[u8]) -> bool {
-    if bytes.len() < 4 || bytes[0] != 0xff || bytes[1] != 0xd8 {
+    if bytes.len() < 4 || !bytes.starts_with(&[0xff, 0xd8]) {
         return false;
     }
-    if bytes[bytes.len() - 2] != 0xff || bytes[bytes.len() - 1] != 0xd9 {
+    if !bytes.ends_with(&[0xff, 0xd9]) {
         return false;
     }
     let mut offset = 2usize;
     let mut frame = false;
     while offset + 4 <= bytes.len() {
-        if bytes[offset] != 0xff {
+        let (Some(&0xff), Some(&marker)) = (bytes.get(offset), bytes.get(offset + 1)) else {
             return false;
-        }
-        let marker = bytes[offset + 1];
+        };
         if marker == 0xff {
             offset += 1;
             continue;
@@ -195,7 +208,10 @@ fn valid_jpeg(bytes: &[u8]) -> bool {
 }
 
 fn valid_webp(bytes: &[u8]) -> bool {
-    if bytes.len() < 30 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+    if bytes.len() < 30
+        || !bytes.starts_with(b"RIFF")
+        || bytes.get(8..12) != Some(b"WEBP".as_slice())
+    {
         return false;
     }
     let Some(riff_len) = read_le_u32(bytes, 4) else {
@@ -204,7 +220,9 @@ fn valid_webp(bytes: &[u8]) -> bool {
     if riff_len as usize != bytes.len() - 8 {
         return false;
     }
-    let chunk = &bytes[12..16];
+    let Some(chunk) = bytes.get(12..16) else {
+        return false;
+    };
     let Some(length) = read_le_u32(bytes, 16) else {
         return false;
     };
@@ -216,7 +234,7 @@ fn valid_webp(bytes: &[u8]) -> bool {
     }
     match chunk {
         b"VP8 " => {
-            if length < 10 || bytes[23] != 0x9d || bytes[24] != 0x01 || bytes[25] != 0x2a {
+            if length < 10 || bytes.get(23..26) != Some([0x9d, 0x01, 0x2a].as_slice()) {
                 return false;
             }
             let Some(w_raw) = read_le_u16(bytes, 26) else {
@@ -228,7 +246,7 @@ fn valid_webp(bytes: &[u8]) -> bool {
             size_ok(u64::from(w_raw & 0x3fff), u64::from(h_raw & 0x3fff))
         }
         b"VP8L" => {
-            if length < 5 || bytes[20] != 0x2f {
+            if length < 5 || bytes.get(20) != Some(&0x2f) {
                 return false;
             }
             let Some(bits) = read_le_u32(bytes, 21) else {
@@ -242,10 +260,11 @@ fn valid_webp(bytes: &[u8]) -> bool {
             if length < 10 {
                 return false;
             }
-            let w =
-                u64::from(bytes[24]) | (u64::from(bytes[25]) << 8) | (u64::from(bytes[26]) << 16);
-            let h =
-                u64::from(bytes[27]) | (u64::from(bytes[28]) << 8) | (u64::from(bytes[29]) << 16);
+            let Some(&[w0, w1, w2, h0, h1, h2]) = bytes.get(24..30) else {
+                return false;
+            };
+            let w = u64::from(w0) | (u64::from(w1) << 8) | (u64::from(w2) << 16);
+            let h = u64::from(h0) | (u64::from(h1) << 8) | (u64::from(h2) << 16);
             size_ok(w + 1, h + 1)
         }
         _ => false,
@@ -272,10 +291,10 @@ pub fn terminal_image_path_argument(path: &str, foreground: Option<&str>) -> Opt
     if path.starts_with('/') {
         return Some(format!("'{}'", path.replace('\'', "'\\''")));
     }
-    let is_windows_drive = path.len() >= 3
-        && path.as_bytes()[0].is_ascii_alphabetic()
-        && path.as_bytes()[1] == b':'
-        && path.as_bytes()[2] == b'\\';
+    let is_windows_drive = matches!(
+        path.as_bytes(),
+        [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic()
+    );
     let is_unc = path.starts_with("\\\\");
     if (!is_windows_drive && !is_unc) || path.contains('"') {
         return None;

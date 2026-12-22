@@ -112,7 +112,7 @@ pub fn detect_image_type(bytes: &[u8]) -> Option<TerminalImageType> {
         Some(TerminalImageType::Png)
     } else if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         Some(TerminalImageType::Jpeg)
-    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+    } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP".as_slice()) {
         Some(TerminalImageType::Webp)
     } else if bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a") {
         Some(TerminalImageType::Gif)

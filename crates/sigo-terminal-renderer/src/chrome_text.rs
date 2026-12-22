@@ -208,7 +208,9 @@ impl UiText {
                             .shape_line(face, &run.text[start..end], &mut self.shaped);
                     let synthesis_bits = u8::from(synthesis.bold) | u8::from(synthesis.italic) << 1;
                     for index in 0..self.shaped.len() {
-                        let glyph = self.shaped[index];
+                        let Some(&glyph) = self.shaped.get(index) else {
+                            break;
+                        };
                         let key = GlyphKey::Ui {
                             size,
                             face: face.0,

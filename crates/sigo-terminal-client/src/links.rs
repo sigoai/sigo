@@ -63,16 +63,18 @@ fn percent_decode(input: &str) -> String {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut idx = 0usize;
-    while idx < bytes.len() {
-        if bytes[idx] == b'%'
-            && idx + 2 < bytes.len()
-            && let (Some(hi), Some(lo)) = (hex_val(bytes[idx + 1]), hex_val(bytes[idx + 2]))
+    while let Some(&byte) = bytes.get(idx) {
+        if byte == b'%'
+            && let (Some(hi), Some(lo)) = (
+                bytes.get(idx + 1).copied().and_then(hex_val),
+                bytes.get(idx + 2).copied().and_then(hex_val),
+            )
         {
             out.push((hi << 4) | lo);
             idx += 3;
             continue;
         }
-        out.push(bytes[idx]);
+        out.push(byte);
         idx += 1;
     }
     String::from_utf8_lossy(&out).into_owned()
@@ -182,7 +184,7 @@ fn detect_plain_url(
     let chars: Vec<char> = line.chars().collect();
     // Scan whitespace-delimited tokens containing target_char_idx.
     let (tok_start, tok_end) = token_bounds(&chars, target_char_idx)?;
-    let raw_token: String = chars[tok_start..=tok_end].iter().collect();
+    let raw_token: String = chars.get(tok_start..=tok_end)?.iter().collect();
 
     // Find `https://` or `http://` inside the token (handles wrappers like `(https://...)`).
     let scheme_byte = raw_token
@@ -197,15 +199,15 @@ fn detect_plain_url(
 
     // Trim unbalanced trailing punctuation (`,`, `.`, `;`, `:`, `)`, `]`, `>`, `'`, `"`).
     while url_end > url_start {
-        let last = chars[url_end];
+        let last = *chars.get(url_end)?;
         let should_trim = match last {
             ',' | '.' | ';' | ':' | '!' | '?' | '\'' | '"' | '>' => true,
             ')' => {
-                let slice = &chars[url_start..=url_end];
+                let slice = chars.get(url_start..=url_end)?;
                 count_char(slice, ')') > count_char(slice, '(')
             }
             ']' => {
-                let slice = &chars[url_start..=url_end];
+                let slice = chars.get(url_start..=url_end)?;
                 count_char(slice, ']') > count_char(slice, '[')
             }
             _ => false,
@@ -220,7 +222,7 @@ fn detect_plain_url(
     if target_char_idx > url_end {
         return None;
     }
-    let candidate: String = chars[url_start..=url_end].iter().collect();
+    let candidate: String = chars.get(url_start..=url_end)?.iter().collect();
     if !is_allowed_external_url(&candidate) {
         return None;
     }
@@ -245,13 +247,14 @@ fn detect_file_path(
     let (mut tok_start, mut tok_end) = token_bounds(&chars, target_char_idx)?;
 
     // Strip surrounding quotes/brackets.
-    while tok_start < tok_end && matches!(chars[tok_start], '\'' | '"' | '(' | '[' | '<') {
+    while tok_start < tok_end && matches!(chars.get(tok_start), Some('\'' | '"' | '(' | '[' | '<'))
+    {
         tok_start += 1;
     }
     while tok_end > tok_start
         && matches!(
-            chars[tok_end],
-            '\'' | '"' | ')' | ']' | '>' | ',' | ';' | '.'
+            chars.get(tok_end),
+            Some('\'' | '"' | ')' | ']' | '>' | ',' | ';' | '.')
         )
     {
         // Keep trailing dot only if token is `.` or `..` (never file).
@@ -260,7 +263,7 @@ fn detect_file_path(
     if target_char_idx < tok_start || target_char_idx > tok_end {
         return None;
     }
-    let raw: String = chars[tok_start..=tok_end].iter().collect();
+    let raw: String = chars.get(tok_start..=tok_end)?.iter().collect();
     if raw.is_empty() || raw.contains("://") {
         return None;
     }
@@ -287,15 +290,15 @@ fn detect_file_path(
 
 fn split_path_line_col(token: &str) -> (&str, Option<u32>, Option<u32>) {
     let parts: Vec<&str> = token.rsplitn(3, ':').collect();
-    if parts.len() == 3
-        && let (Ok(col), Ok(line)) = (parts[0].parse::<u32>(), parts[1].parse::<u32>())
+    if let &[col, line, path] = parts.as_slice()
+        && let (Ok(col), Ok(line)) = (col.parse::<u32>(), line.parse::<u32>())
     {
-        return (parts[2], Some(line), Some(col));
+        return (path, Some(line), Some(col));
     }
-    if parts.len() >= 2
-        && let Ok(line) = parts[0].parse::<u32>()
+    if let &[last, _, ..] = parts.as_slice()
+        && let Ok(line) = last.parse::<u32>()
     {
-        let prefix_len = token.len() - parts[0].len() - 1;
+        let prefix_len = token.len() - last.len() - 1;
         return (&token[..prefix_len], Some(line), None);
     }
     (token, None, None)
@@ -364,15 +367,19 @@ fn normalize_lexical(path: &Path) -> String {
 }
 
 fn token_bounds(chars: &[char], idx: usize) -> Option<(usize, usize)> {
-    if idx >= chars.len() || chars[idx].is_whitespace() {
+    if chars.get(idx).is_none_or(|ch| ch.is_whitespace()) {
         return None;
     }
     let mut start = idx;
-    while start > 0 && !chars[start - 1].is_whitespace() {
+    while start
+        .checked_sub(1)
+        .and_then(|prev| chars.get(prev))
+        .is_some_and(|ch| !ch.is_whitespace())
+    {
         start -= 1;
     }
     let mut end = idx;
-    while end + 1 < chars.len() && !chars[end + 1].is_whitespace() {
+    while chars.get(end + 1).is_some_and(|ch| !ch.is_whitespace()) {
         end += 1;
     }
     Some((start, end))
