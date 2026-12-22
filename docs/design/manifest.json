@@ -5,8 +5,37 @@
       "board": "DeskSidebarMenus",
       "state": {},
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/sidebar/sidebar-menus.ts#buildSpaceContextMenuItems"
+      },
+      "fixture": "manual:verify-desktop",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {},
+          "what": "Computer and Space menus are native NSMenu surfaces",
+          "reason": "macOS draws the menu, so metrics, colors and focus are the system's. A note cannot sit at the right of a row, so the reason an action is unavailable follows its label (New worktree... - Not a Git repository), and the footer is a disabled row after a separator (Decision 0156).",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "The Computer menus have no Rename",
+          "reason": "Desktop cannot rename a Computer yet: it needs an account write and conflict handling, which no ticket covers.",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "New Space is unavailable on every other Computer, also when it is online",
+          "reason": "Desktop cannot create a Space on another Computer until SIGO-1214, so the row stays and says why.",
+          "ticket": "SIGO-1214"
+        },
+        {
+          "state": {},
+          "what": "Existing worktree rows keep a menu without the worktree actions",
+          "reason": "The sidebar still lists worktrees as rows until the Decision 0168 rebuild.",
+          "ticket": "SIGO-1205"
+        }
+      ]
     },
     {
       "board": "DeskCliInstall",

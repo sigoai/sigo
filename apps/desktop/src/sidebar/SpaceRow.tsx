@@ -3,8 +3,9 @@ import { Input } from "nsh/base";
 import type { ComputerGroupSliceVm, SidebarSpaceSliceVm } from "sigo-native";
 
 import { Icon, popupMenu, StatusIndicator } from "../ui/index.ts";
+import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-picker.ts";
+import { buildSpaceContextMenuItems } from "./sidebar-menus.ts";
 import {
-  buildSpaceContextMenuItems,
   formatBehindCount,
   formatWorktreeLabel,
   spaceInitial,
@@ -23,6 +24,8 @@ export interface SpaceRowProps {
   readonly onCommitRename: (spaceId: string, name: string) => void;
   readonly onCancelRename: () => void;
   readonly onOpenInFinder: (path: string) => void;
+  readonly onCopyPath: (path: string) => void;
+  readonly onOpenWorktreePicker: (spaceId: string, mode: WorktreePickerMode) => void;
 }
 
 /**
@@ -57,6 +60,8 @@ export function SpaceRow(props: SpaceRowProps) {
         props.onStartRename(space.spaceId);
       },
       onOpenInFinder: props.onOpenInFinder,
+      onCopyPath: props.onCopyPath,
+      onOpenWorktreePicker: props.onOpenWorktreePicker,
     });
     void popupMenu(items, {
       menuId: `space-context-${space.spaceId}`,

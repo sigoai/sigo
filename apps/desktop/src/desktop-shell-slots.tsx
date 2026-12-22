@@ -95,7 +95,7 @@ export interface ResolveSidebarSlotsInput {
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly onOpenSettings: () => void;
   readonly computerNotice?: Accessor<boolean>;
-  readonly onOpenComputer?: () => void;
+  readonly onOpenComputer: () => void;
   readonly onOpenAddPhone: () => void;
   readonly onOpenAccountAndDevices: () => void;
 }
@@ -108,7 +108,7 @@ export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellS
         ...(input.webSurface ? { webSurface: input.webSurface } : {}),
         onOpenSettings: input.onOpenSettings,
         ...(input.computerNotice ? { computerNotice: input.computerNotice } : {}),
-        ...(input.onOpenComputer ? { onOpenComputer: input.onOpenComputer } : {}),
+        onOpenComputer: input.onOpenComputer,
         onOpenAddPhone: input.onOpenAddPhone,
         onOpenAccountAndDevices: input.onOpenAccountAndDevices,
       })
@@ -127,6 +127,8 @@ export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellS
         input.sidebarSpaces ? (
           <SpacesSection
             spaces={input.sidebarSpaces}
+            onShowInMyComputers={input.onOpenAccountAndDevices}
+            onOpenComputerSettings={input.onOpenComputer}
             {...(input.computers ? { computers: input.computers } : {})}
           />
         ) : null),

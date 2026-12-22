@@ -8,6 +8,7 @@ import {
 } from "sigo-native";
 
 import { Dialog, Icon, IconButton, popupMenu, type DesktopMenuItem } from "../../ui/index.ts";
+import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
   buildCreateTerminalIntent,
   buildProgramOptions,
@@ -23,7 +24,6 @@ export interface DeskNewTerminalDialogProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
   readonly availability?: Accessor<AgentAvailabilityVm | null>;
-  readonly onOpenNewWorktree?: () => void;
   readonly onSubmitIntent?: (intent: Record<string, unknown>) => Promise<void>;
 }
 
@@ -102,16 +102,9 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   };
 
   const handleNewWorktree = () => {
+    const spaceId = activeWhere()?.spaceId;
     props.onOpenChange(false);
-    if (props.onOpenNewWorktree) {
-      props.onOpenNewWorktree();
-      return;
-    }
-    void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "new" })).catch(
-      () => {
-        // Non-fatal when local core is disconnected.
-      },
-    );
+    openWorktreePicker("new", spaceId);
   };
 
   const handleSubmit = async () => {

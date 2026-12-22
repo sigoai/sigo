@@ -2,6 +2,7 @@ import type { Accessor } from "nsh";
 import { type AgentAvailabilityVm, SigoLayout, SigoScratch } from "sigo-native";
 
 import type { PaneDragPayload } from "../drag/index.ts";
+import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import type { AgentPresetId, CreateMenuActions } from "./tab-bar-model.ts";
 
 export interface TabBarActionOverrides {
@@ -77,22 +78,14 @@ export function createMenuActionHandlers(
         actions.onNewWorktree();
         return;
       }
-      void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "new" })).catch(
-        () => {
-          // Non-fatal when local core is disconnected.
-        },
-      );
+      openWorktreePicker("new");
     },
     onOpenWorktree: () => {
       if (actions?.onOpenWorktree) {
         actions.onOpenWorktree();
         return;
       }
-      void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "open" })).catch(
-        () => {
-          // Non-fatal when local core is disconnected.
-        },
-      );
+      openWorktreePicker("open");
     },
   };
 }

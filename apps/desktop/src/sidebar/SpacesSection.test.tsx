@@ -63,12 +63,14 @@ test("SpacesSection renders multi-computer groups, canonical names, worktree nes
   await app.press("id:computer-retry-env-refused");
   await app.waitFor("Action: retry:env-refused");
 
-  // Right-click local Space opens native menu with Rename and Open in Finder.
+  // Right-click local Space opens its native menu.
   await app.rightClick("id:workbench-space-space-sigo");
   await app.press("id:btn-read-menu");
-  expect(app.shows("text:menu:space-context-space-sigo:[space-rename,space-open-in-finder]")).toBe(
-    true,
-  );
+  expect(
+    app.shows(
+      "text:menu:space-context-space-sigo:[space-rename,space-open-in-finder,space-copy-path,---,space-new-worktree,space-open-worktree,---,space-footer]",
+    ),
+  ).toBe(true);
 
   // Trigger Open in Finder via menu probe.
   await app.press("id:btn-pick-finder");
@@ -91,8 +93,48 @@ test("SpacesSection renders multi-computer groups, canonical names, worktree nes
   await app.submit("id:space-rename-input-space-sigo");
   await app.waitFor("Action: rename:space-sigo:sigo-main");
 
-  // Remote Space context menu omits Open in Finder.
+  // The worktree action targets the right-clicked Space, not the active one.
+  await app.rightClick("id:workbench-space-space-acme");
+  await app.press("id:btn-pick-new-worktree");
+  await app.waitFor("Action: worktree:new:space-acme");
+
+  // The header button creates a worktree from the active Space.
+  await app.press("id:computer-new-worktree-env-local");
+  await app.waitFor("Action: worktree:new:space-sigo");
+
+  // The Computer row menu.
+  await app.rightClick("id:spaces-computer-header-env-local");
+  await app.press("id:btn-read-menu");
+  expect(
+    app.shows(
+      "text:menu:computer-context-env-local:[computer-new-space,---,computer-show-in-my-computers,computer-settings]",
+    ),
+  ).toBe(true);
+  await app.press("id:btn-pick-computer-settings");
+  await app.waitFor("Action: computer-settings");
+  await app.rightClick("id:spaces-computer-header-env-local");
+  await app.press("id:btn-pick-new-space");
+  await app.waitFor("Action: create:env-local");
+
+  // Another Computer has no settings row, and an offline one says since when.
+  await app.rightClick("id:spaces-computer-header-env-tokyo");
+  await app.press("id:btn-read-menu");
+  expect(
+    app.shows(
+      "text:menu:computer-context-env-tokyo:[computer-new-space,---,computer-show-in-my-computers,---,computer-footer]",
+    ),
+  ).toBe(true);
+  await app.press("id:btn-pick-new-space");
+  expect(app.shows("Action: create:env-local")).toBe(true);
+  await app.press("id:btn-pick-my-computers");
+  await app.waitFor("Action: my-computers");
+
+  // A Space on another Computer has no Open in Finder and no footer.
   await app.rightClick("id:workbench-space-space-api");
   await app.press("id:btn-read-menu");
-  expect(app.shows("text:menu:space-context-space-api:[space-rename]")).toBe(true);
+  expect(
+    app.shows(
+      "text:menu:space-context-space-api:[space-rename,space-copy-path,---,space-new-worktree,space-open-worktree]",
+    ),
+  ).toBe(true);
 });

@@ -81,6 +81,51 @@ mount(() => (
             }}
           />
           <Button
+            testID="btn-pick-copy-path"
+            size="sm"
+            label="Pick Copy path"
+            onPress={() => {
+              selectLastPopupMenuItem("space-copy-path");
+              refreshMenuProbe();
+            }}
+          />
+          <Button
+            testID="btn-pick-new-worktree"
+            size="sm"
+            label="Pick New worktree"
+            onPress={() => {
+              selectLastPopupMenuItem("space-new-worktree");
+              refreshMenuProbe();
+            }}
+          />
+          <Button
+            testID="btn-pick-computer-settings"
+            size="sm"
+            label="Pick settings"
+            onPress={() => {
+              selectLastPopupMenuItem("computer-settings");
+              refreshMenuProbe();
+            }}
+          />
+          <Button
+            testID="btn-pick-my-computers"
+            size="sm"
+            label="Pick My computers"
+            onPress={() => {
+              selectLastPopupMenuItem("computer-show-in-my-computers");
+              refreshMenuProbe();
+            }}
+          />
+          <Button
+            testID="btn-pick-new-space"
+            size="sm"
+            label="Pick New Space"
+            onPress={() => {
+              selectLastPopupMenuItem("computer-new-space");
+              refreshMenuProbe();
+            }}
+          />
+          <Button
             testID="btn-activate-non-git"
             size="sm"
             label="Focus non-Git"
@@ -128,7 +173,9 @@ mount(() => (
             onCreateSpace={(envId, machineId) =>
               lastAction.set(machineId ? `create:${envId}:${machineId}` : `create:${envId}`)
             }
-            onOpenWorktreePicker={(envId) => lastAction.set(`worktree:${envId}`)}
+            onOpenWorktreePicker={(spaceId, mode) => lastAction.set(`worktree:${mode}:${spaceId}`)}
+            onShowInMyComputers={() => lastAction.set("my-computers")}
+            onOpenComputerSettings={() => lastAction.set("computer-settings")}
             onSetFilter={(filter) => {
               lastAction.set(`filter:${filter}`);
               spacesSlice.set(makeSpacesFixtureSlice(filter));

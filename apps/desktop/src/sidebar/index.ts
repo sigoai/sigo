@@ -1,9 +1,10 @@
+export { buildComputerContextMenuItems, buildSpaceContextMenuItems } from "./sidebar-menus.ts";
+export { resolveSpacePath } from "./space-path.ts";
 export { SpaceRow } from "./SpaceRow.tsx";
 export type { SpaceRowProps } from "./SpaceRow.tsx";
 export {
   buildComputerFilterMenuItems,
   buildComputerLookup,
-  buildSpaceContextMenuItems,
   computeSpaceTreeMeta,
   formatApprovalCode,
   formatBehindCount,

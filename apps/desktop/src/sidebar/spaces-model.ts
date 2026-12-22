@@ -294,37 +294,6 @@ export function buildComputerFilterMenuItems(
 }
 
 /**
- * Builds native `NSMenu` entries for right-clicking a Space row (`SIGO-1105`).
- */
-export function buildSpaceContextMenuItems(
-  space: SidebarSpaceSliceVm,
-  computer: ComputerGroupSliceVm,
-  actions: {
-    readonly onRename: () => void;
-    readonly onOpenInFinder: (path: string) => void;
-  },
-): DesktopMenuEntry[] {
-  const localPath = (space.checkoutPath ?? space.folder).trim();
-  const canOpenInFinder = computer.isSelf && localPath.length > 0;
-  return [
-    {
-      id: "space-rename",
-      label: "Rename",
-      icon: "pencil",
-      onSelect: actions.onRename,
-    },
-    canOpenInFinder
-      ? {
-          id: "space-open-in-finder",
-          label: "Open in Finder",
-          icon: "folder-open",
-          onSelect: () => actions.onOpenInFinder(localPath),
-        }
-      : null,
-  ];
-}
-
-/**
  * Formats the status description for a Remote machine (`hc machine`) entry under its host Computer.
  */
 export function resolveRemoteMachineNotice(machine: RemoteMachineGroupSliceVm): {

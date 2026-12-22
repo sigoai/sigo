@@ -1,4 +1,4 @@
-import { type Accessor, computed, signal, Text, View } from "nsh";
+import { type Accessor, Clipboard, computed, signal, Text, View } from "nsh";
 import {
   type ComputerGroupSliceVm,
   type ComputersSnapshot,
@@ -9,13 +9,17 @@ import {
 } from "sigo-native";
 
 import { Icon, IconButton, popupMenu, Scroll, toast } from "../ui/index.ts";
+import {
+  openWorktreePicker,
+  type WorktreePickerMode,
+} from "../workbench/worktree/open-worktree-picker.ts";
+import { ComputerHeader } from "./ComputerHeader.tsx";
 import { RemoteMachineRow } from "./RemoteMachineRow.tsx";
 import { SpaceRow } from "./SpaceRow.tsx";
 import {
   buildComputerFilterMenuItems,
   buildComputerLookup,
   computeSpaceTreeMeta,
-  isGitCheckoutSpace,
   resolveComputerStatusInfo,
   resolveFilterButtonLabel,
 } from "./spaces-model.ts";
@@ -28,27 +32,24 @@ export interface SpacesSectionProps {
   readonly onSelectSpace?: (spaceId: string) => void;
   readonly onRenameSpace?: (spaceId: string, name: string) => void;
   readonly onCreateSpace?: (environmentId: string, machineId?: string) => void;
-  readonly onOpenWorktreePicker?: (environmentId: string) => void;
+  readonly onOpenWorktreePicker?: (spaceId: string, mode: WorktreePickerMode) => void;
   readonly onSetFilter?: (filter: string) => void;
   readonly onRetryComputer?: (environmentId: string) => void;
   readonly onOpenInFinder?: (path: string) => void;
+  /** Opens Settings at Account and devices. */
+  readonly onShowInMyComputers: () => void;
+  /** Opens Settings at General, which describes this computer. */
+  readonly onOpenComputerSettings: () => void;
 }
 
 function showSpaceUnavailable() {
   toast({ title: "Could not open this Space. Check its Computer and try again.", tone: "danger" });
 }
 
-function statusTextClass(tone: "subtle" | "attention" | "danger" | "done"): string {
-  switch (tone) {
-    case "danger":
-      return "text-(--text-caption) text-danger select-none truncate";
-    case "attention":
-      return "text-(--text-caption) text-status-attention select-none truncate";
-    case "done":
-      return "text-(--text-caption) text-status-done select-none truncate";
-    default:
-      return "text-(--text-caption) text-fg-subtle select-none truncate";
-  }
+function handleCopyPath(path: string) {
+  void Clipboard.writeText(path).catch(() => {
+    toast({ title: "Could not copy the path. Try again.", tone: "danger" });
+  });
 }
 
 /**
@@ -66,7 +67,6 @@ function statusTextClass(tone: "subtle" | "attention" | "danger" | "done"): stri
 export function SpacesSection(props: SpacesSectionProps) {
   const expanded = signal(true);
   const renamingSpaceId = signal<string | null>(null);
-  const hoveredComputerId = signal<string | null>(null);
 
   const computerLookup = computed(() =>
     buildComputerLookup(props.computers?.().computers, props.spaces().computers),
@@ -109,14 +109,12 @@ export function SpacesSection(props: SpacesSectionProps) {
     });
   };
 
-  const handleOpenWorktreePicker = (environmentId: string) => {
+  const handleOpenWorktreePicker = (spaceId: string, mode: WorktreePickerMode) => {
     if (props.onOpenWorktreePicker) {
-      props.onOpenWorktreePicker(environmentId);
+      props.onOpenWorktreePicker(spaceId, mode);
       return;
     }
-    void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker" })).catch(() => {
-      // Non-fatal when local core is disconnected.
-    });
+    openWorktreePicker(mode, spaceId);
   };
 
   const handleSetFilter = (filter: string) => {
@@ -176,28 +174,10 @@ export function SpacesSection(props: SpacesSectionProps) {
       return comp.spaces.find((s) => s.active) ?? comp.spaces[0];
     });
 
-    const canCreateWorktree = computed(
-      () => computer().online && computer().canCreate && isGitCheckoutSpace(activeSpaceInGroup()),
-    );
-
-    const worktreeDisabledReason = computed(() => {
-      if (!computer().online) return "Computer is offline";
-      if (!isGitCheckoutSpace(activeSpaceInGroup())) {
-        return "Current Space is not a Git repository";
-      }
-      return "";
-    });
-
     const spaceMetaList = computed(() => computeSpaceTreeMeta(computer().spaces));
-    const isHeaderHovered = computed(() => hoveredComputerId() === computer().environmentId);
     const hasRemoteMachines = computed(() => computer().remoteMachines.length > 0);
-    const compOnline = computed(() => computer().online);
-    const compCanCreate = computed(() => computer().canCreate);
     const compEnvId = computed(() => computer().environmentId);
     const compName = computed(() => computer().name);
-    const statusLabel = computed(() => statusInfo().label);
-    const statusTone = computed(() => statusInfo().tone);
-    const statusShowRetry = computed(() => statusInfo().showRetry);
     const statusOfflineVisual = computed(() => statusInfo().offlineVisual);
 
     return (
@@ -207,81 +187,18 @@ export function SpacesSection(props: SpacesSectionProps) {
         accessibilityLabel={compName()}
         class="flex-col gap-0.5"
       >
-        <View
-          testID={`spaces-computer-header-${compEnvId()}`}
-          class="h-[24px] pl-2 pr-0.5 flex-row items-center gap-1.5 select-none"
-          onMouseEnter={() => hoveredComputerId.set(compEnvId())}
-          onMouseLeave={() => {
-            if (hoveredComputerId() === compEnvId()) {
-              hoveredComputerId.set(null);
-            }
-          }}
-        >
-          <Text class="text-(--text-caption) font-medium text-fg-subtle select-none truncate">
-            {() => compName()}
-          </Text>
-
-          {() =>
-            statusLabel() ? (
-              <View class="flex-1 flex-row items-center gap-1.5 overflow-hidden">
-                <Text
-                  testID={`computer-status-${compEnvId()}`}
-                  class={statusTextClass(statusTone())}
-                >
-                  {() => statusLabel() ?? ""}
-                </Text>
-                {() =>
-                  statusShowRetry() ? (
-                    <View
-                      testID={`computer-retry-${compEnvId()}`}
-                      role="button"
-                      accessible={true}
-                      focusable={true}
-                      accessibilityLabel={`Retry ${compName()}`}
-                      class="px-1.5 py-0.5 rounded-(--radius-inner) bg-fill-regular hover:bg-fill-hover cursor-default"
-                      onPress={() => handleRetryComputer(compEnvId())}
-                    >
-                      <Text class="text-(--text-caption) text-fg-muted select-none">Retry</Text>
-                    </View>
-                  ) : null
-                }
-              </View>
-            ) : (
-              <View class="flex-1" />
-            )
-          }
-
-          <View
-            testID={`computer-header-actions-${compEnvId()}`}
-            class="flex-row items-center gap-0.5 shrink-0"
-            style={{ opacity: isHeaderHovered() ? 1 : 0.72 }}
-          >
-            <IconButton
-              testID={`computer-new-worktree-${compEnvId()}`}
-              icon="git-branch"
-              size="sm"
-              variant="ghost"
-              disabled={!canCreateWorktree()}
-              accessibilityLabel={
-                canCreateWorktree()
-                  ? `New worktree on ${compName()}`
-                  : `New worktree disabled: ${worktreeDisabledReason()}`
-              }
-              onPress={() => {
-                if (canCreateWorktree()) handleOpenWorktreePicker(compEnvId());
-              }}
-            />
-            <IconButton
-              testID={`computer-new-space-${compEnvId()}`}
-              icon="plus"
-              size="sm"
-              variant="ghost"
-              disabled={!compCanCreate() || !compOnline()}
-              accessibilityLabel={`New Space on ${compName()}`}
-              onPress={() => handleCreateSpace(compEnvId())}
-            />
-          </View>
-        </View>
+        <ComputerHeader
+          computer={computer}
+          statusInfo={statusInfo}
+          activeSpace={activeSpaceInGroup}
+          nowMs={() => props.nowMs ?? Date.now()}
+          {...(props.skipNativePopup ? { skipNativePopup: true } : {})}
+          onCreateSpace={handleCreateSpace}
+          onOpenWorktreePicker={handleOpenWorktreePicker}
+          onRetry={handleRetryComputer}
+          onShowInMyComputers={props.onShowInMyComputers}
+          onOpenComputerSettings={props.onOpenComputerSettings}
+        />
 
         <View testID={`spaces-computer-list-${compEnvId()}`} class="flex-col gap-0.5">
           <Each of={spaceMetaList()} key={(meta) => meta.space.spaceId}>
@@ -298,6 +215,8 @@ export function SpacesSection(props: SpacesSectionProps) {
                 onCommitRename={handleRenameSpace}
                 onCancelRename={() => renamingSpaceId.set(null)}
                 onOpenInFinder={handleOpenInFinder}
+                onCopyPath={handleCopyPath}
+                onOpenWorktreePicker={handleOpenWorktreePicker}
               />
             )}
           </Each>
