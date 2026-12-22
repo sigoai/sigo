@@ -8,10 +8,17 @@
 //! - On control loss or stream reset, ambiguous/unconfirmed state is cleared rather than silently
 //!   replayed (ADR-0016).
 
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
 pub mod handoff;
 pub mod presence;
 
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 pub use handoff::{
     FocusedTerminal, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent,

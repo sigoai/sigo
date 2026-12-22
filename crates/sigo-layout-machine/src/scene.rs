@@ -2,7 +2,12 @@
 //! spaces, tabs, split-tree focus navigation, zoom, live divider drags, Terminal Peek,
 //! undo-close history/toast, and macOS full-screen sidebar alignment (ADR-0087, SIGO-1053).
 
-use std::collections::BTreeMap;
+use alloc::borrow::ToOwned;
+use alloc::collections::BTreeMap;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 

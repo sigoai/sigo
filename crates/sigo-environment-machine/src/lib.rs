@@ -4,11 +4,17 @@
 //! reconnect schedules, silent daemon restart recovery, and disconnect lifecycles are fully
 //! deterministic and property-testable without I/O or an async runtime.
 
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
 pub mod core_health;
 pub mod daemon;
 pub mod login_item;
 
-use std::time::Duration;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use sigo_types::time::UnixMs;
 

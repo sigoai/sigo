@@ -3,6 +3,10 @@
 //!
 //! Zero async runtime, zero I/O crates, zero `herdr-client`, and no `unsafe`.
 
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
 pub mod drag;
 pub mod edit;
 pub mod geometry;

@@ -3,6 +3,9 @@
 //!
 //! Zero async runtime, zero I/O, and no `unsafe`.
 
+use alloc::string::String;
+use alloc::vec::Vec;
+
 use serde::{Deserialize, Serialize};
 
 use crate::geometry::{MIN_PANE_SIZE, SolvedLayoutGeometry, StageRect, hit_test_pane};

@@ -9,6 +9,10 @@
 //! - Opening that terminal on a paired phone (`RemoteOpened`) clears the handoff entry while
 //!   remaining away.
 
+use alloc::borrow::ToOwned;
+use alloc::string::String;
+use alloc::vec::Vec;
+
 /// Minimum focus dwell duration before screen lock produces a handoff entry (30 s).
 pub const HANDOFF_DWELL_MS: u64 = 30_000;
 
