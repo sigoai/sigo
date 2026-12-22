@@ -1,7 +1,7 @@
-// Static source rules for the native Rust crates, run first by `pnpm rust:check` (ADR-0079, ADR-0080, ADR-0082).
+// Source-text rules for the native Rust crates, run by `pnpm rust:check` right after
+// `cargo xtask invariants`, which owns the dependency graph and manifest rules (ADR-0096 section 4).
+// The remaining rules move to the xtask and this script is deleted (removed by SIGO-1182).
 // Usage: node tooling/check/rust-invariants.mjs [workspace root]
-// It reads source text and one `cargo metadata` call only. Add a rule by appending to RULES.
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import process from "node:process";
@@ -9,39 +9,8 @@ import { fileURLToPath } from "node:url";
 
 import { checkDomainCodesSync } from "./domain-codes.mjs";
 
-const NSH_CRATE_NAME = /^nsh(?:-|$)/;
 const MACHINE_CRATE_NAME = /^sigo-.+-machine$/;
 const DESKTOP_CLIENT_CRATE_NAME = /^sigo-(?!service-).+-client$/;
-const FORBIDDEN_MACHINE_DEPS = new Set([
-  "tokio",
-  "tokio-util",
-  "tokio-stream",
-  "tokio-tungstenite",
-  "async-std",
-  "smol",
-  "futures",
-  "futures-util",
-  "futures-core",
-  "futures-io",
-  "futures-executor",
-  "mio",
-  "reqwest",
-  "hyper",
-  "hyper-util",
-  "ureq",
-  "rusqlite",
-  "socket2",
-  "rustls",
-  "secret-service",
-  "security-framework",
-  "sigo-platform",
-  "sigo-channel",
-  "sigo-rpc",
-  "sigo-service-client",
-  "sigo-store",
-  "herdr-client",
-]);
-
 const COMMENT_OR_LITERAL =
   /\/\/[^\n]*|\/\*[\s\S]*?\*\/|r(#*)"[\s\S]*?"\1|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[^\n]|[^'\\\n])'/g;
 
@@ -66,93 +35,6 @@ function rustFiles(directory) {
     : [];
   fileCache.set(directory, files);
   return files;
-}
-
-function stripTomlComment(line) {
-  let quote = "";
-  let escaped = false;
-  for (let index = 0; index < line.length; index++) {
-    const char = line[index];
-    if (quote === '"') {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quote = "";
-    } else if (quote === "'") {
-      if (char === "'") quote = "";
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else if (char === "#") {
-      return line.slice(0, index);
-    }
-  }
-  return line;
-}
-
-/** True when a TOML value still has an open string, array, or inline table. */
-function tomlValueOpen(text) {
-  let quote = "";
-  let escaped = false;
-  let depth = 0;
-  for (let index = 0; index < text.length; index++) {
-    const char = text[index];
-    if (quote === '"') {
-      if (escaped) escaped = false;
-      else if (char === "\\") escaped = true;
-      else if (char === '"') quote = "";
-    } else if (quote === "'") {
-      if (char === "'") quote = "";
-    } else if (char === '"' || char === "'") {
-      quote = char;
-    } else if (char === "[" || char === "{") {
-      depth++;
-    } else if (char === "]" || char === "}") {
-      depth = Math.max(0, depth - 1);
-    }
-  }
-  return quote !== "" || depth > 0;
-}
-
-/** Minimal TOML table and key/value reader for Cargo manifests. */
-function tomlStatements(source) {
-  const statements = [];
-  let section = "";
-  let pending = null;
-  const lines = source.split(/\r?\n/);
-  for (let index = 0; index < lines.length; index++) {
-    const line = stripTomlComment(lines[index]);
-    const trimmed = line.trim();
-    if (pending) {
-      pending.value += `\n${line}`;
-      if (!tomlValueOpen(pending.value)) {
-        statements.push(pending);
-        pending = null;
-      }
-      continue;
-    }
-    if (trimmed === "") continue;
-    if (trimmed.startsWith("[[") && trimmed.endsWith("]]")) {
-      section = trimmed;
-      continue;
-    }
-    if (trimmed.startsWith("[") && trimmed.endsWith("]")) {
-      section = trimmed.slice(1, -1).trim();
-      continue;
-    }
-    const equals = trimmed.indexOf("=");
-    if (equals === -1) continue;
-    pending = {
-      section,
-      key: trimmed.slice(0, equals).trim(),
-      value: trimmed.slice(equals + 1).trim(),
-      line: index + 1,
-    };
-    if (!tomlValueOpen(pending.value)) {
-      statements.push(pending);
-      pending = null;
-    }
-  }
-  if (pending) statements.push(pending);
-  return statements;
 }
 
 /** Splits a top-level comma list while ignoring nested brackets and quoted strings. */
@@ -193,112 +75,6 @@ function splitTopLevel(text) {
   }
   if (current.trim() !== "") parts.push(current);
   return parts;
-}
-
-/** Parses `{ workspace = true, features = [...] }` into its keys and raw values. */
-function parseInlineTable(value) {
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("{") || !trimmed.endsWith("}")) return null;
-  const entries = new Map();
-  for (const part of splitTopLevel(trimmed.slice(1, -1))) {
-    const equals = part.indexOf("=");
-    if (equals === -1) continue;
-    entries.set(part.slice(0, equals).trim(), part.slice(equals + 1).trim());
-  }
-  return entries;
-}
-
-function checkDependencyGroup(violations, manifest, group, workspaceDependencies) {
-  if (group.props.get("workspace") !== "true") {
-    violations.push(
-      `${manifest}:${group.line}: dependency '${group.name}' must inherit from [workspace.dependencies]`,
-    );
-    return;
-  }
-  if (!workspaceDependencies.has(group.name)) {
-    violations.push(
-      `${manifest}:${group.line}: dependency '${group.name}' is not listed in [workspace.dependencies]`,
-    );
-  }
-}
-
-const DEPENDENCY_TABLE = /^(?:target\..+\.)?(?:dependencies|dev-dependencies|build-dependencies)$/;
-const DEPENDENCY_SUBTABLE =
-  /^(?:target\..+\.)?(?:dependencies|dev-dependencies|build-dependencies)\.(.+)$/;
-
-const unquoteTomlKey = (key) => key.trim().replace(/^["']|["']$/g, "");
-
-/** Every native crate declares workspace lints and inherits dependency versions from the root (ADR-0080). */
-function checkManifestGovernance({ crates, path, read, root }) {
-  const violations = [];
-  const workspaceDependencies = new Set();
-  for (const { section, key } of tomlStatements(read(join(root, "Cargo.toml")))) {
-    if (section === "workspace.dependencies") {
-      const dot = key.indexOf(".");
-      workspaceDependencies.add(unquoteTomlKey(dot === -1 ? key : key.slice(0, dot)));
-    } else if (section.startsWith("workspace.dependencies.")) {
-      workspaceDependencies.add(unquoteTomlKey(section.slice("workspace.dependencies.".length)));
-    }
-  }
-  for (const crate of crates) {
-    const manifest = path(join(crate, "Cargo.toml"));
-    const statements = tomlStatements(read(join(crate, "Cargo.toml")));
-    const workspacesLints = statements.some(
-      ({ section, key, value }) =>
-        section === "lints" && key === "workspace" && value.trim() === "true",
-    );
-    if (!workspacesLints) {
-      violations.push(`${manifest}:1: Cargo.toml must declare [lints] workspace = true`);
-    }
-    const sections = new Map();
-    for (const statement of statements) {
-      const { section } = statement;
-      if (DEPENDENCY_TABLE.test(section)) {
-        const key = statement.key;
-        const dot = key.indexOf(".");
-        const name = unquoteTomlKey(dot === -1 ? key : key.slice(0, dot));
-        const prop = dot === -1 ? null : key.slice(dot + 1).trim();
-        const groupKey = `${section}\0${name}`;
-        if (!sections.has(groupKey)) {
-          sections.set(groupKey, {
-            section,
-            name,
-            line: statement.line,
-            props: new Map(),
-          });
-        }
-        const group = sections.get(groupKey);
-        if (prop !== null) {
-          group.props.set(prop, statement.value.trim());
-        } else {
-          const inline = parseInlineTable(statement.value);
-          if (inline) {
-            for (const [entryKey, value] of inline) group.props.set(entryKey, value.trim());
-          }
-        }
-        continue;
-      }
-      const subtable = DEPENDENCY_SUBTABLE.exec(section);
-      if (subtable) {
-        if (!sections.has(section)) {
-          sections.set(section, {
-            section,
-            name: unquoteTomlKey(subtable[1]),
-            line: statement.line,
-            props: new Map(),
-          });
-        }
-        sections.get(section).props.set(statement.key, statement.value.trim());
-      }
-    }
-    for (const group of sections.values()) {
-      if (!DEPENDENCY_TABLE.test(group.section) && !DEPENDENCY_SUBTABLE.test(group.section)) {
-        continue;
-      }
-      checkDependencyGroup(violations, manifest, group, workspaceDependencies);
-    }
-  }
-  return violations;
 }
 
 const IDENTIFIER = /[A-Za-z0-9_]/;
@@ -641,53 +417,11 @@ function checkCrateLintAllows({ crates, path, read }) {
   return violations;
 }
 
-const DEPENDENCY_SECTION_BY_KIND = {
-  normal: /^(?:target\..+\.)?dependencies(?:\.(.+))?$/,
-  dev: /^(?:target\..+\.)?dev-dependencies(?:\.(.+))?$/,
-  build: /^(?:target\..+\.)?build-dependencies(?:\.(.+))?$/,
-};
-
-/** Line of the first `[<kind> dependencies]` entry or subtable naming `key`, for error locations; 1 when absent. */
-function dependencyLine(manifestSource, key, kind) {
-  const sectionPattern = DEPENDENCY_SECTION_BY_KIND[kind ?? "normal"];
-  for (const statement of tomlStatements(manifestSource)) {
-    const match = sectionPattern.exec(statement.section);
-    if (!match) continue;
-    const name = match[1] ?? statement.key.split(".")[0];
-    if (unquoteTomlKey(name) === key) return statement.line;
-  }
-  return 1;
-}
-
 /**
- * Declared dependencies of a workspace crate from `cargo metadata` (renames and target tables resolved by Cargo).
- * Returns [] when metadata is unavailable; that failure is reported once by `checkCargoMetadata`.
+ * Machine crate production source uses no std I/O, threads or clocks (ADR-0087 section 10).
+ * Their dependencies are checked by `cargo xtask invariants`.
  */
-function crateDependencies({ crate, metadata, path, read }, { includeDev }) {
-  if (!metadata) return [];
-  const manifestRel = path(join(crate, "Cargo.toml"));
-  const normalize = (file) => relative(metadata.workspace_root, file).split(sep).join("/");
-  const pkg = metadata.packages.find(
-    (candidate) => normalize(candidate.manifest_path) === manifestRel,
-  );
-  if (!pkg) return [];
-  const source = read(join(crate, "Cargo.toml"));
-  const seen = new Set();
-  const deps = [];
-  for (const dep of pkg.dependencies) {
-    if (dep.kind === "dev" && !includeDev) continue;
-    const key = dep.rename ?? dep.name;
-    const line = dependencyLine(source, key, dep.kind);
-    const dedupeKey = `${dep.name}\0${line}`;
-    if (seen.has(dedupeKey)) continue;
-    seen.add(dedupeKey);
-    deps.push({ name: dep.name, line });
-  }
-  return deps;
-}
-
-/** Enforces that `sigo-*-machine` crates remain sans-IO (ADR-0087 sections 9 & 10). */
-function checkMachineCratesSansIo({ crates, metadata, path, read }) {
+function checkMachineCratesSansIo({ crates, path, read }) {
   const violations = [];
   const forbiddenIoPatterns = [
     {
@@ -703,15 +437,6 @@ function checkMachineCratesSansIo({ crates, metadata, path, read }) {
   for (const crate of crates) {
     const name = basename(crate);
     if (!MACHINE_CRATE_NAME.test(name)) continue;
-    const manifestRel = path(join(crate, "Cargo.toml"));
-    const deps = crateDependencies({ crate, metadata, path, read }, { includeDev: false });
-    for (const dep of deps) {
-      if (FORBIDDEN_MACHINE_DEPS.has(dep.name) || NSH_CRATE_NAME.test(dep.name)) {
-        violations.push(
-          `${manifestRel}:${dep.line}: machine crate '${name}' must stay sans-IO and cannot depend on '${dep.name}' (ADR-0087 section 10)`,
-        );
-      }
-    }
     for (const file of rustFiles(join(crate, "src"))) {
       if (testOnlyFiles(crate, read).has(file)) continue;
       const prod = productionView(read(file));
@@ -758,20 +483,13 @@ function importedProtocolIdentifiers(prodText) {
 }
 
 /** Finds public API items that leak `sigo_protocol` types (ADR-0087 sections 9 & 10). */
-function checkNoProtocolLeakage({ crates, metadata, path, read }) {
+function checkNoProtocolLeakage({ crates, path, read }) {
   const violations = [];
   for (const crate of crates) {
     const relCrate = path(crate);
     const name = basename(crate);
+    // The `sigo-native -> sigo-protocol` dependency is a forbidden edge in `cargo xtask invariants`.
     if (relCrate === "apps/desktop/ext/sigo-native") {
-      const manifestRel = path(join(crate, "Cargo.toml"));
-      for (const dep of crateDependencies({ crate, metadata, path, read }, { includeDev: false })) {
-        if (dep.name === "sigo-protocol") {
-          violations.push(
-            `${manifestRel}:${dep.line}: sigo-native must not depend on sigo-protocol; generated protocol types stay inside client crates (ADR-0087 section 10)`,
-          );
-        }
-      }
       for (const file of rustFiles(join(crate, "src"))) {
         if (testOnlyFiles(crate, read).has(file)) continue;
         const prod = productionView(read(file));
@@ -846,183 +564,8 @@ function checkNoProtocolLeakage({ crates, metadata, path, read }) {
   return violations;
 }
 
-/** Validates transitive dependency invariants from resolved `cargo metadata` (ADR-0087 section 10). */
-export function validateResolvedDependencyInvariants({ metadata, root }) {
-  const violations = [];
-  const packages = metadata?.packages ?? [];
-  const nodes = metadata?.resolve?.nodes ?? [];
-  if (packages.length === 0 || nodes.length === 0) return violations;
-
-  const pkgById = new Map(packages.map((pkg) => [pkg.id, pkg]));
-  const nodeById = new Map(nodes.map((node) => [node.id, node]));
-  const workspaceRoot = metadata.workspace_root ?? root;
-  const normalize = (file) => relative(workspaceRoot, file).split(sep).join("/");
-
-  const workspaceMemberIds = new Set(metadata.workspace_members ?? []);
-  for (const memberId of workspaceMemberIds) {
-    const pkg = pkgById.get(memberId);
-    if (!pkg) continue;
-    const manifestRel = normalize(pkg.manifest_path);
-    const isNative = manifestRel === "apps/desktop/ext/sigo-native/Cargo.toml";
-    const isMachine = MACHINE_CRATE_NAME.test(pkg.name);
-    if (isNative) continue;
-
-    // BFS over non-dev transitive dependencies (normal & build).
-    const visited = new Set([memberId]);
-    const queue = [memberId];
-    while (queue.length > 0) {
-      const currentId = queue.shift();
-      const node = nodeById.get(currentId);
-      if (!node) continue;
-      for (const dep of node.deps ?? []) {
-        const hasNonDevKind =
-          !Array.isArray(dep.dep_kinds) ||
-          dep.dep_kinds.length === 0 ||
-          dep.dep_kinds.some((k) => k.kind !== "dev");
-        if (!hasNonDevKind) continue;
-        if (!visited.has(dep.pkg)) {
-          visited.add(dep.pkg);
-          queue.push(dep.pkg);
-        }
-      }
-    }
-
-    for (const depId of visited) {
-      if (depId === memberId) continue;
-      const depPkg = pkgById.get(depId);
-      if (!depPkg) continue;
-      if (
-        isMachine &&
-        (FORBIDDEN_MACHINE_DEPS.has(depPkg.name) || NSH_CRATE_NAME.test(depPkg.name))
-      ) {
-        violations.push(
-          `${manifestRel}:1: machine crate '${pkg.name}' transitively depends on async/IO crate '${depPkg.name}' (ADR-0087 section 10)`,
-        );
-      }
-    }
-  }
-  return violations;
-}
-
-/** Runs resolved dependency graph invariants; metadata carries `resolve` only when `Cargo.lock` exists. */
-function checkResolvedDependencies({ metadata, root }) {
-  return metadata ? validateResolvedDependencyInvariants({ metadata, root }) : [];
-}
-
-/**
- * Resolves the locked workspace graph, allowing Cargo to fetch dependencies on a fresh checkout.
- * Fixtures without a lockfile only need declared dependencies and can run offline.
- * @returns {{metadata: object} | {error: string}}
- */
-function loadCargoMetadata(root) {
-  const args = [
-    "metadata",
-    ...(existsSync(join(root, "Cargo.lock")) ? ["--locked"] : ["--no-deps", "--offline"]),
-    "--format-version",
-    "1",
-  ];
-  try {
-    const output = execFileSync("cargo", args, {
-      cwd: root,
-      encoding: "utf8",
-      maxBuffer: 64 * 1024 * 1024,
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-    return { metadata: JSON.parse(output) };
-  } catch (error) {
-    const detail = error.stderr?.trim() || error.message;
-    return {
-      error: `Cargo.toml:1: cargo ${args.join(" ")} failed while checking Cargo dependency rules: ${detail}`,
-    };
-  }
-}
-
-/** Strict 5-layer Cargo crate hierarchy for native `crates/*` and `apps/desktop/ext/*` members (ADR-0082 section 1, ADR-0087 section 3). */
-const CRATE_LAYERS = {
-  // Layer 0 -- Foundation (ADR-0079)
-  "sigo-types": 0,
-  "sigo-platform": 0,
-
-  // Layer 1 -- Transport, Framing, Storage, External Clients, and Desktop VT/Renderer
-  "herdr-client": 1,
-  "sigo-channel": 1,
-  "sigo-explainer-capture": 1,
-  "sigo-records": 1,
-  "sigo-release": 1,
-  "sigo-rpc": 1,
-  "sigo-service-client": 1,
-  "sigo-store": 1,
-  "sigo-terminal-renderer": 1,
-  "sigo-vt": 1,
-  "sigo-vt-sys": 1,
-
-  // Layer 2 -- Control-Plane Contract, Shared Host Core, Shared Relay Initiator, and Sans-IO Client State Machines
-  "sigo-protocol": 2,
-  "sigo-host-core": 2,
-  "sigo-relay-initiator": 2,
-  "sigo-environment-machine": 2,
-  "sigo-terminal-machine": 2,
-  "sigo-layout-machine": 2,
-
-  // Layer 3 -- Bounded-Context Domain Crates (Host-daemon, Runtime, and Desktop Client)
-  "sigo-access": 3,
-  "sigo-workspace-replica": 3,
-  "sigo-terminal-streams": 3,
-  "sigo-workbench": 3,
-  "sigo-files": 3,
-  "sigo-conversations": 3,
-  "sigo-inbox": 3,
-  "sigo-notifications": 3,
-  "sigo-peer-environment": 3,
-  "sigo-model-access": 3,
-  "sigo-connectors": 3,
-  "sigo-routines": 3,
-  "sigo-skills": 3,
-  "sigo-bots": 3,
-  "sigo-account-client": 3,
-  "sigo-environment-client": 3,
-  "sigo-terminal-client": 3,
-  "sigo-layout-client": 3,
-  "sigo-conversation-client": 3,
-  "sigo-shell-client": 3,
-
-  // Layer 4 -- Thin Process Assembly Shells, Binary Entrypoint, and Desktop nshm Composition Root
-  "sigo-daemon": 4,
-  "sigo-runtime": 4,
-  "sigo-cli": 4,
-  sigo: 4,
-  "sigo-native": 4,
-};
-
-/** On-demand Runtime domain crates that `sigo-daemon` may never depend on (ADR-0082 section 1). */
-const RUNTIME_DOMAIN_CRATES = [
-  "sigo-model-access",
-  "sigo-connectors",
-  "sigo-routines",
-  "sigo-skills",
-  "sigo-bots",
-];
-
-/** Desktop client/machine/VT/renderer/native branch crates that daemon and CLI crates never depend on (ADR-0087 sections 3 & 10). */
-const DESKTOP_BRANCH_CRATES = [
-  "sigo-vt-sys",
-  "sigo-vt",
-  "sigo-terminal-renderer",
-  "sigo-environment-machine",
-  "sigo-terminal-machine",
-  "sigo-layout-machine",
-  "sigo-account-client",
-  "sigo-environment-client",
-  "sigo-terminal-client",
-  "sigo-layout-client",
-  "sigo-conversation-client",
-  "sigo-shell-client",
-  "sigo-native",
-];
-
-/** Host daemon, runtime, and CLI crates that must stay independent of the Desktop client branch. */
-const DAEMON_BRANCH_CRATES = [
-  "sigo-host-core",
+/** Layer 3 of `CRATE_LAYERS` in tooling/xtask/src/rules/layers.rs (removed by SIGO-1182). */
+const LAYER_3_CRATES = new Set([
   "sigo-access",
   "sigo-workspace-replica",
   "sigo-terminal-streams",
@@ -1032,100 +575,25 @@ const DAEMON_BRANCH_CRATES = [
   "sigo-inbox",
   "sigo-notifications",
   "sigo-peer-environment",
-  ...RUNTIME_DOMAIN_CRATES,
-  "sigo-daemon",
-  "sigo-runtime",
-  "sigo-cli",
-  "sigo",
-];
-
-/** Explicitly forbidden cross-process and cross-boundary edges (ADR-0082 sections 1 & 5, ADR-0087 sections 3 & 10). */
-const FORBIDDEN_DAG_EDGES = new Set([
-  "sigo-daemon -> sigo-runtime",
-  "sigo-daemon -> sigo-cli",
-  "sigo-daemon -> sigo",
-  ...RUNTIME_DOMAIN_CRATES.map((crate) => `sigo-daemon -> ${crate}`),
-  "sigo-runtime -> sigo-daemon",
-  "sigo-runtime -> sigo-cli",
-  "sigo-runtime -> sigo",
-  "sigo-cli -> sigo-daemon",
-  "sigo-cli -> sigo-runtime",
-  "sigo-cli -> sigo",
-  ...DAEMON_BRANCH_CRATES.flatMap((from) => DESKTOP_BRANCH_CRATES.map((to) => `${from} -> ${to}`)),
-  "sigo-native -> sigo-daemon",
-  "sigo-native -> sigo-runtime",
-  "sigo-native -> sigo-cli",
-  "sigo-native -> sigo",
-  "sigo-native -> sigo-protocol",
+  "sigo-model-access",
+  "sigo-connectors",
+  "sigo-routines",
+  "sigo-skills",
+  "sigo-bots",
+  "sigo-account-client",
+  "sigo-environment-client",
+  "sigo-terminal-client",
+  "sigo-layout-client",
+  "sigo-conversation-client",
+  "sigo-shell-client",
 ]);
-
-/** Allowlisted unidirectional intra-layer edges (ADR-0082 sections 1 & 5, ADR-0087 section 3). */
-const ALLOWED_SAME_LAYER_EDGES = new Set([
-  // Layer 0b -> Layer 0a
-  "sigo-platform -> sigo-types",
-  // Layer 1 transport stack and desktop VT wrapper
-  "sigo-rpc -> sigo-channel",
-  "sigo-vt -> sigo-vt-sys",
-  // Layer 2 host core and shared relay initiator on top of protocol contracts
-  "sigo-host-core -> sigo-protocol",
-  "sigo-relay-initiator -> sigo-protocol",
-  // Layer 3 allowlisted unidirectional domain edges
-  "sigo-workbench -> sigo-terminal-streams",
-  "sigo-notifications -> sigo-inbox",
-  "sigo-bots -> sigo-model-access",
-  "sigo-bots -> sigo-connectors",
-  "sigo-bots -> sigo-routines",
-  "sigo-bots -> sigo-skills",
-  "sigo-terminal-client -> sigo-environment-client",
-  "sigo-layout-client -> sigo-environment-client",
-  "sigo-conversation-client -> sigo-environment-client",
-  "sigo-shell-client -> sigo-account-client",
-  "sigo-shell-client -> sigo-environment-client",
-  "sigo-shell-client -> sigo-layout-client",
-  "sigo-shell-client -> sigo-conversation-client",
-  // Layer 4 binary entrypoint dispatching to shells
-  "sigo -> sigo-cli",
-  "sigo -> sigo-daemon",
-  "sigo -> sigo-runtime",
-]);
-
-/** Validates a native workspace crate dependency graph against ADR-0082 layering rules. */
-export function validateCargoDagGraph({ crates }) {
-  const violations = [];
-
-  for (const crate of crates) {
-    const fromLayer = CRATE_LAYERS[crate.name];
-    if (fromLayer === undefined) {
-      violations.push(
-        `${crate.manifest}:1: native crate '${crate.name}' is not assigned a layer in CRATE_LAYERS (ADR-0082)`,
-      );
-      continue;
-    }
-    for (const dep of crate.deps) {
-      if (dep === crate.name) continue;
-      const toLayer = CRATE_LAYERS[dep];
-      if (toLayer === undefined) continue;
-      const edge = `${crate.name} -> ${dep}`;
-      if (FORBIDDEN_DAG_EDGES.has(edge)) {
-        violations.push(`${crate.manifest}:1: forbidden Cargo DAG edge '${edge}' (ADR-0082)`);
-        continue;
-      }
-      if (fromLayer > toLayer) continue;
-      if (fromLayer === toLayer && ALLOWED_SAME_LAYER_EDGES.has(edge)) continue;
-      violations.push(
-        `${crate.manifest}:1: Cargo DAG violation '${edge}' (Layer ${fromLayer} -> Layer ${toLayer} is not allowed; ADR-0082)`,
-      );
-    }
-  }
-  return violations;
-}
 
 /** Layer 3 domain crate roots expose only a minimal facade, never internal store/rpc modules. */
 function checkFacadeEncapsulation({ crates, path, read }) {
   const violations = [];
   for (const crate of crates) {
     const name = basename(crate);
-    if (CRATE_LAYERS[name] !== 3) continue;
+    if (!LAYER_3_CRATES.has(name)) continue;
     const lib = join(crate, "src", "lib.rs");
     if (!existsSync(lib)) continue;
     const text = productionView(code(read(lib)));
@@ -1141,41 +609,9 @@ function checkFacadeEncapsulation({ crates, path, read }) {
   return violations;
 }
 
-/** Enforces the 5-layer Cargo workspace DAG over workspace members (ADR-0082 section 5). */
-function checkCargoDag({ metadata, path }) {
-  if (!metadata) return [];
-  const normalize = (file) => relative(metadata.workspace_root, file).split(sep).join("/");
-  const members = new Set(metadata.workspace_members);
-  const nativePackages = metadata.packages.filter((pkg) => {
-    if (!members.has(pkg.id)) return false;
-    const manifest = normalize(pkg.manifest_path);
-    return manifest.startsWith("crates/") || manifest.startsWith("apps/desktop/ext/");
-  });
-  const nameByDir = new Map(
-    nativePackages.map((pkg) => [dirname(normalize(pkg.manifest_path)), pkg.name]),
-  );
-  const crates = nativePackages.map((pkg) => {
-    const deps = new Set();
-    for (const dep of pkg.dependencies) {
-      if (!dep.path) continue;
-      const target = nameByDir.get(normalize(dep.path));
-      if (target) deps.add(target);
-    }
-    return {
-      name: pkg.name,
-      manifest: path(pkg.manifest_path),
-      deps: [...deps].toSorted((a, b) => a.localeCompare(b)),
-    };
-  });
-
-  return validateCargoDagGraph({ crates });
-}
 const RULES = [
-  checkManifestGovernance,
-  checkCargoDag,
   checkMachineCratesSansIo,
   checkNoProtocolLeakage,
-  checkResolvedDependencies,
   checkStringResults,
   checkCrateLintAllows,
   checkDomainCodesSync,
@@ -1201,11 +637,9 @@ function runCli() {
   if (crates.length === 0) throw new Error(`No crates found in ${join(root, "crates")}`);
 
   const cache = new Map();
-  const cargo = loadCargoMetadata(root);
   const workspace = {
     root,
     crates,
-    metadata: cargo.metadata ?? null,
     path: (file) => relative(root, file).split(sep).join("/"),
     read: (file) => {
       let source = cache.get(file);
@@ -1216,10 +650,7 @@ function runCli() {
       return source;
     },
   };
-  const violations = [
-    ...(cargo.error ? [cargo.error] : []),
-    ...RULES.flatMap((rule) => rule(workspace)),
-  ];
+  const violations = RULES.flatMap((rule) => rule(workspace));
   if (violations.length > 0) {
     console.error(
       `Rust source rules failed (ADR-0079, ADR-0080, ADR-0082):\n${violations.join("\n")}`,
