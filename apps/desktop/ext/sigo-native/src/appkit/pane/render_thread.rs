@@ -100,6 +100,10 @@ pub(crate) struct PaneRenderShared {
     height: AtomicU32,
     scale_bits: AtomicU32,
     period_us: AtomicU32,
+    /// A scroll display link is ticking: frames wait for the next display refresh.
+    vsync_active: AtomicBool,
+    /// Display refreshes ticked by the scroll display link.
+    vsync_seq: AtomicU64,
     /// Incremented after each submitted frame for `CATransaction` live-resize handshakes (`SIGO-1053`).
     pub(crate) presented_seq: AtomicU64,
     pub(crate) viewport_generation: AtomicU64,
@@ -127,6 +131,8 @@ impl PaneRenderShared {
             height: AtomicU32::new(0),
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
             period_us: AtomicU32::new(8_333),
+            vsync_active: AtomicBool::new(false),
+            vsync_seq: AtomicU64::new(0),
             presented_seq: AtomicU64::new(0),
             viewport_generation: AtomicU64::new(0),
             rendered_viewport_generation: AtomicU64::new(0),
@@ -233,6 +239,56 @@ impl PaneRenderShared {
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         *wake = true;
         self.cv.notify_one();
+    }
+
+    /// Waits on the wake condition until `done` holds or `deadline` passes, without clearing the
+    /// wake flag. Returns `true` when the deadline passed first.
+    fn wait_until(&self, deadline: Instant, mut done: impl FnMut() -> bool) -> bool {
+        let mut wake = self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        loop {
+            if done() {
+                return false;
+            }
+            let now = Instant::now();
+            if now >= deadline {
+                return true;
+            }
+            wake = self
+                .cv
+                .wait_timeout(wake, deadline - now)
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .0;
+        }
+    }
+
+    fn clear_wake(&self) {
+        *self
+            .wake
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = false;
+    }
+
+    /// One display refresh from the scroll display link (main thread).
+    pub(crate) fn vsync_tick(&self) {
+        self.vsync_seq.fetch_add(1, Ordering::AcqRel);
+        self.signal();
+    }
+
+    pub(crate) fn set_vsync_active(&self, active: bool) {
+        if self.vsync_active.swap(active, Ordering::AcqRel) != active {
+            self.signal();
+        }
+    }
+
+    fn vsync_active(&self) -> bool {
+        self.vsync_active.load(Ordering::Acquire)
+    }
+
+    fn vsync_seq(&self) -> u64 {
+        self.vsync_seq.load(Ordering::Acquire)
     }
 
     pub(crate) fn set_prop_visible(&self, visible: bool) {
@@ -553,22 +609,41 @@ fn render_loop(
         let has_key = pane.has_pending_key_echo()
             || shared.preedit_generation() != last_preedit_gen
             || batch_ready;
-        if !was_hidden
+        if !was_hidden && !shared.viewport_frame_pending() && !has_key && shared.vsync_active() {
+            // Scrolling: draw on the next display refresh after this frame became due, focused or
+            // not, so every scrolled frame lands on the same display phase.
+            let due_tick = shared.vsync_seq();
+            let timed_out = shared.wait_until(Instant::now() + period * 2, || {
+                shared.vsync_seq() != due_tick
+                    || !shared.vsync_active()
+                    || shared.viewport_frame_pending()
+                    || shared.quit.load(Ordering::Acquire)
+                    || !shared.effective_visible(&pane)
+                    || pane.has_pending_key_echo()
+            });
+            shared.clear_wake();
+            if timed_out {
+                // The link stopped ticking without pausing (window covered, screen asleep).
+                shared.set_vsync_active(false);
+            }
+            if shared.quit.load(Ordering::Acquire) {
+                break;
+            }
+            if !shared.effective_visible(&pane) {
+                was_hidden = true;
+                continue;
+            }
+        } else if !was_hidden
             && !shared.viewport_frame_pending()
             && let Some(last) = last_present
             && let Some(deadline) =
                 aligned_pacing_deadline(Instant::now(), last, period, epoch, focused, has_key)
         {
-            let mut wake = shared
-                .wake
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            loop {
-                let now = Instant::now();
+            let _ = shared.wait_until(deadline, || {
                 let ready_now = shared.glyphs_ready.load(Ordering::Acquire)
                     && shared.glyphs_pending.load(Ordering::Acquire) == 0;
-                if now >= deadline
-                    || shared.viewport_frame_pending()
+                shared.viewport_frame_pending()
+                    || shared.vsync_active()
                     || shared.quit.load(Ordering::Acquire)
                     || !shared.effective_visible(&pane)
                     || (!focused && pane.is_focused())
@@ -576,20 +651,8 @@ fn render_loop(
                         && (pane.has_pending_key_echo()
                             || shared.preedit_generation() != last_preedit_gen
                             || ready_now))
-                {
-                    break;
-                }
-                let (guard, timeout) = shared
-                    .cv
-                    .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                wake = guard;
-                if timeout.timed_out() {
-                    break;
-                }
-            }
-            *wake = false;
-            drop(wake);
+            });
+            shared.clear_wake();
             if shared.quit.load(Ordering::Acquire) {
                 break;
             }
@@ -647,27 +710,10 @@ fn render_loop(
         // still finishing under heavy host load, allow a brief bounded wait until the batch clears
         // so each missing glyph shows a placeholder for at most one frame (ADR-0087 section 4).
         if shared.glyphs_pending.load(Ordering::Acquire) > 0 {
-            let deadline = Instant::now() + GLYPH_BATCH_MAX_WAIT;
-            let mut wake = shared
-                .wake
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            while !shared.quit.load(Ordering::Acquire)
-                && shared.glyphs_pending.load(Ordering::Acquire) > 0
-            {
-                let now = Instant::now();
-                if now >= deadline {
-                    break;
-                }
-                let (guard, timeout) = shared
-                    .cv
-                    .wait_timeout(wake, deadline - now)
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                wake = guard;
-                if timeout.timed_out() {
-                    break;
-                }
-            }
+            let _ = shared.wait_until(Instant::now() + GLYPH_BATCH_MAX_WAIT, || {
+                shared.quit.load(Ordering::Acquire)
+                    || shared.glyphs_pending.load(Ordering::Acquire) == 0
+            });
         }
 
         let theme = shared.theme();
@@ -789,7 +835,7 @@ fn render_loop(
             overlay.set_native_above_row(
                 state.cols,
                 decoded_above,
-                extras.scrollback.sub_row_px,
+                extras.scrollback.sub_row * cell_metrics.cell_height,
                 cell_metrics.cell_height,
             );
             captured_sub_row_px = overlay.scroll();

@@ -23,6 +23,7 @@ use crate::appkit::pane::drag_drop::{
     register_file_drag_types,
 };
 use crate::appkit::pane::ime::SigoPaneImeView;
+use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::pointer::{
     CellMetricsCss, handle_mouse_down, handle_mouse_dragged, handle_mouse_moved, handle_mouse_up,
     handle_scroll_wheel,
@@ -78,7 +79,19 @@ define_class!(
         #[unsafe(method(scrollWheel:))]
         fn scroll_wheel(&self, event: &NSEvent) {
             let cell = self.cell_metrics();
-            self.with_pane(|pane| handle_scroll_wheel(self, pane, event, cell));
+            let mut moved = false;
+            self.with_pane(|pane| moved = handle_scroll_wheel(self, pane, event, cell));
+            if !moved {
+                return;
+            }
+            // SAFETY: `superview` is read on the main thread and returns a retained view; the input
+            // view lives inside its `SigoPaneSurfaceView` for its whole life.
+            let superview = unsafe { self.superview() };
+            if let Some(surface) =
+                superview.and_then(|view| view.downcast::<SigoPaneSurfaceView>().ok())
+            {
+                surface.start_scroll_vsync();
+            }
         }
 
         #[unsafe(method(mouseDown:))]

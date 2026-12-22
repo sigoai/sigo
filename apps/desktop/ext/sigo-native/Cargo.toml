@@ -80,6 +80,8 @@ objc2-quartz-core = { workspace = true, features = [
   "std",
   "objc2-core-foundation",
   "objc2-metal",
+  "CADisplayLink",
+  "CAFrameRateRange",
   "CALayer",
   "CAMetalLayer",
   "CATransaction",

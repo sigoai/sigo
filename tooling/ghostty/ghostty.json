@@ -31,7 +31,7 @@
     },
     {
       "file": "macos-sigo-vt.patch",
-      "sha256": "c6c6eeb4e626e20325ab5167f35b7adac5bb9371d11ba126a8f242d6c879f756",
+      "sha256": "079ed04a5d780b0186c21483d2291dd0d92781f3814a5d645fd0bf7a3f41af83",
       "targets": ["macos"]
     },
     {

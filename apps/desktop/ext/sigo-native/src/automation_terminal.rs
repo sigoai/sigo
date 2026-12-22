@@ -8,9 +8,9 @@ use std::path::PathBuf;
 use base64::Engine;
 use serde_json::{Value, json};
 use sigo_terminal_client::{
-    CtrlVDecision, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, MouseAction,
-    MouseButton, MouseInput, MouseRouteOutcome, SelectionMode, TerminalImageType,
-    WheelScrollAction, detect_image_type, keys,
+    CellPoints, CtrlVDecision, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
+    MouseAction, MouseButton, MouseInput, MouseRouteOutcome, SelectionMode, TerminalImageType,
+    WheelDelta, WheelInput, WheelMotion, WheelPhase, WheelPointer, detect_image_type, keys,
 };
 
 use crate::state::ShellError;
@@ -100,39 +100,56 @@ fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             json!({ "kind": "localScroll" })
         }
         _ => {
-            let delta_y = params
-                .get("deltaYPx")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0) as f32;
-            let cell_h = params
-                .get("cellHeight")
-                .and_then(Value::as_f64)
-                .unwrap_or(16.0) as f32;
-            let cell_w = params
-                .get("cellWidth")
-                .and_then(Value::as_f64)
-                .unwrap_or(8.0) as f32;
-            let x = params.get("x").and_then(Value::as_f64).unwrap_or(4.0) as f32;
-            let y = params.get("y").and_then(Value::as_f64).unwrap_or(4.0) as f32;
-            let mods =
-                KeyMods::from_bits(params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16);
-            match pane.handle_wheel(delta_y, cell_h, x, y, cell_w, mods) {
-                WheelScrollAction::LocalScroll {
-                    offset_rows_from_bottom,
-                    sub_row_px_hundredths,
-                    at_bottom,
-                } => json!({
-                    "kind": "localScroll",
-                    "rowsFromBottom": offset_rows_from_bottom,
-                    "subRowPx": f64::from(sub_row_px_hundredths) / 100.0,
-                    "atBottom": at_bottom,
-                }),
-                WheelScrollAction::SendKeys(bytes) => json!({
-                    "kind": "sendKeys",
-                    "bytesHex": bytes_to_hex(&bytes),
-                }),
-                WheelScrollAction::NoOp => json!({ "kind": "noop" }),
-            }
+            let number = |key: &str, default: f64| {
+                params.get(key).and_then(Value::as_f64).unwrap_or(default)
+            };
+            let (x, y) = (number("deltaX", 0.0), number("deltaY", 0.0));
+            let precise = params
+                .get("precise")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            let phase = match params
+                .get("phase")
+                .and_then(Value::as_str)
+                .unwrap_or("changed")
+            {
+                "began" => WheelPhase::Began,
+                "changed" => WheelPhase::Changed,
+                "ended" => WheelPhase::Ended,
+                "momentum" => WheelPhase::Momentum,
+                "discrete" => WheelPhase::Discrete,
+                other => return Err((-32602, format!("unknown wheel phase: {other}"))),
+            };
+            let input = WheelInput {
+                delta: if precise {
+                    WheelDelta::Pixels { x, y }
+                } else {
+                    WheelDelta::Lines { x, y }
+                },
+                phase,
+                mods: KeyMods::from_bits(
+                    params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16
+                ),
+            };
+            let pointer = WheelPointer {
+                x: number("x", 4.0) as f32,
+                y: number("y", 4.0) as f32,
+                cell: CellPoints {
+                    width: number("cellWidth", 8.0) as f32,
+                    height: number("cellHeight", 16.0) as f32,
+                },
+            };
+            let outcome = match pane.handle_wheel(&input, pointer) {
+                WheelMotion::Scroll { rows } => json!({ "kind": "scroll", "rows": rows }),
+                WheelMotion::Report { cols, rows } => {
+                    json!({ "kind": "report", "cols": cols, "rows": rows })
+                }
+                WheelMotion::CursorKeys { rows } => json!({ "kind": "cursorKeys", "rows": rows }),
+                WheelMotion::None => json!({ "kind": "none" }),
+            };
+            // Observe the gesture as the next frame would apply it.
+            let _ = pane.apply_pending_scroll();
+            outcome
         }
     };
     let _ = workbench.sync_store_snapshot();
@@ -143,7 +160,7 @@ fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
         "viewportOffset": snap.viewport_offset,
         "visibleRows": snap.visible_rows,
         "rowsFromBottom": snap.rows_from_bottom,
-        "subRowPx": snap.sub_row_px,
+        "subRow": snap.sub_row,
         "atBottom": snap.at_bottom,
         "followBottom": snap.follow_bottom,
     }))

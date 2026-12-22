@@ -21,6 +21,7 @@ mod render_thread;
 pub(crate) mod resize_tx;
 pub(crate) mod secure_input;
 mod submitter;
+mod vsync;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -294,6 +295,7 @@ impl Drop for PaneComponent {
         }
         self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
+        self.surface_view.stop_scroll_vsync();
         self.input_view.set_ime_view(None);
         self.input_view.set_pane(None);
         self.ime_view.set_pane(None);

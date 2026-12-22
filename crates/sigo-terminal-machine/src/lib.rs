@@ -151,8 +151,12 @@ pub enum TerminalEvent {
     AttentionChanged { active: bool },
     /// User explicitly requested write control (e.g., Take control action or focus takeover).
     TakeRequested,
-    /// User typed bytes into the terminal.
+    /// User typed bytes into the terminal: intentional input that takes control when Observing.
     UserInput { data: Vec<u8> },
+    /// Pointer-derived report bytes (wheel, hover, drag, release). Never takes control: sent while
+    /// Controlled, kept behind the input that started an in-flight take, dropped otherwise
+    /// (GLOSSARY "Take control": scrolling and hovering leave ownership unchanged).
+    PointerInput { data: Vec<u8> },
     /// Local VT parser produced a reply sequence (e.g., DA/DSR/Kitty response).
     VtReply { data: Vec<u8> },
     /// Pane surface geometry changed to new grid and optional device-pixel cell size.
@@ -426,6 +430,20 @@ impl TerminalMachine {
                         self.enqueue_pending_input(data);
                     }
                     ControlState::Unmounted => {}
+                }
+            }
+            TerminalEvent::PointerInput { data } => {
+                if data.is_empty() {
+                    return actions;
+                }
+                match self.state {
+                    ControlState::Controlled { epoch } => {
+                        self.push_input_chunks(epoch, &data, &mut actions);
+                    }
+                    ControlState::Taking { .. } => self.enqueue_pending_input(data),
+                    ControlState::Mounting
+                    | ControlState::Observing { .. }
+                    | ControlState::Unmounted => {}
                 }
             }
             TerminalEvent::VtReply { data } => {
@@ -731,6 +749,85 @@ mod tests {
     }
 
     #[test]
+    fn pointer_input_never_takes_control_and_follows_held_control() {
+        let grid = GridSize::new(80, 24);
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(TerminalEvent::MountRequested {
+            grid,
+            cell: None,
+            visible: true,
+            auto_take: false,
+        });
+        // Mounting: a wheel report is dropped, so the mount ack does not take control for it.
+        assert!(
+            machine
+                .transition(TerminalEvent::PointerInput {
+                    data: b"\x1b[<64;1;1M".to_vec(),
+                })
+                .is_empty()
+        );
+        assert!(machine.transition(TerminalEvent::MountedAck).is_empty());
+
+        // Observing: scrolling and hovering leave ownership unchanged (GLOSSARY "Take control").
+        assert!(
+            machine
+                .transition(TerminalEvent::PointerInput {
+                    data: b"\x1b[<65;1;1M".to_vec(),
+                })
+                .is_empty()
+        );
+        assert_eq!(
+            machine.state(),
+            &ControlState::Observing { other_holder: None }
+        );
+
+        // Taking: pointer input after the press that took control stays ordered behind it.
+        let _ = machine.transition(TerminalEvent::UserInput {
+            data: b"\x1b[<0;2;2M".to_vec(),
+        });
+        assert!(
+            machine
+                .transition(TerminalEvent::PointerInput {
+                    data: b"\x1b[<0;2;2m".to_vec(),
+                })
+                .is_empty()
+        );
+        let taken = machine.transition(TerminalEvent::ControlUpdate {
+            epoch: 3,
+            take_id: 1,
+            take: TakeOutcome::Taken,
+            owner: LeaseOwner::SelfOwned,
+        });
+        assert_eq!(
+            taken,
+            vec![
+                TerminalAction::SendInput {
+                    epoch: 3,
+                    seq: 1,
+                    data: b"\x1b[<0;2;2M".to_vec(),
+                },
+                TerminalAction::SendInput {
+                    epoch: 3,
+                    seq: 2,
+                    data: b"\x1b[<0;2;2m".to_vec(),
+                },
+            ]
+        );
+
+        // Controlled: pointer input is sent like any other input.
+        assert_eq!(
+            machine.transition(TerminalEvent::PointerInput {
+                data: b"\x1b[<64;1;1M".to_vec(),
+            }),
+            vec![TerminalAction::SendInput {
+                epoch: 3,
+                seq: 3,
+                data: b"\x1b[<64;1;1M".to_vec(),
+            }]
+        );
+    }
+
+    #[test]
     fn default_colors_precede_take_on_every_mount_and_report_only_changes() {
         let light = DefaultColors {
             foreground: 0x0027_272a,
@@ -929,6 +1026,8 @@ mod tests {
             prop::collection::vec(any::<u8>(), 0..32)
                 .prop_map(|data| TerminalEvent::UserInput { data }),
             prop::collection::vec(any::<u8>(), 0..16)
+                .prop_map(|data| TerminalEvent::PointerInput { data }),
+            prop::collection::vec(any::<u8>(), 0..16)
                 .prop_map(|data| TerminalEvent::VtReply { data }),
             (0_u16..300, 0_u16..100).prop_map(|(cols, rows)| TerminalEvent::GridResized {
                 grid: GridSize { cols, rows },
@@ -981,7 +1080,17 @@ mod tests {
             for event in events {
                 let was_unmounted = matches!(machine.state(), ControlState::Unmounted);
                 let is_leave = matches!(event, TerminalEvent::LeaveView | TerminalEvent::UnmountRequested);
+                let is_pointer = matches!(event, TerminalEvent::PointerInput { .. });
+                let state_before = machine.state().clone();
                 let actions = machine.transition(event);
+                if is_pointer {
+                    // Pointer input never changes ownership and never requests control.
+                    prop_assert_eq!(machine.state(), &state_before);
+                    let requested_take = actions
+                        .iter()
+                        .any(|a| matches!(a, TerminalAction::SendTake { .. }));
+                    prop_assert!(!requested_take);
+                }
                 // State-machine structural invariants after every single transition:
                 match machine.state() {
                     ControlState::Controlled { epoch } => {

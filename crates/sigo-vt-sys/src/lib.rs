@@ -29,12 +29,12 @@ pub mod ffi {
     pub const PLACEMENT_WORDS: usize = 16;
     pub const MAX_PLACEMENTS: usize = 64;
     pub const IMAGE_INFO_LEN: usize = 5;
-    pub const TRACKED_MODES_LEN: usize = 21;
+    pub const TRACKED_MODES_LEN: usize = 22;
 
     /// DEC private modes packed into `info[INFO_MODES]` in bit order.
     pub const TRACKED_MODES: [u16; TRACKED_MODES_LEN] = [
         1, 66, 2004, 9, 1000, 1002, 1003, 1005, 1006, 1015, 1004, 25, 1016, 2026, 7, 6, 12, 45, 67,
-        1035, 1036,
+        1035, 1036, 1007,
     ];
 
     pub const INFO_COLS: usize = 0;

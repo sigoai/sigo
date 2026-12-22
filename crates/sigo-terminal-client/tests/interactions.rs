@@ -13,7 +13,8 @@ use sigo_records::records::{
 use sigo_terminal_client::{
     KeyMods, KeyboardAccessMode, LinkTarget, MouseAction, MouseButton, MouseInput,
     MouseRouteOutcome, SelectionMode, TerminalAddress, TerminalFontSettings, TerminalPane,
-    TerminalPaneConfig, TerminalSession, TerminalStreamPriority, WheelScrollAction,
+    TerminalPaneConfig, TerminalSession, TerminalStreamPriority, WheelDelta, WheelInput,
+    WheelMotion, WheelPhase, WheelPointer,
 };
 use tokio::sync::{Mutex as AsyncMutex, mpsc};
 
@@ -210,15 +211,12 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     assert_eq!(uploads[0].image_id, 9);
     assert_eq!(uploads[0].data.rgba, vec![255, 0, 0, 255]);
 
-    // Inertial scrollback up by 2.5 rows (40 px at 16 px cell height) detaches from bottom.
-    let wheel = pane.handle_wheel(40.0, 16.0, 10.0, 10.0, 8.0, KeyMods::NONE);
-    assert!(matches!(
-        wheel,
-        WheelScrollAction::LocalScroll {
-            at_bottom: false,
-            ..
-        }
-    ));
+    // Trackpad scroll up by 2.5 rows (40 pt at 16 pt rows) detaches from bottom with the next frame.
+    let wheel = pane.handle_wheel(&trackpad(WheelPhase::Changed, 40.0), POINTER);
+    assert_eq!(wheel, WheelMotion::Scroll { rows: 2.5 });
+    let snap = pane.apply_pending_scroll();
+    assert_eq!(snap.rows_from_bottom, 2);
+    assert!((snap.sub_row - 0.5).abs() < 1e-6);
     assert!(!pane.scrollback_snapshot().at_bottom);
 
     // Search across scrollback finds `hist-00` and scrolls viewport to row 0.
@@ -387,6 +385,209 @@ async fn bracketed_paste_mouse_reporting_image_paste_and_file_upload_flow() {
         inserted,
         UpstreamRecord::Input { ref data, .. } if data == b"'/tmp/remote dir/my shot.png'"
     ));
+
+    session.shutdown().await;
+}
+
+const POINTER: WheelPointer = WheelPointer {
+    x: 10.0,
+    y: 10.0,
+    cell: sigo_terminal_client::CellPoints {
+        width: 8.0,
+        height: 16.0,
+    },
+};
+
+fn trackpad(phase: WheelPhase, y: f64) -> WheelInput {
+    WheelInput {
+        delta: WheelDelta::Pixels { x: 0.0, y },
+        phase,
+        mods: KeyMods::NONE,
+    }
+}
+
+/// Collects every upstream record that arrives within `wait`.
+async fn drain_upstream(
+    rx: &mut mpsc::UnboundedReceiver<Vec<u8>>,
+    dec: &mut RecordDecoder<UpstreamRecord>,
+    wait: Duration,
+) -> Vec<UpstreamRecord> {
+    let mut out = Vec::new();
+    while let Ok(Some(chunk)) = tokio::time::timeout(wait, rx.recv()).await {
+        out.extend(dec.push(&chunk).unwrap());
+    }
+    out
+}
+
+fn input_bytes(records: &[UpstreamRecord]) -> Vec<u8> {
+    records
+        .iter()
+        .filter_map(|r| match r {
+            UpstreamRecord::Input { data, .. } => Some(data.clone()),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+#[tokio::test]
+async fn trackpad_wheel_over_a_mouse_tracking_program_reports_rows_travelled() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;
+    feed_and_wait(&down_tx, &pane, b"\x1b[?1000h\x1b[?1006h").await;
+
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Began, 0.0), POINTER);
+    for _ in 0..10 {
+        let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, 8.0), POINTER);
+    }
+    // Lifting the fingers carries no delta and must not report a reversed wheel step.
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Ended, 0.0), POINTER);
+    for _ in 0..2 {
+        let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, -8.0), POINTER);
+    }
+
+    let records = drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150)).await;
+    let wheel_up = b"\x1b[<64;2;1M";
+    let wheel_down = b"\x1b[<65;2;1M";
+    let mut expected = wheel_up.repeat(5);
+    expected.extend_from_slice(wheel_down);
+    assert_eq!(input_bytes(&records), expected);
+    assert!(pane.scrollback_snapshot().at_bottom);
+
+    session.shutdown().await;
+}
+
+async fn lose_control_to_phone(down_tx: &mpsc::UnboundedSender<Vec<u8>>, pane: &TerminalPane) {
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 8,
+                take_id: 0,
+                take: TakeResult::None,
+                owner: ControlOwner::Other(sigo_records::records::ControlHolder::Device {
+                    name: Some(String::from("iPhone")),
+                }),
+                viewers: vec![],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    let mut vm_rx = pane.subscribe_view_model();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while vm_rx.borrow().control_state != "Observing" {
+            vm_rx.changed().await.unwrap();
+        }
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn wheel_after_a_press_that_takes_control_follows_the_press() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;
+    feed_and_wait(&down_tx, &pane, b"\x1b[?1000h\x1b[?1006h").await;
+    lose_control_to_phone(&down_tx, &pane).await;
+
+    // Pressing the screen takes control; the wheel right after it queues behind the take.
+    let _ = pane.handle_mouse_event(&MouseInput {
+        action: MouseAction::Press,
+        button: Some(MouseButton::Left),
+        mods: KeyMods::NONE,
+        x: 10.0,
+        y: 10.0,
+        cell_width: 8.0,
+        cell_height: 16.0,
+        track_last_cell: true,
+    });
+    assert_eq!(
+        pane.handle_wheel(&trackpad(WheelPhase::Changed, 16.0), POINTER),
+        WheelMotion::Report { cols: 0, rows: 1 }
+    );
+    let take = next_upstream(&mut up_rx, &mut dec).await;
+    let UpstreamRecord::Take { take_id, .. } = take else {
+        panic!("expected a take, got {take:?}");
+    };
+    down_tx
+        .send(
+            encode_downstream(&DownstreamRecord::Control {
+                mount_id: 1,
+                epoch: 9,
+                take_id,
+                take: TakeResult::Taken,
+                owner: ControlOwner::SelfOwned,
+                viewers: vec![],
+            })
+            .unwrap(),
+        )
+        .unwrap();
+    let records = drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(200)).await;
+    assert_eq!(input_bytes(&records), b"\x1b[<0;2;1M\x1b[<64;2;1M");
+
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn observing_wheel_scrolls_local_history_and_never_takes_control() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(40, 5).await;
+    let mut history = Vec::new();
+    for i in 0..30 {
+        history.extend_from_slice(format!("row-{i:02}\r\n").as_bytes());
+    }
+    history.extend_from_slice(b"\x1b[?1000h\x1b[?1006h");
+    feed_and_wait(&down_tx, &pane, &history).await;
+    lose_control_to_phone(&down_tx, &pane).await;
+
+    let motion = pane.handle_wheel(&trackpad(WheelPhase::Changed, 48.0), POINTER);
+    assert_eq!(motion, WheelMotion::Scroll { rows: 3.0 });
+    assert_eq!(pane.apply_pending_scroll().rows_from_bottom, 3);
+
+    let records = drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150)).await;
+    assert!(records.is_empty(), "scrolling sent {records:?}");
+    assert_eq!(pane.view_model().control_state, "Observing");
+
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn alternate_screen_wheel_sends_cursor_keys_only_while_alternate_scroll_is_on() {
+    let (session, pane, down_tx, mut up_rx, mut dec) = setup_controlled_pane(80, 24).await;
+    feed_and_wait(&down_tx, &pane, b"\x1b[?1049h\x1b[?1h").await;
+
+    assert_eq!(
+        pane.handle_wheel(&trackpad(WheelPhase::Changed, 32.0), POINTER),
+        WheelMotion::CursorKeys { rows: 2 }
+    );
+    let records = drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150)).await;
+    assert_eq!(input_bytes(&records), b"\x1bOA\x1bOA");
+
+    feed_and_wait(&down_tx, &pane, b"\x1b[?1007l").await;
+    assert_eq!(
+        pane.handle_wheel(&trackpad(WheelPhase::Changed, 32.0), POINTER),
+        WheelMotion::None
+    );
+    assert!(
+        drain_upstream(&mut up_rx, &mut dec, Duration::from_millis(150))
+            .await
+            .is_empty()
+    );
+
+    session.shutdown().await;
+}
+
+#[tokio::test]
+async fn typing_discards_wheel_scroll_not_yet_rendered() {
+    let (session, pane, down_tx, _up_rx, _dec) = setup_controlled_pane(40, 5).await;
+    let mut history = Vec::new();
+    for i in 0..30 {
+        history.extend_from_slice(format!("row-{i:02}\r\n").as_bytes());
+    }
+    feed_and_wait(&down_tx, &pane, &history).await;
+
+    let _ = pane.handle_wheel(&trackpad(WheelPhase::Changed, 64.0), POINTER);
+    let _ = pane.send_text("x");
+    let snap = pane.apply_pending_scroll();
+    assert!(snap.at_bottom);
+    assert!(snap.follow_bottom);
 
     session.shutdown().await;
 }

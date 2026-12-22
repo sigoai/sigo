@@ -1,33 +1,12 @@
-//! Sub-row inertial scrollback state, follow-bottom pinning, and scrollbar geometry (SIGO-1068, NT-01, DP-081).
+//! Local scrollback viewport: fractional row position, follow-bottom pinning (NT-01, DP-081).
+//!
+//! The position is kept in rows, not pixels, so it survives font-size changes and needs no cell
+//! metrics. The renderer multiplies [`ScrollbackSnapshot::sub_row`] by its row height.
 
 use sigo_vt::{ScrollViewport, ScrollbarMetrics, Terminal};
 
-/// Result of handling a wheel or trackpad scroll gesture on a terminal pane.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum WheelScrollAction {
-    /// Local scrollback offset or sub-row pixel position changed; no PTY bytes emitted.
-    LocalScroll {
-        offset_rows_from_bottom: u64,
-        sub_row_px_hundredths: u32,
-        at_bottom: bool,
-    },
-    /// Alternate screen active with mouse tracking disabled: emit negotiated navigation keys to PTY.
-    SendKeys(Vec<u8>),
-    /// Gesture had no effect (e.g. already at top/bottom with zero scrollback).
-    NoOp,
-}
-
-/// Pure scrollbar geometry in CSS pixels ready for `sigo-terminal-renderer::overlay::Scrollbar`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ScrollbarGeometry {
-    pub left: f32,
-    pub track_top: f32,
-    pub track_height: f32,
-    pub thumb_top: f32,
-    pub thumb_height: f32,
-    pub opacity: f32,
-    pub scrolled: bool,
-}
+/// Positions this close to a row boundary count as on it (absorbs floating-point noise).
+const ROW_EPSILON: f64 = 1e-4;
 
 /// Snapshot of scrollback state for view models and rendering.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -36,18 +15,17 @@ pub struct ScrollbackSnapshot {
     pub viewport_offset: u64,
     pub visible_rows: u64,
     pub rows_from_bottom: u64,
-    pub sub_row_px: f32,
+    /// Fraction of a row in `[0, 1)` the viewport is scrolled up past `rows_from_bottom`.
+    pub sub_row: f32,
     pub at_bottom: bool,
     pub follow_bottom: bool,
 }
 
-/// Per-pane inertial scrollback controller with fractional sub-row pixel accumulation.
+/// Per-pane scrollback viewport controller.
 #[derive(Debug, Clone)]
 pub struct ScrollbackState {
-    /// Fractional upward pixel scroll in `[0.0, cell_height_css)` between integer rows.
-    sub_row_px: f32,
-    /// Accumulated fractional pixel remainder for precise trackpad / mouse-wheel scrolling.
-    pixel_accum: f32,
+    /// Fraction of a row in `[0, 1)` scrolled up past the integer viewport offset.
+    sub_row: f32,
     /// Whether new output or typing snaps to the live bottom.
     follow_bottom: bool,
     /// Last observed scrollbar metrics from `sigo-vt::Terminal`.
@@ -57,8 +35,7 @@ pub struct ScrollbackState {
 impl Default for ScrollbackState {
     fn default() -> Self {
         Self {
-            sub_row_px: 0.0,
-            pixel_accum: 0.0,
+            sub_row: 0.0,
             follow_bottom: true,
             metrics: ScrollbarMetrics::default(),
         }
@@ -70,8 +47,7 @@ impl ScrollbackState {
     pub fn sync(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
         if self.follow_bottom {
             vt.scroll_viewport(ScrollViewport::Bottom);
-            self.sub_row_px = 0.0;
-            self.pixel_accum = 0.0;
+            self.sub_row = 0.0;
         }
         self.metrics = vt.scrollbar();
         self.snapshot()
@@ -80,10 +56,9 @@ impl ScrollbackState {
     /// Snaps back to the live active area (called on user keyboard input or "Back to latest").
     /// Returns `true` if the viewport moved.
     pub fn snap_to_bottom(&mut self, vt: &mut Terminal) -> bool {
-        let was_scrolled = !self.metrics.is_at_bottom() || self.sub_row_px > 0.0;
+        let was_scrolled = !self.metrics.is_at_bottom() || self.sub_row > 0.0;
         self.follow_bottom = true;
-        self.sub_row_px = 0.0;
-        self.pixel_accum = 0.0;
+        self.sub_row = 0.0;
         vt.scroll_viewport(ScrollViewport::Bottom);
         self.metrics = vt.scrollbar();
         was_scrolled
@@ -91,8 +66,7 @@ impl ScrollbackState {
 
     /// Jumps to the oldest scrollback row.
     pub fn scroll_to_top(&mut self, vt: &mut Terminal) -> ScrollbackSnapshot {
-        self.sub_row_px = 0.0;
-        self.pixel_accum = 0.0;
+        self.sub_row = 0.0;
         vt.scroll_viewport(ScrollViewport::Top);
         self.metrics = vt.scrollbar();
         self.follow_bottom = self.metrics.is_at_bottom();
@@ -101,8 +75,7 @@ impl ScrollbackState {
 
     /// Scrolls the viewport so `abs_row` (0 = oldest scrollback row) is near the top/center.
     pub fn scroll_to_row(&mut self, vt: &mut Terminal, abs_row: u64) -> ScrollbackSnapshot {
-        self.sub_row_px = 0.0;
-        self.pixel_accum = 0.0;
+        self.sub_row = 0.0;
         let max_offset = self.metrics.total.saturating_sub(self.metrics.len);
         let target = usize::try_from(abs_row.min(max_offset)).unwrap_or(usize::MAX);
         vt.scroll_viewport(ScrollViewport::Row(target));
@@ -117,76 +90,47 @@ impl ScrollbackState {
             self.metrics = vt.scrollbar();
             return self.snapshot();
         }
-        self.sub_row_px = 0.0;
-        self.pixel_accum = 0.0;
+        self.sub_row = 0.0;
         vt.scroll_viewport(ScrollViewport::Delta(delta_rows));
         self.metrics = vt.scrollbar();
         self.follow_bottom = self.metrics.is_at_bottom();
         self.snapshot()
     }
 
-    /// Handles a trackpad/mouse wheel gesture in CSS pixels (`delta_y_px > 0` scrolls UP into
-    /// scrollback history, matching macOS AppKit `NSEvent.scrollingDeltaY` positive = content moves
-    /// down / view scrolls up; `delta_y_px < 0` scrolls DOWN toward the latest bottom).
-    ///
-    /// On alternate screen (e.g. `less`, `vim`, `htop`) without mouse reporting, converts scroll
-    /// deltas into negotiated arrow keys instead of scrolling primary scrollback (`DP-081`).
-    pub fn apply_wheel_delta(
-        &mut self,
-        vt: &mut Terminal,
-        delta_y_px: f32,
-        cell_height_css: f32,
-        alt_screen: bool,
-        cursor_keys_app: bool,
-        kitty_flags: u8,
-    ) -> WheelScrollAction {
-        if !delta_y_px.is_finite() || delta_y_px == 0.0 {
-            return WheelScrollAction::NoOp;
-        }
-        let row_h = if cell_height_css.is_finite() && cell_height_css >= 4.0 {
-            cell_height_css
-        } else {
-            16.0
-        };
-
-        if alt_screen {
-            self.pixel_accum += delta_y_px;
-            let steps = (self.pixel_accum / row_h).trunc() as isize;
-            if steps == 0 {
-                return WheelScrollAction::NoOp;
-            }
-            self.pixel_accum -= (steps as f32) * row_h;
-            let keys = encode_alt_screen_wheel_keys(steps, cursor_keys_app, kitty_flags);
-            return WheelScrollAction::SendKeys(keys);
-        }
-
+    /// Moves the viewport continuously by `rows` (positive: up into older history, as a wheel up),
+    /// keeping the fraction of a row for smooth trackpad scrolling. Clamped to the history.
+    pub fn scroll_by(&mut self, vt: &mut Terminal, rows: f64) -> ScrollbackSnapshot {
         self.metrics = vt.scrollbar();
+        if !rows.is_finite() || rows == 0.0 {
+            return self.snapshot();
+        }
         let max_scrollback = self.metrics.total.saturating_sub(self.metrics.len);
         if max_scrollback == 0 {
-            self.sub_row_px = 0.0;
-            self.pixel_accum = 0.0;
+            self.sub_row = 0.0;
             self.follow_bottom = true;
-            return WheelScrollAction::NoOp;
+            return self.snapshot();
         }
 
-        // Convert current position to continuous pixels scrolled UP from bottom.
-        let current_rows_from_bottom = max_scrollback.saturating_sub(self.metrics.offset);
-        let current_px_from_bottom =
-            (current_rows_from_bottom as f64) * f64::from(row_h) + f64::from(self.sub_row_px);
-        let max_px = (max_scrollback as f64) * f64::from(row_h);
-        let next_px = (current_px_from_bottom + f64::from(delta_y_px)).clamp(0.0, max_px);
-
-        let whole_rows_from_bottom = (next_px / f64::from(row_h)).floor() as u64;
-        let mut frac_px = (next_px - (whole_rows_from_bottom as f64) * f64::from(row_h)) as f32;
-        if whole_rows_from_bottom >= max_scrollback || frac_px < 0.25 {
-            frac_px = 0.0;
-        } else if frac_px >= row_h * 0.999 {
-            frac_px = row_h * 0.999;
+        let current =
+            max_scrollback.saturating_sub(self.metrics.offset) as f64 + f64::from(self.sub_row);
+        let next = (current + rows).clamp(0.0, max_scrollback as f64);
+        let mut whole = next.floor();
+        let mut fraction = next - whole;
+        if fraction > 1.0 - ROW_EPSILON {
+            whole += 1.0;
+            fraction = 0.0;
+        } else if fraction < ROW_EPSILON {
+            fraction = 0.0;
+        }
+        let whole_rows = (whole as u64).min(max_scrollback);
+        if whole_rows == max_scrollback {
+            // The oldest row is at the top: there is no row above to show part of.
+            fraction = 0.0;
         }
 
-        let target_offset = max_scrollback.saturating_sub(whole_rows_from_bottom);
+        let target_offset = max_scrollback - whole_rows;
         if target_offset != self.metrics.offset {
-            if target_offset >= max_scrollback {
+            if whole_rows == 0 {
                 vt.scroll_viewport(ScrollViewport::Bottom);
             } else {
                 vt.scroll_viewport(ScrollViewport::Row(
@@ -195,19 +139,9 @@ impl ScrollbackState {
             }
             self.metrics = vt.scrollbar();
         }
-        self.sub_row_px = if self.metrics.offset == 0 {
-            0.0
-        } else {
-            frac_px
-        };
-        let at_bottom = self.metrics.is_at_bottom() && self.sub_row_px == 0.0;
-        self.follow_bottom = at_bottom;
-
-        WheelScrollAction::LocalScroll {
-            offset_rows_from_bottom: max_scrollback.saturating_sub(self.metrics.offset),
-            sub_row_px_hundredths: (self.sub_row_px * 100.0).round() as u32,
-            at_bottom,
-        }
+        self.sub_row = fraction as f32;
+        self.follow_bottom = self.metrics.is_at_bottom() && self.sub_row == 0.0;
+        self.snapshot()
     }
 
     /// Current scrollback snapshot.
@@ -215,75 +149,17 @@ impl ScrollbackState {
     pub fn snapshot(&self) -> ScrollbackSnapshot {
         let max_offset = self.metrics.total.saturating_sub(self.metrics.len);
         let rows_from_bottom = max_offset.saturating_sub(self.metrics.offset);
-        let at_bottom = rows_from_bottom == 0 && self.sub_row_px == 0.0;
+        let at_bottom = rows_from_bottom == 0 && self.sub_row == 0.0;
         ScrollbackSnapshot {
             total_rows: self.metrics.total,
             viewport_offset: self.metrics.offset,
             visible_rows: self.metrics.len,
             rows_from_bottom,
-            sub_row_px: self.sub_row_px,
+            sub_row: self.sub_row,
             at_bottom,
             follow_bottom: self.follow_bottom,
         }
     }
-
-    /// Computes scrollbar overlay geometry in CSS pixels when scrollback exists.
-    #[must_use]
-    pub fn scrollbar_geometry(
-        &self,
-        viewport_width_css: f32,
-        viewport_height_css: f32,
-    ) -> Option<ScrollbarGeometry> {
-        let total = self.metrics.total;
-        let len = self.metrics.len;
-        if total <= len || len == 0 || viewport_width_css < 20.0 || viewport_height_css < 20.0 {
-            return None;
-        }
-        let max_offset = total - len;
-        let scrolled = !self.metrics.is_at_bottom() || self.sub_row_px > 0.0;
-        let track_top = 4.0_f32;
-        let track_height = (viewport_height_css - 8.0).max(16.0);
-        let ratio = (len as f32 / total as f32).clamp(0.05, 1.0);
-        let thumb_height = (track_height * ratio).max(24.0).min(track_height);
-        let progress = (self.metrics.offset as f32 / max_offset as f32).clamp(0.0, 1.0);
-        let thumb_top = track_top + progress * (track_height - thumb_height);
-        let left = (viewport_width_css - 10.0).max(0.0);
-        Some(ScrollbarGeometry {
-            left,
-            track_top,
-            track_height,
-            thumb_top,
-            thumb_height,
-            opacity: if scrolled { 1.0 } else { 0.35 },
-            scrolled,
-        })
-    }
-}
-
-/// Encodes alternate-screen wheel ticks as Up/Down arrow sequences (DP-081).
-#[must_use]
-pub fn encode_alt_screen_wheel_keys(
-    delta_rows: isize,
-    cursor_keys_app: bool,
-    kitty_flags: u8,
-) -> Vec<u8> {
-    let count = delta_rows.unsigned_abs().clamp(1, 10);
-    let up = delta_rows > 0;
-    let seq: &[u8] = if (kitty_flags & 1) != 0 {
-        // Kitty disambiguate mode keeps standard CSI A / CSI B for plain arrows.
-        if up { b"\x1b[A" } else { b"\x1b[B" }
-    } else if cursor_keys_app {
-        if up { b"\x1bOA" } else { b"\x1bOB" }
-    } else if up {
-        b"\x1b[A"
-    } else {
-        b"\x1b[B"
-    };
-    let mut out = Vec::with_capacity(seq.len() * count);
-    for _ in 0..count {
-        out.extend_from_slice(seq);
-    }
-    out
 }
 
 #[cfg(test)]
@@ -301,56 +177,61 @@ mod tests {
     }
 
     #[test]
-    fn inertial_scroll_accumulates_sub_row_pixels_detaches_and_snaps_on_input() {
+    fn continuous_scroll_keeps_row_fractions_detaches_and_snaps_on_input() {
         let mut vt = seeded_terminal(40);
         let mut sb = ScrollbackState::default();
         let initial = sb.sync(&mut vt);
         assert!(initial.at_bottom);
         assert!(initial.follow_bottom);
 
-        // Scroll up 2.5 rows (40 px with 16 px rows).
-        let action = sb.apply_wheel_delta(&mut vt, 40.0, 16.0, false, false, 0);
-        assert!(matches!(
-            action,
-            WheelScrollAction::LocalScroll {
-                offset_rows_from_bottom: 2,
-                sub_row_px_hundredths: 800,
-                at_bottom: false,
-            }
-        ));
-        let snap = sb.snapshot();
+        let snap = sb.scroll_by(&mut vt, 2.5);
+        assert_eq!(snap.rows_from_bottom, 2);
+        assert!((snap.sub_row - 0.5).abs() < 1e-6);
         assert!(!snap.at_bottom);
         assert!(!snap.follow_bottom);
-        assert_eq!(snap.rows_from_bottom, 2);
-        assert!((snap.sub_row_px - 8.0).abs() < 0.01);
 
-        // New output does NOT force snap while user is reading history.
+        // Many small moves land exactly where one large move would.
+        for _ in 0..10 {
+            let _ = sb.scroll_by(&mut vt, 0.05);
+        }
+        let snap = sb.snapshot();
+        assert_eq!(snap.rows_from_bottom, 3);
+        assert_eq!(snap.sub_row, 0.0);
+
+        // New output does not move the viewport while reading history.
         vt.feed(b"new-output\r\n");
-        let after_output = sb.sync(&mut vt);
-        assert!(!after_output.follow_bottom);
+        assert!(!sb.sync(&mut vt).follow_bottom);
 
-        // User typing snaps back to bottom cleanly.
+        // Typing snaps back to the live bottom.
         assert!(sb.snap_to_bottom(&mut vt));
         let at_bottom = sb.snapshot();
         assert!(at_bottom.at_bottom);
         assert!(at_bottom.follow_bottom);
-        assert_eq!(at_bottom.sub_row_px, 0.0);
+        assert_eq!(at_bottom.sub_row, 0.0);
     }
 
     #[test]
-    fn alt_screen_wheel_emits_negotiated_arrow_keys_instead_of_scrolling_primary() {
-        let mut vt = seeded_terminal(20);
+    fn continuous_scroll_clamps_at_both_ends_without_a_partial_row() {
+        let mut vt = seeded_terminal(40);
         let mut sb = ScrollbackState::default();
         let _ = sb.sync(&mut vt);
 
-        // Alternate screen with DECCKM sends SS3 A (up) / SS3 B (down).
-        let up = sb.apply_wheel_delta(&mut vt, 32.0, 16.0, true, true, 0);
-        assert_eq!(up, WheelScrollAction::SendKeys(b"\x1bOA\x1bOA".to_vec()));
+        let top = sb.scroll_by(&mut vt, 1_000.5);
+        assert_eq!(top.viewport_offset, 0);
+        assert_eq!(top.sub_row, 0.0);
 
-        let down = sb.apply_wheel_delta(&mut vt, -16.0, 16.0, true, false, 1);
-        assert_eq!(down, WheelScrollAction::SendKeys(b"\x1b[B".to_vec()));
+        let bottom = sb.scroll_by(&mut vt, -2_000.0);
+        assert!(bottom.at_bottom);
+        assert!(bottom.follow_bottom);
+    }
 
-        // Primary scrollback stays pinned at bottom.
-        assert!(sb.snapshot().at_bottom);
+    #[test]
+    fn continuous_scroll_without_history_stays_pinned() {
+        let mut vt = seeded_terminal(2);
+        let mut sb = ScrollbackState::default();
+        let _ = sb.sync(&mut vt);
+        let snap = sb.scroll_by(&mut vt, 3.0);
+        assert!(snap.at_bottom);
+        assert!(snap.follow_bottom);
     }
 }

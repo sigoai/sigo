@@ -4,6 +4,7 @@
 //! miniaturization / occlusion state so hidden or minimized panes perform 0 GPU renders.
 //! Reserves the live-resize `CATransaction` extension point for `SIGO-1053` (`pane/resize_tx.rs`).
 
+use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
@@ -23,9 +24,14 @@ use objc2_quartz_core::{CALayer, CAMetalLayer, kCAGravityTopLeft};
 
 use crate::appkit::pane::render_thread::PaneRenderShared;
 use crate::appkit::pane::resize_tx;
+use crate::appkit::pane::vsync::ScrollVsync;
 
 pub(crate) struct SurfaceIvars {
     shared: Arc<PaneRenderShared>,
+    /// Scroll display link for the window this view is in; replaced when it moves windows.
+    vsync: RefCell<Option<ScrollVsync>>,
+    /// Highest refresh rate of the screen the window is on, in Hz.
+    max_hz: Cell<f32>,
 }
 
 define_class!(
@@ -77,6 +83,7 @@ define_class!(
         #[unsafe(method(viewWillMoveToWindow:))]
         fn will_move_to_window(&self, new_window: Option<&NSWindow>) {
             self.unregister_window_observers();
+            self.stop_scroll_vsync();
             // SAFETY: Invokes `NSView`'s superclass `viewWillMoveToWindow:`.
             let _: () = unsafe { msg_send![super(self), viewWillMoveToWindow: new_window] };
         }
@@ -122,11 +129,32 @@ define_class!(
 
 impl SigoPaneSurfaceView {
     pub(crate) fn new(mtm: MainThreadMarker, shared: Arc<PaneRenderShared>) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(SurfaceIvars { shared });
+        let this = Self::alloc(mtm).set_ivars(SurfaceIvars {
+            shared,
+            vsync: RefCell::new(None),
+            max_hz: Cell::new(60.0),
+        });
         // SAFETY: `NSView`'s designated initializer `init`.
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.setWantsLayer(true);
         this
+    }
+
+    /// Paces frames to the display while a wheel or trackpad scroll runs. The link is created
+    /// lazily for the current window and pauses itself once frames stop.
+    pub(crate) fn start_scroll_vsync(&self) {
+        if self.window().is_none() {
+            return;
+        }
+        let ivars = self.ivars();
+        let mut vsync = ivars.vsync.borrow_mut();
+        vsync
+            .get_or_insert_with(|| ScrollVsync::new(self.mtm(), self, Arc::clone(&ivars.shared)))
+            .start(ivars.max_hz.get());
+    }
+
+    pub(crate) fn stop_scroll_vsync(&self) {
+        self.ivars().vsync.borrow_mut().take();
     }
 
     pub(crate) fn metal_layer(&self) -> Option<Retained<CAMetalLayer>> {
@@ -239,6 +267,7 @@ impl SigoPaneSurfaceView {
         let width = (bounds.size.width * scale).round().max(0.0) as u32;
         let height = (bounds.size.height * scale).round().max(0.0) as u32;
         let period_us = (1_000_000 / hz) as u32;
+        self.ivars().max_hz.set(hz as f32);
         shared.set_window_visible(win_visible);
         shared.set_geometry(width, height, scale as f32, period_us);
     }

@@ -7,11 +7,11 @@
 use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::AnyObject;
 use nsh_platform_macos::objc2::{class, msg_send};
-use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSView};
+use nsh_platform_macos::objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventPhase, NSView};
 use nsh_platform_macos::objc2_foundation::NSPoint;
 use sigo_terminal_client::{
-    KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput, MouseRouteOutcome, SelectionMode,
-    TerminalPane,
+    CellPoints, KeyMods, LinkTarget, MouseAction, MouseButton, MouseInput, MouseRouteOutcome,
+    SelectionMode, TerminalPane, WheelDelta, WheelInput, WheelMotion, WheelPhase, WheelPointer,
 };
 
 /// Live CSS-pixel cell dimensions read from `PaneRenderShared`.
@@ -69,24 +69,59 @@ pub(crate) fn event_cell(
     (x, y, col, row)
 }
 
-/// Handles `scrollWheel:` directly in Rust with inertial pixel-precise deltas (`NT-01`, `DP-081`, `NT-06`).
+/// Handles `scrollWheel:` directly in Rust (`NT-01`, `DP-081`, `NT-06`): the event is parsed once
+/// into a [`WheelInput`] and handed to the pane without taking the VT lock. Returns whether the
+/// event moved anything, so the caller paces frames to the display only while it does.
 pub(crate) fn handle_scroll_wheel(
     view: &NSView,
     pane: &TerminalPane,
     event: &NSEvent,
     cell: CellMetricsCss,
-) {
-    let mods = mods_from_flags(event.modifierFlags());
+) -> bool {
     let (x, y, _, _) = event_cell(view, event, cell);
-    let has_precise = event.hasPreciseScrollingDeltas();
-    let raw_dy = event.scrollingDeltaY() as f32;
-    let delta_y_px = if has_precise {
-        raw_dy
-    } else {
-        // Discrete wheel notch: 3 rows per notch.
-        raw_dy * cell.height * 3.0
+    let input = wheel_input(event);
+    let pointer = WheelPointer {
+        x,
+        y,
+        cell: CellPoints {
+            width: cell.width,
+            height: cell.height,
+        },
     };
-    let _ = pane.handle_wheel(delta_y_px, cell.height, x, y, cell.width, mods);
+    pane.handle_wheel(&input, pointer) != WheelMotion::None
+}
+
+fn wheel_input(event: &NSEvent) -> WheelInput {
+    let x = event.scrollingDeltaX();
+    let y = event.scrollingDeltaY();
+    WheelInput {
+        delta: if event.hasPreciseScrollingDeltas() {
+            WheelDelta::Pixels { x, y }
+        } else {
+            WheelDelta::Lines { x, y }
+        },
+        phase: wheel_phase(event.phase(), event.momentumPhase()),
+        mods: mods_from_flags(event.modifierFlags()),
+    }
+}
+
+/// Maps AppKit's gesture and momentum phases onto one [`WheelPhase`].
+fn wheel_phase(phase: NSEventPhase, momentum: NSEventPhase) -> WheelPhase {
+    let ended = NSEventPhase::Ended | NSEventPhase::Cancelled;
+    let moving = NSEventPhase::Changed | NSEventPhase::Stationary;
+    if phase.intersects(NSEventPhase::Began | NSEventPhase::MayBegin) {
+        WheelPhase::Began
+    } else if phase.intersects(ended) {
+        WheelPhase::Ended
+    } else if phase.intersects(moving) {
+        WheelPhase::Changed
+    } else if momentum.intersects(ended) {
+        WheelPhase::Ended
+    } else if momentum.intersects(NSEventPhase::Began | moving) {
+        WheelPhase::Momentum
+    } else {
+        WheelPhase::Discrete
+    }
 }
 
 /// Handles `mouseDown:` / `rightMouseDown:` / `otherMouseDown:` directly in Rust.
@@ -258,6 +293,35 @@ fn set_pointing_hand_cursor(pointing: bool) {
         };
         if let Some(c) = cursor {
             let _: () = msg_send![&*c, set];
+        }
+    }
+}
+
+#[cfg(test)]
+mod wheel_phase_tests {
+    use super::*;
+
+    #[test]
+    fn maps_gesture_momentum_and_discrete_phases() {
+        let none = NSEventPhase::None;
+        let cases = [
+            (NSEventPhase::MayBegin, none, WheelPhase::Began),
+            (NSEventPhase::Began, none, WheelPhase::Began),
+            (NSEventPhase::Changed, none, WheelPhase::Changed),
+            (NSEventPhase::Stationary, none, WheelPhase::Changed),
+            (NSEventPhase::Ended, none, WheelPhase::Ended),
+            (NSEventPhase::Cancelled, none, WheelPhase::Ended),
+            (none, NSEventPhase::Began, WheelPhase::Momentum),
+            (none, NSEventPhase::Changed, WheelPhase::Momentum),
+            (none, NSEventPhase::Ended, WheelPhase::Ended),
+            (none, none, WheelPhase::Discrete),
+        ];
+        for (phase, momentum, expected) in cases {
+            assert_eq!(
+                wheel_phase(phase, momentum),
+                expected,
+                "{phase:?} {momentum:?}"
+            );
         }
     }
 }
