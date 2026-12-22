@@ -269,7 +269,10 @@ export function buildRustCheckCommands(
 
 function buildChecks({ scoped, scope, packages, ci }) {
   return [
-    // Reads source text only, so it fails before anything compiles.
+    // Dependency graph, manifest, NSH version and lock rules in seconds, before the heavy checks
+    // (ADR-0096 section 4). It always checks the whole workspace.
+    { tool: "cargo", args: ["xtask", "invariants"] },
+    // Source-text rules not yet in the xtask; reads files only (removed by SIGO-1182).
     { tool: "cargo", command: process.execPath, args: ["tooling/check/rust-invariants.mjs"] },
     { tool: "rustfmt", args: ["fmt", ...(scoped ? scope : ["--all"]), "--check"] },
     // Production code, including build scripts, must not panic.

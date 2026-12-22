@@ -1,0 +1,130 @@
+//! The crate layer DAG (ADR-0082 section 1, ADR-0087 section 3).
+
+use crate::support::{Fixture, dependencies};
+use xtask::Rule;
+
+const RULES: &[Rule] = &[Rule::CrateLayers];
+
+/// A workspace whose crates depend on each other as `(crate, dependencies)` lists.
+fn graph(name: &str, crates: &[(&str, &[&str])]) -> Fixture {
+    let fixture = Fixture::new(name);
+    let lines: Vec<String> = crates
+        .iter()
+        // The base fixture already declares `sigo-types`.
+        .filter(|(name, _)| *name != "sigo-types")
+        .map(|(name, _)| format!("{name} = {{ version = \"0.1.0\", path = \"crates/{name}\" }}"))
+        .collect();
+    fixture.workspace_dependencies(&format!("{}\n", lines.join("\n")));
+    for (name, deps) in crates {
+        let tables = if deps.is_empty() {
+            String::new()
+        } else {
+            dependencies(deps)
+        };
+        fixture.member(name, &tables);
+    }
+    fixture
+}
+
+#[test]
+fn downward_and_allowlisted_same_layer_edges_pass() {
+    let fixture = graph(
+        "layers-pass",
+        &[
+            ("sigo-platform", &["sigo-types"]),
+            ("sigo-channel", &["sigo-types"]),
+            ("sigo-rpc", &["sigo-channel"]),
+            ("sigo-protocol", &["sigo-rpc"]),
+            ("sigo-host-core", &["sigo-protocol", "sigo-platform"]),
+            ("sigo-inbox", &["sigo-host-core"]),
+            ("sigo-notifications", &["sigo-inbox"]),
+            ("sigo-daemon", &["sigo-notifications"]),
+            ("sigo", &["sigo-daemon"]),
+        ],
+    );
+    assert_eq!(fixture.violations(RULES), Vec::<String>::new());
+}
+
+#[test]
+fn an_upward_edge_fails_at_its_dependency_line() {
+    let fixture = graph(
+        "layers-upward",
+        &[("sigo-store", &["sigo-host-core"]), ("sigo-host-core", &[])],
+    );
+    assert_eq!(
+        fixture.violations(RULES),
+        [
+            "crates/sigo-store/Cargo.toml:6: crate edge 'sigo-store -> sigo-host-core' goes from Layer 1 to Layer 2 (ADR-0082 section 1): depend only on lower layers; a same-layer edge needs an ADR decision and an entry in ALLOWED_SAME_LAYER_EDGES"
+        ]
+    );
+}
+
+#[test]
+fn a_forbidden_edge_fails_even_when_it_points_down() {
+    let fixture = graph(
+        "layers-forbidden",
+        &[
+            ("sigo-daemon", &["sigo-terminal-client"]),
+            ("sigo-terminal-client", &[]),
+        ],
+    );
+    assert_eq!(
+        fixture.violations(RULES),
+        [
+            "crates/sigo-daemon/Cargo.toml:6: forbidden crate edge 'sigo-daemon -> sigo-terminal-client' (ADR-0082 section 1, ADR-0087 section 3): remove the dependency and move the shared code into a lower-layer crate both may use"
+        ]
+    );
+}
+
+#[test]
+fn disallowed_edges_are_reported() {
+    for (from, to) in [
+        ("sigo-types", "sigo-store"),
+        ("sigo-store", "sigo-channel"),
+        ("sigo-protocol", "sigo-host-core"),
+        ("sigo-inbox", "sigo-notifications"),
+        ("sigo-access", "sigo-daemon"),
+        ("sigo-daemon", "sigo-runtime"),
+        ("sigo-daemon", "sigo-bots"),
+        ("sigo-cli", "sigo-daemon"),
+        ("sigo-runtime", "sigo-cli"),
+        ("sigo-cli", "sigo-vt"),
+        ("sigo-terminal-client", "sigo-layout-client"),
+        ("sigo-native", "sigo-protocol"),
+        ("sigo-native", "sigo-daemon"),
+    ] {
+        let fixture = graph(&format!("layers-{from}-{to}"), &[(from, &[to]), (to, &[])]);
+        let violations = fixture.violations(RULES);
+        assert_eq!(violations.len(), 1, "{from} -> {to}: {violations:?}");
+        assert!(
+            violations
+                .iter()
+                .all(|v| v.contains(&format!("'{from} -> {to}'"))),
+            "{violations:?}"
+        );
+    }
+}
+
+#[test]
+fn a_crate_without_a_layer_fails() {
+    let fixture = graph("layers-unclassified", &[("sigo-mystery", &[])]);
+    assert_eq!(
+        fixture.violations(RULES),
+        [
+            "crates/sigo-mystery/Cargo.toml:1: crate 'sigo-mystery' has no layer in the crate DAG: add it to CRATE_LAYERS in tooling/xtask/src/rules/layers.rs with its ADR-0082 section 1 layer"
+        ]
+    );
+}
+
+#[test]
+fn xtask_stays_outside_the_dag() {
+    let fixture = graph("layers-xtask", &[("sigo-daemon", &[])]);
+    fixture
+        .workspace_member("tooling/xtask")
+        .write(
+            "tooling/xtask/Cargo.toml",
+            &crate::support::crate_manifest("xtask", &dependencies(&["sigo-daemon"])),
+        )
+        .write("tooling/xtask/src/main.rs", "fn main() {}\n");
+    assert_eq!(fixture.violations(RULES), Vec::<String>::new());
+}

@@ -837,6 +837,7 @@ test("check:affected runs the Rust checks only for affected crates", () => {
   assert.equal(leaf.status, 0, leaf.stderr);
   assert.match(leaf.stdout, /^check:affected:\s+ok\b.*1 crate\b/);
   assert.deepEqual(leaf.commands, [
+    "xtask invariants",
     "fmt -p sigo --check",
     "clippy --locked -p sigo --lib --bins -- -D warnings",
     "clippy --locked -p sigo --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",

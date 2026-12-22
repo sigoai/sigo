@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "apps/desktop/ext/sigo-native"]
+members = ["crates/*", "apps/desktop/ext/sigo-native", "tooling/xtask"]
 
 [workspace.package]
 version = "0.1.0"
@@ -78,6 +78,7 @@ objc2-core-text = { version = "0.3.2", default-features = false }
 objc2-quartz-core = { version = "0.3.2", default-features = false }
 # Dev-dependency only (ADR-0085). Keep its `rand` line equal to the one tungstenite resolves to.
 proptest = { version = "1.12", default-features = false, features = ["std"] }
+proc-macro2 = "1"
 prost = "0.14"
 prost-build = "0.14"
 prost-types = "0.14"
@@ -97,6 +98,8 @@ sha2 = "0.11"
 swash = "0.2"
 tar = { version = "0.4", default-features = false }
 thiserror = "2"
+# xtask manifest and lock reader (ADR-0096 section 4); the parser only, no writer.
+toml_edit = { version = "0.22", default-features = false, features = ["parse"] }
 tokio = { version = "1", default-features = false }
 tokio-tungstenite = { version = "0.30", default-features = false }
 tokio-util = { version = "0.7", default-features = false, features = ["rt"] }
