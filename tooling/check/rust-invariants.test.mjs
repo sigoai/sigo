@@ -329,6 +329,7 @@ test.each([
   ["clippy::panic", "#![allow(clippy::panic)]\n"],
   ["multiple panic lints", "#![allow(clippy::expect_used, clippy::panic)]\n"],
   ["a cfg_attr allow", "#![cfg_attr(not(test), allow(clippy::unwrap_used))]\n"],
+  ["clippy::indexing_slicing", "#![allow(clippy::indexing_slicing)]\n"],
 ])("a crate-level allow for %s fails", (_name, attribute) => {
   const { status, stderr } = check({
     "crates/sigo-store/src/lib.rs": `${CRATE_DOC}${attribute}pub mod db;\n`,
@@ -364,6 +365,20 @@ test("a module-level inner allow or expect fails", () => {
       "crates/sigo-store/src/db.rs:1: production code must not declare #![expect(...)]",
     ),
     expect.stderr,
+  );
+});
+
+test("a module-level indexing_slicing expect fails", () => {
+  const { status, stderr } = check({
+    "crates/sigo-store/src/db.rs":
+      '#![expect(clippy::indexing_slicing, reason = "hot path")]\npub fn load() {}\n',
+  });
+  assert.equal(status, 1);
+  assert.ok(
+    stderr.includes(
+      "crates/sigo-store/src/db.rs:1: production code must not declare #![expect(...)] for clippy::indexing_slicing",
+    ),
+    stderr,
   );
 });
 

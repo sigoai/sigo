@@ -133,7 +133,8 @@ redundant_lifetimes = "warn"
 unused_lifetimes = "warn"
 
 # Zero-panic production policy (ADR-0080 section 2). `warn` entries fail the gate under `-D warnings`.
-# clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests.
+# clippy.toml and the test pass in tooling/check/rust-check.mjs relax the three panic lints in tests;
+# the test pass also allows `indexing_slicing`.
 [workspace.lints.clippy]
 # Suppressions use `#[expect(lint, reason = "...")]` so stale ones fail the build; wrap a
 # target-specific one in `cfg_attr`. Inner `#![allow]` (shared test modules) still needs a reason.
@@ -142,6 +143,9 @@ allow_attributes_without_reason = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
+# Out-of-bounds indexing panics, and release aborts on panic (ADR-0096 section 5). A proven-in-bounds
+# hot path keeps a local `#[expect(clippy::indexing_slicing, reason = "<proof>")]`.
+indexing_slicing = "deny"
 await_holding_lock = "deny"
 await_holding_refcell_ref = "deny"
 undocumented_unsafe_blocks = "deny"
