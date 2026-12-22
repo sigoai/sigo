@@ -1391,7 +1391,7 @@ impl SigoUpdater {
         active.updater.open_download_url()
     }
 
-    /// Dismisses the one-time "Updated to <version>" completion banner.
+    /// Dismisses the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
         let updated = active.updater.clear_update_complete()?;

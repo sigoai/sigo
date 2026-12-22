@@ -842,6 +842,7 @@ test("check:affected runs the Rust checks only for affected crates", () => {
     "clippy --locked -p sigo --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "nextest run --locked -p sigo --no-tests=pass",
     "test --doc --locked -p sigo",
+    "doc --no-deps --locked -p sigo",
   ]);
 
   writeFiles(repo, { "crates/sigo-types/src/lib.rs": "// changed\n" });

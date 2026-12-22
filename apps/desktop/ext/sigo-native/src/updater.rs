@@ -261,7 +261,7 @@ pub enum UpdaterIntent {
     OpenReleaseNotes,
     /// Open the validated manual download URL in the system browser.
     OpenDownloadUrl,
-    /// Dismiss the one-time "Updated to <version>" completion notification.
+    /// Dismiss the one-time "Updated to `<version>`" completion notification.
     ClearUpdateComplete,
 }
 
@@ -1105,7 +1105,7 @@ impl UpdaterStore {
         })
     }
 
-    /// Clears the one-time "Updated to <version>" completion banner.
+    /// Clears the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         self.mutate(|inner| {
             if inner.snapshot.state == UpdaterStateKind::UpdateComplete.as_str() {

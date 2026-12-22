@@ -26,12 +26,13 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-// `cargo <missing subcommand>` and `cargo <failing subcommand>` exit non-zero; every non-probe call is logged.
+// `cargo <missing subcommand>` and `cargo <failing subcommand>` exit non-zero; every non-probe call is logged,
+// prefixed with RUSTDOCFLAGS when the gate sets it.
 const FAKE_CARGO = `#!/bin/sh
 case " $FAKE_MISSING " in *" $1 "*) exit 101 ;; esac
 [ "$1" = --version ] || [ "$2" = --version ] && exit 0
 if [ "$1" = metadata ]; then printf '{"workspace_root":"%s","packages":[]}\\n' "$PWD"; exit 0; fi
-echo "cargo $*" >> "$FAKE_LOG"
+echo "\${RUSTDOCFLAGS:+RUSTDOCFLAGS=$RUSTDOCFLAGS }cargo $*" >> "$FAKE_LOG"
 case " $FAKE_FAILING " in *" $1 "*) exit 7 ;; esac
 exit 0
 `;
@@ -70,6 +71,10 @@ test("a complete toolchain runs nextest and then doctests", () => {
   const nextest = commands.indexOf("cargo nextest run --locked --workspace");
   assert.notEqual(nextest, -1, commands.join("\n"));
   assert.equal(commands[nextest + 1], "cargo test --doc --locked --workspace");
+  assert.equal(
+    commands[nextest + 2],
+    "RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked --workspace",
+  );
   assert.ok(commands.includes("cargo fmt --all --check"));
   assert.ok(commands.includes("cargo deny check"));
   assert.ok(commands.includes("cargo machete --with-metadata"));
@@ -154,6 +159,7 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
     "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo nextest run --locked -p sigo -p sigo-daemon --no-tests=pass",
     "cargo test --doc --locked -p sigo -p sigo-daemon",
+    "RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked -p sigo -p sigo-daemon",
   ]);
 });
 
