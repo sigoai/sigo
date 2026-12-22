@@ -641,12 +641,15 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     // Switch back to Tab A and focus WKWebView with caret restoration; measure flip latency (< 300 ms).
     const t0 = performance.now();
     await session.client.webviewSelectTab("tab-ws-projects");
-    const focusedWeb = await session.client.webviewFocus({
-      target: "webview",
-      restoreCaret: true,
-    });
+    // The view accepts focus once the shell has made it visible, a moment after the selection.
+    await expect
+      .poll(
+        async () =>
+          (await session!.client.webviewFocus({ target: "webview", restoreCaret: true })).focused,
+        { intervals: [10], timeout: 5_000 },
+      )
+      .toBe(true);
     const switchMs = performance.now() - t0;
-    expect(focusedWeb.snapshot.lastFocusTarget).toBe("webview");
     expect(switchMs).toBeLessThan(300);
 
     // Verify Tab A was never unmounted, scroll position + unsaved CJK draft + caret offset restored.
