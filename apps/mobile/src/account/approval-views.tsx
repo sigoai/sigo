@@ -124,7 +124,7 @@ export function WaitingForApproval({
     <View className="shrink grow" testID="waiting-approval">
       <SpacesScrollView
         className="bg-surface-grouped"
-        contentContainerClassName="px-4 pt-6 pb-6 gap-5"
+        contentContainerClassName="gap-5 px-4 pb-6 pt-6"
       >
         {body}
       </SpacesScrollView>

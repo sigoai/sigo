@@ -95,7 +95,7 @@ export function DeviceConfirmScreen({
     return (
       <SpacesScrollView
         className="bg-surface-grouped"
-        contentContainerClassName="p-6 gap-8"
+        contentContainerClassName="gap-8 p-6"
         testID="device-confirm-done"
       >
         <IconHero
@@ -118,7 +118,7 @@ export function DeviceConfirmScreen({
     return (
       <SpacesScrollView
         className="bg-surface-grouped"
-        contentContainerClassName="p-4 gap-6"
+        contentContainerClassName="gap-6 p-4"
         testID="device-confirm"
       >
         <IconHero icon="laptop-outline" tone="accent" size="lg" title="Confirm computer sign-in">
@@ -176,7 +176,7 @@ export function DeviceConfirmScreen({
   return (
     <SpacesScrollView
       className="bg-surface-grouped"
-      contentContainerClassName="p-4 gap-6"
+      contentContainerClassName="gap-6 p-4"
       testID="device-code-entry"
     >
       <IconHero icon="terminal-outline" tone="accent" size="lg" title="Confirm computer sign-in">

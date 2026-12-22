@@ -46,7 +46,7 @@ function RatioSlider({
       onValueChange={(next) => {
         onChange(next[0] ?? MIN);
       }}
-      trackExtraClassName="h-0.5 flex items-center justify-between"
+      trackExtraClassName="flex h-0.5 items-center justify-between"
       trackExtra={marks.map((mark) => (
         <span
           key={mark}

@@ -12,7 +12,7 @@ Read [AGENTS.md](../../../AGENTS.md), [GLOSSARY.md](../../../GLOSSARY.md), and [
 Run at least the following before finishing code changes:
 
 ```sh
-pnpm format         # oxfmt in-place formatting
+pnpm format         # oxfmt and cargo fmt in-place formatting
 pnpm lint
 pnpm types:check
 pnpm check:affected # fast iterative gate for affected packages

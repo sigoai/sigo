@@ -255,7 +255,7 @@ export function SpaceList(
   return (
     <SpacesScrollView
       className="bg-surface-grouped"
-      contentContainerClassName="p-4 gap-6"
+      contentContainerClassName="gap-6 p-4"
       testID="space-list"
     >
       <SpaceListSectionContent

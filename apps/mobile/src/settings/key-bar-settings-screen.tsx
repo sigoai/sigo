@@ -59,7 +59,7 @@ export function KeyBarSettingsScreen({
       testID="settings-key-bar"
       style={styles.screen}
       className="bg-surface-grouped"
-      contentContainerClassName="px-4 py-4 gap-5"
+      contentContainerClassName="gap-5 px-4 py-4"
       {...scrollProps}
     >
       <SettingsGroup

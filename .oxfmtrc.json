@@ -31,7 +31,15 @@
       "options": {
         "sortTailwindcss": {
           "stylesheet": "./apps/web/src/styles.css",
-          "functions": ["cn", "cva"]
+          "functions": ["cn", "cva"],
+          "attributes": [
+            "containerClassName",
+            "contentClassName",
+            "headerRowClassName",
+            "overlayClassName",
+            "rowClassName",
+            "trackExtraClassName"
+          ]
         }
       }
     },
@@ -39,7 +47,8 @@
       "files": ["apps/mobile/**"],
       "options": {
         "sortTailwindcss": {
-          "config": "./apps/mobile/tailwind.config.js"
+          "config": "./apps/mobile/tailwind.config.js",
+          "attributes": ["contentContainerClassName", "itemClassName"]
         }
       }
     }

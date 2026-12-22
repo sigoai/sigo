@@ -55,7 +55,7 @@ pnpm check
 Additional commands:
 
 ```sh
-# Auto-format with oxfmt
+# Auto-format with oxfmt and cargo fmt
 pnpm format
 
 # Run a single Vitest project (e.g. web, mobile, relay, tooling, design-tokens)

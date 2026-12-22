@@ -117,7 +117,7 @@ export function SettingsSubpageItem({
           testID="settings-account-screen"
           style={styles.screen}
           className="bg-surface-grouped"
-          contentContainerClassName="px-4 py-4 gap-5"
+          contentContainerClassName="gap-5 px-4 py-4"
           {...scrollProps}
         >
           <SettingsGroup caption="Account">
