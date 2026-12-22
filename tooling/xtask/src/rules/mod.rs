@@ -1,7 +1,12 @@
 //! One module per rule; each `check` returns the violations it finds.
 
+pub(crate) mod facade;
 pub(crate) mod layers;
 pub(crate) mod locks;
 pub(crate) mod machine;
 pub(crate) mod manifests;
 pub(crate) mod nsh;
+pub(crate) mod panic_lints;
+pub(crate) mod protocol;
+pub(crate) mod string_errors;
+pub(crate) mod unsafe_code;

@@ -1,13 +1,15 @@
 //! Repository invariants for the Rust workspace, run as `cargo xtask invariants` (ADR-0096 section 4).
 //!
-//! Each rule reads `cargo metadata`, manifests or lock files and reports [`Violation`]s that name a
-//! location and the fix. The crate is a workspace member outside the crate layer DAG.
+//! Each rule reads `cargo metadata`, manifests, lock files or source parsed with `syn`, and reports
+//! [`Violation`]s that name a location and the fix. The crate is a workspace member outside the
+//! crate layer DAG.
 
 mod lock;
 mod macos;
 mod manifest;
 mod metadata;
 mod rules;
+mod source;
 
 use std::fmt;
 use std::path::Path;
@@ -54,6 +56,18 @@ pub enum Rule {
     NshVersion,
     /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
     LockAgreement,
+    /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
+    /// (ADR-0087 section 10).
+    ProtocolLeakage,
+    /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
+    FacadeEncapsulation,
+    /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
+    StringErrors,
+    /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
+    /// ADR-0096 section 5).
+    PanicLintExemptions,
+    /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
+    UnsafeAllowlist,
 }
 
 impl Rule {
@@ -64,44 +78,72 @@ impl Rule {
         Self::MachineSansIo,
         Self::NshVersion,
         Self::LockAgreement,
+        Self::ProtocolLeakage,
+        Self::FacadeEncapsulation,
+        Self::StringErrors,
+        Self::PanicLintExemptions,
+        Self::UnsafeAllowlist,
     ];
 
-    const fn check(self) -> Check {
+    const fn checks(self) -> &'static [Check] {
         match self {
-            Self::Manifests => Check::Metadata(rules::manifests::check),
-            Self::CrateLayers => Check::Metadata(rules::layers::check),
-            Self::MachineSansIo => Check::Metadata(rules::machine::check),
-            Self::NshVersion => Check::Files(rules::nsh::check),
-            Self::LockAgreement => Check::Files(rules::locks::check),
+            Self::Manifests => &[Check::Metadata(rules::manifests::check)],
+            Self::CrateLayers => &[Check::Metadata(rules::layers::check)],
+            Self::MachineSansIo => &[
+                Check::Metadata(rules::machine::check),
+                Check::Source(rules::machine::check_source),
+            ],
+            Self::NshVersion => &[Check::Files(rules::nsh::check)],
+            Self::LockAgreement => &[Check::Files(rules::locks::check)],
+            Self::ProtocolLeakage => &[Check::Source(rules::protocol::check)],
+            Self::FacadeEncapsulation => &[Check::Source(rules::facade::check)],
+            Self::StringErrors => &[Check::Source(rules::string_errors::check)],
+            Self::PanicLintExemptions => &[Check::Source(rules::panic_lints::check)],
+            Self::UnsafeAllowlist => &[Check::Source(rules::unsafe_code::check)],
         }
     }
 }
 
-/// How a rule reads the workspace: through `cargo metadata`, or from files under the root.
+/// How a rule reads the workspace: through `cargo metadata`, from files under the root, or from
+/// the members' parsed source.
 enum Check {
     Metadata(fn(&metadata::Workspace) -> Vec<Violation>),
     Files(fn(&Path) -> Vec<Violation>),
+    Source(fn(&source::Sources) -> Vec<Violation>),
 }
 
 /// Checks `rules` against the workspace at `root` and returns every violation.
 ///
 /// `cargo metadata` runs once, and only when a selected rule needs it; its failure is reported as
-/// one violation and stops the remaining rules.
+/// one violation and stops the remaining rules. Member source is parsed once, when a source rule
+/// first needs it; a file that does not parse is reported once.
 pub fn invariants(root: &Path, rules: &[Rule]) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut workspace = None;
-    for rule in rules {
-        match rule.check() {
-            Check::Files(check) => violations.extend(check(root)),
-            Check::Metadata(check) => {
-                match workspace.get_or_insert_with(|| metadata::Workspace::load(root)) {
-                    Ok(workspace) => violations.extend(check(workspace)),
-                    Err(violation) => {
-                        violations.push(violation.clone());
-                        return violations;
-                    }
-                }
+    let mut sources = None;
+    for check in rules.iter().flat_map(|rule| rule.checks()) {
+        if let Check::Files(check) = check {
+            violations.extend(check(root));
+            continue;
+        }
+        let workspace = match workspace.get_or_insert_with(|| metadata::Workspace::load(root)) {
+            Ok(workspace) => workspace,
+            Err(violation) => {
+                violations.push(violation.clone());
+                return violations;
             }
+        };
+        match check {
+            Check::Metadata(check) => violations.extend(check(workspace)),
+            Check::Source(check) => {
+                let sources = sources.get_or_insert_with(|| {
+                    let sources = source::Sources::load(workspace);
+                    violations.extend(sources.errors.iter().cloned());
+                    sources
+                });
+                violations.extend(check(sources));
+            }
+            Check::Files(_) => {}
         }
     }
     violations

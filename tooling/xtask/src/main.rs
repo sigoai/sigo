@@ -24,7 +24,7 @@ fn main() -> ExitCode {
                 return ExitCode::SUCCESS;
             }
             let mut lines =
-                vec!["Rust invariants failed (ADR-0082, ADR-0087, ADR-0096):".to_owned()];
+                vec!["Rust invariants failed (ADR-0080, ADR-0082, ADR-0087, ADR-0096):".to_owned()];
             lines.extend(violations.iter().map(ToString::to_string));
             Err(lines)
         }

@@ -62,3 +62,63 @@ fn dev_dependencies_and_other_crates_may_use_io() {
         .member("sigo-environment-client", &dependencies(&["tokio"]));
     assert_eq!(fixture.violations(RULES), Vec::<String>::new());
 }
+
+#[test]
+fn std_io_threads_and_clocks_in_machine_source_fail_with_their_lines() {
+    let fixture = Fixture::new("machine-source");
+    fixture.member("sigo-layout-machine", "").write(
+        "crates/sigo-layout-machine/src/lib.rs",
+        "//! Fixture.\nuse std::{fs, time::Instant};\npub fn open() { let _ = std::net::TcpStream::connect(\"127.0.0.1:1\"); }\npub fn run() { let _ = std::thread::spawn(|| {}); }\npub fn tick() { let _ = Instant::now(); }\npub fn wall() { let _ = std::time::SystemTime::now(); }\n",
+    );
+    let message = |api: &str| {
+        format!(
+            "machine crate 'sigo-layout-machine' must stay sans-IO and cannot use {api} in production code: take the value as an input or event, and do the I/O in the client crate that drives the machine (ADR-0087 section 10)"
+        )
+    };
+    assert_eq!(
+        fixture.violations(RULES),
+        [
+            format!(
+                "crates/sigo-layout-machine/src/lib.rs:2: {}",
+                message("std::fs")
+            ),
+            format!(
+                "crates/sigo-layout-machine/src/lib.rs:3: {}",
+                message("std::net")
+            ),
+            format!(
+                "crates/sigo-layout-machine/src/lib.rs:4: {}",
+                message("std::thread")
+            ),
+            format!(
+                "crates/sigo-layout-machine/src/lib.rs:5: {}",
+                message("Instant::now")
+            ),
+            format!(
+                "crates/sigo-layout-machine/src/lib.rs:6: {}",
+                message("SystemTime::now")
+            ),
+        ]
+    );
+}
+
+#[test]
+fn machine_tests_and_other_crates_may_use_std_io() {
+    let fixture = Fixture::new("machine-source-pass");
+    fixture
+        .member("sigo-layout-machine", "")
+        .write(
+            "crates/sigo-layout-machine/src/lib.rs",
+            "//! Fixture.\npub fn pure(now: std::time::Duration) -> std::time::Duration { now }\n#[cfg(test)]\nmod tests {\n    fn read() { let _ = std::fs::read(\"x\"); }\n}\n",
+        )
+        .write(
+            "crates/sigo-layout-machine/tests/io.rs",
+            "fn read() { let _ = std::fs::read(\"x\"); }\n",
+        )
+        .member("sigo-layout-client", "")
+        .write(
+            "crates/sigo-layout-client/src/lib.rs",
+            "//! Fixture.\npub fn read() { let _ = std::fs::read(\"x\"); }\n",
+        );
+    assert_eq!(fixture.violations(RULES), Vec::<String>::new());
+}
