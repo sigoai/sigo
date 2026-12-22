@@ -744,6 +744,14 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder into `sigo.webview` and notifies the SPA to restore caret.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn focus_web(&self, restore_caret: bool) -> (bool, WebSurfaceSnapshot) {
         #[cfg(target_os = "macos")]
         let focused = crate::appkit::webview::focus_active_webview().await;
@@ -772,6 +780,14 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
         #[cfg(target_os = "macos")]
         let focused = {
@@ -1292,6 +1308,14 @@ impl WebSurfaceController {
 
     /// Evaluates JavaScript in the live `WKWebView` (test-only `automation` seam).
     #[cfg(feature = "automation")]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits the WKWebView on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn eval_js(&self, script: String) -> Result<serde_json::Value, ShellError> {
         #[cfg(target_os = "macos")]
         {
@@ -1352,6 +1376,13 @@ impl WebSurfaceController {
     }
 }
 
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::needless_pass_by_value,
+        reason = "AppKit takes the frame by value on macOS; other platforms drop it"
+    )
+)]
 fn deliver_b64(b64: String) {
     #[cfg(target_os = "macos")]
     crate::appkit::webview::deliver_bridge_frame_b64(b64);
