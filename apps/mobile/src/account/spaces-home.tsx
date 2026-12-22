@@ -81,7 +81,7 @@ export function SpacesHome({
   /** Publishes loaded Spaces per computer so the navigation bar Search field indexes Spaces too. */
   readonly onSpacesIndex?: (environmentId: string, spaces: readonly IndexedSpace[]) => void;
 }) {
-  const { computers, readAt: now, failed, retry } = useComputers(service, onExpired);
+  const { computers, readAt: now, failed, checking, retry } = useComputers(service, onExpired);
   const [refreshEpoch, setRefreshEpoch] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const statusLookup = buildPaneStatusLookup(inboxes);
@@ -115,7 +115,7 @@ export function SpacesHome({
       {failed && (
         <Callout
           tone="destructive"
-          action={{ label: "Retry", onPress: retry }}
+          action={{ label: "Retry", loading: checking, onPress: retry }}
           testID="spaces-computers-failed"
         >
           Could not reach the server. The list may be out of date.

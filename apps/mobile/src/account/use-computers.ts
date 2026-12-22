@@ -24,6 +24,8 @@ export function useComputers(service: URL, onExpired: () => void) {
     computers: query.data,
     readAt: query.dataUpdatedAt,
     failed: query.isError && !expired,
+    /** The list is being read, including again after a failure. */
+    checking: query.isFetching,
     retry: () => void query.refetch(),
   };
 }
