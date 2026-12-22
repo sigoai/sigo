@@ -141,6 +141,59 @@ jobs:
         with:
           job: mobile-bundle
           shard: ${{ matrix.platform }}
+  rust-macos:
+    # Both clippy passes and nextest for the macOS-specific crates (`cargo xtask macos-crates`), so AppKit, Keychain,
+    # and file-watching code meets the same zero-panic and `unsafe` rules as Linux code (ADR-0096 section 7).
+    # A PR checks the affected macOS-specific crates and ends after the plan step when there are none; main pushes,
+    # nightly runs, and forced runs check all of them. The `rust` job keeps fmt, docs, invariants, and audits.
+    needs: plan
+    if: contains(fromJSON(needs.plan.outputs.jobs), 'rust-macos')
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # PRs check out a merge commit whose first parent (HEAD^1) is the base branch.
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+        with:
+          terminal-vt: "false"
+          playwright-cache: "false"
+      # Before the plan step, so the xtask build that computes the macOS-specific set is cached too.
+      - uses: ./.github/actions/setup-sccache
+        with:
+          endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
+          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
+          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+      - id: rust-plan
+        name: Resolve affected macOS-specific Rust crates
+        run: node tooling/check/rust-check.mjs --macos --plan-only --github-output
+      - if: steps.rust-plan.outputs.macos == 'true'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - if: steps.rust-plan.outputs.macos == 'true'
+        run: pnpm proto:gen
+      - if: steps.rust-plan.outputs.macos == 'true'
+        uses: ./.github/actions/setup-herdr-core
+      - name: Run clippy and nextest on macOS-specific crates
+        if: steps.rust-plan.outputs.macos == 'true'
+        run: node tooling/check/rust-check.mjs --macos --only clippy,cargo-nextest
+      - name: Report sccache statistics
+        if: always() && env.RUSTC_WRAPPER == 'sccache'
+        shell: bash
+        run: |
+          {
+            echo "### sccache stats (macOS)"
+            echo '```text'
+            sccache --show-stats || true
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY" || true
   rust:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'rust')
@@ -776,6 +829,7 @@ jobs:
         static,
         types,
         rust,
+        rust-macos,
         test,
         test-discovery,
         test-web,
