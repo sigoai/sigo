@@ -200,8 +200,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
-      # Shrink dev/test DWARF payloads and rust-cache archives while keeping panic line numbers.
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
       SIGO_RUST_AFFECTED_BASE: ${{ (github.event_name == 'pull_request' && needs.plan.outputs.force != 'true') && 'HEAD^1' || '' }}
       TURBO_API: ${{ ((((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.TURBO_TOKEN) || secrets.TURBO_READ_TOKEN) != '' && 'https://turbo-cache.sigo.sh' || '' }}
       TURBO_TEAM: sigo
@@ -218,13 +216,16 @@ jobs:
           playwright-cache: "false"
       - id: rust-plan
         name: Resolve affected Rust crate scope
+        # `work` is true when any later step needs the Rust toolchain: a crate scope, the
+        # Secure channel interop check, or the Worker contract tests.
         run: node tooling/check/rust-check.mjs --plan-only --github-output
-      - if: steps.rust-plan.outputs.scope != 'none' || steps.rust-plan.outputs.run-channel-interop == 'true' || steps.rust-plan.outputs.run-worker-contract == 'true'
+      - name: Install Rust test tools
+        if: steps.rust-plan.outputs.work == 'true'
         uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny,cargo-nextest,cargo-machete,mold
       - name: Enable mold linker for Linux host dev/test builds
-        if: steps.rust-plan.outputs.scope != 'none' || steps.rust-plan.outputs.run-channel-interop == 'true' || steps.rust-plan.outputs.run-worker-contract == 'true'
+        if: steps.rust-plan.outputs.work == 'true'
         shell: bash
         run: |
           if command -v mold >/dev/null 2>&1; then
@@ -237,7 +238,8 @@ jobs:
               echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
             fi
           fi
-      - if: steps.rust-plan.outputs.scope != 'none' || steps.rust-plan.outputs.run-channel-interop == 'true' || steps.rust-plan.outputs.run-worker-contract == 'true'
+      - name: Set up sccache
+        if: steps.rust-plan.outputs.work == 'true'
         uses: ./.github/actions/setup-sccache
         with:
           endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
@@ -246,7 +248,7 @@ jobs:
           recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
           read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
       - name: Cache C sys crate build script outputs
-        if: steps.rust-plan.outputs.scope != 'none' || steps.rust-plan.outputs.run-channel-interop == 'true' || steps.rust-plan.outputs.run-worker-contract == 'true'
+        if: steps.rust-plan.outputs.work == 'true'
         uses: actions/cache@v4
         with:
           path: |
@@ -271,7 +273,7 @@ jobs:
       - name: Run herdr-client real-hc contract tests
         # Needs the hc binary that setup-herdr-core installs only for a non-empty Rust scope.
         if: steps.rust-plan.outputs.scope != 'none'
-        run: cargo test --locked -p herdr-client --test real_hc_contract -- --nocapture
+        run: cargo nextest run --locked --profile ci -p herdr-client --test real_hc_contract --no-capture
       - name: Run bidirectional Rust <-> TS Secure channel differential fuzzing
         if: steps.rust-plan.outputs.run-channel-interop == 'true'
         env:

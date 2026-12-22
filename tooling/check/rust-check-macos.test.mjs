@@ -38,14 +38,14 @@ describe("resolveMacosPlan", () => {
     });
     expect(plan.macos).toBe(true);
     expect(plan.macosCrates).toEqual(["sigo"]);
-    expect(formatGithubOutputs(plan)).toMatch(/\nmacos=true\nmacos-crates=sigo$/);
+    expect(formatGithubOutputs(plan)).toMatch(/\nmacos=true\nmacos-crates=sigo\nwork=true$/);
   });
 
   test("a pull request that touches no macOS-specific crate skips the macOS job", () => {
     const plan = resolveMacosPlan(partialPlan(["sigo-channel"]), { loadMacosCrates });
     expect(plan.macos).toBe(false);
     expect(plan.macosCrates).toEqual([]);
-    expect(formatGithubOutputs(plan)).toMatch(/\nmacos=false\nmacos-crates=$/);
+    expect(formatGithubOutputs(plan)).toMatch(/\nmacos=false\nmacos-crates=\nwork=true$/);
   });
 
   test("a full plan (main push, schedule, forced PR) checks every macOS-specific crate", () => {

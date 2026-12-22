@@ -250,6 +250,11 @@ export function resolveMacosPlan(
   return { ...plan, macos: macosCrates.length > 0, macosCrates };
 }
 
+/** Whether the plan needs the Rust toolchain at all: CI steps gate their setup on this one output. */
+function hasRustWork(plan) {
+  return plan.scope !== "none" || plan.runChannelInterop || plan.runWorkerContract;
+}
+
 export function formatGithubOutputs(plan) {
   return [
     `scope=${plan.scope}`,
@@ -260,6 +265,7 @@ export function formatGithubOutputs(plan) {
     ...(plan.macos === undefined
       ? []
       : [`macos=${plan.macos}`, `macos-crates=${plan.macosCrates.join(",")}`]),
+    `work=${hasRustWork(plan)}`,
   ].join("\n");
 }
 

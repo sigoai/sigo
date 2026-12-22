@@ -212,6 +212,15 @@ bare_urls = "deny"
 redundant_explicit_links = "deny"
 
 # Optimized for the resident Host daemon and CLI (ADR-0072).
+# One dev profile for local and CI builds (ADR-0096 section 7). Line tables keep file and line
+# numbers in panic messages and backtraces for workspace crates; third-party dependencies carry
+# no debug info. Smaller objects link faster and keep the target directory and CI caches small.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 opt-level = "z"
 lto = "fat"
