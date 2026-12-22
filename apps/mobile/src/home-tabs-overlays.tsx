@@ -6,8 +6,9 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { BotDecisionScreen } from "./bots/bot-decision-screen.tsx";
 import { NewBotModal } from "./bots/new-bot-sheet.tsx";
 import type { useAccountBots } from "./bots/use-account-bots.ts";
-import { replyInboxRequest } from "./environment-api.ts";
+import { previewInboxRequest, replyInboxRequest } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
+import { sendCardReply } from "./inbox/card-reply.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
 import { planPurchase } from "./workspaces/storekit-upgrade.ts";
 
@@ -155,21 +156,18 @@ export function HomeOverlays(props: HomeOverlaysProps) {
           });
         }}
         onOpenTerminal={(reference, title) => openTerminal(reference, title)}
-        onTerminalKey={async (entry, key) => {
-          if (!entry.request) return;
-          const mapped =
-            key === "1" || key === "2" || key === "3" || key === "enter"
-              ? ({ kind: "key", key } as const)
-              : key === "escape"
-                ? ({ kind: "key", key: "esc" } as const)
-                : ({ kind: "text", text: key } as const);
-          await replyInboxRequest(
-            relayConnectionFor(service, entry.reference.environmentId),
-            entry.request,
-            mapped,
-            AbortSignal.timeout(25_000),
-          );
-        }}
+        onTerminalKey={async (entry, key) =>
+          entry.request
+            ? sendCardReply({
+                environment: relayConnectionFor(service, entry.reference.environmentId),
+                request: entry.request,
+                key,
+                signal: AbortSignal.timeout(25_000),
+                preview: previewInboxRequest,
+                send: replyInboxRequest,
+              })
+            : { kind: "failed" }
+        }
       />
     </>
   );

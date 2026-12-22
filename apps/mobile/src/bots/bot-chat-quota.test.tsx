@@ -386,6 +386,104 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => root.unmount());
   });
 
+  it("says when an answer, a reply, or a live preview from a chat card was not delivered", async () => {
+    const card = {
+      id: "card-d",
+      botId: "bot-cloud",
+      kind: "guardrail",
+      status: "pending",
+      version: 1,
+      createdAt: 1_000,
+      payload: { title: "Merge #12?", action: "Merge", detail: "", reason: "" },
+    } as never;
+    const offline = async () => {
+      throw new Error("This Bot conversation is offline.");
+    };
+    const answerCard = vi.fn(offline);
+    const replyCard = vi.fn(offline);
+    const openPreview = vi.fn(offline);
+    mockConvState.current = {
+      state: {
+        bot: sampleBot("bot-cloud", {
+          name: "Iris",
+          runtime: "local",
+          status: "active",
+        }),
+        items: [
+          {
+            kind: "decision_card",
+            id: "i1",
+            botId: "bot-cloud",
+            seq: 1,
+            cardId: "card-d",
+            createdAt: 1_000,
+          },
+        ],
+        documents: [],
+        tasks: [],
+        decisionCards: [card],
+        delegatedAnswers: [],
+        proofs: [],
+        activeTurn: null,
+        deleted: false,
+      },
+      loading: false,
+      failure: null,
+      retry: vi.fn(),
+      sending: false,
+      stopping: false,
+      stopTurn: vi.fn(async () => undefined),
+      answeringCardId: null,
+      previewBusy: false,
+      readOnlySource: "live",
+      quotaExhausted: false,
+      hasEarlierMessages: false,
+      loadingEarlier: false,
+      sendMessage: vi.fn(async () => undefined),
+      answerCard,
+      replyCard,
+      correctDelegated: vi.fn(async () => undefined),
+      updateBotAction: vi.fn(async () => undefined),
+      updatePolicy: vi.fn(async () => undefined),
+      saveDocument: vi.fn(async () => undefined),
+      removeBot: vi.fn(async () => undefined),
+      openPreview,
+      fetchDiff: vi.fn(),
+    };
+    const root = createRoot();
+    act(() => {
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-mac"
+          environmentName="MacBook Pro"
+          online
+          botId="bot-cloud"
+          active
+          now={2_000}
+          onOpenTerminal={vi.fn()}
+        />,
+      );
+    });
+    // Speech stays hidden: this build has no SigoVoiceDictation module.
+    expect(root.container.queryAll((n) => n.props.testID === "bot-chat-mic")).toHaveLength(0);
+
+    await act(async () => byTestId(root, "bot-decision-card-card-d-approve").props.onPress());
+    expect(byTestId(root, "bot-chat-notice").props.children).toBe(
+      "Could not submit decision. Check your connection and try again.",
+    );
+    act(() => byTestId(root, "bot-decision-card-card-d-reply").props.onPress());
+    act(() => byTestId(root, "bot-decision-card-card-d-compose-input").props.onChangeText("Wait"));
+    await act(async () =>
+      byTestId(root, "bot-decision-card-card-d-compose-submit").props.onPress(),
+    );
+    expect(byTestId(root, "bot-chat-notice").props.children).toBe(
+      "Could not confirm that your reply was sent. Check the chat before sending it again.",
+    );
+    expect(byTestId(root, "bot-decision-card-card-d-compose-input").props.value).toBe("Wait");
+    act(() => root.unmount());
+  });
+
   it("handles Max daily allowance and Pro daily quota exhaustion via the shared headless helper", () => {
     const root = createRoot();
     // Max plan with remaining daily quota.

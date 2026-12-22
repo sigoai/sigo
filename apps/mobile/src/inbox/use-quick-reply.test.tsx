@@ -1,0 +1,65 @@
+import { createTestQueryClient } from "@sigo/state/testing";
+import type { InboxRequest, TerminalReference } from "@sigo/terminals/contract";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { act, useEffect } from "react";
+import { createRoot } from "test-renderer";
+import { expect, it, vi } from "vitest";
+
+import { InboxConnectionChanged } from "../environment/connection.ts";
+
+const api = vi.hoisted(() => ({
+  previewInboxRequest: vi.fn(async () => ({ status: "current", tail: [], agent: null })),
+  replyInboxRequest: vi.fn(),
+}));
+vi.mock("../environment-api.ts", () => api);
+vi.mock("../environment/relay.ts", () => ({ relayConnectionFor: () => ({ id: "env-1" }) }));
+
+import { useQuickReply } from "./use-quick-reply.ts";
+
+const reference: TerminalReference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
+const request = { reference, createdAt: 1, turn: 1, blockedAt: 1 } as unknown as InboxRequest;
+
+it("says that nothing was sent when the connection is gone before or during a reply", async () => {
+  let token: symbol | undefined;
+  let latest!: ReturnType<typeof useQuickReply>;
+  function Harness() {
+    const reply = useQuickReply(
+      new URL("https://relay.example"),
+      reference,
+      request,
+      vi.fn(),
+      true,
+      () => token,
+    );
+    useEffect(() => void (latest = reply));
+    return null;
+  }
+  const client = createTestQueryClient();
+  const root = createRoot();
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={client}>
+        <Harness />
+      </QueryClientProvider>,
+    ),
+  );
+
+  // No connection to send on.
+  await act(async () => latest.reply({ kind: "key", key: "1" }));
+  expect(api.replyInboxRequest).not.toHaveBeenCalled();
+  expect(latest.notSent).toBe(true);
+
+  // Reconnected and sent: the message goes away.
+  token = Symbol("connection");
+  api.replyInboxRequest.mockResolvedValueOnce({ status: "sent", agent: null });
+  await act(async () => latest.reply({ kind: "key", key: "1" }));
+  await vi.waitFor(() => expect(latest.notSent).toBe(false));
+
+  // The connection changed while the reply was leaving.
+  api.replyInboxRequest.mockRejectedValueOnce(new InboxConnectionChanged());
+  await act(async () => latest.reply({ kind: "key", key: "1" }));
+  await vi.waitFor(() => expect(latest.notSent).toBe(true));
+  expect(latest.unconfirmed).toBe(false);
+  act(() => root.unmount());
+  client.clear();
+});
