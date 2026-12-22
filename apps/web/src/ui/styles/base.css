@@ -119,25 +119,35 @@
   --pane-card-surface: var(--surface-pane-solo);
 }
 
-/* Pane drag grip (Decision 0082, PaneCard board): centered 40x18 hover grip rendered inside PaneCard header. */
+/* Pane drag grip (Decision 0082, PaneCard board): centered six-dot grip shown on header hover. It paints the card surface so
+   long titles never show through, and takes the hover fill with an open-hand cursor under the pointer. */
 .pane-drag-grip {
   position: absolute;
   left: 50%;
   top: 50%;
   z-index: 3;
-  width: 40px;
+  width: 24px;
   height: 18px;
   transform: translate(-50%, -50%);
   display: grid;
   place-items: center;
-  border-radius: var(--radius-capsule);
-  background: linear-gradient(var(--fill-regular), var(--fill-regular)), var(--surface-card);
-  box-shadow: 0 0 0 1px var(--line-hair);
+  border-radius: var(--radius-inner);
+  background: var(--pane-card-surface);
   color: var(--fg-muted);
   cursor: grab;
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--duration-fast) var(--ease-standard);
+  transition:
+    opacity var(--duration-fast) var(--ease-standard),
+    background var(--duration-fast) var(--ease-standard),
+    color var(--duration-fast) var(--ease-standard);
+}
+.pane-drag-grip:hover {
+  background: linear-gradient(var(--fill-hover), var(--fill-hover)), var(--pane-card-surface);
+  color: var(--fg);
+}
+.pane-drag-grip:active {
+  background: linear-gradient(var(--fill-selected), var(--fill-selected)), var(--pane-card-surface);
 }
 :root:not([data-pane-dragging])
   [data-slot="pane-card-head"][data-draggable="true"]:hover

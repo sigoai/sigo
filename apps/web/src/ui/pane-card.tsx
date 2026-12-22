@@ -1,4 +1,4 @@
-import { CircleX } from "lucide-react";
+import { CircleX, GripHorizontal } from "lucide-react";
 import { createContext, use, useLayoutEffect, useRef } from "react";
 import type * as React from "react";
 
@@ -114,11 +114,7 @@ function PaneCardHeader({ draggable = false, className, children, ...props }: Pa
           aria-label="Drag to move pane"
           className="pane-drag-grip"
         >
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
-            <circle cx="3.5" cy="8" r="1.2" />
-            <circle cx="8" cy="8" r="1.2" />
-            <circle cx="12.5" cy="8" r="1.2" />
-          </svg>
+          <GripHorizontal aria-hidden="true" className="size-4" />
         </span>
       )}
     </header>
