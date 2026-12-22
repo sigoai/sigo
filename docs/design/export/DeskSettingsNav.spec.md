@@ -3,10 +3,10 @@
 # Component · DeskSettingsNav settings nav (DeskSettingsNav)
 
 - Source: [DeskSettingsNav.dc.html](../DeskSettingsNav.dc.html)
-- Source hash: `sha256:37cad8856c72b227`
+- Source hash: `sha256:18968c83d7f15b2a`
 - Page title: Component · Settings nav
 - Group: Shared components
-- Preview size: 208 × 344
+- Preview size: 208 × 330
 - Theme: dark / light
 
 ## State table
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `page` | enum | general / appearance / terminal / computer / updates / account / plan | "appearance" |
+| `page` | enum | general / appearance / terminal / shortcuts / notifications / account / plan / models / tokens | "appearance" |
 | `signedIn` | boolean | true / false | true |
 | `platform` | enum | desktop / web | "desktop" |
 | `planTag` | enum | Free / Pro / Max | "Pro" |
@@ -27,12 +27,13 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | page=general / appearance / account, platform=desktop, signedIn=true | desktop | partial | 0 |
-| page=appearance / account, platform=web, signedIn=true | web | implemented | 0 |
-| page=plan, platform=desktop / web, signedIn=true | desktop | implemented | 0 |
-| page=account, signedIn=false, platform=desktop | desktop | implemented | 0 |
-| page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | implemented | 0 |
+| page=appearance / account, platform=web, signedIn=true | web | partial | 0 |
+| page=plan, platform=desktop / web, signedIn=true | desktop | partial | 0 |
+| page=account, signedIn=false, platform=desktop | desktop | partial | 0 |
+| page=plan, platform=desktop, signedIn=true, planTag=Free / Pro / Max | desktop | partial | 0 |
 | page=plan, platform=web, signedIn=true, planTag=Free / Pro / Max | web | not-started | 0 |
-| page=terminal / computer / updates, platform=desktop, signedIn=true | desktop | partial | 0 |
+| page=terminal / shortcuts / models / tokens, platform=desktop, signedIn=true | desktop | partial | 0 |
+| page=notifications, platform=desktop, signedIn=true | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/export/DeskSettingsNav/`, 2×, not committed):
 
@@ -68,10 +69,14 @@ State screenshots (run `pnpm design:render DeskSettingsNav` into `docs/design/ex
 | page=plan, signedIn=true, platform=web, planTag=Max | light | `DeskSettingsNav/page-plan__signedIn-true__platform-web__planTag-Max.light.png` |
 | page=terminal, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-terminal__signedIn-true__platform-desktop.dark.png` |
 | page=terminal, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-terminal__signedIn-true__platform-desktop.light.png` |
-| page=computer, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-computer__signedIn-true__platform-desktop.dark.png` |
-| page=computer, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-computer__signedIn-true__platform-desktop.light.png` |
-| page=updates, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-updates__signedIn-true__platform-desktop.dark.png` |
-| page=updates, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-updates__signedIn-true__platform-desktop.light.png` |
+| page=shortcuts, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-shortcuts__signedIn-true__platform-desktop.dark.png` |
+| page=shortcuts, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-shortcuts__signedIn-true__platform-desktop.light.png` |
+| page=models, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-models__signedIn-true__platform-desktop.dark.png` |
+| page=models, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-models__signedIn-true__platform-desktop.light.png` |
+| page=tokens, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-tokens__signedIn-true__platform-desktop.dark.png` |
+| page=tokens, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-tokens__signedIn-true__platform-desktop.light.png` |
+| page=notifications, signedIn=true, platform=desktop | dark | `DeskSettingsNav/page-notifications__signedIn-true__platform-desktop.dark.png` |
+| page=notifications, signedIn=true, platform=desktop | light | `DeskSettingsNav/page-notifications__signedIn-true__platform-desktop.light.png` |
 
 ## Shared components
 
@@ -79,7 +84,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--status-attention`, `--surface-card-dim`
+`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--radius-capsule`, `--radius-row`, `--status-attention`
 
 ## Structure
 
@@ -95,6 +100,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{signedIn}}` “{{planTag}}”
   - each `{{nav}}` as `n`
     - a aria-current=“{{n.current}}”
+      - svg
       - “{{n.name}}”
       - if `{{n.notice}}`
         - span role=“img” aria-label=“This computer needs attention”
@@ -111,15 +117,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3”
+- “M16 12a4 4 0 1 1-8 0a4 4 0 1 1 8 0M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41”
+- “M12 19h8M4 17l6-6-6-6”
+- “M10 8h.01M12 12h.01M14 8h.01M16 12h.01M18 8h.01M6 8h.01M7 16h10M8 12h.01M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z”
+- “M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326”
+- “M11.017 2.814a1 1 0 0 1 1.966 0l1.051 5.558a2 2 0 0 0 1.594 1.594l5.558 1.051a1 1 0 0 1 0 1.966l-5.558 1.051a2 2 0 0 0-1.594 1.594l-1.051 5.558a1 1 0 0 1-1.966 0l-1.051-5.558a2 2 0 0 0-1.594-1.594l-5.558-1.051a1 1 0 0 1 0-1.966l5.558-1.051a2 2 0 0 0 1.594-1.594zM20 2v4M22 4h-4M6 20a2 2 0 1 1-4 0a2 2 0 1 1 4 0”
+- “M12 8V4H8M6 8h12a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2zM2 14h2M20 14h2M15 13v2M9 13v2”
+- “M2 21l9.6-9.6M7.5 15.5l2.3 2.3a1 1 0 0 1 0 1.4l-2.1 2.1a1 1 0 0 1-1.4 0L4 19M21 7.5a5.5 5.5 0 1 1-11 0a5.5 5.5 0 1 1 11 0”
 - “General”
-- “Shortcuts”
-- “Terminal”
-- “This computer”
-- “Updates”
 - “Appearance”
+- “Terminal”
+- “Shortcuts”
+- “Notifications”
 - “Plan and usage”
 - “Models”
 - “Personal access tokens”
 - “Pro”
 - “Free”
-- “Not Signed In”
+- “Not signed in”

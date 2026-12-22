@@ -393,7 +393,7 @@
       "x": 5200,
       "y": -3600,
       "w": 208,
-      "h": 344,
+      "h": 330,
       "title": "Component · DeskSettingsNav settings nav"
     },
     "MainOverview.dc.html": {
@@ -1054,6 +1054,22 @@
       "w": 400,
       "h": 720,
       "title": "Component · StatusPicker status picker"
+    },
+    "DeskTerminalSettings.dc.html": {
+      "x": 6120,
+      "y": 5708,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Terminal settings",
+      "expand": "fill"
+    },
+    "DeskNotificationSettings.dc.html": {
+      "x": 7660,
+      "y": 5708,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Notification settings",
+      "expand": "fill"
     }
   },
   "createdOnFiles": {

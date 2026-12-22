@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=running / degraded / offline / starting / updating / attention / startFailed / updateDesktop / updateComputer / removed | desktop | implemented | 0 |
+| state=running / degraded / offline / starting / updating / attention / startFailed / updateDesktop / updateComputer / removed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerService` into `docs/design/export/DeskComputerService/`, 2×, not committed):
 

@@ -11,10 +11,34 @@
 <helmet>
 <style>
 body{margin:0}
-/* Shortcuts page (decision 0143). Order follows use: find and edit a shortcut first, then the two terminal input preferences, then rarely used tools under Advanced.
+/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
+   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
+.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
+.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
+.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
+.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
+.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.settings-corner button:first-child{background:var(--danger)}
+.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
+.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.settings-scroll{flex:1;min-height:0;overflow:hidden}
+.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
+.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+/* embedded: only the page, for hosts that bring their own frame (TerminalKeyboardAccess) */
+.embedded.settings-scene{height:auto;overflow:visible;background:transparent}
+.embedded .settings-window{position:static;transform:none;width:auto;border-radius:0;box-shadow:none}
+/* Shortcuts page (decision 0143). Order follows use: find and edit a shortcut first, then rarely used tools under Advanced.
+   Copy on select and the Option keys are on the Terminal page on macOS (DeskTerminalSettings, decision 0167); Web has no Terminal page, so it keeps them here, before Advanced.
    Settings open list (decision 0164): heading 14/20 600 fg, rows on the page with a hairline above each, 52px; the Shortcuts list is dense and keeps 44px rows.
    Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular, helper below (12/16 fg-subtle), an error replaces the helper in danger. Focus is a 2px line-focus ring */
-.ks{position:relative;box-sizing:border-box;display:flex;flex-direction:column;gap:36px;min-height:780px;padding:20px 32px 24px;background:var(--surface-pane);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.ks{box-sizing:border-box;display:flex;flex-direction:column;gap:36px;padding:12px 32px 32px;color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
 .ks p,.ks h2,.ks ul{margin:0}
 .ks button,.ks select{font:inherit}
 .section{display:flex;flex-direction:column;gap:10px}
@@ -74,8 +98,39 @@ body{margin:0}
 .dialog p{color:var(--fg-muted);line-height:20px}
 </style>
 </helmet>
-<!-- keyboard-settings: hosts such as TerminalKeyboardAccess drop the padding and min-height through this class -->
-<section class="ks keyboard-settings {{themeClass}}" aria-label="Shortcuts overview">
+<div class="{{themeClass}} settings-scene {{sceneKind}}">
+<sc-if value="{{framed}}" hint-placeholder-val="{{ true }}">
+  <div class="settings-workbench" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
+  </div>
+</sc-if>
+  <sc-if value="{{webFramed}}" hint-placeholder-val="{{ false }}"><div class="settings-scrim settings-behind" aria-hidden="true"></div></sc-if>
+  <section class="settings-window" role="dialog" aria-modal="{{modal}}" aria-label="Settings" style="{{windowSize}}">
+<sc-if value="{{framed}}" hint-placeholder-val="{{ true }}">
+    <aside class="settings-sidebar">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+        <div class="settings-corner" role="group" aria-label="Window controls">
+          <button type="button" aria-label="Close Settings"></button>
+          <button type="button" aria-label="Minimize" disabled></button>
+          <button type="button" aria-label="Zoom" disabled></button>
+        </div>
+      </sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-corner"><h2>Settings</h2></div></sc-if>
+      <div class="settings-nav">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="shortcuts" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+      </div>
+    </aside>
+</sc-if>
+    <div class="settings-content">
+<sc-if value="{{framed}}" hint-placeholder-val="{{ true }}">
+      <header class="settings-head">
+        <h1>Shortcuts</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="settings-close" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+      </header>
+</sc-if>
+      <main class="settings-scroll">
+<!-- keyboard-settings: hosts such as TerminalKeyboardAccess drop the padding through this class -->
+<section class="ks keyboard-settings" aria-label="Shortcuts overview">
   <!-- Search: a visible label above the field (no placeholder standing in for it) -->
   <div class="field">
     <label class="field-label" for="keyboard-search">Search shortcuts by name or key</label>
@@ -188,7 +243,8 @@ body{margin:0}
     <p class="note">Click a key to change it. {{managedNote}}</p>
   </section>
 
-  <!-- Terminal input preferences: on/off is a Switch, the Option key is a value menu (TerminalOptionSettings, macOS only) -->
+  <!-- Web only: on/off is a Switch, each Option key is a segmented control (TerminalOptionSettings) -->
+  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}">
   <section class="section" aria-labelledby="terminal-title">
     <div class="head"><h2 id="terminal-title">Terminal input</h2></div>
     <div class="group">
@@ -221,6 +277,7 @@ body{margin:0}
       </div>
     </div>
   </section>
+  </sc-if>
 
   <!-- Advanced: rarely used tools. Restore defaults is destructive and confirms -->
   <section class="section" aria-labelledby="advanced-title">
@@ -244,18 +301,19 @@ body{margin:0}
       <div class="row">
         <div class="text">
           <span class="title">Restore defaults</span>
-          <span class="sub">Shortcuts, copy on select, and the Option keys go back to how they shipped</span>
+          <span class="sub">{{restoreSub}}</span>
         </div>
         <button type="button" class="btn danger-text" aria-haspopup="dialog">Restore…</button>
       </div>
     </div>
   </section>
 
+  <!-- Covers the Settings window only; the workbench stays usable -->
   <sc-if value="{{restoring}}">
     <div class="scrim" aria-hidden="true"></div>
     <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="restore-title" aria-describedby="restore-body">
       <h2 id="restore-title">Restore all defaults?</h2>
-      <p id="restore-body">Default shortcuts come back for this device and computer, copy on select turns off, and both Option keys go back to typing characters. Your calibrated exit key {{exitKey}} stays.</p>
+      <p id="restore-body">{{restoreBody}} Your calibrated exit key {{exitKey}} stays.</p>
       <div class="actions" style="justify-content: flex-end; margin-top: 4px">
         <button type="button" class="btn">Cancel</button>
         <button type="button" class="btn danger">Restore defaults</button>
@@ -263,8 +321,12 @@ body{margin:0}
     </div>
   </sc-if>
 </section>
+      </main>
+    </div>
+  </section>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"$preview":{"width":720,"height":780}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["list","recording","position","conflict","terminalConflict","protected","unavailable","disabled","terminal","layoutConflict","browserConflicts","restore"],"default":"list"},"exitUnbound":{"editor":null},"embedded":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -292,8 +354,13 @@ class Component extends DCLogic {
       { key: '⇧⌘D', action: 'Split down', browser: 'bookmark all tabs' }
     ];
     const conflictsOpen = state === 'browserConflicts' && !isDesktop;
+    const embedded = this.props.embedded === true || this.props.embedded === 'true';
+    // Drawn at the window's 620 unless the page is longer (decision 0167)
+    const windowHeight = conflictsOpen || showEditor ? 860 : isDesktop ? 620 : 820;
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: isDesktop ? 'desktop' : 'web',
+      framed: !embedded, webFramed: !isDesktop && !embedded, modal: String(!isDesktop),
+      sceneKind: embedded ? 'embedded' : isDesktop ? '' : 'web', windowSize: embedded ? '' : 'height: ' + windowHeight + 'px',
       isDesktop, isWeb: !isDesktop, isDisabled, isTerminal, layoutConflict, showEditor,
       editorRow: showEditor ? 'editor-row' : '',
       expanded: showEditor ? 'true' : 'false',
@@ -326,6 +393,8 @@ class Component extends DCLogic {
       conflictCount: pairs.length, pairs, conflictsOpen: conflictsOpen ? 'true' : 'false',
       conflictToggle: conflictsOpen ? 'Hide' : 'Show which',
       showConflicts: conflictsOpen,
+      restoreSub: isDesktop ? 'Every shortcut goes back to how it shipped' : 'Shortcuts, copy on select, and the Option keys go back to how they shipped',
+      restoreBody: isDesktop ? 'Default shortcuts come back for this device and computer.' : 'Default shortcuts come back for this device and computer, copy on select turns off, and both Option keys go back to typing characters.',
       restoring: state === 'restore'
     };
   }

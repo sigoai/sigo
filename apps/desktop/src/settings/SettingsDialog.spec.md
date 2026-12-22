@@ -6,6 +6,8 @@ ticket: SIGO-1122
 
 # Settings window (Native Desktop)
 
+> [Decision 0167](../../../../docs/design/decisions/0167-settings-window-on-s2.md) redraws this board. States and props below match it; the rest describes today's code and changes with it.
+
 Decision 0160 presents app-level Settings in one independent native macOS window. The workbench stays mounted, visible, and interactive.
 
 ## Structure
@@ -30,17 +32,15 @@ Decision 0160 presents app-level Settings in one independent native macOS window
 
 ## States
 
-- `platform`: desktop / web
-- `view`: default / updates / updateReady / attention / degraded / removeConfirm
+- `view`: default / updateReady / attention / degraded / removeConfirm
 
 The native window hosts ten settings sections. General uses SigoComputer for Startup and Advanced, including the core socket chooser, retry, and native Remove Sigo confirmation.
 
 ## Props mapping
 
-| Board prop | Component prop                         | Notes                                                                                 |
-| ---------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
-| `platform` | native desktop                         | Always desktop-native; browser Web hides Settings under `host: "desktop"`             |
-| `view`     | `computerSnapshot` / `updaterSnapshot` | Reflects default, updates, degraded, updateReady, attention, and removeConfirm states |
+| Board prop | Component prop                         | Notes                                                                        |
+| ---------- | -------------------------------------- | ---------------------------------------------------------------------------- |
+| `view`     | `computerSnapshot` / `updaterSnapshot` | Reflects default, degraded, updateReady, attention, and removeConfirm states |
 
 ## Tokens
 

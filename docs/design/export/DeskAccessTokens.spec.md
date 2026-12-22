@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:c78e496d5b34b630`
+- Source hash: `sha256:1d78cfc50ba4c838`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -76,21 +76,29 @@ State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Personal access tokens”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Personal access tokens”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
   - main
     - p
       - “Let scripts, CI, and the”
@@ -203,6 +211,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Personal access tokens”
 - “Close settings”
 - “Let scripts, CI, and the”

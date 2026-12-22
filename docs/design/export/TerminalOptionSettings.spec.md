@@ -3,7 +3,7 @@
 # Desktop · Terminal Option settings (TerminalOptionSettings)
 
 - Source: [TerminalOptionSettings.dc.html](../TerminalOptionSettings.dc.html)
-- Source hash: `sha256:b3c3d9fbe4eb3eb9`
+- Source hash: `sha256:7788f97eb3ff7f53`
 - Page title: Terminal Option settings
 - Group: Desktop / Web
 - Preview size: 720 × 340
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | desktop | implemented | 0 |
+| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | desktop | partial | 0 |
 | state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | web | implemented | 0 |
 
 State screenshots (run `pnpm design:render TerminalOptionSettings` into `docs/design/export/TerminalOptionSettings/`, 2×, not committed):

@@ -80,7 +80,7 @@
         "component": "apps/desktop/src/computer/StartupRecoveryView.tsx#StartupRecoveryView"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskComputerService",
@@ -92,7 +92,7 @@
         "component": "apps/desktop/src/computer/ComputerServiceCard.tsx#ComputerServiceCard"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskComputerTray",
@@ -1102,7 +1102,7 @@
         "component": "apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav"
       },
       "fixture": "gallery:settings",
-      "status": "implemented",
+      "status": "partial",
       "legacyDeviations": [
         {
           "what": "Shortcuts is a real deep-linkable section including search, bindings and aliases, scope and disabled states",
@@ -1307,19 +1307,28 @@
       "status": "implemented",
       "exceptions": [
         {
-          "state": { "mode": "desktop", "lastUsed": "none" },
+          "state": {
+            "mode": "desktop",
+            "lastUsed": "none"
+          },
           "what": "The HTTPS request uses provider selection followed by an explicit account confirmation",
           "reason": "ADR-0094 requires approval before Desktop can retrieve a session, including after browser OAuth.",
           "ticket": "SIGO-1145"
         },
         {
-          "state": { "mode": "desktop|desktopContinue", "lastUsed": "none" },
+          "state": {
+            "mode": "desktop|desktopContinue",
+            "lastUsed": "none"
+          },
           "what": "The Service-only page shows the configured providers, the target Computer, and the account name and email in a self-contained card",
           "reason": "This deployment serves browser approval directly from the Service, without the hosted Web shell, provider history, or server switch controls.",
           "ticket": "SIGO-1149"
         },
         {
-          "state": { "mode": "desktop|desktopContinue", "lastUsed": "none" },
+          "state": {
+            "mode": "desktop|desktopContinue",
+            "lastUsed": "none"
+          },
           "what": "Retired Desktop sign-in bookmarks show an upgrade card with a download link",
           "reason": "Only active HTTPS requests can reach provider selection or account approval.",
           "ticket": "SIGO-1152"
@@ -1376,31 +1385,41 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "approval" },
+          "state": {
+            "state": "approval"
+          },
           "what": "The approval button occupies the persistent action row, and the Account, Service and Computer remain visible beside the reviewed Verification code",
           "reason": "Decision 0161 keeps the action available in short windows and preserves the confirmed target through approval",
           "ticket": "SIGO-1129"
         },
         {
-          "state": { "state": "approval" },
+          "state": {
+            "state": "approval"
+          },
           "what": "When the Host daemon is unavailable, shows status recovery and an Inbox cue while keeping the same approval attempt",
           "reason": "Decision 0161 gives completion to Access and keeps submitted requests available in Inbox",
           "ticket": "SIGO-1126"
         },
         {
-          "state": { "state": "connected" },
+          "state": {
+            "state": "connected"
+          },
           "what": "Completion actions occupy a persistent row below the scrollable body",
           "reason": "Decision 0161 keeps primary actions visible in short windows while pairing content scrolls",
           "ticket": "SIGO-1127"
         },
         {
-          "state": { "state": "waiting" },
+          "state": {
+            "state": "waiting"
+          },
           "what": "Shows the Account, Service and Computer, real code expiry, and in-app scanning instructions. Includes prerequisite recovery and explicit creation",
           "reason": "Decision 0161 supersedes the board's automatic sign-in, deferred install and QR placeholder copy. SIGO-1131 owns the integrated board and physical comparison.",
           "ticket": "SIGO-1128"
         },
         {
-          "state": { "state": "connected" },
+          "state": {
+            "state": "connected"
+          },
           "what": "Shows Phone added and the phone name after Access confirms trust",
           "reason": "Decision 0161 defines the completion wording.",
           "ticket": "SIGO-1128"
@@ -1418,7 +1437,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -1453,7 +1472,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -1627,7 +1646,7 @@
         "component": "apps/desktop/src/settings/LocalSettingsPages.tsx#AppearanceSettingsPage"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/SettingsDialog.fixture.tsx",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -1685,7 +1704,7 @@
         "component": "apps/web/src/features/settings/desktop-appearance.tsx#DesktopAppearance"
       },
       "fixture": "gallery:settings",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -2547,7 +2566,9 @@
     },
     {
       "board": "IOSPair",
-      "state": { "state": "scan|signedOut|reuse|switch|waiting|retry|expired" },
+      "state": {
+        "state": "scan|signedOut|reuse|switch|waiting|retry|expired"
+      },
       "platform": "ios",
       "target": {
         "component": "apps/mobile/src/account/pair-screen.tsx#PairScreen"
@@ -2556,7 +2577,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "signedOut|switch" },
+          "state": {
+            "state": "signedOut|switch"
+          },
           "what": "Labels the Computer name as coming from the QR code until the selected Account can verify it, and requests confirmation if the verified name differs",
           "reason": "Decision 0161 requires an authorized pairing target for either QR entry point",
           "ticket": "SIGO-1126"
@@ -3060,7 +3083,7 @@
         "component": "apps/desktop/src/terminal/font_settings/TerminalSettingsControls.tsx#TerminalSettingsControls"
       },
       "fixture": "desktop-native:apps/desktop/src/terminal/TerminalSettingsControls.fixture.tsx",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "TerminalOptionSettings",
@@ -3174,7 +3197,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "pins": "pinned|menu" },
+          "state": {
+            "pins": "pinned|menu"
+          },
           "what": "Pending new-device approvals appear above the local Inbox roster until decided or expired",
           "reason": "Decision 0161 preserves the same Access request in Inbox after Add phone closes",
           "ticket": "SIGO-1129"
@@ -4477,7 +4502,7 @@
         "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSBotsList",
@@ -7933,16 +7958,22 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
-          "state": { "platform": "desktop", "account": "failed" },
+          "state": {
+            "platform": "desktop",
+            "account": "failed"
+          },
           "what": "A version mismatch names which side of Desktop sign-in needs an update",
           "reason": "The recovery action depends on whether the selected Service or the Desktop app supports the required contract.",
           "ticket": "SIGO-1149"
         },
         {
-          "state": { "platform": "desktop", "account": "failed" },
+          "state": {
+            "platform": "desktop",
+            "account": "failed"
+          },
           "what": "Generic failure asks the user to start a new sign-in",
           "reason": "Desktop uses the Service request status as the source of truth for sign-in.",
           "ticket": "SIGO-1152"
@@ -7960,7 +7991,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-account.spec.ts#DP-048: signed-out local usability, HTTPS sign-in phases, Account JWT, Keychain restart & sign-out wipe, and native-confirmed sensitive actions",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -7973,7 +8004,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskDevices",
@@ -7987,7 +8018,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "e2e:tooling/tests/desktop-native-agent-self-host.spec.ts#DP-047: self-hosted Service switch rejects invalid origins, persists 0600 override, live-updates Account/Relay/WebSurface, signs in, survives restart, and restores Official",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskSettingsNav",
@@ -8001,7 +8032,7 @@
         "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskShell",
@@ -8563,7 +8594,7 @@
         "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
       },
       "fixture": "gallery:add-provider",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskAddProvider",
@@ -8577,7 +8608,7 @@
         "component": "apps/web/src/features/bots/add-provider/add-provider-dialog.tsx#AddProviderDialog"
       },
       "fixture": "gallery:add-provider",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSModels",
@@ -8905,7 +8936,7 @@
         "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
       },
       "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "DeskSettingsNav",
@@ -8924,7 +8955,7 @@
     {
       "board": "DeskSettingsNav",
       "state": {
-        "page": "terminal|computer|updates",
+        "page": "terminal|shortcuts|models|tokens",
         "platform": "desktop",
         "signedIn": "true"
       },
@@ -9001,25 +9032,33 @@
       "status": "implemented",
       "exceptions": [
         {
-          "state": { "state": "success" },
+          "state": {
+            "state": "success"
+          },
           "what": "The HTTPS request shows a waiting state until Service confirmation, then a completion message without an app-opening action or Account identity",
           "reason": "ADR-0094 makes Service confirmation authoritative and removes the dependency on an operating-system protocol handler.",
           "ticket": "SIGO-1145"
         },
         {
-          "state": { "state": "success|oauthFailed" },
+          "state": {
+            "state": "success|oauthFailed"
+          },
           "what": "The Service-only status is rendered in a self-contained card, and provider failure returns to provider selection",
           "reason": "A self-hosted Service can present an authoritative outcome and recovery action without a hosted Web shell.",
           "ticket": "SIGO-1149"
         },
         {
-          "state": { "state": "webFailed|oauthFailed" },
+          "state": {
+            "state": "webFailed|oauthFailed"
+          },
           "what": "Retired entry URLs show upgrade guidance. Active HTTPS requests recover provider selection or show Service status",
           "reason": "ADR-0094 removes the callback, combined token exchange, and app-opening retry depicted by these board states.",
           "ticket": "SIGO-1152"
         },
         {
-          "state": { "state": "webFailed|oauthFailed" },
+          "state": {
+            "state": "webFailed|oauthFailed"
+          },
           "what": "Unconfirmed approval offers a fresh review or a new attempt from Desktop. Standalone callback outages and expired requests give recovery guidance on the Service.",
           "reason": "Conflicting approval can belong to a different browser session. Some Services have no hosted Web shell.",
           "ticket": "SIGO-1139"
@@ -9131,7 +9170,9 @@
       "status": "partial",
       "exceptions": [
         {
-          "state": { "state": "needsYou|overQuota|done" },
+          "state": {
+            "state": "needsYou|overQuota|done"
+          },
           "what": "The sidebar can show a pending new-device approval above the existing Inbox groups",
           "reason": "Decision 0161 places the same Access request in Inbox after Add phone closes",
           "ticket": "SIGO-1129"
@@ -9225,8 +9266,7 @@
     {
       "board": "DeskSettingsGeneral",
       "state": {
-        "platform": "desktop",
-        "view": "default|updates|updateReady|attention|degraded|removeConfirm"
+        "view": "default|updateReady|attention|degraded|removeConfirm"
       },
       "platform": "desktop",
       "target": {
@@ -9237,7 +9277,6 @@
       "exceptions": [
         {
           "state": {
-            "platform": "desktop",
             "view": "removeConfirm"
           },
           "what": "Remove Sigo confirmation is a native macOS alert",
@@ -9364,7 +9403,7 @@
         "component": "apps/desktop/src/settings/AccountSettingsPage.tsx#AccountDevicesSettingsPage"
       },
       "fixture": "manual:verify-desktop",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "ExplainerPage",
@@ -10358,25 +10397,6 @@
       "status": "partial"
     },
     {
-      "board": "DeskSettingsGeneral",
-      "state": {
-        "platform": "web"
-      },
-      "platform": "web",
-      "target": {},
-      "status": "not-started",
-      "exceptions": [
-        {
-          "state": {
-            "platform": "web"
-          },
-          "what": "Browser Web workbench General settings retired",
-          "reason": "Browser Web workbench was retired in favor of native Desktop (ADR-0087, SIGO-1063).",
-          "ticket": "SIGO-1063"
-        }
-      ]
-    },
-    {
       "board": "DeskShell",
       "state": {
         "platform": "web"
@@ -10472,6 +10492,38 @@
           "ticket": "SIGO-1063"
         }
       ]
+    },
+    {
+      "board": "DeskSettingsNav",
+      "state": {
+        "page": "notifications",
+        "platform": "desktop",
+        "signedIn": "true"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/settings/DeskSettingsNav.tsx#DeskSettingsNav"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskTerminalSettings",
+      "state": {},
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/terminal/font_settings/TerminalSettingsControls.tsx#TerminalSettingsControls"
+      },
+      "fixture": "desktop-native:apps/desktop/src/terminal/TerminalSettingsControls.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskNotificationSettings",
+      "state": {
+        "permission": "granted|notAsked|denied"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     }
   ]
 }

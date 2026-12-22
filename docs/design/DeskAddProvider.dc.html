@@ -13,51 +13,83 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
+   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
+.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
+.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
+.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
+.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
+.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.settings-corner button:first-child{background:var(--danger)}
+.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
+.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.settings-scroll{flex:1;min-height:0;overflow:hidden}
+.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
+.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+/* Add provider: under Models in the Settings window on macOS; on Web a 520px dialog as tall as its content */
+.settings-back{width:28px;height:28px;flex:none;display:grid;place-items:center;margin-left:-34px;margin-right:-6px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.settings-page{gap:16px}
+.web .settings-window{width:520px;background:var(--surface-card)}
+.web .settings-behind{background:var(--fill-scrim)}
+.web .settings-head{padding:0 12px 0 20px}
+.web .settings-head h1{font-size:15px;line-height:20px;letter-spacing:0}
+.web .settings-back{margin-left:-8px}
+.web .settings-page{padding:4px 20px 20px}
 </style>
 </helmet>
 <!-- Add provider (ADR-0070): one connect flow for Settings > Models and the Bot model section. Steps follow the shared headless step machine; Mobile mirrors it as a sheet (IOSAddProvider). Provider marks are monochrome identity tiles, never status -->
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<div class="{{themeClass}} settings-scene {{sceneKind}}">
+  <div class="settings-workbench" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="{{title}}" style="width: 520px; max-height: 836px; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <header style="flex: none; display: flex; align-items: center; gap: 8px; padding: 14px 14px 4px 20px">
-        <sc-if value="{{hasBack}}" hint-placeholder-val="{{ false }}">
-          <button type="button" aria-label="Back to providers" style="{{iconBtn}}; margin-left: -8px">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg>
-          </button>
+  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-scrim settings-behind" aria-hidden="true"></div></sc-if>
+  <section class="settings-window" role="dialog" aria-modal="{{modal}}" aria-label="{{title}}" style="{{windowSize}}">
+    <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+    <aside class="settings-sidebar">
+      <div class="settings-corner" role="group" aria-label="Window controls">
+        <button type="button" aria-label="Close Settings"></button>
+        <button type="button" aria-label="Minimize" disabled></button>
+        <button type="button" aria-label="Zoom" disabled></button>
+      </div>
+      <div class="settings-nav">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="models" platform="{{platform}}" plan-tag="Free" hint-size="100%,100%"></dc-import>
+      </div>
+    </aside>
+    </sc-if>
+    <div class="settings-content">
+      <header class="settings-head">
+        <sc-if value="{{hasBack}}" hint-placeholder-val="{{ true }}">
+          <button type="button" class="settings-back" aria-label="{{backLabel}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"></path></svg></button>
         </sc-if>
-        <sc-if value="{{hasHeadMark}}" hint-placeholder-val="{{ false }}">
-          <span role="img" aria-label="{{providerName}}" style="{{tile}}"><svg width="16" height="16" viewBox="{{headMark.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{headMark.d}}"></path></svg></span>
-        </sc-if>
-        <h2 style="flex: 1; margin: 0; font-size: 16px; line-height: 22px; font-weight: 700">{{title}}</h2>
-        <button type="button" aria-label="Close" style="{{iconBtn}}">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-        </button>
+        <h1>{{title}}</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="settings-close" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
       </header>
-
-      <div style="flex: 1; min-height: 0; overflow: hidden; padding: 4px 20px 20px; display: flex; flex-direction: column; gap: 14px">
+      <main class="settings-scroll">
+      <div class="settings-page">
 
         <!-- Step: list. Grouped picker; connected rows open Manage, others open Connect -->
         <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
-          <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Connect a model on {{computer}}. Bots on that computer can use it right away.</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 18px">Bots on {{computer}} can use it right away</p>
           <sc-for list="{{groups}}" as="g" hint-placeholder-count="3">
-            <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 6px">
-              <h3 style="margin: 0 0 0 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted)">{{g.label}}</h3>
+            <section aria-label="{{g.label}}" style="display: flex; flex-direction: column; gap: 10px; margin-top: 8px">
+              <div style="display: flex; flex-direction: column; gap: 4px">
+                <h2 style="{{label}}">{{g.label}}</h2>
+                <sc-if value="{{g.desc}}" hint-placeholder-val="{{ true }}"><p style="{{helper}} margin: 0">{{g.desc}}</p></sc-if>
+              </div>
               <div style="{{groupBox}}">
                 <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
                   <button type="button" style="{{r.rowStyle}}">
-                    <span role="img" aria-label="{{r.name}}" style="{{tile}}"><svg width="16" height="16" viewBox="{{r.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{r.d}}"></path></svg></span>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; text-align: left">
-                      <span style="font-weight: 600; line-height: 18px">{{r.name}}</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{r.desc}}</span>
-                    </span>
-                    <sc-if value="{{r.hasStatus}}" hint-placeholder-val="{{ false }}">
-                      <span style="{{r.statusStyle}}"><span aria-hidden="true" style="{{r.dot}}"></span>{{r.status}}</span>
-                    </sc-if>
+                    <!-- Provider mark drawn bare at 15px, as on Models (decision 0134) -->
+                    <svg role="img" aria-label="{{r.name}}" width="15" height="15" viewBox="{{r.vb}}" fill="currentColor" style="flex: none"><path fill-rule="evenodd" d="{{r.d}}"></path></svg>
+                    <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; white-space: nowrap; text-align: left"><span style="flex: none">{{r.name}}</span><span style="{{sub}} overflow: hidden; text-overflow: ellipsis">{{r.desc}}</span></span>
+                    <sc-if value="{{r.hasStatus}}" hint-placeholder-val="{{ false }}"><span style="{{r.statusStyle}}">{{r.status}}</span></sc-if>
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 3l5 5-5 5"></path></svg>
                   </button>
                 </sc-for>
@@ -68,15 +100,15 @@ body{margin:0}
 
         <!-- Steps: connect / replace (and their filled, verifying, failed states). One field: the key -->
         <sc-if value="{{isKeyForm}}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; color: var(--fg-muted); line-height: 19px">{{formLead}}</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 18px">{{formLead}}</p>
           <sc-if value="{{isReplace}}" hint-placeholder-val="{{ false }}">
-            <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-inner); background: var(--fill-regular)">
+            <div style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
               <span style="flex: 1; font-size: 12px; color: var(--fg-muted)">Current key</span>
               <span style="font-family: var(--font-mono); font-size: 12px">••••4f2a</span>
             </div>
           </sc-if>
           <label style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">{{fieldLabel}}</span>
+            <span style="{{fieldHead}}">{{fieldLabel}}</span>
             <span style="{{fieldStyle}}">
               <input type="password" aria-label="{{fieldLabel}}" aria-invalid="{{invalid}}" placeholder="Paste your key" value="{{fieldValue}}" style="flex: 1; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent; color: var(--fg); font-family: var(--font-mono); font-size: 13px">
               <sc-if value="{{showPaste}}" hint-placeholder-val="{{ true }}">
@@ -88,14 +120,14 @@ body{margin:0}
             </span>
           </label>
           <sc-if value="{{hasSwitch}}" hint-placeholder-val="{{ false }}">
-            <div role="status" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-inner); background: var(--fill-regular)">
-              <span role="img" aria-label="OpenRouter" style="{{tile}}; width: 28px; height: 28px"><svg width="14" height="14" viewBox="{{orMark.vb}}" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="{{orMark.d}}"></path></svg></span>
-              <span style="flex: 1; font-size: 12px; line-height: 17px">This looks like an <strong>OpenRouter</strong> key.</span>
+            <div role="status" style="display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
+              <svg role="img" aria-label="OpenRouter" width="15" height="15" viewBox="{{orMark.vb}}" fill="currentColor" style="flex: none"><path fill-rule="evenodd" d="{{orMark.d}}"></path></svg>
+              <span style="flex: 1; font-size: 12px; line-height: 16px">This looks like an <strong>OpenRouter</strong> key.</span>
               <button type="button" style="{{chipBtn}}">Connect OpenRouter</button>
             </div>
           </sc-if>
           <sc-if value="{{isFailed}}" hint-placeholder-val="{{ false }}">
-            <p role="alert" style="margin: -6px 0 0; display: flex; gap: 6px; font-size: 12px; line-height: 17px">
+            <p role="alert" style="margin: -6px 0 0; display: flex; gap: 6px; font-size: 12px; line-height: 16px">
               <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: {{errorTone}}"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 4.75v3.75M8 11h.01"></path></svg>
               <span><span style="font-weight: 600; color: {{errorTone}}">{{errorTitle}}.</span> <span style="color: var(--fg-muted)">{{errorBody}}</span><sc-if value="{{hasErrorAction}}" hint-placeholder-val="{{ true }}"> <a href="#" style="font-weight: 500; color: var(--accent); text-decoration: none">{{errorAction}}</a></sc-if></span>
             </p>
@@ -110,9 +142,9 @@ body{margin:0}
             <a href="#" style="align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; color: var(--accent); text-decoration: none">Get an API key on {{keyHost}}
               <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h7v7M13 3L4 12"></path></svg>
             </a>
-            <p style="margin: -6px 0 0; font-size: 12px; line-height: 17px; color: var(--fg-muted)">Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.</p>
+            <p style="margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-muted)">Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.</p>
           </sc-if>
-          <footer style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px">
+          <footer style="display: flex; justify-content: flex-end; gap: 8px">
             <button type="button" style="{{secondaryBtn}}">Cancel</button>
             <button type="button" aria-disabled="{{submitDisabled}}" style="{{submitStyle}}">
               <sc-if value="{{isVerifying}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg></sc-if>
@@ -123,24 +155,24 @@ body{margin:0}
 
         <!-- Step: custom endpoint. URL, optional key, protocol, then the live model list -->
         <sc-if value="{{isCustom}}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; color: var(--fg-muted); line-height: 19px">Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 18px">Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.</p>
           <label style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">Base URL</span>
+            <span style="{{fieldHead}}">Base URL</span>
             <span style="{{plainField}}"><input type="url" aria-label="Base URL" value="https://llm.internal.example.com/v1" style="{{inputStyle}}"></span>
           </label>
           <div style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">Speaks</span>
-            <div role="radiogroup" aria-label="API format" style="display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
+            <span style="{{fieldHead}}">Speaks</span>
+            <div role="radiogroup" aria-label="API format" style="{{segTrack}}">
               <button type="button" role="radio" aria-checked="true" style="{{segOn}}">OpenAI API</button>
               <button type="button" role="radio" aria-checked="false" style="{{segOff}}">Anthropic API</button>
             </div>
           </div>
           <label style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">API key <span style="font-weight: 400; color: var(--fg-subtle)">· optional</span></span>
+            <span style="{{fieldHead}}">API key <span style="font-weight: 400; color: var(--fg-subtle)">· optional</span></span>
             <span style="{{plainField}}"><input type="password" aria-label="API key" value="••••••••••••••••" style="{{inputStyle}}"><button type="button" style="{{chipBtn}}">Paste</button></span>
           </label>
           <div style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">Model <span style="font-weight: 400; color: var(--fg-subtle)">· 3 found</span></span>
+            <span style="{{fieldHead}}">Model <span style="font-weight: 400; color: var(--fg-subtle)">· 3 found</span></span>
             <div role="listbox" aria-label="Model" style="{{groupBox}}">
               <sc-for list="{{customModels}}" as="m" hint-placeholder-count="3">
                 <div role="option" aria-selected="{{m.on}}" style="{{m.rowStyle}}">
@@ -150,7 +182,7 @@ body{margin:0}
               </sc-for>
             </div>
           </div>
-          <footer style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px">
+          <footer style="display: flex; justify-content: flex-end; gap: 8px">
             <button type="button" style="{{secondaryBtn}}">Cancel</button>
             <button type="button" style="{{primaryBtn}}">Verify and connect</button>
           </footer>
@@ -160,15 +192,15 @@ body{margin:0}
         <sc-if value="{{isDone}}" hint-placeholder-val="{{ false }}">
           <div style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 18px 0 6px; text-align: center">
             <span aria-hidden="true" style="width: 44px; height: 44px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--status-done)"><svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 8.5l3.2 3L13 5"></path></svg></span>
-            <p style="margin: 0; max-width: 380px; color: var(--fg-muted); line-height: 19px">The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.</p>
+            <p style="margin: 0; max-width: 380px; color: var(--fg-muted); line-height: 18px">The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.</p>
           </div>
           <div style="{{groupBox}}">
-            <div style="min-height: 48px; display: flex; align-items: center; gap: 10px; padding: 8px 12px">
-              <span style="flex: 1; display: flex; flex-direction: column"><span style="font-weight: 600">Model for Iris</span><span style="font-size: 12px; color: var(--fg-muted)">Recommended: fast, strong at code and tool use.</span></span>
+            <div style="{{row}}">
+              <span style="flex: 1; display: flex; flex-direction: column; gap: 2px"><span>Model for Iris</span><span style="{{sub}}">Recommended: fast, strong at code and tool use</span></span>
               <button type="button" aria-haspopup="listbox" style="{{chipBtn}}; gap: 6px">Claude Sonnet 5.5<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
             </div>
           </div>
-          <footer style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px">
+          <footer style="display: flex; justify-content: flex-end; gap: 8px">
             <button type="button" style="{{primaryBtn}}">Done</button>
           </footer>
         </sc-if>
@@ -184,7 +216,7 @@ body{margin:0}
               </div>
             </sc-for>
           </div>
-          <footer style="display: flex; gap: 8px; padding-top: 4px">
+          <footer style="display: flex; gap: 8px">
             <button type="button" style="{{dangerGhost}}">Disconnect</button>
             <span style="flex: 1"></span>
             <button type="button" style="{{secondaryBtn}}">Check again</button>
@@ -194,65 +226,71 @@ body{margin:0}
 
         <!-- Step: disconnect. Bots that use the key pick a replacement first -->
         <sc-if value="{{isDisconnect}}" hint-placeholder-val="{{ false }}">
-          <p style="margin: 0; color: var(--fg-muted); line-height: 19px">The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.</p>
+          <p style="margin: 0; color: var(--fg-muted); line-height: 18px">The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.</p>
           <label style="display: flex; flex-direction: column; gap: 6px">
-            <span style="font-size: 12px; font-weight: 600">Switch Iris and Atlas to</span>
+            <span style="{{fieldHead}}">Switch Iris and Atlas to</span>
             <span style="{{plainField}}; justify-content: space-between"><span style="display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="{{okDot}}"></span>Codex · coding plan</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></span>
           </label>
-          <footer style="display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px">
+          <footer style="display: flex; justify-content: flex-end; gap: 8px">
             <button type="button" style="{{secondaryBtn}}">Cancel</button>
             <button type="button" style="{{dangerBtn}}">Disconnect Anthropic</button>
           </footer>
         </sc-if>
       </div>
-    </section>
-  </div>
+      </main>
+    </div>
+  </section>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"step":{"editor":"enum","options":["list","connect","filled","wrongProvider","verifying","failed","connected","custom","manage","replace","disconnect"],"default":"list"},"error":{"editor":"enum","options":["invalidKey","outOfCredit","rateLimited","modelUnavailable","toolUnsupported","network"],"default":"invalidKey"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    const isWeb = this.props.platform === 'web';
     const step = this.props.step ?? 'list';
     const error = this.props.error ?? 'invalidKey';
     const M = {"anthropic": {"vb": "0 0 35 24", "d": "M-0.00143743 24L9.56656 -1.90735e-06H15.0546L24.6226 24H19.2626L17.3106 18.96H7.29456L5.34256 24H-0.00143743ZM9.02256 14.496H15.5826L12.3026 6.064L9.02256 14.496ZM29.0386 24L19.4706 -1.90735e-06H24.7186L34.2866 24H29.0386Z"}, "openai": {"vb": "24 24 132 132", "d": "M75.91 73.628V62.232c0-.96.36-1.68 1.199-2.16l22.912-13.194c3.119-1.8 6.838-2.639 10.676-2.639 14.394 0 23.511 11.157 23.511 23.032 0 .839 0 1.799-.12 2.758l-23.752-13.914c-1.439-.84-2.879-.84-4.318 0L75.91 73.627Zm53.499 44.383v-27.23c0-1.68-.72-2.88-2.159-3.719L97.142 69.55l9.836-5.638c.839-.48 1.559-.48 2.399 0l22.912 13.195c6.598 3.839 11.035 11.995 11.035 19.912 0 9.116-5.397 17.513-13.915 20.992v.001Zm-60.577-23.99-9.836-5.758c-.84-.48-1.2-1.2-1.2-2.16v-26.39c0-12.834 9.837-22.55 23.152-22.55 5.039 0 9.716 1.679 13.676 4.678L70.993 55.516c-1.44.84-2.16 2.039-2.16 3.719v34.787-.002Zm21.173 12.234L75.91 98.339V81.546l14.095-7.917 14.094 7.917v16.793l-14.094 7.916Zm9.056 36.467c-5.038 0-9.716-1.68-13.675-4.678l23.631-13.676c1.439-.839 2.159-2.038 2.159-3.718V85.863l9.956 5.757c.84.48 1.2 1.2 1.2 2.16v26.389c0 12.835-9.957 22.552-23.27 22.552v.001Zm-28.43-26.75L47.72 102.778c-6.599-3.84-11.036-11.996-11.036-19.913 0-9.236 5.518-17.513 14.034-20.992v27.35c0 1.68.72 2.879 2.16 3.718l29.989 17.393-9.837 5.638c-.84.48-1.56.48-2.399 0Zm-1.318 19.673c-13.555 0-23.512-10.196-23.512-22.792 0-.959.12-1.919.24-2.879l23.63 13.675c1.44.84 2.88.84 4.32 0l30.108-17.392v11.395c0 .96-.361 1.68-1.2 2.16l-22.912 13.194c-3.119 1.8-6.837 2.639-10.675 2.639Zm29.748 14.274c14.515 0 26.63-10.316 29.39-23.991 13.434-3.479 22.071-16.074 22.071-28.91 0-8.396-3.598-16.553-10.076-22.43.6-2.52.96-5.039.96-7.557 0-17.153-13.915-29.99-29.989-29.99-3.239 0-6.358.48-9.477 1.56-5.398-5.278-12.835-8.637-20.992-8.637-14.515 0-26.63 10.316-29.39 23.991-13.434 3.48-22.07 16.074-22.07 28.91 0 8.396 3.598 16.553 10.075 22.431-.6 2.519-.96 5.038-.96 7.556 0 17.154 13.915 29.989 29.99 29.989 3.238 0 6.357-.479 9.476-1.559 5.397 5.278 12.835 8.637 20.992 8.637Z"}, "openrouter": {"vb": "19.82 17.199 365.556 258.298", "d": "M303.9475,17.19926c42.79734,0,77.48933,34.69327,77.48933,77.48933s-34.69199,77.48933-77.48933,77.48933l76.86166,76.86244c9.76367,9.76313,2.84903,26.45667-10.95697,26.45667h-220.88335c-71.32686,0-129.14889-57.82202-129.14889-129.14889S77.64197,17.19926,148.96884,17.19926h154.97866ZM148.96884,68.85881c-42.79607,0-77.48933,34.69327-77.48933,77.48933s34.69327,77.48933,77.48933,77.48933,77.48933-34.69327,77.48933-77.48933-34.69327-77.48933-77.48933-77.48933Z"}, "deepseek": {"vb": "0 0 63.1196 46.4033", "d": "M62.4575 3.89441C61.7888 3.56726 61.501 4.1908 61.1101 4.50769C60.9763 4.60999 60.863 4.7428 60.75 4.86548C59.7727 5.9082 58.6311 6.59302 57.1394 6.51123C54.9587 6.38855 53.0969 7.07349 51.4512 8.73975C51.1013 6.68506 49.939 5.45837 48.1699 4.67126C47.2441 4.26233 46.3081 3.85352 45.6599 2.96411C45.2073 2.33032 45.084 1.625 44.8577 0.929932C44.7136 0.510864 44.5696 0.081543 44.0862 0.0098877C43.5615 -0.0718994 43.3557 0.367676 43.1501 0.735718C42.3271 2.2384 42.0083 3.89441 42.0391 5.5708C42.1111 9.34277 43.7056 12.3481 46.8738 14.4846C47.2336 14.73 47.3264 14.9753 47.2131 15.333C46.9971 16.0691 46.74 16.7847 46.5137 17.5206C46.3696 17.9908 46.1538 18.093 45.6497 17.8887C43.9114 17.1628 42.4094 16.0895 41.0825 14.7913C38.8298 12.6139 36.7932 10.2117 34.2524 8.33081C33.6558 7.89124 33.0593 7.48242 32.4421 7.09399C29.8499 4.57922 32.7815 2.5144 33.4604 2.26904C34.1702 2.01343 33.7073 1.1344 31.4133 1.14465C29.1196 1.15479 27.0212 1.92151 24.3467 2.94373C23.9558 3.09705 23.5444 3.20947 23.1226 3.30151C20.6951 2.84143 18.1748 2.73926 15.5415 3.03577C10.5835 3.58777 6.62329 5.92859 3.7124 9.92554C0.215088 14.73 -0.60791 20.1886 0.400146 25.8824C1.45972 31.8828 4.5249 36.8508 9.23608 40.7354C14.1221 44.7629 19.7488 46.7357 26.1675 46.3575C30.0659 46.1327 34.4067 45.6113 39.303 41.4713C40.5374 42.0847 41.8335 42.33 43.9834 42.514C45.6394 42.6674 47.2336 42.4323 48.468 42.1766C50.4019 41.7678 50.2683 39.9789 49.5688 39.6517C43.9009 37.0144 45.1455 38.0878 44.0142 37.2189C46.8943 33.8148 51.2351 30.278 52.9324 18.8188C53.0662 17.9091 52.9529 17.3367 52.9324 16.6006C52.9221 16.1509 53.0249 15.9771 53.5393 15.9259C54.9587 15.7625 56.3372 15.3739 57.6023 14.6788C61.2747 12.6753 62.7559 9.38367 63.1055 5.43799C63.157 4.83484 63.0952 4.2113 62.4575 3.89441ZM30.4568 39.4065C24.9639 35.0927 22.2998 33.6718 21.199 33.7332C20.1704 33.7944 20.3557 34.97 20.5818 35.7367C20.8186 36.493 21.1272 37.0144 21.5591 37.6788C21.8574 38.1184 22.0632 38.7727 21.2607 39.2633C19.4915 40.3571 16.416 38.8953 16.272 38.8237C12.6924 36.718 9.69897 33.9375 7.59033 30.1349C5.55347 26.4753 4.37061 22.5499 4.17529 18.3589C4.12378 17.3468 4.42212 16.989 5.43018 16.8051C6.75708 16.5597 8.12524 16.5087 9.45215 16.7029C15.0581 17.5206 19.8311 20.025 23.8323 23.9913C26.116 26.2504 27.844 28.9491 29.6235 31.5864C31.5164 34.3873 33.553 37.0553 36.145 39.2429C37.0605 40.0095 37.791 40.5922 38.4905 41.0215C36.3816 41.2567 32.8638 41.3077 30.4568 39.4065ZM33.0901 22.4886C33.0901 22.0388 33.4502 21.681 33.9026 21.681C34.0056 21.681 34.0981 21.7015 34.1804 21.7322C34.2935 21.7731 34.3965 21.8344 34.4788 21.9264C34.6228 22.0695 34.7051 22.2739 34.7051 22.4886C34.7051 22.9384 34.345 23.2961 33.8923 23.2961C33.4397 23.2961 33.0901 22.9384 33.0901 22.4886ZM41.2676 26.6798C40.7432 26.8944 40.2185 27.0784 39.7144 27.0989C38.9326 27.1398 38.0789 26.8229 37.616 26.4344C36.896 25.8313 36.3816 25.494 36.1658 24.441C36.073 23.9913 36.1245 23.2961 36.2068 22.8975C36.3921 22.0388 36.1863 21.4868 35.5793 20.986C35.0857 20.577 34.4583 20.4646 33.769 20.4646C33.5117 20.4646 33.2751 20.3522 33.1003 20.2601C32.8123 20.1171 32.5757 19.7593 32.802 19.3197C32.874 19.1766 33.2239 18.8291 33.3062 18.7677C34.2422 18.2362 35.3223 18.4099 36.3201 18.8086C37.2458 19.1869 37.9453 19.882 38.9534 20.8633C39.9819 22.0491 40.167 22.3762 40.7534 23.2655C41.2163 23.9607 41.6379 24.6761 41.926 25.494C42.1008 26.0051 41.8745 26.4242 41.2676 26.6798Z"}, "opencode_go": {"vb": "128 96 256 320", "d": "M384 416H128V96H384V416ZM320 160H192V352H320V160Z"}, "gemini": {"vb": "0 0 24 24", "d": "M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z"}, "kimi": {"vb": "0 0 24 24", "d": "M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z"}, "custom": {"vb": "0 0 24 24", "d": "M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z"}};
     const computer = 'leendeMacBook-Pro', host = 'api.anthropic.com', keyHost = 'console.anthropic.com';
 
-    const capsule = 'height: 32px; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
+    // Settings form kit (decisions 0143, 0164): rows with a hairline above each and no group box, 26px capsule buttons, 30px capsule fields with the label above and the helper below
+    const row = 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
+    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
+    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
+    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;';
     const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
-    const secondaryBtn = capsule + ' font-weight: 500; background: var(--fill-regular); color: var(--fg);';
-    const disabledBtn = capsule + ' font-weight: 600; background: var(--fill-faint); color: var(--fg-disabled);';
-    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-accent);';
-    const dangerGhost = capsule + ' font-weight: 500; background: transparent; color: var(--danger); padding: 0 8px;';
-    const chipBtn = 'height: 26px; flex: none; display: inline-flex; align-items: center; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap';
-    const iconBtn = 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)';
-    const tile = 'width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--fill-strong); color: var(--fg)';
-    const groupBox = 'border-radius: var(--radius-card); background: var(--fill-regular); overflow: hidden;';
-    const sep = ' border-top: .5px solid var(--line-hair);';
+    const secondaryBtn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
+    const disabledBtn = primaryBtn + ' opacity: .5;';
+    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
+    const dangerGhost = secondaryBtn + ' color: var(--danger);';
+    const chipBtn = secondaryBtn;
+    const iconBtn = 'width: 24px; height: 24px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)';
+    const groupBox = 'display: flex; flex-direction: column;';
     const dot = (c) => 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + c + ';';
-    const plainField = 'height: 38px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 12px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-control); font-size: 13px';
-    const seg = (on) => 'flex: 1; height: 28px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;');
+    // Fields hold a Paste button, so the capsule is 34px: a 26px button with 4px around it
+    const plainField = 'height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px';
+    const seg = (on) => 'flex: 1; height: 26px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (on ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on); box-shadow: var(--elevation-rest);' : 'font-weight: 500; color: var(--fg-muted); background: transparent;');
 
     // Step: list
-    const row = (id, mark, name, desc, status) => ({ id, name, desc, vb: M[mark].vb, d: M[mark].d,
-      hasStatus: !!status, status: status ? status[0] : '', dot: status ? dot(status[1]) : '',
-      statusStyle: 'flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted)' });
+    const provider = (id, mark, name, desc, status) => ({ id, name, desc, vb: M[mark].vb, d: M[mark].d,
+      hasStatus: !!status, status: status ? status[0] : '',
+      // The right side says only what stands out: connected in quiet text, a problem in status-attention (decision 0165)
+      statusStyle: 'flex: none; font-size: 12px; line-height: 16px; color: ' + (status ? status[1] : 'var(--fg-subtle)') });
     const groups = [
-      { label: 'Coding plans · use a subscription you already pay for', rows: [
-        row('claude', 'anthropic', 'Claude Code', 'Claude Pro or Max plan', ['Sign in required', 'var(--status-attention)']),
-        row('codex', 'openai', 'Codex', 'ChatGPT Plus, Pro or Business plan', ['Ready', 'var(--status-done)']),
-        row('agy', 'gemini', 'Antigravity', 'Google AI plan', null)] },
-      { label: 'API keys · your provider bills you per token', rows: [
-        row('anthropic', 'anthropic', 'Anthropic', 'Claude models, direct from Anthropic', ['Connected', 'var(--status-done)']),
-        row('openai', 'openai', 'OpenAI', 'GPT models, direct from OpenAI', null),
-        row('gemini', 'gemini', 'Google Gemini', 'Gemini models from Google AI Studio', null),
-        row('openrouter', 'openrouter', 'OpenRouter', 'One key for models from many makers', null),
-        row('deepseek', 'deepseek', 'DeepSeek', 'DeepSeek V4 models at low cost', null),
-        row('kimi', 'kimi', 'Kimi', 'Kimi K3 models from Moonshot AI', null)] },
-      { label: 'Self-hosted', rows: [
-        row('custom', 'custom', 'Custom endpoint', 'Ollama, LM Studio, vLLM or any OpenAI- or Anthropic-compatible server', null)] }
-    ].map((g) => Object.assign(g, { rows: g.rows.map((r, i) => Object.assign(r, {
-      rowStyle: 'width: 100%; min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 0; background: transparent; color: var(--fg); font: inherit;' + (i ? sep : '') })) }));
+      { label: 'Coding plans', desc: 'Use a subscription you already pay for', rows: [
+        provider('claude', 'anthropic', 'Claude Code', 'Claude Pro or Max plan', ['Sign in required', 'var(--status-attention)']),
+        provider('codex', 'openai', 'Codex', 'ChatGPT Plus, Pro or Business plan', ['Ready', 'var(--fg-subtle)']),
+        provider('agy', 'gemini', 'Antigravity', 'Google AI plan', null)] },
+      { label: 'API keys', desc: 'Your provider bills you per token', rows: [
+        provider('anthropic', 'anthropic', 'Anthropic', 'Claude models, direct from Anthropic', ['Connected', 'var(--fg-subtle)']),
+        provider('openai', 'openai', 'OpenAI', 'GPT models, direct from OpenAI', null),
+        provider('gemini', 'gemini', 'Google Gemini', 'Gemini models from Google AI Studio', null),
+        provider('openrouter', 'openrouter', 'OpenRouter', 'One key for models from many makers', null),
+        provider('deepseek', 'deepseek', 'DeepSeek', 'DeepSeek V4 models at low cost', null),
+        provider('kimi', 'kimi', 'Kimi', 'Kimi K3 models from Moonshot AI', null)] },
+      { label: 'Self-hosted', desc: '', rows: [
+        provider('custom', 'custom', 'Custom endpoint', 'Ollama, LM Studio, vLLM, or a company gateway', null)] }
+    ].map((g) => Object.assign(g, { rows: g.rows.map((r) => Object.assign(r, {
+      rowStyle: 'width: 100%; min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 0; border: 0; border-top: .5px solid var(--line-hair); background: transparent; color: var(--fg); font: inherit;' })) }));
 
     // Steps: key form
     const keyForm = ['connect', 'filled', 'wrongProvider', 'verifying', 'failed', 'replace'].includes(step);
@@ -273,7 +311,6 @@ class Component extends DCLogic {
     const canSubmit = filled && !verifying && step !== 'wrongProvider';
 
     // Step: manage
-    const factRow = 'min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 8px 12px; font-size: 13px;';
     const facts = [
       ['Status', 'Working · checked 2 min ago', true, ''],
       ['API key', '••••4f2a', false, ''],
@@ -281,24 +318,27 @@ class Component extends DCLogic {
       ['Sent only to', host, false, ''],
       ['Used by', 'Iris, Atlas', false, ''],
       ['Spending', 'Shown in Anthropic Console', false, 'Check usage']
-    ].map(([label, value, hasDot, link], i) => ({ label, value, hasDot, link, hasLink: !!link,
-      rowStyle: factRow + (i ? sep : ''),
+    ].map(([label, value, hasDot, link]) => ({ label, value, hasDot, link, hasLink: !!link,
+      rowStyle: 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 8px 0; border-top: .5px solid var(--line-hair);',
       valueStyle: 'flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px;' + (label === 'API key' ? ' font-family: var(--font-mono); font-size: 12px;' : '') }));
 
     const customModels = ['qwen2.5-coder:32b', 'llama3.3:70b', 'deepseek-r1:32b'].map((id, i) => ({ id, on: i === 0 ? 'true' : 'false', isOn: i === 0,
-      rowStyle: 'min-height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 12px;' + (i ? sep : '') }));
+      rowStyle: 'min-height: 36px; display: flex; align-items: center; gap: 8px; border-top: .5px solid var(--line-hair);' }));
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      computer, host, keyHost, title: titles[step], providerName: 'Anthropic',
-      hasBack: step !== 'list' && step !== 'connected', hasHeadMark: keyForm || step === 'manage' || step === 'connected',
-      headMark: M.anthropic, orMark: M.openrouter,
+      computer, host, keyHost, title: titles[step], 
+      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      // The window is drawn tall enough for the longest step, the provider list (decision 0167)
+      windowSize: isWeb ? 'max-height: 836px' : 'height: ' + (step === 'list' ? 800 : 620) + 'px',
+      // In Settings the first step goes back to Models; the Web dialog has nothing behind it, so its first step only closes
+      hasBack: step !== 'connected' && !(isWeb && step === 'list'), backLabel: step === 'list' ? 'Back to Models' : 'Back to providers', orMark: M.openrouter,
       isList: step === 'list', groups,
       isKeyForm: keyForm, isReplace: replace,
       formLead: replace ? 'Paste the new key. Your current key keeps working until the new one passes.' : 'Paste an API key from your Anthropic Console. Sigo checks it with Anthropic before saving.',
       fieldLabel: replace ? 'New API key' : 'API key', fieldValue,
       invalid: failed && error === 'invalidKey' ? 'true' : 'false',
-      fieldStyle: plainField + (failed && error === 'invalidKey' ? '; box-shadow: inset 0 0 0 1.5px var(--danger)' : verifying ? '; opacity: .6' : filled ? '; box-shadow: inset 0 0 0 1.5px var(--accent)' : ''),
+      fieldStyle: plainField + (failed && error === 'invalidKey' ? '; box-shadow: inset 0 0 0 1px var(--danger)' : verifying ? '; opacity: .6' : filled ? '; box-shadow: inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)' : ''),
       showPaste: !filled, showClear: filled && !verifying,
       hasSwitch: step === 'wrongProvider',
       isFailed: failed, errorTitle: errors[0], errorBody: errors[1], errorAction: errors[2], hasErrorAction: !!errors[2], errorTone: errors[3],
@@ -310,7 +350,10 @@ class Component extends DCLogic {
       segOn: seg(true), segOff: seg(false),
       isDone: step === 'connected', isManage: step === 'manage', facts, isDisconnect: step === 'disconnect',
       okDot: dot('var(--status-done)'),
-      primaryBtn, secondaryBtn, dangerBtn, dangerGhost, chipBtn, iconBtn, tile, groupBox
+      label: 'margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);',
+      fieldHead: 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);',
+      segTrack: 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);',
+      row, sub, helper, primaryBtn, secondaryBtn, dangerBtn, dangerGhost, chipBtn, iconBtn, groupBox
     };
   }
 }

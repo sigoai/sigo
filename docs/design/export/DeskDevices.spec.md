@@ -3,7 +3,7 @@
 # Desktop · Account and devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:e86985feb879ba08`
+- Source hash: `sha256:cc715e18fe1fd39e`
 - Page title: Sigo · Account and devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -27,15 +27,15 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, requireApproval=true | desktop | implemented | 1 |
-| platform=desktop, requireApproval=false | desktop | implemented | 1 |
+| platform=desktop, requireApproval=true | desktop | partial | 1 |
+| platform=desktop, requireApproval=false | desktop | partial | 1 |
 | platform=web, requireApproval=true | web | implemented | 1 |
 | platform=web, requireApproval=false | web | implemented | 1 |
-| platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | implemented | 2 |
-| platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | implemented | 0 |
-| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | implemented | 0 |
-| platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | implemented | 0 |
-| platform=desktop, removal=revokeDevice | desktop | implemented | 0 |
+| platform=desktop, account=signedOut / signingIn / failed / cliLinked | desktop | partial | 2 |
+| platform=desktop, removal=none / confirm / removing / failed / linkChanged / pending | desktop | partial | 0 |
+| platform=desktop, link=linked / environmentTaken / keyChanged | desktop | partial | 0 |
+| platform=desktop, account=signedOut / signedIn, selfHost=true / false | desktop | partial | 0 |
+| platform=desktop, removal=revokeDevice | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -93,21 +93,29 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Account and devices”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Account and devices”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
   - main
     - if `{{signedIn}}`
       - section
@@ -194,28 +202,32 @@ Only semantic elements, control flow (if / each) and component references are ke
         - p
           - “Add a computer by signing in on it. Without a screen, run”
           - code “sigo computer link --device-code”
-- if `{{revokingDevice}}`
-  - div role=“alertdialog” aria-modal=“true”
-    - h2 “Revoke iPhone 17 Pro?”
-    - p “It disconnects now and can't open this computer again unless you restore it under Revoked.”
-    - button type=“button” “Cancel”
-    - button type=“button” “Revoke device”
-- if `{{removing}}`
-  - div role=“alertdialog” aria-modal=“true”
-    - h2 “Remove home-mini?”
-    - p “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
-    - if `{{removeError}}`
-      - p role=“alert”
-        - svg
-        - “{{removeError}}”
-    - button type=“button” “Cancel”
-    - button type=“button” “{{removeLabel}}”
+  - if `{{revokingDevice}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Revoke iPhone 17 Pro?”
+      - p “It disconnects now and can't open this computer again unless you restore it under Revoked.”
+      - button type=“button” “Cancel”
+      - button type=“button” “Revoke device”
+  - if `{{removing}}`
+    - div role=“alertdialog” aria-modal=“true”
+      - h2 “Remove home-mini?”
+      - p “It leaves My computers and frees a slot. To add it back, sign in on that computer again.”
+      - if `{{removeError}}`
+        - p role=“alert”
+          - svg
+          - “{{removeError}}”
+      - button type=“button” “Cancel”
+      - button type=“button” “{{removeLabel}}”
 
 ## Copy
 
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Account and devices”
 - “Close settings”
 - “Account”

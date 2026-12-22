@@ -5,6 +5,8 @@ component: apps/web/src/features/settings/settings-dialog.tsx#DeskSettingsNav
 
 # DeskSettingsNav
 
+> [Decision 0167](../../../../../docs/design/decisions/0167-settings-window-on-s2.md) redraws this board. States and props below match it; the rest describes today's code and changes with it.
+
 Section navigation in the left column of the Settings modal. Board [DeskSettingsNav](../../../../../docs/design/DeskSettingsNav.dc.html), reused by `DeskAppearance` and `DeskDevices`; rendered by `SettingsDialog` beneath the `Settings` title.
 
 ## Settings modal
@@ -30,7 +32,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## States
 
-- `page`: general / appearance / terminal / computer / updates / account / plan
+- `page`: general / appearance / terminal / shortcuts / notifications / account / plan / models / tokens
 - `signedIn`: true / false
 - `planTag`: Free / Pro / Max
 - `platform`: desktop / web
@@ -70,7 +72,7 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## Do not
 
-- Do not add group headers or icons inside the nav; do not write literal colors.
+- Do not add group headers inside the nav (icons follow Decision 0167 with the code); do not write literal colors.
 - Do not show `General` on hosted Web.
 - Do not stack a second modal on top of Settings; expand secondary flows inline in the right column.
 

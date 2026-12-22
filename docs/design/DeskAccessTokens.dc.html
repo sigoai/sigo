@@ -13,33 +13,55 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
+   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
+.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
+.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
+.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
+.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
+.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.settings-corner button:first-child{background:var(--danger)}
+.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
+.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.settings-scroll{flex:1;min-height:0;overflow:hidden}
+.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
+.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings overlays the workbench (decision 0039): DeskShell plus fill-scrim, same frame as DeskDevices and DeskModels -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<div class="{{themeClass}} settings-scene {{sceneKind}}">
+  <div class="settings-workbench" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: color-mix(in oklch, transparent, var(--fill-scrim) 55%)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="position: relative; width: 100%; max-width: 880px; height: 620px; display: flex; border-radius: var(--radius-panel); background: var(--surface-pane); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 0 16px; border-right: .5px solid var(--line-hair)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">Settings</h2>
-        <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="tokens" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-scrim settings-behind" aria-hidden="true"></div></sc-if>
+  <section class="settings-window" role="dialog" aria-modal="{{modal}}" aria-label="Settings" style="height: 620px">
+    <aside class="settings-sidebar">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+        <div class="settings-corner" role="group" aria-label="Window controls">
+          <button type="button" aria-label="Close Settings"></button>
+          <button type="button" aria-label="Minimize" disabled></button>
+          <button type="button" aria-label="Zoom" disabled></button>
         </div>
-      </aside>
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 20px 14px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">Personal access tokens</h3>
-          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
+      </sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-corner"><h2>Settings</h2></div></sc-if>
+      <div class="settings-nav">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="tokens" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+      </div>
+    </aside>
+    <div class="settings-content">
+      <header class="settings-head">
+        <h1>Personal access tokens</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="settings-close" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+      </header>
+      <main class="settings-scroll">
           <!-- Settings open list (decisions 0143, 0164): one-line intro, then sections of heading, optional one-line description, rows of at least 52px with a hairline above each -->
-          <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 36px">
+          <div class="settings-page">
             <!-- Purpose in one line (decision 0143). What a token cannot do moves to the Create dialog, where it matters -->
             <p style="{{intro}}">Let scripts, CI, and the <code style="{{code}}">sigo</code> CLI sign in to your account without a browser</p>
 
@@ -139,12 +161,12 @@ body{margin:0}
               <p style="{{note}} margin-top: -24px">Send a token as <code style="{{codeSubtle}}">Authorization: Bearer</code>, or link a computer with <code style="{{codeSubtle}}">sigo computer link --token</code></p>
             </sc-if>
           </div>
-        </main>
-      </div>
+      </main>
+    </div>
 
       <!-- Create: stacked inside Settings like Workspace settings dialogs (decision 0100). Fields follow decision 0143: label above, 30px capsule control, helper below; Create token is the one primary action -->
       <sc-if value="{{creating}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div class="settings-scrim" aria-hidden="true"></div>
         <form role="dialog" aria-modal="true" aria-labelledby="create-title" style="{{dialog}}">
           <h2 id="create-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Create Personal access token</h2>
           <label style="{{field}}">
@@ -190,7 +212,7 @@ body{margin:0}
 
       <!-- Show once: the full token appears only here, with copy and ready-to-paste snippets -->
       <sc-if value="{{created}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div class="settings-scrim" aria-hidden="true"></div>
         <div role="dialog" aria-modal="true" aria-labelledby="created-title" aria-describedby="created-once" style="{{dialog}}">
           <h2 id="created-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Copy your new token</h2>
           <p style="margin: 0; color: var(--fg-muted); line-height: 20px">GitHub Actions deploy · expires Mar 9, 2027. Store it in a secrets manager or your CI’s secrets. <strong id="created-once" style="color: var(--fg); font-weight: 600">You won't be able to see it again.</strong></p>
@@ -220,7 +242,7 @@ body{margin:0}
 
       <!-- Revoke: copy fixed by the SIGO-532 spec; destructive button in danger -->
       <sc-if value="{{revoking}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
+        <div class="settings-scrim" aria-hidden="true"></div>
         <div role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body" style="{{dialogNarrow}}">
           <h2 id="revoke-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Revoke GitHub Actions deploy?</h2>
           <p id="revoke-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">Scripts and apps using this token stop working immediately. This can't be undone.</p>
@@ -230,14 +252,14 @@ body{margin:0}
           </div>
         </div>
       </sc-if>
-    </section>
-  </div>
+  </section>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["empty","list","create","noExpiry","created","revoke","limit","loading","error"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    const isWeb = this.props.platform === 'web';
     const view = this.props.view ?? 'list';
     // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
     // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
@@ -316,6 +338,7 @@ class Component extends DCLogic {
     const dialog = 'position: absolute; left: 50%; top: 50%; width: 500px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 16px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       platform: this.props.platform ?? 'desktop',
       isLoading: view === 'loading', isError: view === 'error',
       isEmpty: view === 'empty', hasList: !['empty', 'loading', 'error'].includes(view),

@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:6b93fe93bdc9d472`
+- Source hash: `sha256:a93e4efd13a1a55c`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -68,21 +68,29 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-canvas`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Plan and usage”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Plan and usage”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
   - main
     - section aria-label=“Current plan”
       - “{{planName}}”
@@ -120,6 +128,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Plan and usage”
 - “Close settings”
 - “Current plan”

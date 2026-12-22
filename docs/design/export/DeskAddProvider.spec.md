@@ -3,7 +3,7 @@
 # Desktop · Add provider (DeskAddProvider)
 
 - Source: [DeskAddProvider.dc.html](../DeskAddProvider.dc.html)
-- Source hash: `sha256:da2dd04536f7c7ed`
+- Source hash: `sha256:df551470e4abe328`
 - Page title: Desktop · Add provider
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -26,8 +26,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | platform=desktop, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | desktop | partial | 0 |
 | platform=desktop, step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | desktop | partial | 0 |
-| platform=web, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | web | implemented | 0 |
-| platform=web, step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | web | implemented | 0 |
+| platform=web, step=list / connect / filled / wrongProvider / verifying / connected / custom / manage / replace / disconnect, error=invalidKey | web | partial | 0 |
+| platform=web, step=failed, error=invalidKey / outOfCredit / rateLimited / modelUnavailable / toolUnsupported / network | web | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskAddProvider` into `docs/design/export/DeskAddProvider/`, 2×, not committed):
 
@@ -101,146 +101,157 @@ State screenshots (run `pnpm design:render DeskAddProvider` into `docs/design/ex
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated)
+- **DeskSettingsNav** (theme={{theme}}, page=models, platform={{platform}}, plan-tag=Free)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“{{title}}” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“{{title}}” aria-modal=“{{modal}}”
+  - if `{{isDesktop}}`
+    - aside
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+      - component **DeskSettingsNav**
   - header
     - if `{{hasBack}}`
-      - button aria-label=“Back to providers” type=“button”
+      - button aria-label=“{{backLabel}}” type=“button”
         - svg
-    - if `{{hasHeadMark}}`
-      - span role=“img” aria-label=“{{providerName}}”
+    - h1 “{{title}}”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
         - svg
-    - h2 “{{title}}”
-    - button aria-label=“Close” type=“button”
-      - svg
-  - if `{{isList}}`
-    - p “Connect a model on {{computer}}. Bots on that computer can use it right away.”
-    - each `{{groups}}` as `g`
-      - section aria-label=“{{g.label}}”
-        - h3 “{{g.label}}”
-        - each `{{g.rows}}` as `r`
-          - button type=“button”
-            - span role=“img” aria-label=“{{r.name}}”
+  - main
+    - if `{{isList}}`
+      - p “Bots on {{computer}} can use it right away”
+      - each `{{groups}}` as `g`
+        - section aria-label=“{{g.label}}”
+          - h2 “{{g.label}}”
+          - if `{{g.desc}}`
+            - p “{{g.desc}}”
+          - each `{{g.rows}}` as `r`
+            - button type=“button”
+              - svg role=“img” aria-label=“{{r.name}}”
+              - “{{r.name}}”
+              - “{{r.desc}}”
+              - if `{{r.hasStatus}}` “{{r.status}}”
               - svg
-            - “{{r.name}}”
-            - “{{r.desc}}”
-            - if `{{r.hasStatus}}` “{{r.status}}”
+    - if `{{isKeyForm}}`
+      - p “{{formLead}}”
+      - if `{{isReplace}}`
+        - “Current key”
+        - “••••4f2a”
+      - label
+        - “{{fieldLabel}}”
+        - input aria-label=“{{fieldLabel}}” type=“password” placeholder=“Paste your key”
+        - if `{{showPaste}}`
+          - button type=“button” “Paste”
+        - if `{{showClear}}`
+          - button aria-label=“Clear key” type=“button”
             - svg
-  - if `{{isKeyForm}}`
-    - p “{{formLead}}”
-    - if `{{isReplace}}`
-      - “Current key”
-      - “••••4f2a”
-    - label
-      - “{{fieldLabel}}”
-      - input aria-label=“{{fieldLabel}}” type=“password” placeholder=“Paste your key”
-      - if `{{showPaste}}`
+      - if `{{hasSwitch}}`
+        - div role=“status”
+          - svg role=“img” aria-label=“OpenRouter”
+          - “This looks like an”
+          - “OpenRouter”
+          - “key.”
+          - button type=“button” “Connect OpenRouter”
+      - if `{{isFailed}}`
+        - p role=“alert”
+          - svg
+          - “{{errorTitle}}.”
+          - “{{errorBody}}”
+          - if `{{hasErrorAction}}`
+            - a “{{errorAction}}”
+      - if `{{isVerifying}}`
+        - p role=“status”
+          - svg
+          - “{{computer}} is sending a one-token test to {{host}}…”
+      - if `{{showHelp}}`
+        - a
+          - “Get an API key on {{keyHost}}”
+          - svg
+        - p “Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.”
+      - footer
+        - button type=“button” “Cancel”
+        - button type=“button”
+          - if `{{isVerifying}}`
+            - svg
+          - “{{submitLabel}}”
+    - if `{{isCustom}}`
+      - p “Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.”
+      - label
+        - “Base URL”
+        - input aria-label=“Base URL” type=“url”
+      - “Speaks”
+      - div role=“radiogroup” aria-label=“API format”
+        - button role=“radio” aria-checked=“true” type=“button” “OpenAI API”
+        - button role=“radio” aria-checked=“false” type=“button” “Anthropic API”
+      - label
+        - “API key”
+        - “· optional”
+        - input aria-label=“API key” type=“password”
         - button type=“button” “Paste”
-      - if `{{showClear}}`
-        - button aria-label=“Clear key” type=“button”
-          - svg
-    - if `{{hasSwitch}}`
-      - div role=“status”
-        - span role=“img” aria-label=“OpenRouter”
-          - svg
-        - “This looks like an”
-        - “OpenRouter”
-        - “key.”
-        - button type=“button” “Connect OpenRouter”
-    - if `{{isFailed}}`
-      - p role=“alert”
-        - svg
-        - “{{errorTitle}}.”
-        - “{{errorBody}}”
-        - if `{{hasErrorAction}}`
-          - a “{{errorAction}}”
-    - if `{{isVerifying}}`
-      - p role=“status”
-        - svg
-        - “{{computer}} is sending a one-token test to {{host}}…”
-    - if `{{showHelp}}`
-      - a
-        - “Get an API key on {{keyHost}}”
-        - svg
-      - p “Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.”
-    - footer
-      - button type=“button” “Cancel”
+      - “Model”
+      - “· 3 found”
+      - div role=“listbox” aria-label=“Model”
+        - each `{{customModels}}` as `m`
+          - div role=“option” aria-selected=“{{m.on}}”
+            - “{{m.id}}”
+            - if `{{m.isOn}}`
+              - svg
+      - footer
+        - button type=“button” “Cancel”
+        - button type=“button” “Verify and connect”
+    - if `{{isDone}}`
+      - svg
+      - p “The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.”
+      - “Model for Iris”
+      - “Recommended: fast, strong at code and tool use”
       - button type=“button”
-        - if `{{isVerifying}}`
-          - svg
-        - “{{submitLabel}}”
-  - if `{{isCustom}}`
-    - p “Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.”
-    - label
-      - “Base URL”
-      - input aria-label=“Base URL” type=“url”
-    - “Speaks”
-    - div role=“radiogroup” aria-label=“API format”
-      - button role=“radio” aria-checked=“true” type=“button” “OpenAI API”
-      - button role=“radio” aria-checked=“false” type=“button” “Anthropic API”
-    - label
-      - “API key”
-      - “· optional”
-      - input aria-label=“API key” type=“password”
-      - button type=“button” “Paste”
-    - “Model”
-    - “· 3 found”
-    - div role=“listbox” aria-label=“Model”
-      - each `{{customModels}}` as `m`
-        - div role=“option” aria-selected=“{{m.on}}”
-          - “{{m.id}}”
-          - if `{{m.isOn}}`
-            - svg
-    - footer
-      - button type=“button” “Cancel”
-      - button type=“button” “Verify and connect”
-  - if `{{isDone}}`
-    - svg
-    - p “The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.”
-    - “Model for Iris”
-    - “Recommended: fast, strong at code and tool use.”
-    - button type=“button”
-      - “Claude Sonnet 5.5”
-      - svg
-    - footer
-      - button type=“button” “Done”
-  - if `{{isManage}}`
-    - each `{{facts}}` as `f`
-      - “{{f.label}}”
-      - if `{{f.hasDot}}`
-      - “{{f.value}}”
-      - if `{{f.hasLink}}`
-        - a “{{f.link}}”
-    - footer
-      - button type=“button” “Disconnect”
-      - button type=“button” “Check again”
-      - button type=“button” “Replace key”
-  - if `{{isDisconnect}}`
-    - p “The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.”
-    - label
-      - “Switch Iris and Atlas to”
-      - “Codex · coding plan”
-      - svg
-    - footer
-      - button type=“button” “Cancel”
-      - button type=“button” “Disconnect Anthropic”
+        - “Claude Sonnet 5.5”
+        - svg
+      - footer
+        - button type=“button” “Done”
+    - if `{{isManage}}`
+      - each `{{facts}}` as `f`
+        - “{{f.label}}”
+        - if `{{f.hasDot}}`
+        - “{{f.value}}”
+        - if `{{f.hasLink}}`
+          - a “{{f.link}}”
+      - footer
+        - button type=“button” “Disconnect”
+        - button type=“button” “Check again”
+        - button type=“button” “Replace key”
+    - if `{{isDisconnect}}`
+      - p “The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.”
+      - label
+        - “Switch Iris and Atlas to”
+        - “Codex · coding plan”
+        - svg
+      - footer
+        - button type=“button” “Cancel”
+        - button type=“button” “Disconnect Anthropic”
 
 ## Copy
 
 ### Template
 
-- “Back to providers”
-- “Close”
-- “Connect a model on {{computer}}. Bots on that computer can use it right away.”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
+- “Close settings”
+- “Bots on {{computer}} can use it right away”
 - “Current key”
 - “••••4f2a”
 - “Paste your key”
@@ -268,7 +279,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Verify and connect”
 - “The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.”
 - “Model for Iris”
-- “Recommended: fast, strong at code and tool use.”
+- “Recommended: fast, strong at code and tool use”
 - “Claude Sonnet 5.5”
 - “Done”
 - “Disconnect”
@@ -290,7 +301,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z”
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
 - “leendeMacBook-Pro”
-- “Coding plans · use a subscription you already pay for”
+- “Coding plans”
+- “Use a subscription you already pay for”
 - “Claude Code”
 - “Claude Pro or Max plan”
 - “Sign in required”
@@ -299,7 +311,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ready”
 - “Antigravity”
 - “Google AI plan”
-- “API keys · your provider bills you per token”
+- “API keys”
+- “Your provider bills you per token”
 - “Anthropic”
 - “Claude models, direct from Anthropic”
 - “Connected”
@@ -315,7 +328,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Kimi K3 models from Moonshot AI”
 - “Self-hosted”
 - “Custom endpoint”
-- “Ollama, LM Studio, vLLM or any OpenAI- or Anthropic-compatible server”
+- “Ollama, LM Studio, vLLM, or a company gateway”
 - “Anthropic didn’t accept this key”
 - “Check that you copied all of it, or create a new one.”
 - “Open console”
@@ -354,6 +367,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “qwen2.5-coder:32b”
 - “llama3.3:70b”
 - “deepseek-r1:32b”
+- “Back to Models”
+- “Back to providers”
 - “Paste the new key. Your current key keeps working until the new one passes.”
 - “Paste an API key from your Anthropic Console. Sigo checks it with Anthropic before saving.”
 - “New API key”

@@ -3,7 +3,7 @@
 # Desktop · Models (DeskModels)
 
 - Source: [DeskModels.dc.html](../DeskModels.dc.html)
-- Source hash: `sha256:745dc7a72fdb0120`
+- Source hash: `sha256:f084f071a83bcf01`
 - Page title: Desktop · Models
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -60,21 +60,29 @@ State screenshots (run `pnpm design:render DeskModels` into `docs/design/export/
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-float`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-float`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Models”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Models”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
   - main
     - p “Keys and sign-ins stay on the computer you add them on”
     - if `{{hasAttention}}`
@@ -134,6 +142,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Models”
 - “Close settings”
 - “Keys and sign-ins stay on the computer you add them on”

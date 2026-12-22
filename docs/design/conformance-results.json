@@ -1444,18 +1444,6 @@
     },
     {
       "board": "DeskSettingsNav",
-      "file": "page-computer__signedIn-true__platform-desktop.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskSettingsNav",
-      "file": "page-computer__signedIn-true__platform-desktop.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskSettingsNav",
       "file": "page-general__signedIn-true__platform-desktop.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskSettingsNav.fixture.tsx",
       "status": "over-threshold"

@@ -3,7 +3,7 @@
 # Desktop · Startup recovery (DeskComputerOffline)
 
 - Source: [DeskComputerOffline.dc.html](../DeskComputerOffline.dc.html)
-- Source hash: `sha256:48301079a1015edc`
+- Source hash: `sha256:d07600df96077029`
 - Page title: Desktop · Startup recovery
 - Group: Desktop / Web
 - Preview size: 1280 × 900
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=offline / attention / startFailed / updateDesktop / updateComputer | desktop | implemented | 0 |
+| state=offline / attention / startFailed / updateDesktop / updateComputer | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/design/export/DeskComputerOffline/`, 2×, not committed):
 
@@ -45,7 +45,7 @@ State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/desig
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fill-regular`, `--font-sans`, `--line-control`, `--line-hair`, `--radius-capsule`, `--surface-card`, `--surface-ground`
+`--fg`, `--fg-muted`, `--fill-faint`, `--font-sans`, `--line`, `--line-control`, `--radius-capsule`, `--surface-pane`
 
 ## Structure
 
@@ -71,5 +71,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “The workbench will open once Desktop can connect to this computer.”
-- “The workbench will open once the computer service is online.”
+- “It opens as soon as Desktop can connect to this computer”
+- “It opens as soon as this computer is online”

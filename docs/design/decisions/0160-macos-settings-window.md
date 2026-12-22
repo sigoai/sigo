@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0160 macOS Settings opens in its own window
 
+> Window size, section list and controls revised by [Decision 0167](./0167-settings-window-on-s2.md). Opening, focus, closing and startup recovery stay.
+
 ## Background
 
 The Desktop Settings dialog was sized for the longest page and dimmed the workbench. Short pages such as General left much of the dialog empty. A separate window lets people move Settings aside and see changes to the workbench as they make them.

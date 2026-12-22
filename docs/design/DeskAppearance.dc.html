@@ -13,104 +13,144 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
+   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
+.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
+.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
+.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
+.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
+.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.settings-corner button:first-child{background:var(--danger)}
+.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
+.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.settings-scroll{flex:1;min-height:0;overflow:hidden}
+.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
+.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+/* Previews wear .sd-dark or .sd-light themselves, so each card shows that theme's real tokens whatever theme is on */
+.preview{position:relative;display:block;border-radius:var(--radius-inner);overflow:hidden;box-shadow:0 0 0 .5px var(--line)}
+.face{position:absolute;inset:0;display:flex;background:var(--surface-ground)}
+.face b{display:block;height:5px;border-radius:var(--radius-capsule);background:var(--fill-strong)}
+.face-side{width:30%;box-sizing:border-box;display:flex;flex-direction:column;gap:7px;padding:12px 6px 0 8px}
+.face-side .on{height:11px;margin:-3px 0;border-radius:var(--radius-inner)}
+.face-pane{flex:1;margin:6px 6px 6px 0;padding:10px;display:flex;flex-direction:column;gap:7px;border-radius:var(--radius-inner);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.face-prompt{margin-top:auto;display:flex;align-items:center;gap:5px}
+.face-prompt i{width:6px;height:6px;border-radius:var(--radius-capsule);background:var(--status-done)}
+.scheme{position:absolute;inset:0;padding:8px 10px;font-family:var(--font-mono);font-size:11px;line-height:16px;white-space:pre;overflow:hidden}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Settings sit over the workbench: DeskShell adds fill-scrim, same as DeskAddPhone and DeskPalette -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<div class="{{themeClass}} settings-scene {{sceneKind}}">
+  <div class="settings-workbench" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: color-mix(in oklch, transparent, var(--fill-scrim) 55%)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Settings" style="width: 100%; max-width: 880px; height: 720px; display: flex; border-radius: var(--radius-panel); background: var(--surface-pane); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 200px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 18px 0 16px; border-right: .5px solid var(--line-hair)">
-        <h2 style="margin: 0; padding: 0 18px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg-muted)">Settings</h2>
-        <div style="flex: 1; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr)">
-          <dc-import name="DeskSettingsNav" theme="{{theme}}" page="appearance" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-scrim settings-behind" aria-hidden="true"></div></sc-if>
+  <section class="settings-window" role="dialog" aria-modal="{{modal}}" aria-label="Settings" style="height: {{windowHeight}}px">
+    <aside class="settings-sidebar">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
+        <div class="settings-corner" role="group" aria-label="Window controls">
+          <button type="button" aria-label="Close Settings"></button>
+          <button type="button" aria-label="Minimize" disabled></button>
+          <button type="button" aria-label="Zoom" disabled></button>
         </div>
-      </aside>
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 20px 14px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 20px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em">Appearance</h3>
-          <button type="button" aria-label="Close settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- Settings open list (decisions 0143, 0164): section heading, then rows on the dialog surface with a hairline above each. Visual choices keep preview cards; a choice of a value is a quiet value menu; one-of-few is a segmented control. Changes apply at once, no Save -->
-          <div style="max-width: 640px; padding: 20px 32px 32px; display: flex; flex-direction: column; gap: 36px">
+      </sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-corner"><h2>Settings</h2></div></sc-if>
+      <div class="settings-nav">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="appearance" platform="{{platform}}" hint-size="100%,100%"></dc-import>
+      </div>
+    </aside>
+    <div class="settings-content">
+      <header class="settings-head">
+        <h1>Appearance</h1>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="settings-close" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+      </header>
+      <main class="settings-scroll">
+        <!-- Appearance (decisions 0143, 0164, 0167): how Sigo looks, terminal colors included. Choices you judge by eye are preview cards drawn from the real themes; a value is a quiet value menu; one-of-few is a segmented control.
+             On macOS font and size live on the Terminal page; Web has no Terminal page, so it keeps them here. Changes apply at once, no Save -->
+        <div class="settings-page">
 
-      <section style="{{section}}">
-        <div style="{{head}}"><h2 style="{{label}}">Theme</h2></div>
-        <div style="{{group}}">
-          <div role="radiogroup" aria-label="Theme" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
-            <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
-              <button type="button" role="radio" aria-checked="{{t.on}}" style="{{t.cardStyle}}">
-                <span aria-hidden="true" style="{{t.previewStyle}}">
-                  <span style="{{t.sideStyle}}"></span>
-                  <span style="flex: 1; display: flex; flex-direction: column; gap: 4px; padding: 8px">
-                    <span style="{{t.lineStyle}}"></span>
-                    <span style="{{t.lineStyle2}}"></span>
+          <section style="{{section}}">
+            <div style="{{head}}"><h2 id="theme-label" style="{{label}}">Theme</h2></div>
+            <div role="radiogroup" aria-labelledby="theme-label" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px">
+              <sc-for list="{{themes}}" as="t" hint-placeholder-count="3">
+                <button type="button" role="radio" aria-checked="{{t.on}}" style="{{t.cardStyle}}">
+                  <!-- A small workbench in that theme's own tokens: sidebar with the selected row, one pane with a prompt. Follow system shows both, split down the middle -->
+                  <span aria-hidden="true" class="preview" style="height: 104px">
+                    <sc-for list="{{t.faces}}" as="f" hint-placeholder-count="1">
+                      <span class="face {{f.theme}}" style="{{f.clip}}">
+                        <span class="face-side"><b style="width: 60%"></b><b class="on" style="width: 100%"></b><b style="width: 75%"></b><b style="width: 50%"></b></span>
+                        <span class="face-pane"><b style="width: 48%"></b><b style="width: 78%"></b><b style="width: 62%"></b><span class="face-prompt"><i></i><b style="width: 24%; background: var(--accent)"></b></span></span>
+                      </span>
+                    </sc-for>
                   </span>
-                </span>
-                <span>{{t.name}}</span>
-              </button>
-            </sc-for>
-          </div>
-        </div>
-      </section>
-
-      <section style="{{section}}">
-        <div style="{{head}}"><h2 style="{{label}}">Terminal</h2></div>
-        <div style="{{group}}">
-          <div style="{{rowFirst}}">
-            <span style="{{text}}"><span id="font-label" style="{{title}}">Font</span><span style="{{sub}}">CJK characters take two columns</span></span>
-            <!-- A choice in a grouped list: quiet value menu (decision 0137). Fonts that are not installed show in the menu, disabled, with "not installed" -->
-            <button type="button" aria-haspopup="menu" aria-labelledby="font-label" style="{{valueBtn}}">JetBrains Mono<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
-          </div>
-          <div style="{{row}}">
-            <span style="{{text}}"><label for="size" style="{{title}}">Font size</label><span style="{{sub}}">While observing, only your view scales, not the terminal on the computer</span></span>
-            <input id="size" type="range" min="10" max="20" value="14" style="width: 140px; flex: none; accent-color: var(--accent)">
-            <span style="width: 36px; flex: none; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-muted)">14 px</span>
-          </div>
-          <div style="{{rowStack}}">
-            <span id="scheme-label" style="{{title}}">Color scheme</span>
-            <div role="radiogroup" aria-labelledby="scheme-label" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px">
-              <sc-for list="{{schemes}}" as="c" hint-placeholder-count="4">
-                <button type="button" role="radio" aria-checked="{{c.on}}" style="{{c.cardStyle}}">
-                  <span aria-hidden="true" style="{{c.preStyle}}"><span style="display: block"><span style="{{c.green}}">●</span> pnpm check</span><span style="display: block"><span style="{{c.amber}}">?</span> move to done?</span><span style="{{c.dimLine}}">  2 Wait for CI</span></span>
-                  <span style="font-size: 12px; line-height: 16px">{{c.name}}</span>
+                  <span>{{t.name}}</span>
                 </button>
               </sc-for>
             </div>
-          </div>
-        </div>
-      </section>
+          </section>
 
-      <section style="{{section}}">
-        <div style="{{head}}"><h2 style="{{label}}">Layout</h2></div>
-        <div style="{{group}}">
-          <div style="{{rowFirst}}">
-            <span style="{{text}}"><span id="density-label" style="{{title}}">Density</span><span style="{{sub}}">Compact makes sidebar rows and tabs shorter</span></span>
-            <div role="radiogroup" aria-labelledby="density-label" style="{{segTrack}} flex: none; width: 220px">
-              <button type="button" role="radio" aria-checked="true" style="{{segOn}}">Comfortable</button>
-              <button type="button" role="radio" aria-checked="false" style="{{segOff}}">Compact</button>
+          <section style="{{section}}">
+            <div style="{{head}}"><h2 id="scheme-label" style="{{label}}">Terminal colors</h2></div>
+            <div role="radiogroup" aria-labelledby="scheme-label" style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px">
+              <sc-for list="{{schemes}}" as="c" hint-placeholder-count="4">
+                <button type="button" role="radio" aria-checked="{{c.on}}" style="{{c.cardStyle}}">
+                  <span aria-hidden="true" class="preview" style="height: 64px">
+                    <sc-for list="{{c.faces}}" as="f" hint-placeholder-count="1">
+                      <span class="scheme {{f.theme}}" style="{{f.style}}"><span style="display: block"><span style="{{f.green}}">●</span> pnpm check</span><span style="display: block"><span style="{{f.amber}}">?</span> move to done?</span><span style="{{f.dim}}">  2 Wait for CI</span></span>
+                    </sc-for>
+                  </span>
+                  <span>{{c.name}}</span>
+                </button>
+              </sc-for>
             </div>
-          </div>
+          </section>
+
+          <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}">
+          <section style="{{section}}">
+            <div style="{{head}}"><h2 style="{{label}}">Terminal text</h2></div>
+            <div style="{{group}}">
+              <div style="{{row}}">
+                <span style="{{text}}"><span id="font-label" style="{{title}}">Font</span><span style="{{sub}}">CJK characters take two columns</span></span>
+                <!-- A choice in a list: quiet value menu (decision 0137). Fonts that are not installed show in the menu, disabled, with "not installed" -->
+                <button type="button" aria-haspopup="menu" aria-labelledby="font-label" style="{{valueBtn}}">JetBrains Mono<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M5 6l3-3 3 3M5 10l3 3 3-3"></path></svg></button>
+              </div>
+              <div style="{{row}}">
+                <span style="{{text}}"><label for="size" style="{{title}}">Font size</label><span style="{{sub}}">While observing, only your view changes</span></span>
+                <input id="size" type="range" min="10" max="20" value="14" style="width: 140px; flex: none; accent-color: var(--accent)">
+                <span style="width: 36px; flex: none; text-align: right; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-muted)">14 px</span>
+              </div>
+            </div>
+          </section>
+          </sc-if>
+
+          <section style="{{section}}">
+            <div style="{{head}}"><h2 style="{{label}}">Layout</h2></div>
+            <div style="{{group}}">
+              <div style="{{row}}">
+                <span style="{{text}}"><span id="density-label" style="{{title}}">Density</span><span style="{{sub}}">Compact makes sidebar rows and tabs shorter</span></span>
+                <div role="radiogroup" aria-labelledby="density-label" style="{{segTrack}} flex: none; width: 220px">
+                  <button type="button" role="radio" aria-checked="true" style="{{segOn}}">Comfortable</button>
+                  <button type="button" role="radio" aria-checked="false" style="{{segOff}}">Compact</button>
+                </div>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
-          </div>
-        </main>
-      </div>
-    </section>
-  </div>
+      </main>
+    </div>
+  </section>
 </div>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    const isWeb = this.props.platform === 'web';
     // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
     // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
     // A row's second line is 12/16 fg-muted and only says what the title does not
@@ -142,39 +182,32 @@ class Component extends DCLogic {
     const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
     const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
     // Option cards: selected = 2px indigo ring (interactive control), unselected = thin hair line
-    const option = (on) => 'display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-card); font: inherit; font-size: 13px; line-height: 18px; color: var(--fg); text-align: left; background: var(--surface-card); box-shadow: 0 0 0 ' + (on ? '2px var(--accent)' : '.5px var(--line-hair)') + ';';
-    // Theme thumbnails depict that theme itself, so they use the Foundations values for that theme and do not change with the current theme
-    const th = (name, on, bg, side, line) => ({
-      name, on: on ? 'true' : 'false', cardStyle: option(on),
-      previewStyle: 'height: 72px; display: flex; border-radius: var(--radius-inner); overflow: hidden; background: ' + bg + '; box-shadow: inset 0 0 0 1px var(--line-hair);',
-      sideStyle: 'width: 28%; background: ' + side + ';',
-      lineStyle: 'height: 6px; width: 70%; border-radius: var(--radius-capsule); background: ' + line + ';',
-      lineStyle2: 'height: 6px; width: 45%; border-radius: var(--radius-capsule); background: ' + line + '; opacity: .6;'
-    });
+    const option = (on) => 'display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 0; border-radius: var(--radius-card); font: inherit; font-size: 13px; line-height: 18px; color: var(--fg); text-align: left; background: transparent; box-shadow: 0 0 0 ' + (on ? '2px var(--accent)' : '.5px var(--line)') + ';';
+    const left = 'clip-path: inset(0 50% 0 0);', right = 'clip-path: inset(0 0 0 50%);';
+    const card = (name, on, faces) => ({ name, on: String(on), cardStyle: option(on), faces });
+    const dark = { theme: 'sd-dark', clip: '' }, light = { theme: 'sd-light', clip: '' };
     const themes = [
-      th('Follow system', true, 'linear-gradient(90deg, #0A0A0C 50%, #EDEDF0 50%)', 'rgba(128,128,128,.25)', '#8B93FF'),
-      th('Dark', false, '#0A0A0C', '#16161B', '#8B93FF'),
-      th('Light', false, '#EDEDF0', '#FFFFFF', '#4F57D9')
+      card('Follow system', true, [{ ...light, clip: left }, { ...dark, clip: right }]),
+      card('Dark', false, [dark]),
+      card('Light', false, [light])
     ];
-    // Color cards depict the terminal color schemes themselves (product content), not UI tokens
-    const sc = (name, on, bg, fg, green, amber, dim) => ({
-      name, on: on ? 'true' : 'false', cardStyle: option(on),
-      preStyle: 'display: block; height: 60px; box-sizing: border-box; padding: 6px 8px; border-radius: var(--radius-inner); overflow: hidden; background: ' + bg + '; color: ' + fg + '; font-family: var(--font-mono); font-size: 11px; line-height: 16px; white-space: pre;',
-      green: 'color: ' + green + ';', amber: 'color: ' + amber + ';', dimLine: 'display: block; color: ' + dim + ';'
+    // Color schemes: Sigo and Paper are the two themes' terminal tokens; High contrast is a palette of its own (product content, not UI tokens)
+    const face = (cls, clip = '', c = ['var(--surface-terminal)', 'var(--fg-terminal)', 'var(--status-done)', 'var(--status-active)', 'var(--fg-terminal-dim)']) => ({
+      theme: cls, style: clip + 'background: ' + c[0] + '; color: ' + c[1] + ';', green: 'color: ' + c[2] + ';', amber: 'color: ' + c[3] + ';', dim: 'display: block; color: ' + c[4] + ';'
     });
     const schemes = [
-      sc('Sigo', true, '#0B0B0D', '#D4D4D9', '#45C07F', '#F2A33A', '#8A8A93'),
-      sc('High contrast', false, '#000000', '#FFFFFF', '#5BE08F', '#FFC266', '#B5B5BD'),
-      sc('Paper', false, '#FBFBFC', '#27272A', '#15803D', '#B45309', '#6B6B75'),
-      sc('Follow theme', false, 'linear-gradient(90deg, #0B0B0D 50%, #FBFBFC 50%)', '#8A8A93', '#45C07F', '#D9822B', '#8A8A93')
+      card('Sigo', true, [face('sd-dark')]),
+      card('High contrast', false, [face('', '', ['#000000', '#FFFFFF', '#5BE08F', '#FFC266', '#B5B5BD'])]),
+      card('Paper', false, [face('sd-light')]),
+      card('Follow theme', false, [face('sd-light', left), face('sd-dark', right)])
     ];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       platform: this.props.platform ?? 'desktop',
       themes, schemes,
       section, head, label, group, text, title, sub, segTrack,
-      rowFirst: rowAt(true), row: rowAt(false),
-      rowStack: rowAt(false) + ' flex-direction: column; align-items: stretch; gap: 10px; padding: 10px 0 12px;',
+      row: rowAt(), windowHeight: isWeb ? 776 : 620,
       // Quiet value menu (decision 0137): value text with an up-down chevron, no fill until hover
       valueBtn: 'height: 28px; flex: none; margin-right: -6px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg); font: inherit; font-size: 13px; line-height: 18px; white-space: nowrap;',
       segOn: seg(true), segOff: seg(false)

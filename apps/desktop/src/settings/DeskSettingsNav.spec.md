@@ -6,6 +6,8 @@ ticket: SIGO-1119
 
 # DeskSettingsNav (Native Desktop)
 
+> [Decision 0167](../../../../docs/design/decisions/0167-settings-window-on-s2.md) redraws this board. States and props below match it; the rest describes today's code and changes with it.
+
 Left-rail section navigation for the native 960x680 Desktop Settings dialog (`Decision 0039`, `Decision 0069`, `Decision 0080`, `Decision 0152`, `Decision 0158`).
 
 ## Structure
@@ -21,12 +23,12 @@ Left-rail section navigation for the native 960x680 Desktop Settings dialog (`De
 
 ## States
 
-- `page`: general / appearance / terminal / computer / updates / account / plan
+- `page`: general / appearance / terminal / shortcuts / notifications / account / plan / models / tokens
 - `signedIn`: true / false
 - `platform`: desktop / web
 - `planTag`: Free / Pro / Max
 
-Also supports `shortcuts`, `models`, and `tokens` (`tokens` hidden when `signedIn=false`), plus `computerNotice` attention dot on `This computer`.
+`tokens` is hidden when `signedIn=false`. `computerNotice` puts the attention dot on `General`; code still shows it on `This computer`, which leaves the list together with `Updates`.
 
 ## Props mapping
 
@@ -49,5 +51,5 @@ Also supports `shortcuts`, `models`, and `tokens` (`tokens` hidden when `signedI
 
 ## Do not
 
-- Do not render `Notifications` or `Labs` items (`Decision 0143`).
+- Do not render a `Labs` item (`Decision 0143`), or `Notifications` before its page exists (`Decision 0167`).
 - Do not mount a `WKWebView` or browser settings frame inside Settings (`Decision 0158`).

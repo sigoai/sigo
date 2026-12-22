@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo notification settings</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
+   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
+.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
+.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
+.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
+.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
+.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
+.settings-corner button:first-child{background:var(--danger)}
+.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
+.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
+.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
+.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.settings-scroll{flex:1;min-height:0;overflow:hidden}
+.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
+.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+</style>
+</helmet>
+<div class="{{themeClass}} settings-scene">
+  <div class="settings-workbench" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" hint-size="100%,900px"></dc-import>
+  </div>
+  <section class="settings-window" role="dialog" aria-modal="false" aria-label="Settings" style="height: 620px">
+    <aside class="settings-sidebar">
+      <div class="settings-corner" role="group" aria-label="Window controls">
+        <button type="button" aria-label="Close Settings"></button>
+        <button type="button" aria-label="Minimize" disabled></button>
+        <button type="button" aria-label="Zoom" disabled></button>
+      </div>
+      <div class="settings-nav">
+        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="notifications" hint-size="100%,100%"></dc-import>
+      </div>
+    </aside>
+    <div class="settings-content">
+      <header class="settings-head">
+        <h1>Notifications</h1>
+      </header>
+      <main class="settings-scroll">
+        <!-- Notifications (decision 0167), macOS only: what Sigo may interrupt you for on this computer. The two kinds are the Inbox groups, in the Inbox's words (Needs you includes Error), as on the phone.
+             macOS decides whether any of it shows, so the page leads with that when it stands in the way. A terminal muted in Inbox never notifies (ADR-0007) -->
+        <div class="settings-page">
+
+          <!-- macOS has not been asked yet, or said no: a tinted block whose content keeps the column edges (decision 0165), with the one step that fixes it. The switches keep their values and wait -->
+          <sc-if value="{{blocked}}" hint-placeholder-val="{{ false }}">
+            <div role="status" style="{{notice}}">
+              <span style="{{text}}"><span style="{{title}} font-weight: 600">{{noticeTitle}}</span><span style="{{sub}}">{{noticeBody}}</span></span>
+              <button type="button" style="{{primaryBtn}}">{{noticeAction}}</button>
+            </div>
+          </sc-if>
+
+          <section style="{{section}}">
+            <h2 style="{{label}}">Agents</h2>
+            <p style="{{desc}}">Never for the terminal you are looking at, or one you muted in Inbox</p>
+            <div style="{{group}}">
+              <div style="{{row}}">
+                <span style="{{text}}"><label for="needs-you" style="{{title}}">Needs you</label><span style="{{sub}}">An agent is waiting for your answer, or stopped on an error</span></span>
+                <button id="needs-you" type="button" role="switch" aria-checked="true" disabled="{{off}}" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
+              </div>
+              <div style="{{row}}">
+                <span style="{{text}}"><label for="done" style="{{title}}">Done</label><span style="{{sub}}">An agent finished its turn</span></span>
+                <button id="done" type="button" role="switch" aria-checked="true" disabled="{{off}}" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
+              </div>
+            </div>
+          </section>
+
+          <section style="{{section}}">
+            <h2 style="{{label}}">Style</h2>
+            <div style="{{group}}">
+              <div style="{{row}}">
+                <span style="{{text}}"><label for="sound" style="{{title}}">Play a sound</label></span>
+                <button id="sound" type="button" role="switch" aria-checked="true" disabled="{{off}}" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
+              </div>
+              <!-- The Dock count needs no permission from macOS, so it stays usable while notifications are off -->
+              <div style="{{row}}">
+                <span style="{{text}}"><label for="badge" style="{{title}}">Count on the Dock icon</label><span style="{{sub}}">How many agents need you</span></span>
+                <button id="badge" type="button" role="switch" aria-checked="true" style="{{badgeOn}}"><span style="{{thumbOn}}"></span></button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+    </div>
+  </section>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"permission":{"editor":"enum","options":["granted","notAsked","denied"],"default":"granted"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const permission = this.props.permission ?? 'granted';
+    const blocked = permission !== 'granted';
+    // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the window surface. Section heading 14/20 600 fg,
+    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
+    // A row's second line is 12/16 fg-muted and only says what the title does not
+    const section = 'display: flex; flex-direction: column; gap: 10px;';
+    const label = 'margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
+    const group = 'display: flex; flex-direction: column;';
+    const row = 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
+    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
+    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
+    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
+    // Switch: fill-switch-* tokens, as in every Settings board
+    const track = (on) => 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';';
+    const thumb = (on) => 'position: absolute; top: 2px; ' + (on ? 'right' : 'left') + ': 2px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);';
+    const [noticeTitle, noticeBody, noticeAction] = {
+      granted: ['', '', ''],
+      notAsked: ['Notifications are off', 'macOS will ask you to allow them', 'Turn on…'],
+      denied: ['Notifications are off in macOS', 'Allow Sigo under Notifications in System Settings', 'Open System Settings']
+    }[permission];
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      blocked, off: blocked, noticeTitle, noticeBody, noticeAction,
+      section, label, group, row, text, title, sub,
+      desc: 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      notice: 'display: flex; align-items: center; gap: 16px; margin: 0 -14px -8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair);',
+      primaryBtn: 'height: 26px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; background: var(--accent); color: var(--fg-on-accent);',
+      switchOn: track(true) + (blocked ? ' opacity: .4;' : ''), badgeOn: track(true), thumbOn: thumb(true)
+    };
+  }
+}
+</script>
+</body>
+</html>

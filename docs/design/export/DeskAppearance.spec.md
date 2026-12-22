@@ -3,7 +3,7 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:a4cc5a6b55600cce`
+- Source hash: `sha256:9b4fe9225e7510a3`
 - Page title: Sigo appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,8 +22,8 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | implemented | 1 |
-| platform=web | web | implemented | 1 |
+| platform=desktop | desktop | partial | 1 |
+| platform=web | web | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/export/DeskAppearance/`, 2×, not committed):
 
@@ -41,48 +41,61 @@ State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-active`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-terminal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- section role=“dialog” aria-label=“Settings” aria-modal=“true”
+- if `{{isWeb}}`
+- section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “Settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}`
+      - h2 “Settings”
     - component **DeskSettingsNav**
   - header
-    - h3 “Appearance”
-    - button aria-label=“Close settings” type=“button”
-      - svg
+    - h1 “Appearance”
+    - if `{{isWeb}}`
+      - button aria-label=“Close settings” type=“button”
+        - svg
   - main
     - section
       - h2 “Theme”
-      - div role=“radiogroup” aria-label=“Theme”
+      - div role=“radiogroup”
         - each `{{themes}}` as `t`
-          - button role=“radio” aria-checked=“{{t.on}}” type=“button” “{{t.name}}”
+          - button role=“radio” aria-checked=“{{t.on}}” type=“button”
+            - each `{{t.faces}}` as `f`
+            - “{{t.name}}”
     - section
-      - h2 “Terminal”
-      - “Font”
-      - “CJK characters take two columns”
-      - button type=“button”
-        - “JetBrains Mono”
-        - svg
-      - label “Font size”
-      - “While observing, only your view scales, not the terminal on the computer”
-      - input type=“range”
-      - “14 px”
-      - “Color scheme”
+      - h2 “Terminal colors”
       - div role=“radiogroup”
         - each `{{schemes}}` as `c`
           - button role=“radio” aria-checked=“{{c.on}}” type=“button”
-            - “●”
-            - “pnpm check”
-            - “?”
-            - “move to done?”
-            - “2 Wait for CI”
+            - each `{{c.faces}}` as `f`
+              - “●”
+              - “pnpm check”
+              - “?”
+              - “move to done?”
+              - “2 Wait for CI”
             - “{{c.name}}”
+    - if `{{isWeb}}`
+      - section
+        - h2 “Terminal text”
+        - “Font”
+        - “CJK characters take two columns”
+        - button type=“button”
+          - “JetBrains Mono”
+          - svg
+        - label “Font size”
+        - “While observing, only your view changes”
+        - input type=“range”
+        - “14 px”
     - section
       - h2 “Layout”
       - “Density”
@@ -96,22 +109,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “Settings”
+- “Window controls”
+- “Close Settings”
+- “Minimize”
+- “Zoom”
 - “Appearance”
 - “Close settings”
 - “Theme”
-- “Terminal”
-- “Font”
-- “CJK characters take two columns”
-- “JetBrains Mono”
-- “Font size”
-- “While observing, only your view scales, not the terminal on the computer”
-- “14 px”
-- “Color scheme”
+- “Terminal colors”
 - “●”
 - “pnpm check”
 - “?”
 - “move to done?”
 - “2 Wait for CI”
+- “Terminal text”
+- “Font”
+- “CJK characters take two columns”
+- “JetBrains Mono”
+- “Font size”
+- “While observing, only your view changes”
+- “14 px”
 - “Layout”
 - “Density”
 - “Compact makes sidebar rows and tabs shorter”
