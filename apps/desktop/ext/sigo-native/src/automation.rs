@@ -105,6 +105,7 @@ const CAPABILITIES: &[&str] = &[
     "account.sensitiveAction",
     "account.bridgeFrame",
     "computers",
+    "devices",
     "test.keychain",
     "test.externalUrls",
     "test.deepLink",
@@ -1207,6 +1208,27 @@ async fn dispatch_method(
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
+        "devices.list" => match crate::owner_devices::list(computers).await {
+            Ok(devices) => RpcResponse::ok(id, json!(devices)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "devices.revoke" => {
+            let param = |name: &str| {
+                params
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let action = crate::owner_devices::OwnerDeviceAction::Revoke {
+                device_id: param("deviceId"),
+                ask_as: Some(param("name")),
+            };
+            match crate::owner_devices::apply(computers, account, action).await {
+                Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "computers.listDevices" => {
             let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: environmentId", None);

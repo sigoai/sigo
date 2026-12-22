@@ -64,6 +64,8 @@ export {
   stepBrailleClockForTest,
 } from "./StatusIndicator.tsx";
 export type { CanonicalAgentStatus, StatusIndicatorProps } from "./StatusIndicator.tsx";
+export { Switch } from "./Switch.tsx";
+export type { SwitchProps } from "./Switch.tsx";
 export {
   createToastController,
   dismissAllToasts,

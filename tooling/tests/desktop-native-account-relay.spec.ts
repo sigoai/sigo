@@ -106,14 +106,14 @@ test.describe("native NSH desktop account relay link & My computers management @
       const github = fakeGitHub();
       site = await startAccountSite({ github });
       cliDaemon = runHostDaemon(hostDaemonEnv(root, site.service.origin.origin));
-      const daemonOrigin = await cliDaemon.origin;
+      await cliDaemon.origin;
 
       session = await launchNativeDesktop(root, {
         serviceOrigin: site.service.origin.origin,
         env: {
           SIGO_MANAGE_HOST_DAEMON: "0",
           ...(mode === "dev" &&
-            desktopLaunchEnvironment({ webOrigin: daemonOrigin, webData: "instance" })),
+            desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" })),
         },
       });
 

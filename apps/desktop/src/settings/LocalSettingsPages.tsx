@@ -15,7 +15,7 @@ import {
 import { ComputerServiceCard } from "../computer/index.ts";
 import { KeyboardSettingsView } from "../shortcuts/index.ts";
 import { TerminalSettingsControls } from "../terminal/index.ts";
-import { Button, confirmAlert } from "../ui/index.ts";
+import { Button, confirmAlert, Switch } from "../ui/index.ts";
 import { UpdatesSettingsControls } from "../updater/UpdatePrompts.tsx";
 
 export interface GeneralSettingsPageProps {
@@ -84,26 +84,12 @@ export function GeneralSettingsPage(props: GeneralSettingsPageProps) {
               Keeps this computer online for your phone, with no window open
             </Text>
           </View>
-          <View
+          <Switch
             testID="desk-settings-general-login-switch"
-            role="switch"
-            focusable
-            accessibilityLabel="Start in the background at login"
-            accessibilityState={{ checked: openAtLogin() }}
-            class={`w-[36px] h-[20px] rounded-(--radius-capsule) p-0.5 flex-row items-center cursor-default ${
-              openAtLogin() ? "bg-fill-switch-on justify-end" : "bg-fill-switch-off justify-start"
-            }`}
-            onPress={() => {
-              void SigoComputer.setOpenAtLogin(!openAtLogin());
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" || event.key === " ") {
-                void SigoComputer.setOpenAtLogin(!openAtLogin());
-              }
-            }}
-          >
-            <View class="w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb" />
-          </View>
+            label="Start in the background at login"
+            checked={openAtLogin()}
+            onChange={(checked) => void SigoComputer.setOpenAtLogin(checked)}
+          />
         </View>
       </View>
 

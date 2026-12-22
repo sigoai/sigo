@@ -598,10 +598,30 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(await ownerAction(approveIpad)).toMatchObject(done);
     await expect.poll(approval, { timeout: 15_000 }).toMatchObject({ state: "approved" });
 
-    // 4. Revoking disconnects the Relay channel and removes the device.
-    expect(
-      await ownerAction({ case: "revokeOwnerDevice", value: { deviceId: ipadId } }),
-    ).toMatchObject(done);
+    // 4. Native Settings lists the device and revokes it: cancelling keeps it, confirming
+    //    disconnects its Relay channel.
+    const nativeDevices = z
+      .object({
+        askBeforeConnecting: z.boolean(),
+        devices: z.array(z.object({ id: z.string(), name: z.string().nullable() })),
+      })
+      .parse(await session.client.call("devices.list"));
+    expect(nativeDevices.askBeforeConnecting).toBe(true);
+    expect(new Set(nativeDevices.devices.map((device) => device.name))).toEqual(
+      new Set(["Pixel 8", "iPad Air"]),
+    );
+    const revokeIpad = () =>
+      session!.client.call("devices.revoke", { deviceId: ipadId, name: "iPad Air" });
+    await session.client.setConfirmDialogAnswer("cancel");
+    expect(await revokeIpad()).toEqual({ done: false });
+    expect(runDevices(env).output).toContain("iPad Air");
+    await session.client.setConfirmDialogAnswer("confirm");
+    expect(await revokeIpad()).toEqual({ done: true });
+    expect((await session.client.confirmDialogs()).at(-1)).toMatchObject({
+      title: "Revoke iPad Air?",
+      confirmLabel: "Revoke device",
+      decision: "confirm",
+    });
     await asked.reply.session?.closed;
     const revokedChannel = await openTestChannel(target, ipad);
     expect(revokedChannel.status.status).toBe("revoked");
@@ -612,7 +632,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       await session.client.call("webview.carrierState"),
     );
     expect(carrierState.ownerActionsCancelled).toBeGreaterThanOrEqual(2);
-    expect(carrierState.ownerActionsConfirmed).toBeGreaterThanOrEqual(4);
+    expect(carrierState.ownerActionsConfirmed).toBeGreaterThanOrEqual(3);
     void page;
   });
 });

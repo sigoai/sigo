@@ -1,7 +1,7 @@
 import { type Accessor, Text, View } from "nsh";
 import { SigoUpdater, type UpdaterSnapshot } from "sigo-native";
 
-import { Button } from "../ui/index.ts";
+import { Button, Switch } from "../ui/index.ts";
 
 export interface UpdatePromptsProps {
   readonly snapshot: Accessor<UpdaterSnapshot>;
@@ -284,24 +284,12 @@ function GeneralUpdatesSection(props: UpdateSectionProps) {
           <Text class="text-fg">Download updates automatically</Text>
           <Text class="text-fg-muted">Verified updates download in the background</Text>
         </View>
-        <View
+        <Switch
           testID="desktop-updater-auto-toggle"
-          role="switch"
-          focusable
-          accessibilityLabel="Download updates automatically"
-          accessibilityState={{ checked: snap.autoCheck }}
-          class={`w-[36px] h-[20px] rounded-(--radius-capsule) p-0.5 flex-row items-center cursor-default ${snap.autoCheck ? "bg-fill-switch-on justify-end" : "bg-fill-switch-off justify-start"}`}
-          onPress={() => {
-            void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter" || event.key === " ") {
-              void SigoUpdater.setAutoCheckPreference(!snap.autoCheck);
-            }
-          }}
-        >
-          <View class="w-4 h-4 rounded-(--radius-capsule) bg-fill-switch-thumb" />
-        </View>
+          label="Download updates automatically"
+          checked={snap.autoCheck}
+          onChange={(checked) => void SigoUpdater.setAutoCheckPreference(checked)}
+        />
       </View>
     </View>
   );
