@@ -9,6 +9,7 @@ use super::{
     invalid_request, is_valid_autonomy_level, is_valid_bot_id, is_valid_task_status,
     normalize_guardrails, project_bot_tasks_to_inbox, task_not_found,
 };
+use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
     pub fn list_tasks(&self, bot_id: &str) -> Result<ListBotTasksResponse, Trailer> {
@@ -281,7 +282,11 @@ impl TaskCoordinator {
                         TaskPatch {
                             status: Some(next_status),
                             acceptance_criteria: criteria,
-                            completed_at: is_done.then_some(Some(now_ms)),
+                            completed_at: if is_done {
+                                Patch::Set(Some(now_ms))
+                            } else {
+                                Patch::Keep
+                            },
                             read: is_done.then_some(false),
                             updated_at: now_ms,
                             ..Default::default()
@@ -372,7 +377,7 @@ impl TaskCoordinator {
 
     pub fn update_policy(
         &self,
-        req: UpdateBotPolicyRequest,
+        req: &UpdateBotPolicyRequest,
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         if !is_valid_bot_id(bot_id) {

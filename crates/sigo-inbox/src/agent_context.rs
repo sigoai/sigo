@@ -139,9 +139,13 @@ fn has_bot_label(labels: &BTreeMap<String, String>) -> bool {
         || labels.contains_key("sigo.bot_run")
 }
 
-pub fn is_bot_owned_terminal(
+/// Terminal labels and parent address, keyed by terminal address.
+pub(crate) type TerminalAncestry<'a, S = std::hash::RandomState> =
+    HashMap<&'a str, (&'a BTreeMap<String, String>, Option<&'a str>), S>;
+
+pub fn is_bot_owned_terminal<S: std::hash::BuildHasher>(
     address: &str,
-    by_address: &HashMap<&str, (&BTreeMap<String, String>, Option<&str>)>,
+    by_address: &TerminalAncestry<'_, S>,
 ) -> bool {
     let mut visited = HashSet::new();
     let mut current = Some(address);

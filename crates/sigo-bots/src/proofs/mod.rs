@@ -229,7 +229,7 @@ impl ProofCoordinator {
 
     pub fn list_delivery_proofs(
         &self,
-        req: ListDeliveryProofsRequest,
+        req: &ListDeliveryProofsRequest,
     ) -> Result<ListDeliveryProofsResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         if !is_valid_bot_id(bot_id) {
@@ -265,7 +265,7 @@ impl ProofCoordinator {
 
     pub fn get_proof_diff(
         &self,
-        req: GetProofDiffRequest,
+        req: &GetProofDiffRequest,
     ) -> Result<GetProofDiffResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         let proof_id = req.proof_id.trim();
@@ -308,7 +308,7 @@ impl ProofCoordinator {
 
     pub fn submit_delivery_proof(
         &self,
-        req: SubmitDeliveryProofRequest,
+        req: &SubmitDeliveryProofRequest,
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         let task_id = req.task_id.trim();
@@ -430,7 +430,7 @@ impl ProofCoordinator {
     /// broadcasting `proof_updated` / `decision_card_updated` when `wake == true`.
     pub fn prepare_live_preview(
         &self,
-        req: PrepareLivePreviewRequest,
+        req: &PrepareLivePreviewRequest,
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         let proof_id = req.proof_id.trim();

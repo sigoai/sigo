@@ -80,10 +80,10 @@ impl CliTurnDeadlines {
 /// Token usage reported by a Coding plan CLI turn, including prompt cache read/write counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CliTurnUsage {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cache_read_tokens: Option<u64>,
-    pub cache_write_tokens: Option<u64>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
 }
 
 /// Formats prompt text matching `packages/pi-brain-adapter/src/cli-subprocess-format.ts`.
@@ -228,10 +228,10 @@ pub(crate) fn parse_usage_object(raw: Option<&Value>) -> Option<CliTurnUsage> {
         .or_else(|| obj.get("cache_creation_input_tokens"))
         .and_then(Value::as_u64);
     Some(CliTurnUsage {
-        input_tokens,
-        output_tokens,
-        cache_read_tokens,
-        cache_write_tokens,
+        input: input_tokens,
+        output: output_tokens,
+        cache_read: cache_read_tokens,
+        cache_write: cache_write_tokens,
     })
 }
 
@@ -355,7 +355,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         Ok(c) => c,
         Err(err) => {
             if let Some(b) = mcp_bridge {
-                b.close().await;
+                b.close();
             }
             return ProviderStepOutcome::Failed(ProviderFailure {
                 failure_code: "model_error".to_owned(),
@@ -437,9 +437,8 @@ pub(crate) async fn invoke_coding_plan_cli(
                 res = reader.read_until(b'\n', &mut line_buf) => res,
             };
             let n = match read_res {
-                Ok(0) => break,
+                Ok(0) | Err(_) => break,
                 Ok(n) => n,
-                Err(_) => break,
             };
             if is_claude && n > MAX_CLAUDE_EVENT_BYTES {
                 terminal_error = Some((
@@ -780,7 +779,7 @@ pub(crate) async fn invoke_coding_plan_cli(
     };
 
     if let Some(b) = mcp_bridge {
-        b.close().await;
+        b.close();
     }
 
     if aborted || *cancel_rx.borrow() {
@@ -870,10 +869,10 @@ pub(crate) async fn invoke_coding_plan_cli(
             bot_id = %req.bot_id,
             adapter,
             mode_delta = req.mode_delta,
-            input_tokens = usage.input_tokens,
-            output_tokens = usage.output_tokens,
-            cache_read_tokens = ?usage.cache_read_tokens,
-            cache_write_tokens = ?usage.cache_write_tokens,
+            input_tokens = usage.input,
+            output_tokens = usage.output,
+            cache_read_tokens = ?usage.cache_read,
+            cache_write_tokens = ?usage.cache_write,
             "Coding plan CLI turn completed"
         );
     }
@@ -938,9 +937,9 @@ mod tests {
             "cache_creation_input_tokens": 500
         })))
         .unwrap();
-        assert_eq!(u.input_tokens, 120);
-        assert_eq!(u.output_tokens, 45);
-        assert_eq!(u.cache_read_tokens, Some(9000));
-        assert_eq!(u.cache_write_tokens, Some(500));
+        assert_eq!(u.input, 120);
+        assert_eq!(u.output, 45);
+        assert_eq!(u.cache_read, Some(9000));
+        assert_eq!(u.cache_write, Some(500));
     }
 }

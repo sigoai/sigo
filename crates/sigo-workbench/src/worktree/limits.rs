@@ -36,7 +36,6 @@ pub(super) async fn exec_for_limits(
                 .map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
             decoded.or(Some(res.stdout))
         }
-        Ok(_) => None,
         Err(CoreError::Rpc(_)) => {
             // Protocol fixture cores may not implement `machine.exec`; fall back to direct local execution.
             let (program, args) = argv.split_first()?;
@@ -57,7 +56,7 @@ pub(super) async fn exec_for_limits(
                 .success()
                 .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
         }
-        Err(_) => None,
+        _ => None,
     }
 }
 

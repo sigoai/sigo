@@ -149,7 +149,7 @@ pub struct TurnSupervisor {
 impl TurnSupervisor {
     pub(crate) fn new(
         core: Arc<BotCore>,
-        tracker: TaskTracker,
+        tracker: &TaskTracker,
         shutdown_token: CancellationToken,
     ) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
@@ -386,7 +386,7 @@ impl TurnSupervisorActor {
                     let _ = reply.send((cancel_tx, rx));
                 }
                 TurnCommand::PushActivity { bot_id, entry } => {
-                    self.push_activity(&bot_id, entry);
+                    self.push_activity(&bot_id, &entry);
                 }
                 TurnCommand::StreamEvent {
                     bot_id,
@@ -508,7 +508,7 @@ impl TurnSupervisorActor {
         }
     }
 
-    fn push_activity(&mut self, bot_id: &str, entry: Value) {
+    fn push_activity(&mut self, bot_id: &str, entry: &Value) {
         let Some(state) = self.sessions.get_mut(bot_id) else {
             return;
         };

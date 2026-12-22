@@ -1,6 +1,7 @@
 //! Black-box contract tests for `sigo-routines` public facade.
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 use std::process::Command as StdCommand;
@@ -196,7 +197,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert!(run_now.executed);
     assert!(run_now.output.is_some());
     let detail1 = state
-        .get_routine(GetRoutineRequest {
+        .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
         .unwrap();
@@ -212,7 +213,10 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let body_bytes = br#"{"deploy":"v1.2.3"}"#;
     let hmac_key = aws_lc_rs::hmac::Key::new(aws_lc_rs::hmac::HMAC_SHA256, b"top-secret-hmac");
     let tag = aws_lc_rs::hmac::sign(&hmac_key, body_bytes);
-    let hex_sig: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let hex_sig = tag.as_ref().iter().fold(String::new(), |mut hex, b| {
+        let _ = write!(hex, "{b:02x}");
+        hex
+    });
 
     let mut bad_headers = BTreeMap::new();
     bad_headers.insert(
@@ -289,7 +293,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert_eq!(ingested.outcome, "processed");
     assert!(ingested.ack);
     let detail2 = state
-        .get_routine(GetRoutineRequest {
+        .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
         .unwrap();
@@ -361,7 +365,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     assert!(muted.notifications_muted);
     let listed = state
-        .list_routines(ListRoutinesRequest {
+        .list_routines(&ListRoutinesRequest {
             bot_id: bot_id.clone(),
         })
         .unwrap();
@@ -369,7 +373,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     assert!(listed.notifications_muted);
     assert!(listed.has_next_scheduled_wake_at);
     let claimed = state
-        .claim_proposal_webhook_url(ClaimProposalWebhookUrlRequest {
+        .claim_proposal_webhook_url(&ClaimProposalWebhookUrlRequest {
             card_id: "card-nonexistent".to_owned(),
         })
         .unwrap();
@@ -380,7 +384,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     clock.advance(Duration::from_millis(1_500));
     state.tick_due_work().await;
     let cond_after = state
-        .get_routine(GetRoutineRequest {
+        .get_routine(&GetRoutineRequest {
             routine_id: cond_id.clone(),
         })
         .unwrap();
@@ -424,7 +428,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     assert_eq!(replayed.outcome, "duplicate");
     let wh_after = restarted
-        .get_routine(GetRoutineRequest {
+        .get_routine(&GetRoutineRequest {
             routine_id: wh_id.clone(),
         })
         .unwrap();
@@ -456,7 +460,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
     let sched_id = sched.routine.as_ref().unwrap().id.clone();
     assert!(sched.routine.as_ref().unwrap().has_next_run_at);
     let toggled = restarted
-        .toggle_routine(ToggleRoutineRequest {
+        .toggle_routine(&ToggleRoutineRequest {
             routine_id: sched_id.clone(),
             enabled: false,
             has_expected_version: true,
@@ -474,7 +478,7 @@ async fn routines_crud_webhooks_conditions_and_dedup_work_without_runtime() {
         .unwrap();
     assert!(deleted.deleted);
     let missing = restarted
-        .get_routine(GetRoutineRequest {
+        .get_routine(&GetRoutineRequest {
             routine_id: sched_id,
         })
         .unwrap_err();

@@ -58,7 +58,7 @@ fn task_tree() -> impl Strategy<Value = TaskTree> {
     })
 }
 
-fn move_request(tree: TaskTree) -> impl Strategy<Value = MoveTaskPositionInput> {
+fn move_request(tree: &TaskTree) -> impl Strategy<Value = MoveTaskPositionInput> + use<> {
     let ids: Vec<String> = tree.tasks.iter().map(|task| task.id.clone()).collect();
     let targets: Vec<Option<String>> = std::iter::once(None)
         .chain(ids.iter().cloned().map(Some))
@@ -150,7 +150,7 @@ proptest! {
 
     #[test]
     fn prop_task_move_is_acyclic_and_respects_deleted_and_position_rules(
-        (tree, request) in task_tree().prop_flat_map(|tree| (Just(tree.clone()), move_request(tree))),
+        (tree, request) in task_tree().prop_flat_map(|tree| (Just(tree.clone()), move_request(&tree))),
     ) {
         let patches = preview_task_move(&tree.tasks, &request, 500);
         if patches.is_empty() {

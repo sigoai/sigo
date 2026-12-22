@@ -42,7 +42,7 @@ fn ref_from_proto(proto: TerminalRef) -> Option<TerminalReference> {
     TerminalReference::try_new(proto.environment_id, proto.core_id, proto.terminal_id)
 }
 
-fn delivery_to_proto(record: DeliveryRecord) -> PushDeliveryStatus {
+fn delivery_to_proto(record: &DeliveryRecord) -> PushDeliveryStatus {
     let state = match record.state {
         DeliveryState::Pending => PushDeliveryState::Pending,
         DeliveryState::Submitted => PushDeliveryState::Submitted,
@@ -144,27 +144,12 @@ where
     A::TrustedRelayCtx: TrustedRelayCall,
     A::WorkbenchCtx: WorkbenchCall,
 {
-    async fn register_push(
+    fn register_push(
         &self,
         caller: A::TrustedRelayCtx,
         request: RegisterPushRequest,
-    ) -> Result<RegisterPushResponse, Trailer> {
-        let input = validate_register_push(request)?;
-        let device = DeviceId::try_from(caller.relay_device_id().to_owned()).map_err(|_| {
-            Trailer::error(
-                StatusCode::InvalidArgument,
-                codes::INVALID_REQUEST,
-                "Invalid device identity.",
-            )
-        })?;
-        self.manager.register_push(&device, &input).map_err(|err| {
-            Trailer::error(
-                StatusCode::Internal,
-                codes::INVALID_REQUEST,
-                err.to_string(),
-            )
-        })?;
-        Ok(RegisterPushResponse { registered: true })
+    ) -> impl Future<Output = Result<RegisterPushResponse, Trailer>> + Send {
+        std::future::ready(self.register_push_now(caller.relay_device_id(), request))
     }
 
     async fn open_inbox_from_push(
@@ -259,13 +244,37 @@ where
         Ok(OpenInboxFromPushResponse {
             status: status as i32,
             reference,
-            delivery: result.delivery.map(delivery_to_proto),
+            delivery: result.delivery.as_ref().map(delivery_to_proto),
         })
     }
 
-    async fn report_handoff_focus(
+    fn report_handoff_focus(
         &self,
         _caller: A::LocalOwnerCtx,
+        request: ReportHandoffFocusRequest,
+    ) -> impl Future<Output = Result<ReportHandoffFocusResponse, Trailer>> + Send {
+        std::future::ready(self.report_handoff_focus_now(request))
+    }
+
+    fn report_handoff_presence(
+        &self,
+        _caller: A::LocalOwnerCtx,
+        request: ReportHandoffPresenceRequest,
+    ) -> impl Future<Output = Result<ReportHandoffPresenceResponse, Trailer>> + Send {
+        std::future::ready({
+            self.manager.report_handoff_presence(
+                request.away,
+                UnixMs(i64::try_from(request.at).unwrap_or(i64::MAX)),
+            );
+            Ok(ReportHandoffPresenceResponse { reported: true })
+        })
+    }
+}
+
+// Handlers that complete without awaiting; the trait methods return them as ready futures.
+impl NotificationsRpcService {
+    fn report_handoff_focus_now(
+        &self,
         request: ReportHandoffFocusRequest,
     ) -> Result<ReportHandoffFocusResponse, Trailer> {
         let target = match request.terminal {
@@ -291,15 +300,26 @@ where
         Ok(ReportHandoffFocusResponse { reported: true })
     }
 
-    async fn report_handoff_presence(
+    fn register_push_now(
         &self,
-        _caller: A::LocalOwnerCtx,
-        request: ReportHandoffPresenceRequest,
-    ) -> Result<ReportHandoffPresenceResponse, Trailer> {
-        self.manager.report_handoff_presence(
-            request.away,
-            UnixMs(i64::try_from(request.at).unwrap_or(i64::MAX)),
-        );
-        Ok(ReportHandoffPresenceResponse { reported: true })
+        relay_device_id: &str,
+        request: RegisterPushRequest,
+    ) -> Result<RegisterPushResponse, Trailer> {
+        let input = validate_register_push(request)?;
+        let device = DeviceId::try_from(relay_device_id.to_owned()).map_err(|_| {
+            Trailer::error(
+                StatusCode::InvalidArgument,
+                codes::INVALID_REQUEST,
+                "Invalid device identity.",
+            )
+        })?;
+        self.manager.register_push(&device, &input).map_err(|err| {
+            Trailer::error(
+                StatusCode::Internal,
+                codes::INVALID_REQUEST,
+                err.to_string(),
+            )
+        })?;
+        Ok(RegisterPushResponse { registered: true })
     }
 }

@@ -354,7 +354,7 @@ impl ChatImageUploads {
         }
     }
 
-    pub(crate) fn receive(&mut self, id: u64, slice: ImageSlice, reference: Option<TerminalRef>) {
+    pub(crate) fn receive(&mut self, id: u64, slice: &ImageSlice, reference: Option<TerminalRef>) {
         let seq = slice.seq;
         let key = (id, seq);
 
@@ -579,7 +579,7 @@ mod tests {
         // First chunk of seq=1 (not last), then cancel.
         uploads.receive(
             1,
-            ImageSlice {
+            &ImageSlice {
                 seq: 1,
                 media_type: "image/png".to_owned(),
                 total: u32::try_from(png.len()).unwrap(),
@@ -596,7 +596,7 @@ mod tests {
         // Trailing slice after cancel is silently ignored (no failure, no save).
         uploads.receive(
             1,
-            ImageSlice {
+            &ImageSlice {
                 seq: 1,
                 media_type: "image/png".to_owned(),
                 total: u32::try_from(png.len()).unwrap(),
@@ -612,7 +612,7 @@ mod tests {
         // Subsequent upload seq=2 succeeds cleanly on the same open channel.
         uploads.receive(
             1,
-            ImageSlice {
+            &ImageSlice {
                 seq: 2,
                 media_type: "image/png".to_owned(),
                 total: u32::try_from(png.len()).unwrap(),

@@ -35,7 +35,7 @@ where
     ) -> Result<GetOverviewResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_overview_sync(request))
+        tokio::task::spawn_blocking(move || state.get_overview_sync(&request))
             .await
             .map_err(internal_err)?
     }
@@ -158,7 +158,7 @@ where
     ) -> Result<ClearQuotaResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.clear_quota_sync(request))
+        tokio::task::spawn_blocking(move || state.clear_quota_sync(&request))
             .await
             .map_err(internal_err)?
     }

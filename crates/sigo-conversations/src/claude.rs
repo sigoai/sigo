@@ -330,7 +330,6 @@ const INTERRUPTED_PREFIXES: &[&str] = &[
 
 fn text_of_content(value: Option<&Value>) -> String {
     match value {
-        None => String::new(),
         Some(Value::String(s)) => s.clone(),
         Some(Value::Array(arr)) => arr
             .iter()
@@ -921,12 +920,12 @@ fn build_tool_call_entry(
 }
 
 fn build_tool_result_entry(
-    id: String,
-    tool_use_id: String,
+    id: &str,
+    tool_use_id: &str,
     content: &str,
     is_error: bool,
     tool_use_result: Option<&Value>,
-    at: Option<String>,
+    at: Option<&str>,
 ) -> ConversationEntry {
     let result_obj = tool_use_result.and_then(Value::as_object);
     let interrupted = result_obj
@@ -943,8 +942,8 @@ fn build_tool_result_entry(
     };
 
     let make = |text: String, line_count: u32| ToolResultEntry {
-        id: id.clone(),
-        tool_use_id: tool_use_id.clone(),
+        id: id.to_owned(),
+        tool_use_id: tool_use_id.to_owned(),
         status: status as i32,
         text,
         line_count,
@@ -961,7 +960,7 @@ fn build_tool_result_entry(
         has_duration_ms: false,
         duration_ms: 0,
         parent: None,
-        at: at.clone(),
+        at: at.map(ToOwned::to_owned),
     };
 
     // 1. Structured file read result.
@@ -1397,12 +1396,12 @@ pub(crate) fn parse_claude_line(line: &str, parent: Option<&str>) -> TranscriptL
                 entries.push(plan);
             } else {
                 entries.push(build_tool_result_entry(
-                    id,
-                    tu_id.to_owned(),
+                    &id,
+                    tu_id,
                     &content_str,
                     is_error,
                     tool_use_result,
-                    at.clone(),
+                    at.as_deref(),
                 ));
             }
         }

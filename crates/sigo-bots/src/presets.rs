@@ -68,9 +68,6 @@ pub(crate) fn document_file_name(kind: &str) -> Option<&'static str> {
 
 pub(crate) fn default_preset_responsibility(preset: &str) -> &'static str {
     match preset {
-        "issue-to-pr" => {
-            "Takes issues assigned to it in Linear and GitHub, fixes them on a branch, and opens a PR with evidence."
-        }
         "sentry-hotfix" => {
             "Monitors Sentry alerts, reproduces crashes on a branch, and opens a verified hotfix PR."
         }

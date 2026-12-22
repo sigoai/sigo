@@ -7,6 +7,7 @@ use super::{
     invalid_request, short_hex_12, validate_and_normalize_condition, validate_schedule_trigger,
     validate_webhook_input,
 };
+use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
     /// Executes one scheduled wake pass: due schedules, due condition checks, and queued webhook
@@ -48,7 +49,7 @@ impl RoutinesServiceState {
                         format!("rtn_sched_{}_{}", routine.id, scheduled_for),
                         false,
                         now_ms,
-                        Some(next_at),
+                        Patch::Set(next_at),
                         None,
                     )
                     .await;
@@ -82,11 +83,11 @@ impl RoutinesServiceState {
         operation_id: String,
         tainted: bool,
         now_ms: i64,
-        next_run_at_after: Option<Option<i64>>,
+        next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<String>,
     ) -> Result<RunRoutineNowResponse, Trailer> {
         if !self.is_bot_active(&routine.bot_id).await? {
-            if let Some(next_at) = next_run_at_after {
+            if let Patch::Set(next_at) = next_run_at_after {
                 let store = self.store.clone();
                 let rid = routine.id.clone();
                 tokio::task::spawn_blocking(move || store.set_next_run_at(&rid, next_at, now_ms))
@@ -123,10 +124,9 @@ impl RoutinesServiceState {
         let notified_at = push_suppressed_reason.is_none().then_some(now_ms);
 
         let trigger_kind = match routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()) {
-            Some(TriggerOneof::Schedule(_)) => "schedule",
             Some(TriggerOneof::Condition(_)) => "condition",
             Some(TriggerOneof::Webhook(_)) => "webhook",
-            None => "schedule",
+            Some(TriggerOneof::Schedule(_)) | None => "schedule",
         };
 
         let turn_id = format!("turn_{}", short_hex_12());

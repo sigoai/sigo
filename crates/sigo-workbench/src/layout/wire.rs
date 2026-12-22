@@ -43,7 +43,7 @@ pub(super) async fn read_layout_doc(
     })
 }
 
-pub(super) fn map_layout_core_error(err: CoreError) -> Trailer {
+pub(super) fn map_layout_core_error(err: &CoreError) -> Trailer {
     if err.is_write_outcome_unknown() {
         return Trailer::error(
             StatusCode::DeadlineExceeded,

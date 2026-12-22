@@ -626,7 +626,7 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
     );
     let handle = register_root(&manager, &repo, FilesRootKind::Directory, None);
     let (_cancel_tx, mut cancel) = watch::channel(false);
-    let (_managed, _watch_sub, mut agent_sub) = manager
+    let (_managed, watch_sub, mut agent_sub) = manager
         .watch_root(&handle, "s1".to_owned(), &mut cancel)
         .await
         .unwrap();
@@ -662,7 +662,7 @@ async fn watch_and_agent_write_tracking_use_injected_backend_ports_and_fake_cloc
         Vec::<sigo_protocol::files::v1::FilesAgentWrite>::new()
     );
 
-    drop(_watch_sub);
+    drop(watch_sub);
     let released = async {
         while !fake.active_scopes().is_empty() {
             tokio::time::sleep(Duration::from_millis(10)).await;

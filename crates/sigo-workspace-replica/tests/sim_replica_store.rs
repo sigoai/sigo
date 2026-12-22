@@ -344,7 +344,7 @@ struct Model {
 }
 
 impl Model {
-    fn scope_for(&self, workspace_id: &str) -> WorkspaceReplicaScope {
+    fn scope_for(workspace_id: &str) -> WorkspaceReplicaScope {
         match workspace_id {
             REVOKED_WS => revoked_scope(),
             _ => owner_scope(),
@@ -353,7 +353,7 @@ impl Model {
 
     fn is_revoked(&self, workspace_id: &str) -> bool {
         self.revoked
-            .contains(&self.scope_for(workspace_id).scope_key())
+            .contains(&Model::scope_for(workspace_id).scope_key())
     }
 
     fn account_for(&self, workspace_id: &str) -> &str {
@@ -370,7 +370,7 @@ impl Model {
         if ws.role == WorkspaceRole::Guest {
             return Vec::new();
         }
-        let scope_key = self.scope_for(workspace_id).scope_key();
+        let scope_key = Model::scope_for(workspace_id).scope_key();
         let checkpoint = self.checkpoints.get(workspace_id).copied().unwrap_or(0);
         self.outbox
             .iter()
@@ -664,7 +664,7 @@ impl Model {
 fn assert_reads(store: &WorkspaceReplicaStore, model: &Model) {
     for target in targets() {
         let workspace_id = target.workspace_id;
-        let scope = model.scope_for(workspace_id);
+        let scope = Model::scope_for(workspace_id);
         if model.is_revoked(workspace_id) {
             assert!(store.receipt_revoked(&scope).unwrap());
             assert_eq!(store.catalog(&scope).unwrap(), None);
@@ -879,7 +879,7 @@ fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     ];
     for (id, ws, variant) in initial {
         let entries = snapshot_entries(variant);
-        let scope = model.scope_for(id);
+        let scope = Model::scope_for(id);
         assert_eq!(
             store
                 .apply_snapshot(
@@ -903,7 +903,7 @@ fn setup() -> (WorkspaceReplicaStore, Model, Arc<FakeClock>) {
     (store, model, clock)
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum Change {
     UpsertTask {
         id: usize,
@@ -1179,8 +1179,8 @@ proptest! {
             match op {
                 Op::Delta { target, seq, change } => {
                     let target = target_index(target);
-                    let scope = model.scope_for(target.workspace_id);
-                    let (store_change, _entity, _collection) = build_change(change.clone());
+                    let scope = Model::scope_for(target.workspace_id);
+                    let (store_change, _entity, _collection) = build_change(change);
                     let actual = store
                         .apply_delta(&scope, target.workspace_id, seq, store_change)
                         .unwrap();
@@ -1202,7 +1202,7 @@ proptest! {
                 }
                 Op::Stage { target, variant, action } => {
                     let target = target_index(target);
-                    let scope = model.scope_for(target.workspace_id);
+                    let scope = Model::scope_for(target.workspace_id);
                     let entries = snapshot_entries(variant);
                     let begin = store
                         .begin_snapshot_staging(&scope, target.workspace_id)
@@ -1261,7 +1261,7 @@ proptest! {
                 }
                 Op::Enqueue { target, mid, kind, variant } => {
                     let target = target_index(target);
-                    let scope = model.scope_for(target.workspace_id);
+                    let scope = Model::scope_for(target.workspace_id);
                     let mutation = build_mutation(mid, kind, variant);
                     let actual = store
                         .enqueue(&scope, target.workspace_id, mutation.clone())
@@ -1294,7 +1294,7 @@ proptest! {
                 }
                 Op::Finish { target, outcome, seq, variant } => {
                     let target = target_index(target);
-                    let scope = model.scope_for(target.workspace_id);
+                    let scope = Model::scope_for(target.workspace_id);
                     if model.is_revoked(target.workspace_id) {
                         prop_assert_eq!(store.next_mutation(&scope).unwrap(), None);
                     } else {

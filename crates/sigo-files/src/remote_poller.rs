@@ -7,6 +7,7 @@
 //! - Remote machine disconnects degrade only that machine's roots (preserving last known entries
 //!   with `unavailable = true`), never affecting local or sibling remote roots.
 
+use sigo_types::patch::Patch;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::PathBuf;
@@ -264,7 +265,7 @@ impl RemoteFilesPoller {
 struct CycleOutcome {
     snapshot: Option<FilesChangesSnapshot>,
     next_entries_by_path: Option<HashMap<String, FilesChangeEntry>>,
-    next_branch: Option<Option<String>>,
+    next_branch: Patch<Option<String>>,
     open_fingerprints: HashMap<String, String>,
     notification: Option<WatchNotification>,
 }
@@ -433,7 +434,7 @@ async fn execute_poll_cycle(
         return Some(CycleOutcome {
             snapshot: Some(degraded),
             next_entries_by_path: None,
-            next_branch: None,
+            next_branch: Patch::Keep,
             open_fingerprints: prev_fingerprints,
             notification: None,
         });
@@ -443,7 +444,7 @@ async fn execute_poll_cycle(
     let mut git_meta_changed = false;
     let mut changes_changed = false;
     let mut branch_update: Option<Option<String>> = None;
-    let mut next_branch: Option<Option<String>> = None;
+    let mut next_branch: Patch<Option<String>> = Patch::Keep;
     let mut out_snapshot: Option<FilesChangesSnapshot> = None;
     let mut next_entries_by_path: Option<HashMap<String, FilesChangeEntry>> = None;
 
@@ -480,7 +481,7 @@ async fn execute_poll_cycle(
                 git_meta_changed = true;
                 branch_update = Some(parsed.clone());
             }
-            next_branch = Some(parsed);
+            next_branch = Patch::Set(parsed);
         }
 
         match changes_res {
@@ -807,7 +808,7 @@ async fn run_remote_root_coordinator(
                 in_flight_cancel = None;
 
                 if let Some(out) = outcome {
-                    if let Some(br) = out.next_branch {
+                    if let Patch::Set(br) = out.next_branch {
                         last_branch = br;
                     }
                     if let Some(map) = out.next_entries_by_path {

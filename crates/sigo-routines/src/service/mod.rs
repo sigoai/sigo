@@ -1,6 +1,7 @@
 //! Protobuf `sigo.routines.v1.RoutinesService` handlers, scheduler tick, condition runner,
 //! and Relay webhook ingestion/sync inside `sigo-runtime` (SIGO-850).
 
+use sigo_types::patch::Patch;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
@@ -88,8 +89,7 @@ pub struct RoutinesServiceState {
 impl RoutinesServiceState {
     pub fn open(config: Config) -> Result<Self, RoutinesOpenError> {
         let vault = RoutineVault::load_or_create(&config.state_dir)?;
-        let store =
-            RoutineStore::open(config.sqlite.clone(), vault).map_err(RoutinesOpenError::Store)?;
+        let store = RoutineStore::open(config.sqlite.clone(), vault);
         let relay = RelayWebhookHttpClient::new(config.state_dir.clone());
         let state = Self {
             environment_id: config.environment_id,
@@ -245,7 +245,10 @@ impl RoutinesServiceState {
             .insert(card_id, (url, routine_id));
     }
 
-    pub fn list_routines(&self, req: ListRoutinesRequest) -> Result<ListRoutinesResponse, Trailer> {
+    pub fn list_routines(
+        &self,
+        req: &ListRoutinesRequest,
+    ) -> Result<ListRoutinesResponse, Trailer> {
         let bot_id = (!req.bot_id.is_empty()).then_some(req.bot_id.as_str());
         if let Some(bid) = bot_id
             && !is_valid_bot_id(bid)
@@ -266,7 +269,7 @@ impl RoutinesServiceState {
         })
     }
 
-    pub fn get_routine(&self, req: GetRoutineRequest) -> Result<GetRoutineResponse, Trailer> {
+    pub fn get_routine(&self, req: &GetRoutineRequest) -> Result<GetRoutineResponse, Trailer> {
         if !is_valid_routine_id(&req.routine_id) {
             return Err(invalid_request("Invalid routineId."));
         }
@@ -458,7 +461,7 @@ impl RoutinesServiceState {
             .ok_or_else(|| internal_err("missing routine trigger"))?;
         let effective_enabled = enabled.unwrap_or(existing.enabled);
         let next_run_at = if next_trigger.is_some() || enabled.is_some() {
-            Some(
+            Patch::Set(
                 initial_next_run_at(
                     &existing.id,
                     effective_trigger,
@@ -468,7 +471,7 @@ impl RoutinesServiceState {
                 .map(|t| t.0),
             )
         } else {
-            None
+            Patch::Keep
         };
 
         let params = UpdateRoutineParams {
@@ -510,7 +513,7 @@ impl RoutinesServiceState {
 
     pub fn toggle_routine(
         &self,
-        req: ToggleRoutineRequest,
+        req: &ToggleRoutineRequest,
     ) -> Result<ToggleRoutineResponse, Trailer> {
         if !is_valid_routine_id(&req.routine_id) {
             return Err(invalid_request("Invalid routineId."));
@@ -543,7 +546,7 @@ impl RoutinesServiceState {
                 model_slot: None,
                 enabled: Some(req.enabled),
                 cooldown_ms: None,
-                next_run_at: Some(next_run_at),
+                next_run_at: Patch::Set(next_run_at),
                 upsert_webhook: None,
                 delete_webhook: false,
                 now_ms,
@@ -637,7 +640,7 @@ impl RoutinesServiceState {
             op_id,
             false,
             now_ms,
-            None,
+            Patch::Keep,
             None,
         )
         .await

@@ -118,7 +118,7 @@ impl RunSupervisor {
     pub(crate) fn new_with_lifecycle(
         state_dir: PathBuf,
         shutdown_token: CancellationToken,
-        tracker: TaskTracker,
+        tracker: &TaskTracker,
         events: mpsc::UnboundedSender<RunSupervisorEvent>,
     ) -> Arc<Self> {
         let worktrees = Arc::new(BotWorktreeRegistry::new(state_dir.clone()));
@@ -862,7 +862,11 @@ fn is_candidate_socket(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    if !name.ends_with(".sock") || name.contains(".holder.") {
+    if !path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sock"))
+        || name.contains(".holder.")
+    {
         return false;
     }
     let Ok(meta) = fs::symlink_metadata(path) else {
@@ -889,7 +893,7 @@ mod tests {
         let supervisor = RunSupervisor::new_with_lifecycle(
             PathBuf::from("unused-state-dir"),
             CancellationToken::new(),
-            TaskTracker::new(),
+            &TaskTracker::new(),
             events,
         );
         supervisor.shutdown();

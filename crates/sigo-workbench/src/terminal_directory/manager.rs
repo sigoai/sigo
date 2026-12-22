@@ -374,7 +374,7 @@ impl TerminalDirectoryManager {
         .await
         {
             Ok(Ok(Some(snapshot))) => {
-                self.layout.notify(&reference.core_id, snapshot).await;
+                self.layout.notify(&reference.core_id, snapshot);
                 true
             }
             Ok(Ok(None)) => false,

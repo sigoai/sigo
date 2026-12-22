@@ -26,12 +26,10 @@ fn base62_value() -> impl Strategy<Value = String> {
 
 fn ordered_pair() -> impl Strategy<Value = (String, String)> {
     (base62_value(), base62_value()).prop_filter_map("distinct ordered pair", |(a, b)| {
-        if a < b {
-            Some((a, b))
-        } else if b < a {
-            Some((b, a))
-        } else {
-            None
+        match a.cmp(&b) {
+            std::cmp::Ordering::Less => Some((a, b)),
+            std::cmp::Ordering::Greater => Some((b, a)),
+            std::cmp::Ordering::Equal => None,
         }
     })
 }

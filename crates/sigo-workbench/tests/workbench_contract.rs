@@ -257,7 +257,7 @@ fn temp_state_dir(prefix: &str) -> PathBuf {
 }
 
 impl Harness {
-    async fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
+    fn new(local_owner: bool, allow_remote_writes: bool) -> Self {
         let state_dir = temp_state_dir("sigo-workbench-contract");
         let environment_id = EnvironmentStore::new(&state_dir)
             .load_or_create_environment_id()
@@ -354,7 +354,7 @@ fn domain_code(err: RpcError) -> (i32, String) {
 
 #[tokio::test]
 async fn layout_and_directory_services_reject_missing_core_and_invalid_requests() {
-    let harness = Harness::new(true, false).await;
+    let harness = Harness::new(true, false);
     assert_eq!(harness.environment_id.len(), 36);
 
     let read_err = harness
@@ -446,7 +446,7 @@ async fn layout_and_directory_services_reject_missing_core_and_invalid_requests(
 
 #[tokio::test]
 async fn worktree_service_requires_control_permission_for_non_owner() {
-    let harness = Harness::new(false, false).await;
+    let harness = Harness::new(false, false);
     let err = harness
         .rpc
         .unary::<_, sigo_protocol::terminals::v1::SummonScratchResponse>(
@@ -508,7 +508,7 @@ async fn worktree_service_requires_control_permission_for_non_owner() {
 
 #[tokio::test]
 async fn worktree_catalog_and_limits_validate_requests_without_waking_runtime() {
-    let harness = Harness::new(true, false).await;
+    let harness = Harness::new(true, false);
 
     let catalog_err = harness
         .rpc

@@ -389,14 +389,14 @@ async fn build_non_repo_path_index(
     let root_owned = root_path.to_path_buf();
     let cancel_walk = cancel.clone();
     tokio::task::spawn_blocking(move || -> Result<RootPathIndex, FilesError> {
-        let root_real = fs::canonicalize(&root_owned)
-            .map_err(|_| FilesError::unavailable("Could not inspect Files root."))?;
-
         struct QueueItem {
             abs_dir: PathBuf,
             rel_dir: String,
             depth: usize,
         }
+
+        let root_real = fs::canonicalize(&root_owned)
+            .map_err(|_| FilesError::unavailable("Could not inspect Files root."))?;
 
         let mut entries = Vec::new();
         let mut index_truncated = false;
@@ -584,6 +584,37 @@ impl FilesPathIndex {
         deadline: Duration,
         cancel: &mut watch::Receiver<bool>,
     ) -> Result<Arc<RootPathIndex>, FilesError> {
+        struct WaiterGuard {
+            state: Arc<Mutex<IndexState>>,
+            root_path: PathBuf,
+            flight: Arc<Mutex<InFlightBuild>>,
+        }
+
+        impl Drop for WaiterGuard {
+            fn drop(&mut self) {
+                let should_cancel = {
+                    let mut f = self.flight.lock_unpoisoned();
+                    f.waiters = f.waiters.saturating_sub(1);
+                    if f.waiters == 0 {
+                        let _ = f.cancel_tx.send(true);
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if should_cancel {
+                    let mut guard = self.state.lock_unpoisoned();
+                    if guard
+                        .in_flight
+                        .get(&self.root_path)
+                        .is_some_and(|cur| Arc::ptr_eq(cur, &self.flight))
+                    {
+                        guard.in_flight.remove(&self.root_path);
+                    }
+                }
+            }
+        }
+
         if *cancel.borrow() {
             return Err(FilesError::cancelled());
         }
@@ -668,35 +699,6 @@ impl FilesPathIndex {
         };
 
         // Ensure waiter count is decremented even if this future is dropped on mux RESET.
-        struct WaiterGuard {
-            state: Arc<Mutex<IndexState>>,
-            root_path: PathBuf,
-            flight: Arc<Mutex<InFlightBuild>>,
-        }
-        impl Drop for WaiterGuard {
-            fn drop(&mut self) {
-                let should_cancel = {
-                    let mut f = self.flight.lock_unpoisoned();
-                    f.waiters = f.waiters.saturating_sub(1);
-                    if f.waiters == 0 {
-                        let _ = f.cancel_tx.send(true);
-                        true
-                    } else {
-                        false
-                    }
-                };
-                if should_cancel {
-                    let mut guard = self.state.lock_unpoisoned();
-                    if guard
-                        .in_flight
-                        .get(&self.root_path)
-                        .is_some_and(|cur| Arc::ptr_eq(cur, &self.flight))
-                    {
-                        guard.in_flight.remove(&self.root_path);
-                    }
-                }
-            }
-        }
         let _waiter_guard = WaiterGuard {
             state: Arc::clone(&self.state),
             root_path: root_path.clone(),

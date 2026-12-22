@@ -34,7 +34,7 @@ where
     ) -> Result<ListConnectorsResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_connectors(request))
+        tokio::task::spawn_blocking(move || state.list_connectors(&request))
             .await
             .map_err(internal_err)?
     }
@@ -76,7 +76,7 @@ where
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.disconnect(request))
+        tokio::task::spawn_blocking(move || state.disconnect(&request))
             .await
             .map_err(internal_err)?
     }

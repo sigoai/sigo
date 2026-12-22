@@ -50,13 +50,15 @@ impl<A: RpcAuthorizer> BotSnapshotsService<A> for BotSnapshotsRpc
 where
     A::WorkbenchCtx: WorkbenchCall,
 {
-    async fn get_snapshot_key(
+    fn get_snapshot_key(
         &self,
         _caller: A::WorkbenchCtx,
         _request: GetSnapshotKeyRequest,
-    ) -> Result<GetSnapshotKeyResponse, Trailer> {
-        let _lease = self.state.bots.core.activity.acquire_lease();
-        Ok(self.state.get_snapshot_key())
+    ) -> impl Future<Output = Result<GetSnapshotKeyResponse, Trailer>> + Send {
+        std::future::ready({
+            let _lease = self.state.bots.core.activity.acquire_lease();
+            Ok(self.state.get_snapshot_key())
+        })
     }
 
     async fn publish_snapshots(

@@ -18,6 +18,7 @@ use sigo_protocol::routines::v1::{
     RoutineTrigger, ScheduleTrigger, WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
+use sigo_types::patch::Patch;
 use sigo_types::secret::SecretString;
 
 use crate::condition::create_uninitialized_condition_state;
@@ -278,7 +279,7 @@ pub(crate) struct UpdateRoutineParams {
     pub model_slot: Option<String>,
     pub enabled: Option<bool>,
     pub cooldown_ms: Option<i64>,
-    pub next_run_at: Option<Option<i64>>,
+    pub next_run_at: Patch<Option<i64>>,
     pub upsert_webhook: Option<UpsertWebhookEndpoint>,
     pub delete_webhook: bool,
     pub now_ms: i64,
@@ -300,8 +301,8 @@ pub(crate) struct RoutineStore {
 
 impl RoutineStore {
     /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
-    pub(crate) fn open(sqlite: SqliteStore, vault: RoutineVault) -> Result<Self, StoreError> {
-        Ok(Self { sqlite, vault })
+    pub(crate) fn open(sqlite: SqliteStore, vault: RoutineVault) -> Self {
+        Self { sqlite, vault }
     }
 
     pub(crate) fn vault(&self) -> &RoutineVault {
@@ -535,8 +536,8 @@ impl RoutineStore {
             let next_enabled = input.enabled.unwrap_or(current.enabled);
             let next_cooldown = input.cooldown_ms.unwrap_or(current.cooldown_ms);
             let next_run_at = match input.next_run_at {
-                Some(explicit) => explicit,
-                None => current.has_next_run_at.then_some(current.next_run_at),
+                Patch::Set(explicit) => explicit,
+                Patch::Keep => current.has_next_run_at.then_some(current.next_run_at),
             };
 
             let changed = tx.execute(

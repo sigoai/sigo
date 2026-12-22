@@ -142,9 +142,109 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         })
     }
 
-    async fn redeem_add_device_code(
+    fn redeem_add_device_code(
         &self,
         caller: RelayDeviceCtx,
+        request: RedeemAddDeviceCodeRequest,
+    ) -> impl Future<Output = Result<RedeemAddDeviceCodeResponse, Trailer>> + Send {
+        std::future::ready(self.redeem_add_device_code_now(&caller, request))
+    }
+
+    fn get_approval_status(
+        &self,
+        caller: RelayDeviceCtx,
+        _request: GetApprovalStatusRequest,
+    ) -> impl Future<Output = Result<GetApprovalStatusResponse, Trailer>> + Send {
+        std::future::ready({
+            let (state, expires_at_ms) = match caller.device().poll_approval_status(&self.access) {
+                ApprovalPollStatus::Pending { expires_at } => {
+                    (ApprovalState::Pending, expires_at.0)
+                }
+                ApprovalPollStatus::Approved => (ApprovalState::Approved, 0),
+                ApprovalPollStatus::Denied => (ApprovalState::Denied, 0),
+                ApprovalPollStatus::Expired => (ApprovalState::Expired, 0),
+                ApprovalPollStatus::Revoked => (ApprovalState::Revoked, 0),
+            };
+            Ok(GetApprovalStatusResponse {
+                state: state as i32,
+                expires_at_ms,
+                supports_add_device_approval: true,
+            })
+        })
+    }
+
+    fn list_devices(
+        &self,
+        caller: TrustedRelayCtx,
+        _request: ListDevicesRequest,
+    ) -> impl Future<Output = Result<ListDevicesResponse, Trailer>> + Send {
+        std::future::ready({
+            let access = &self.access;
+            Ok(ListDevicesResponse {
+                current_device_id: caller.device().device_id.clone().into_inner(),
+                devices: trusted_devices(access),
+                policy: access.store().policy().as_str().to_owned(),
+                approvals: pending_approvals(access),
+            })
+        })
+    }
+
+    fn set_policy(
+        &self,
+        _caller: TrustedRelayCtx,
+        request: SetPolicyRequest,
+    ) -> impl Future<Output = Result<SetPolicyResponse, Trailer>> + Send {
+        std::future::ready(self.set_policy_now(&request))
+    }
+
+    async fn approve_device(
+        &self,
+        caller: TrustedRelayCtx,
+        request: ApproveDeviceRequest,
+    ) -> Result<ApproveDeviceResponse, Trailer> {
+        self.decide(&caller, &request.device_id, true).await?;
+        Ok(ApproveDeviceResponse { approved: true })
+    }
+
+    async fn deny_device(
+        &self,
+        caller: TrustedRelayCtx,
+        request: DenyDeviceRequest,
+    ) -> Result<DenyDeviceResponse, Trailer> {
+        self.decide(&caller, &request.device_id, false).await?;
+        Ok(DenyDeviceResponse { denied: true })
+    }
+
+    fn confirm_device(
+        &self,
+        _caller: TrustedRelayCtx,
+        request: ConfirmDeviceRequest,
+    ) -> impl Future<Output = Result<ConfirmDeviceResponse, Trailer>> + Send {
+        std::future::ready(self.confirm_device_now(&request))
+    }
+
+    fn revoke_device(
+        &self,
+        caller: TrustedRelayCtx,
+        request: RevokeDeviceRequest,
+    ) -> impl Future<Output = Result<RevokeDeviceResponse, Trailer>> + Send {
+        std::future::ready(self.revoke_device_now(&caller, &request))
+    }
+
+    fn logout(
+        &self,
+        caller: RelayDeviceCtx,
+        _request: LogoutRequest,
+    ) -> impl Future<Output = Result<LogoutResponse, Trailer>> + Send {
+        std::future::ready(self.logout_now(&caller))
+    }
+}
+
+// Handlers that complete without awaiting; the trait methods return them as ready futures.
+impl DeviceAccess {
+    fn redeem_add_device_code_now(
+        &self,
+        caller: &RelayDeviceCtx,
         request: RedeemAddDeviceCodeRequest,
     ) -> Result<RedeemAddDeviceCodeResponse, Trailer> {
         let relay = caller.device();
@@ -209,44 +309,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         })
     }
 
-    async fn get_approval_status(
-        &self,
-        caller: RelayDeviceCtx,
-        _request: GetApprovalStatusRequest,
-    ) -> Result<GetApprovalStatusResponse, Trailer> {
-        let (state, expires_at_ms) = match caller.device().poll_approval_status(&self.access) {
-            ApprovalPollStatus::Pending { expires_at } => (ApprovalState::Pending, expires_at.0),
-            ApprovalPollStatus::Approved => (ApprovalState::Approved, 0),
-            ApprovalPollStatus::Denied => (ApprovalState::Denied, 0),
-            ApprovalPollStatus::Expired => (ApprovalState::Expired, 0),
-            ApprovalPollStatus::Revoked => (ApprovalState::Revoked, 0),
-        };
-        Ok(GetApprovalStatusResponse {
-            state: state as i32,
-            expires_at_ms,
-            supports_add_device_approval: true,
-        })
-    }
-
-    async fn list_devices(
-        &self,
-        caller: TrustedRelayCtx,
-        _request: ListDevicesRequest,
-    ) -> Result<ListDevicesResponse, Trailer> {
-        let access = &self.access;
-        Ok(ListDevicesResponse {
-            current_device_id: caller.device().device_id.clone().into_inner(),
-            devices: trusted_devices(access),
-            policy: access.store().policy().as_str().to_owned(),
-            approvals: pending_approvals(access),
-        })
-    }
-
-    async fn set_policy(
-        &self,
-        _caller: TrustedRelayCtx,
-        request: SetPolicyRequest,
-    ) -> Result<SetPolicyResponse, Trailer> {
+    fn set_policy_now(&self, request: &SetPolicyRequest) -> Result<SetPolicyResponse, Trailer> {
         let policy = require_policy(&request.policy)?;
         self.access.store().set_policy(policy).map_err(internal)?;
         Ok(SetPolicyResponse {
@@ -254,28 +317,9 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         })
     }
 
-    async fn approve_device(
+    fn confirm_device_now(
         &self,
-        caller: TrustedRelayCtx,
-        request: ApproveDeviceRequest,
-    ) -> Result<ApproveDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, true).await?;
-        Ok(ApproveDeviceResponse { approved: true })
-    }
-
-    async fn deny_device(
-        &self,
-        caller: TrustedRelayCtx,
-        request: DenyDeviceRequest,
-    ) -> Result<DenyDeviceResponse, Trailer> {
-        self.decide(&caller, &request.device_id, false).await?;
-        Ok(DenyDeviceResponse { denied: true })
-    }
-
-    async fn confirm_device(
-        &self,
-        _caller: TrustedRelayCtx,
-        request: ConfirmDeviceRequest,
+        request: &ConfirmDeviceRequest,
     ) -> Result<ConfirmDeviceResponse, Trailer> {
         let device_id = require_device_id(&request.device_id)?;
         let confirmed = self
@@ -289,10 +333,10 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         Ok(ConfirmDeviceResponse { confirmed: true })
     }
 
-    async fn revoke_device(
+    fn revoke_device_now(
         &self,
-        caller: TrustedRelayCtx,
-        request: RevokeDeviceRequest,
+        caller: &TrustedRelayCtx,
+        request: &RevokeDeviceRequest,
     ) -> Result<RevokeDeviceResponse, Trailer> {
         let device_id = require_device_id(&request.device_id)?;
         if device_id == caller.device().device_id {
@@ -306,11 +350,7 @@ impl DeviceAccessService<DaemonAuthorizer> for DeviceAccess {
         Ok(RevokeDeviceResponse { revoked: true })
     }
 
-    async fn logout(
-        &self,
-        caller: RelayDeviceCtx,
-        _request: LogoutRequest,
-    ) -> Result<LogoutResponse, Trailer> {
+    fn logout_now(&self, caller: &RelayDeviceCtx) -> Result<LogoutResponse, Trailer> {
         if !caller.device().logout(&self.access) {
             return Err(Trailer::error(
                 StatusCode::Unauthenticated,

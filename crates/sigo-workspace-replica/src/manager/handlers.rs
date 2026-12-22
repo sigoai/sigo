@@ -95,7 +95,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_task_list(&credential.scope, &req.workspace_id, &filters)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
         Ok(ListTasksResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             tasks: snapshot.tasks.iter().map(task_to_proto).collect(),
@@ -122,7 +122,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_task_view(&credential.scope, &req.workspace_id, number, task_id)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
         Ok(GetTaskResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             task: Some(task_to_proto(&snapshot.task)),
@@ -145,7 +145,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_document_list(&credential.scope, &req.workspace_id)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
         Ok(ListDocumentsResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             documents: snapshot
@@ -171,7 +171,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_document_view(&credential.scope, &req.workspace_id, &req.document_id)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let mut snapshot = read.map_err(map_read_content_error)?;
+        let mut snapshot = read.map_err(|err| map_read_content_error(&err))?;
         // Replica stores metadata-only Documents (ADR-0069); fetch live content when online
         // and fall back to local metadata with empty content on offline/transient failures.
         if let Ok(origin) = ServiceOrigin::parse(&credential.scope.service)
@@ -213,7 +213,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_project_list(&credential.scope, &req.workspace_id)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
         Ok(ListProjectsResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             projects: snapshot.projects.iter().map(project_to_proto).collect(),
@@ -238,7 +238,7 @@ impl WorkspaceReplicaManager {
         let read = store
             .read_project_view(&credential.scope, &req.workspace_id, reference)
             .map_err(|err| ReplicaError::failed(err.to_string()))?;
-        let snapshot = read.map_err(map_read_content_error)?;
+        let snapshot = read.map_err(|err| map_read_content_error(&err))?;
         Ok(GetProjectResponse {
             workspace: Some(workspace_to_proto(&snapshot.workspace)),
             project: Some(project_to_proto(&snapshot.project)),
@@ -373,10 +373,7 @@ impl WorkspaceReplicaManager {
         })
     }
 
-    pub(crate) async fn handle_forget(
-        &self,
-        req: ForgetRequest,
-    ) -> Result<ForgetResponse, ReplicaError> {
+    pub(crate) fn handle_forget(&self, req: ForgetRequest) -> Result<ForgetResponse, ReplicaError> {
         let origin = ServiceOrigin::parse(&req.service)
             .map_err(|_| ReplicaError::usage("Invalid Service origin."))?;
         if req.account_id.is_empty() || req.receipt_id.is_empty() {

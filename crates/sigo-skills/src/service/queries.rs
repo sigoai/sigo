@@ -9,6 +9,7 @@ use super::{
     SkillsServiceState, ToggleSkillRequest, ToggleSkillResponse, build_skill_catalog,
     find_official_skill, format_skill_markdown, is_official_skill_slug, is_valid_skill_slug,
 };
+use crate::files::SkillFileStore;
 
 impl SkillsServiceState {
     pub fn list_skills_summaries(
@@ -35,7 +36,7 @@ impl SkillsServiceState {
         }
 
         if let Some(root) = checkout_root {
-            for ws in self.files.discover_checkout_skills(root) {
+            for ws in SkillFileStore::discover_checkout_skills(root) {
                 if seen_slugs.contains(&ws.slug) {
                     continue;
                 }
@@ -47,7 +48,7 @@ impl SkillsServiceState {
         Ok(results)
     }
 
-    pub fn list_skills(&self, req: ListSkillsRequest) -> Result<ListSkillsResponse, SkillError> {
+    pub fn list_skills(&self, req: &ListSkillsRequest) -> Result<ListSkillsResponse, SkillError> {
         let bot_id = req.bot_id.as_deref().filter(|s| !s.is_empty());
         let checkout_root = req.checkout_root.as_deref().filter(|s| !s.is_empty());
         let skills = self.list_skills_summaries(bot_id, checkout_root)?;
@@ -80,9 +81,7 @@ impl SkillsServiceState {
         }
         if let Some(root) = checkout_root {
             let ws_slug = slug_or_id.strip_prefix("checkout:").unwrap_or(slug_or_id);
-            if let Some(ws) = self
-                .files
-                .discover_checkout_skills(root)
+            if let Some(ws) = SkillFileStore::discover_checkout_skills(root)
                 .into_iter()
                 .find(|item| item.slug == ws_slug || item.id == slug_or_id)
             {
@@ -92,7 +91,7 @@ impl SkillsServiceState {
         Ok(None)
     }
 
-    pub fn get_skill(&self, req: GetSkillRequest) -> Result<GetSkillResponse, SkillError> {
+    pub fn get_skill(&self, req: &GetSkillRequest) -> Result<GetSkillResponse, SkillError> {
         let slug_or_id = req.slug_or_id.trim();
         if slug_or_id.is_empty() || slug_or_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid slugOrId.".to_owned()));
@@ -210,7 +209,10 @@ impl SkillsServiceState {
         })
     }
 
-    pub fn toggle_skill(&self, req: ToggleSkillRequest) -> Result<ToggleSkillResponse, SkillError> {
+    pub fn toggle_skill(
+        &self,
+        req: &ToggleSkillRequest,
+    ) -> Result<ToggleSkillResponse, SkillError> {
         let skill_ref = req.skill_ref.trim();
         if skill_ref.is_empty() || skill_ref.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid skillRef.".to_owned()));

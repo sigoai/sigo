@@ -298,10 +298,10 @@ pub fn order_task_insertion(
     Some(keys)
 }
 
-pub fn task_siblings<'a>(
+pub fn task_siblings<'a, S: std::hash::BuildHasher>(
     tasks: impl IntoIterator<Item = &'a TaskRow>,
     parent_task_id: &str,
-    exclude: &HashSet<String>,
+    exclude: &HashSet<String, S>,
 ) -> Vec<TaskSibling> {
     let mut siblings = Vec::new();
     for task in tasks {

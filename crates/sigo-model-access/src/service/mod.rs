@@ -507,7 +507,7 @@ fn invalid_request(message: impl Into<String>) -> Trailer {
 }
 
 fn store_err(err: ModelStoreError) -> Trailer {
-    Trailer::error(StatusCode::Internal, "", err.to_string())
+    internal_err(err)
 }
 
 fn internal_err(err: impl std::fmt::Display) -> Trailer {

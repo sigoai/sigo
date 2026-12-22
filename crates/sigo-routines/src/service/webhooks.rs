@@ -1,4 +1,5 @@
 use super::*;
+use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
     pub async fn ingest_sealed_webhook(
@@ -280,7 +281,7 @@ impl RoutinesServiceState {
                 format!("rtn_wh_{}", delivery.delivery_id),
                 true,
                 now_ms,
-                None,
+                Patch::Keep,
                 Some(delivery.delivery_id.clone()),
             )
             .await?;
@@ -319,7 +320,7 @@ impl RoutinesServiceState {
 
     pub fn claim_proposal_webhook_url(
         &self,
-        req: ClaimProposalWebhookUrlRequest,
+        req: &ClaimProposalWebhookUrlRequest,
     ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
         if req.card_id.is_empty() || req.card_id.len() > 128 {
             return Err(invalid_request("Invalid cardId."));
@@ -477,7 +478,7 @@ impl RoutinesServiceState {
                     format!("rtn_wh_{}", item.delivery_id),
                     true,
                     now_ms,
-                    None,
+                    Patch::Keep,
                     Some(item.delivery_id),
                 )
                 .await;

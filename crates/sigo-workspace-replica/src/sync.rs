@@ -422,11 +422,10 @@ where
 
         let event = match next_res {
             Ok(Some(ev)) => ev,
-            Ok(None) => break StreamOutcome::Closed,
             Err(ServiceError::Forbidden { .. } | ServiceError::NotFound) => {
                 break StreamOutcome::Revoked;
             }
-            Err(_) => break StreamOutcome::Closed,
+            Ok(None) | Err(_) => break StreamOutcome::Closed,
         };
 
         match event {

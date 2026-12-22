@@ -258,7 +258,11 @@ fn select_newest_cli_log(open_files: &[PathBuf], log_dir: &Path) -> Option<PathB
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !(name.starts_with("cli-") && name.ends_with(".log")) {
+        if !(name.starts_with("cli-")
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("log")))
+        {
             continue;
         }
         let take = match &best {

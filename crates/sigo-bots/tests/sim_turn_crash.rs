@@ -34,7 +34,7 @@ use uuid::Uuid;
 const BOT_ID: &str = "bot_sim";
 const BASE_NOW: i64 = 1_760_000_000_000;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum SimOp {
     SendMessage { tainted: bool },
     SteerMessage { tainted: bool },

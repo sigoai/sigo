@@ -402,7 +402,7 @@ impl WorkspaceReplicaManager {
     }
 }
 
-fn map_read_content_error(err: ReadContentError) -> ReplicaError {
+fn map_read_content_error(err: &ReadContentError) -> ReplicaError {
     match err {
         ReadContentError::WorkspaceUnavailable => ReplicaError::unavailable_workspace(),
         ReadContentError::SyncPending => ReplicaError::sync_pending(),

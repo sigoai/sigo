@@ -3,6 +3,7 @@ use super::{
     StoreError, TaskPatch, TaskStore, map_run_row, params, query_bot_by_id, query_run_by_id,
     update_task_tx,
 };
+use sigo_types::patch::Patch;
 
 impl TaskStore {
     /// Atomically inserts a newly spawned run and attaches its terminal to the task.
@@ -39,8 +40,8 @@ impl TaskStore {
                 .ok_or_else(|| StoreError::Io(std::io::Error::other("inserted run missing")))?;
             let patch = TaskPatch {
                 status: Some("in_progress".to_owned()),
-                waiting_reason: Some(None),
-                active_terminal: Some(Some(terminal_ref)),
+                waiting_reason: Patch::Set(None),
+                active_terminal: Patch::Set(Some(terminal_ref)),
                 attempt_count: Some(run_input.attempt),
                 updated_at: run_input.started_at,
                 ..Default::default()
@@ -146,19 +147,19 @@ impl TaskStore {
                     params![status, run_id],
                 )?;
             }
-            if let Some(finished_at) = patch.finished_at {
+            if let Patch::Set(finished_at) = patch.finished_at {
                 conn.execute(
                     "UPDATE bot_runs SET finished_at = ?1 WHERE id = ?2",
                     params![finished_at, run_id],
                 )?;
             }
-            if let Some(ref summary) = patch.exit_summary {
+            if let Patch::Set(ref summary) = patch.exit_summary {
                 conn.execute(
                     "UPDATE bot_runs SET exit_summary = ?1 WHERE id = ?2",
                     params![summary, run_id],
                 )?;
             }
-            if let Some(ref prompt_key) = patch.last_prompt_key {
+            if let Patch::Set(ref prompt_key) = patch.last_prompt_key {
                 conn.execute(
                     "UPDATE bot_runs SET last_prompt_key = ?1 WHERE id = ?2",
                     params![prompt_key, run_id],
@@ -192,9 +193,9 @@ impl TaskStore {
             )?;
             let patch = TaskPatch {
                 status: Some("done".to_owned()),
-                waiting_reason: Some(None),
+                waiting_reason: Patch::Set(None),
                 read: Some(false),
-                completed_at: Some(Some(now_ms)),
+                completed_at: Patch::Set(Some(now_ms)),
                 updated_at: now_ms,
                 ..Default::default()
             };

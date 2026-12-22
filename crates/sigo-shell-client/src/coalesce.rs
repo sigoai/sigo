@@ -6,6 +6,7 @@
 //! Time is explicitly passed in (`now_ms`) so coalescing is deterministic and unit-testable
 //! without wall-clock sleeps.
 
+use sigo_types::patch::Patch;
 use std::collections::BTreeMap;
 
 /// Coalescing interval for output-driven terminal title updates (milliseconds).
@@ -27,8 +28,8 @@ struct PaneCoalesceEntry {
     published: TerminalCoalescedMetadata,
     pending_title: Option<String>,
     last_title_flush_ms: Option<u64>,
-    pending_cwd: Option<Option<String>>,
-    pending_progress: Option<Option<u32>>,
+    pending_cwd: Patch<Option<String>>,
+    pending_progress: Patch<Option<u32>>,
     last_frame_flush_ms: Option<u64>,
 }
 
@@ -73,7 +74,7 @@ impl MetadataCoalescer {
             .last_frame_flush_ms
             .is_none_or(|last| now_ms.saturating_sub(last) >= FRAME_COALESCE_INTERVAL_MS);
         if due {
-            entry.pending_cwd = None;
+            entry.pending_cwd = Patch::Keep;
             entry.last_frame_flush_ms = Some(now_ms);
             if entry.published.cwd != cwd {
                 entry.published.cwd = cwd;
@@ -81,7 +82,7 @@ impl MetadataCoalescer {
             }
             return false;
         }
-        entry.pending_cwd = Some(cwd);
+        entry.pending_cwd = Patch::Set(cwd);
         false
     }
 
@@ -92,7 +93,7 @@ impl MetadataCoalescer {
             .last_frame_flush_ms
             .is_none_or(|last| now_ms.saturating_sub(last) >= FRAME_COALESCE_INTERVAL_MS);
         if due {
-            entry.pending_progress = None;
+            entry.pending_progress = Patch::Keep;
             entry.last_frame_flush_ms = Some(now_ms);
             if entry.published.progress != progress {
                 entry.published.progress = progress;
@@ -100,7 +101,7 @@ impl MetadataCoalescer {
             }
             return false;
         }
-        entry.pending_progress = Some(progress);
+        entry.pending_progress = Patch::Set(progress);
         false
     }
 
@@ -129,15 +130,15 @@ impl MetadataCoalescer {
             let frame_due = entry
                 .last_frame_flush_ms
                 .is_none_or(|last| now_ms.saturating_sub(last) >= FRAME_COALESCE_INTERVAL_MS);
-            if frame_due && (entry.pending_cwd.is_some() || entry.pending_progress.is_some()) {
+            if frame_due && (entry.pending_cwd.is_set() || entry.pending_progress.is_set()) {
                 entry.last_frame_flush_ms = Some(now_ms);
-                if let Some(next_cwd) = entry.pending_cwd.take()
+                if let Patch::Set(next_cwd) = std::mem::take(&mut entry.pending_cwd)
                     && entry.published.cwd != next_cwd
                 {
                     entry.published.cwd = next_cwd;
                     changed = true;
                 }
-                if let Some(next_progress) = entry.pending_progress.take()
+                if let Patch::Set(next_progress) = std::mem::take(&mut entry.pending_progress)
                     && entry.published.progress != next_progress
                 {
                     entry.published.progress = next_progress;

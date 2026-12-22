@@ -171,6 +171,15 @@ impl ConnectorHttpClient {
         client_id: &str,
         now_ms: i64,
     ) -> Result<(StoredConnectionSecret, Option<Vec<String>>), ConnectorHttpError> {
+        #[derive(Deserialize)]
+        struct OAuthTokenPayload {
+            access_token: SecretString,
+            refresh_token: Option<SecretString>,
+            token_type: Option<String>,
+            scope: Option<String>,
+            expires_in: Option<f64>,
+        }
+
         let url = assert_allowed_connector_url(token_url)?;
         let form_body = url::form_urlencoded::Serializer::new(String::new())
             .append_pair("grant_type", "authorization_code")
@@ -193,14 +202,6 @@ impl ConnectorHttpClient {
             })?;
         let json = parse_json_response(resp).await?;
 
-        #[derive(Deserialize)]
-        struct OAuthTokenPayload {
-            access_token: SecretString,
-            refresh_token: Option<SecretString>,
-            token_type: Option<String>,
-            scope: Option<String>,
-            expires_in: Option<f64>,
-        }
         let parsed: OAuthTokenPayload = serde_json::from_value(json).map_err(|_| {
             ConnectorHttpError::Upstream(
                 "OAuth token endpoint returned an invalid token payload.".to_owned(),

@@ -528,12 +528,6 @@ impl OperationApprovals {
         decision: OperationApprovalDecision,
         authority: ApprovalAuthority,
     ) -> Option<OperationApproval> {
-        if !authority.active() || *self.shutdown_rx.borrow() {
-            return None;
-        }
-        let actor = sanitize_display(&authority.label, "Trusted device");
-        let now = self.config.clock.now();
-
         enum Claimed {
             Immediate(Box<OperationApproval>),
             Missing,
@@ -542,6 +536,12 @@ impl OperationApprovals {
                 expected_scope: String,
             },
         }
+
+        if !authority.active() || *self.shutdown_rx.borrow() {
+            return None;
+        }
+        let actor = sanitize_display(&authority.label, "Trusted device");
+        let now = self.config.clock.now();
 
         let claimed = {
             let mut guard = self.inner.lock_unpoisoned();
@@ -606,9 +606,8 @@ impl OperationApprovals {
                             match outcome {
                                 Ok(ApprovalExecutionOutcome::Succeeded) => OperationApprovalState::Approved,
                                 Ok(ApprovalExecutionOutcome::Unavailable) => OperationApprovalState::Unavailable,
-                                Ok(ApprovalExecutionOutcome::OutcomeUnknown) => OperationApprovalState::OutcomeUnknown,
-                                Err(_) => OperationApprovalState::OutcomeUnknown,
-                            }
+                                Ok(ApprovalExecutionOutcome::OutcomeUnknown) | Err(_) => OperationApprovalState::OutcomeUnknown,
+                                }
                         }
                         _ = shutdown_rx.wait_for(|&v| v) => OperationApprovalState::Unavailable,
                         () = async {
@@ -655,7 +654,7 @@ mod tests {
     struct FakeClassifier(AgentContext);
 
     impl CallerClassifierPort for FakeClassifier {
-        fn classify<'a>(&'a self, _peer: CallerPeer) -> PortFuture<'a, AgentContext> {
+        fn classify(&self, _peer: CallerPeer) -> PortFuture<'_, AgentContext> {
             let context = self.0.clone();
             Box::pin(async move { context })
         }

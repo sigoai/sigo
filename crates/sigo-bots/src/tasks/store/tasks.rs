@@ -7,6 +7,7 @@ use super::{
     params, patch_delegated_in_activity_items_tx, query_bot_by_id, query_delegated_by_id,
     query_task_by_id, short_hex_12, sync_bot_task_counts_tx, truncate_preview, update_task_tx,
 };
+use sigo_types::patch::Patch;
 
 impl TaskStore {
     pub fn list_tasks(&self, bot_id: Option<&str>) -> Result<Vec<BotTask>, StoreError> {
@@ -151,8 +152,8 @@ impl TaskStore {
                 invalidate_task_pending_cards_tx(&tx, &bot_id, &task_id, &stale_reason, now_ms)?;
             let patch = TaskPatch {
                 status: Some("canceled".to_owned()),
-                waiting_reason: Some(None),
-                completed_at: Some(Some(now_ms)),
+                waiting_reason: Patch::Set(None),
+                completed_at: Patch::Set(Some(now_ms)),
                 updated_at: now_ms,
                 ..Default::default()
             };
@@ -461,7 +462,7 @@ impl TaskStore {
                         tid,
                         &TaskPatch {
                             status: Some("needs_you".to_owned()),
-                            waiting_reason: Some(None),
+                            waiting_reason: Patch::Set(None),
                             updated_at: now_ms,
                             ..Default::default()
                         },

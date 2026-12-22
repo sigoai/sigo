@@ -249,6 +249,10 @@ pub(crate) fn count_text_lines(bytes: &[u8]) -> u64 {
     if bytes.is_empty() {
         return 0;
     }
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "one linear scan of an in-memory buffer; the bytecount crate is not a dependency"
+    )]
     let newlines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
     if bytes.last() == Some(&b'\n') {
         newlines

@@ -242,6 +242,13 @@ impl AgentProjectionManager {
     }
 
     fn build_core_terminals(&self) -> Vec<CoreTerminals> {
+        struct MachineCandidate {
+            order: usize,
+            source_core_id: String,
+            machine: MachineView,
+            terminals: Vec<CoreTerminal>,
+        }
+
         let hosts = self.inner.hosts.lock_unpoisoned();
         let mut seen_ids: HashSet<String> = HashSet::new();
         let mut targets: Vec<CoreTerminals> = Vec::new();
@@ -266,12 +273,6 @@ impl AgentProjectionManager {
         }
 
         // Also project any connected machine targets prefixed with `<machine.name>/`.
-        struct MachineCandidate {
-            order: usize,
-            source_core_id: String,
-            machine: MachineView,
-            terminals: Vec<CoreTerminal>,
-        }
         let mut candidates = Vec::new();
         let mut order = 0usize;
         for host in hosts.values() {

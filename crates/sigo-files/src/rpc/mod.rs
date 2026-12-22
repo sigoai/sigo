@@ -161,16 +161,18 @@ impl<A: RpcAuthorizer> FilesService<A> for Files
 where
     A::WorkbenchCtx: WorkbenchCall,
 {
-    async fn files_hello(
+    fn files_hello(
         &self,
         caller: A::WorkbenchCtx,
         _request: FilesHelloRequest,
-    ) -> Result<FilesHelloResponse, Trailer> {
-        caller.record_activity();
-        Ok(FilesHelloResponse {
-            version: FILES_CHANNEL_VERSION,
-            max_frame_bytes: FILES_MAX_FRAME_BYTES,
-            max_concurrent_ops: FILES_MAX_CONCURRENT_OPS,
+    ) -> impl Future<Output = Result<FilesHelloResponse, Trailer>> + Send {
+        std::future::ready({
+            caller.record_activity();
+            Ok(FilesHelloResponse {
+                version: FILES_CHANNEL_VERSION,
+                max_frame_bytes: FILES_MAX_FRAME_BYTES,
+                max_concurrent_ops: FILES_MAX_CONCURRENT_OPS,
+            })
         })
     }
 
@@ -340,13 +342,15 @@ where
         handle_read_file_stream(request, responses, &caller, &self.manager).await
     }
 
-    async fn cancel_operation(
+    fn cancel_operation(
         &self,
         _caller: A::WorkbenchCtx,
         request: CancelOperationRequest,
-    ) -> Result<CancelOperationResponse, Trailer> {
-        let cancelled = self.manager.cancel_operation(&request.operation_id);
-        Ok(CancelOperationResponse { cancelled })
+    ) -> impl Future<Output = Result<CancelOperationResponse, Trailer>> + Send {
+        std::future::ready({
+            let cancelled = self.manager.cancel_operation(&request.operation_id);
+            Ok(CancelOperationResponse { cancelled })
+        })
     }
 
     async fn watch(
@@ -390,31 +394,34 @@ where
         handle_read_diff_stream(request, responses, &caller, &self.manager).await
     }
 
-    async fn set_visibility(
+    fn set_visibility(
         &self,
         caller: A::WorkbenchCtx,
         request: SetVisibilityRequest,
-    ) -> Result<SetVisibilityResponse, Trailer> {
-        caller.record_activity();
-        let sid = resolve_session_id(&request.session_id, &caller);
-        self.manager.set_visibility(&sid, request.visible);
-        Ok(SetVisibilityResponse {})
+    ) -> impl Future<Output = Result<SetVisibilityResponse, Trailer>> + Send {
+        std::future::ready({
+            caller.record_activity();
+            let sid = resolve_session_id(&request.session_id, &caller);
+            self.manager.set_visibility(&sid, request.visible);
+            Ok(SetVisibilityResponse {})
+        })
     }
 
-    async fn set_open_files(
+    fn set_open_files(
         &self,
         caller: A::WorkbenchCtx,
         request: SetOpenFilesRequest,
-    ) -> Result<SetOpenFilesResponse, Trailer> {
-        if request.root.is_empty() || request.root.len() > 128 {
-            return Err(FilesError::invalid_request("Invalid root handle.").into_trailer());
-        }
-        caller.record_activity();
-        let sid = resolve_session_id(&request.session_id, &caller);
-        self.manager
-            .set_open_files(&sid, &request.root, request.paths)
-            .map_err(FilesError::into_trailer)?;
-        Ok(SetOpenFilesResponse {})
+    ) -> impl Future<Output = Result<SetOpenFilesResponse, Trailer>> + Send {
+        std::future::ready(if request.root.is_empty() || request.root.len() > 128 {
+            Err(FilesError::invalid_request("Invalid root handle.").into_trailer())
+        } else {
+            caller.record_activity();
+            let sid = resolve_session_id(&request.session_id, &caller);
+            self.manager
+                .set_open_files(&sid, &request.root, request.paths)
+                .map(|()| SetOpenFilesResponse {})
+                .map_err(FilesError::into_trailer)
+        })
     }
 
     async fn search(

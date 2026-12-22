@@ -116,7 +116,7 @@ where
     }
 }
 
-async fn start_rpc(
+fn start_rpc(
     state: &Arc<BotsServiceState>,
 ) -> (
     BotsServiceClient,
@@ -204,7 +204,7 @@ async fn bot_tasks_delegation_guardrails_worktree_lease_and_restart_recovery_wit
         &activity,
         Some(clock()),
     );
-    let (bots, client_session, revocation, dispatch) = start_rpc(&state).await;
+    let (bots, client_session, revocation, dispatch) = start_rpc(&state);
 
     // 1. Create Bot "Iris".
     let created_bot = bots
@@ -427,7 +427,7 @@ sys.exit(0)
         &activity,
         Some(clock()),
     );
-    let (bots2, client_session2, revocation2, dispatch2) = start_rpc(&state2).await;
+    let (bots2, client_session2, revocation2, dispatch2) = start_rpc(&state2);
 
     // Approve Guardrail after restart -> verifies recovered supervisor routes `"y"` and finishes task!
     let ans_g = bots2

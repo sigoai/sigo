@@ -1107,7 +1107,7 @@ mod tests {
             script
         }
 
-        fn push_inbox(&self, ev: InboxStreamEvent) {
+        fn push_inbox(&self, ev: &InboxStreamEvent) {
             for tx in self.inbox_txs.lock().unwrap().iter() {
                 let _ = tx.send(ev.clone());
             }
@@ -1395,7 +1395,7 @@ mod tests {
             turn: 3,
             blocked_at: 200,
         };
-        transport.push_inbox(InboxStreamEvent::Entry(Box::new(
+        transport.push_inbox(&InboxStreamEvent::Entry(Box::new(
             crate::types::InboxStreamEntry {
                 state: InboxAgentState::NeedsYou,
                 agent: String::from("claude-code"),

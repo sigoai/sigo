@@ -58,10 +58,9 @@ pub(super) enum StoredConditionSource {
 
 pub(super) fn trigger_kind_str(trigger: &RoutineTrigger) -> &'static str {
     match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(_)) => "schedule",
         Some(TriggerOneof::Condition(_)) => "condition",
         Some(TriggerOneof::Webhook(_)) => "webhook",
-        None => "schedule",
+        Some(TriggerOneof::Schedule(_)) | None => "schedule",
     }
 }
 

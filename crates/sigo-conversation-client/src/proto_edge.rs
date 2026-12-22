@@ -22,6 +22,7 @@ use sigo_protocol::terminals::v1::{
     ReplyInboxRequest, ReplyInboxResponse, StreamInboxRequest, StreamInboxResponse, TerminalRef,
     stream_inbox_response,
 };
+use std::fmt::Write as _;
 use tokio::sync::watch;
 
 use crate::port::{
@@ -44,7 +45,7 @@ use crate::types::{
 pub fn format_unified_diff(path: &str, hunks: &[ToolHunkDomain]) -> String {
     let mut out = String::new();
     let clean_path = path.trim_start_matches("./");
-    out.push_str(&format!("--- a/{clean_path}\n+++ b/{clean_path}\n"));
+    let _ = write!(out, "--- a/{clean_path}\n+++ b/{clean_path}\n");
     for hunk in hunks {
         let mut old_count = 0usize;
         let mut new_count = 0usize;
@@ -68,9 +69,10 @@ pub fn format_unified_diff(path: &str, hunks: &[ToolHunkDomain]) -> String {
         } else {
             hunk.new_start.max(1)
         };
-        out.push_str(&format!(
-            "@@ -{old_start},{old_count} +{new_start},{new_count} @@\n"
-        ));
+        let _ = writeln!(
+            out,
+            "@@ -{old_start},{old_count} +{new_start},{new_count} @@"
+        );
         for line in &hunk.lines {
             if line.starts_with('+') || line.starts_with('-') || line.starts_with(' ') {
                 out.push_str(line);

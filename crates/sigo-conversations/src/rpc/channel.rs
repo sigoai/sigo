@@ -146,7 +146,7 @@ fn draft_matches_returned(returned: &str, terminal_draft: &str) -> bool {
     let mut b = terminal_draft.split_whitespace();
     loop {
         match (a.next(), b.next()) {
-            (Some(x), Some(y)) if x == y => continue,
+            (Some(x), Some(y)) if x == y => {}
             (None, None) => return true,
             _ => return false,
         }
@@ -1251,7 +1251,7 @@ async fn run_channel_coordinator(
                                 });
                             }
                             channel_request::Payload::Image(slice) => {
-                                uploads.receive(id, slice, references.get(&id).cloned());
+                                uploads.receive(id, &slice, references.get(&id).cloned());
                             }
                             channel_request::Payload::ImageCancel(cancel) => {
                                 uploads.cancel(id, cancel.seq);
@@ -1294,6 +1294,12 @@ async fn run_channel_coordinator(
                                 });
                             }
                             channel_request::Payload::Answer(answer_req) => {
+                                enum ScreenAnswerClaim {
+                                    Claimed(ActiveScreenPermission),
+                                    Stale,
+                                    NotScreenPermission,
+                                }
+
                                 let seq = answer_req.seq;
                                 if answer_req.entry.is_empty()
                                     || answer_req.entry.len() > 256
@@ -1333,11 +1339,6 @@ async fn run_channel_coordinator(
                                 }
                                 // First check whether `answer_req.entry` matches an active
                                 // screen-detected permission prompt (ADR-0086, SIGO-1036).
-                                enum ScreenAnswerClaim {
-                                    Claimed(ActiveScreenPermission),
-                                    Stale,
-                                    NotScreenPermission,
-                                }
                                 let screen_claim = {
                                     let mut guard = screen_permissions_by_sub.lock_unpoisoned();
                                     if let Some(perm) = guard.get_mut(&id)

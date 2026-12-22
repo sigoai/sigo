@@ -39,6 +39,10 @@ fn source_order(source_kind: &str) -> u8 {
 /// - Must be enabled globally and enabled for the target Bot.
 /// - Any tainted skill (imported or saved from a tainted turn) MUST have a
 ///   `user_authored_description` before it can enter `SkillCatalog`.
+#[expect(
+    clippy::fn_params_excessive_bools,
+    reason = "four independent persisted skill flags; this function is the one place that combines them"
+)]
 pub(crate) fn is_skill_catalog_eligible(
     enabled: bool,
     enabled_for_bot: bool,

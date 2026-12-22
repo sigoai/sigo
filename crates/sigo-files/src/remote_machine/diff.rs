@@ -48,7 +48,7 @@ struct DiffMetaSpec<'a> {
     revision: u64,
 }
 
-fn build_diff_meta(spec: DiffMetaSpec<'_>) -> FilesFileDiffMeta {
+fn build_diff_meta(spec: &DiffMetaSpec<'_>) -> FilesFileDiffMeta {
     FilesFileDiffMeta {
         root: spec.root.to_owned(),
         path: spec.path.to_owned(),
@@ -150,7 +150,7 @@ pub(crate) async fn compute_remote_file_diff(
             Ok(r) => r,
             Err(CoreFileReadFailure::NotText) => {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(DiffMetaSpec {
+                    meta: build_diff_meta(&DiffMetaSpec {
                         root: root_handle,
                         path: checked,
                         status: FilesDiffStatus::Untracked,
@@ -171,7 +171,7 @@ pub(crate) async fn compute_remote_file_diff(
         let mut byte_size = text.len() as u64;
         if byte_size > FILES_DIFF_MAX_BYTES {
             return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(DiffMetaSpec {
+                meta: build_diff_meta(&DiffMetaSpec {
                     root: root_handle,
                     path: checked,
                     status: FilesDiffStatus::Untracked,
@@ -203,7 +203,7 @@ pub(crate) async fn compute_remote_file_diff(
             }
             if byte_size > FILES_DIFF_MAX_BYTES {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(DiffMetaSpec {
+                    meta: build_diff_meta(&DiffMetaSpec {
                         root: root_handle,
                         path: checked,
                         status: FilesDiffStatus::Untracked,
@@ -224,7 +224,7 @@ pub(crate) async fn compute_remote_file_diff(
         let classified = classify_file_bytes(sniff, raw_bytes.len() as u64);
         if classified.kind != FilesFileKind::Text {
             return Ok(LocalFileDiffResult {
-                meta: build_diff_meta(DiffMetaSpec {
+                meta: build_diff_meta(&DiffMetaSpec {
                     root: root_handle,
                     path: checked,
                     status: FilesDiffStatus::Untracked,
@@ -241,7 +241,7 @@ pub(crate) async fn compute_remote_file_diff(
 
         let synthesized = synthesize_untracked_diff(&text);
         return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(DiffMetaSpec {
+            meta: build_diff_meta(&DiffMetaSpec {
                 root: root_handle,
                 path: checked,
                 status: FilesDiffStatus::Untracked,
@@ -297,7 +297,7 @@ pub(crate) async fn compute_remote_file_diff(
                         Err(CoreFileReadFailure::NotText)
                     );
                     return Ok(LocalFileDiffResult {
-                        meta: build_diff_meta(DiffMetaSpec {
+                        meta: build_diff_meta(&DiffMetaSpec {
                             root: root_handle,
                             path: checked,
                             status: fallback_status,
@@ -374,7 +374,7 @@ pub(crate) async fn compute_remote_file_diff(
         Ok(res) if res.code == Some(0) => {
             if res.stdout.len() > FILES_DIFF_MAX_PAYLOAD_BYTES {
                 return Ok(LocalFileDiffResult {
-                    meta: build_diff_meta(DiffMetaSpec {
+                    meta: build_diff_meta(&DiffMetaSpec {
                         root: root_handle,
                         path: checked,
                         status: if fallback_status == FilesDiffStatus::Unchanged {
@@ -416,7 +416,7 @@ pub(crate) async fn compute_remote_file_diff(
 
     if parsed.binary {
         return Ok(LocalFileDiffResult {
-            meta: build_diff_meta(DiffMetaSpec {
+            meta: build_diff_meta(&DiffMetaSpec {
                 root: root_handle,
                 path: checked,
                 status: resolved_status,
@@ -432,7 +432,7 @@ pub(crate) async fn compute_remote_file_diff(
     }
 
     Ok(LocalFileDiffResult {
-        meta: build_diff_meta(DiffMetaSpec {
+        meta: build_diff_meta(&DiffMetaSpec {
             root: root_handle,
             path: checked,
             status: resolved_status,

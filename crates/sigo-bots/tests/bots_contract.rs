@@ -115,7 +115,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
     // 1. Create uses the injected FakeClock timestamp.
     let bot_id = create_blank_bot(&state, "Sentinel");
     let fetched = state
-        .get_bot(GetBotRequest {
+        .get_bot(&GetBotRequest {
             bot_id: bot_id.clone(),
             protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
         })
@@ -127,7 +127,7 @@ async fn bots_facade_crud_materials_protocol_and_fake_clock_work_without_runtime
 
     // 2. Protocol mismatch carries the stable domain code.
     let mismatch = state
-        .get_bot(GetBotRequest {
+        .get_bot(&GetBotRequest {
             bot_id: bot_id.clone(),
             protocol_version: 99,
         })
@@ -204,7 +204,7 @@ async fn turn_error_without_model_access_opens_error_decision_card() {
     let mut found = false;
     while tokio::time::Instant::now() < deadline {
         let fetched = state
-            .get_bot(GetBotRequest {
+            .get_bot(&GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })
@@ -296,7 +296,7 @@ async fn active_turns_token_cancels_in_flight_turn_at_durable_checkpoint() {
     let mut stopped = false;
     while tokio::time::Instant::now() < deadline {
         let fetched = state
-            .get_bot(GetBotRequest {
+            .get_bot(&GetBotRequest {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             })

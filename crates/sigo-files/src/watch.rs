@@ -59,7 +59,9 @@ pub(crate) fn classify_git_path(rel_path: &str) -> GitPathClass {
         || rel_path.starts_with(".git/objects/")
         || rel_path == ".git/logs"
         || rel_path.starts_with(".git/logs/")
-        || rel_path.ends_with(".lock")
+        || Path::new(rel_path)
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("lock"))
     {
         return GitPathClass::Ignore;
     }
@@ -107,7 +109,6 @@ pub(crate) fn merge_event_kind(
     next: FilesWatchEventKind,
 ) -> FilesWatchEventKind {
     match (previous, next) {
-        (None, n) => n,
         (Some(FilesWatchEventKind::Create), FilesWatchEventKind::Update) => {
             FilesWatchEventKind::Create
         }

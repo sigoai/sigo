@@ -470,15 +470,15 @@ impl WorktreeManager {
                         version: res.version,
                         value: Some(after_doc),
                     };
-                    self.layout.notify(&req.core_id, committed.clone()).await;
+                    self.layout.notify(&req.core_id, committed.clone());
                     self.uncertain_launches.lock().await.remove(&launch_key);
                     return build_enter_response(ids.space_id, verified_path, &committed);
                 }
+                // A conflict retries the loop with a fresh snapshot.
                 Err(err) if err.is_conflict() => {
                     if !adopted {
                         reclaim_terminal(&session, &address).await;
                     }
-                    continue;
                 }
                 Err(err) if err.is_write_outcome_unknown() => {
                     return Err(Trailer::error(

@@ -757,9 +757,8 @@ fn build_update_routine_request_from_json(
 
 pub fn routine_trigger_kind(routine: &RoutineSummary) -> &'static str {
     match routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()) {
-        Some(TriggerOneof::Schedule(_)) => "schedule",
         Some(TriggerOneof::Condition(_)) => "condition",
         Some(TriggerOneof::Webhook(_)) => "webhook",
-        None => "schedule",
+        Some(TriggerOneof::Schedule(_)) | None => "schedule",
     }
 }

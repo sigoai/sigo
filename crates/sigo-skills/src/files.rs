@@ -87,7 +87,7 @@ impl SkillFileStore {
     }
 
     /// Imports a standard skill directory containing `SKILL.md` and whitelisted references.
-    pub(crate) fn import_directory(&self, dir_path: &str) -> Result<SkillBundle, SkillError> {
+    pub(crate) fn import_directory(dir_path: &str) -> Result<SkillBundle, SkillError> {
         let loaded = read_skill_directory(Path::new(dir_path))?;
         Ok(SkillBundle {
             format_version: 1,
@@ -107,7 +107,6 @@ impl SkillFileStore {
     /// Exports a `SkillBundle` into `<target_dir>/<slug>/SKILL.md` (+ references), refusing
     /// symlink escapes or unsafe reference paths.
     pub(crate) fn export_directory(
-        &self,
         bundle: &SkillBundle,
         target_dir: &str,
     ) -> Result<String, SkillError> {
@@ -152,7 +151,7 @@ impl SkillFileStore {
     }
 
     /// Discovers read-only checkout skills from `<checkout_root>/.agents/skills/<dir>/SKILL.md`.
-    pub(crate) fn discover_checkout_skills(&self, checkout_root: &str) -> Vec<CheckoutSkillRecord> {
+    pub(crate) fn discover_checkout_skills(checkout_root: &str) -> Vec<CheckoutSkillRecord> {
         discover_checkout_skill_records(Path::new(checkout_root))
     }
 }
@@ -591,21 +590,18 @@ mod tests {
             .unwrap();
         }
 
-        let discovered = file_store.discover_checkout_skills(checkout.to_str().unwrap());
+        let discovered = SkillFileStore::discover_checkout_skills(checkout.to_str().unwrap());
         assert_eq!(discovered.len(), 1);
         assert_eq!(discovered[0].slug, "repo-helper");
         assert_eq!(discovered[0].references.len(), 1);
         assert_eq!(discovered[0].references[0].path, "references/guide.md");
 
         // 4. Export & re-import directory.
-        let bundle = file_store
-            .import_directory(skill_dir.to_str().unwrap())
-            .unwrap();
+        let bundle = SkillFileStore::import_directory(skill_dir.to_str().unwrap()).unwrap();
         assert_eq!(bundle.slug, "repo-helper");
         let export_root = root.join("exported");
-        let exported_path = file_store
-            .export_directory(&bundle, export_root.to_str().unwrap())
-            .unwrap();
+        let exported_path =
+            SkillFileStore::export_directory(&bundle, export_root.to_str().unwrap()).unwrap();
         assert!(Path::new(&exported_path).join("SKILL.md").exists());
         assert!(
             Path::new(&exported_path)

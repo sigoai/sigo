@@ -180,7 +180,7 @@ impl EnvironmentProjectionHub {
                                 data.clone(),
                             )
                             .await;
-                        self.emit_feed_event(SharedCoreFeedEvent::Event {
+                        self.emit_feed_event(&SharedCoreFeedEvent::Event {
                             core_id: core_id.clone(),
                             session: session.clone(),
                             seq,
@@ -300,7 +300,7 @@ impl EnvironmentProjectionHub {
         let _ = self.inner.tx.send(StreamEnvironmentResponse {
             event: Some(stream_environment_response::Event::Snapshot(snapshot)),
         });
-        self.emit_feed_event(SharedCoreFeedEvent::Snapshot {
+        self.emit_feed_event(&SharedCoreFeedEvent::Snapshot {
             core_id: core_id.to_owned(),
             core_name: core_name_opt,
             session: session.clone(),

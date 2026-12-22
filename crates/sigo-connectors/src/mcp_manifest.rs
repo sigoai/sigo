@@ -1,7 +1,7 @@
 //! Frozen MCP manifest hashing, canonical JSON serialization, untrusted content fencing, and
 //! schema/description drift detection (matching `contexts/connectors/src/domain/mcp-manifest.ts`).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use aws_lc_rs::error::Unspecified;
 use aws_lc_rs::rand::{SecureRandom, SystemRandom};
@@ -270,9 +270,9 @@ pub(crate) fn diff_mcp_manifest(
     for tool in live_tools {
         live_by_name.insert(tool.name.as_str(), tool);
     }
-    let mut frozen_names: HashMap<&str, ()> = HashMap::new();
+    let mut frozen_names: HashSet<&str> = HashSet::new();
     for tool in &frozen.tools {
-        frozen_names.insert(tool.name.as_str(), ());
+        frozen_names.insert(tool.name.as_str());
     }
 
     let mut drift_items: Vec<McpToolDriftItem> = Vec::new();
@@ -360,7 +360,7 @@ pub(crate) fn diff_mcp_manifest(
     let mut sorted_live = live_tools.to_vec();
     sorted_live.sort_by(|a, b| a.name.cmp(&b.name));
     for live in sorted_live {
-        if frozen_names.contains_key(live.name.as_str()) {
+        if frozen_names.contains(live.name.as_str()) {
             continue;
         }
         let live_schema_hash = hash_mcp_tool_schema(&live.input_schema);

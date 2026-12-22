@@ -252,7 +252,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
 
     // 5. Internal PrepareLivePreview: asleep without wake -> refused; with wake -> transitions to ready!
     let asleep = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_1_id.clone(),
             wake: false,
@@ -262,7 +262,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     assert_eq!(asleep.reason.as_deref(), Some("asleep"));
 
     let woken = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_1_id.clone(),
             wake: true,
@@ -300,7 +300,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     let card_2_id = card_2["id"].as_str().unwrap().to_owned();
 
     let ssrf = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_2_id,
             wake: false,

@@ -283,7 +283,7 @@ impl TurnEngine {
         })
     }
 
-    pub fn mark_read(&self, req: MarkBotReadRequest) -> Result<MarkBotReadResponse, Trailer> {
+    pub fn mark_read(&self, req: &MarkBotReadRequest) -> Result<MarkBotReadResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         if !is_valid_bot_id(bot_id) {
             return Err(invalid_request("Invalid botId."));

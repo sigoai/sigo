@@ -15,7 +15,7 @@ use super::{
 impl ConnectorsServiceState {
     pub fn list_connectors(
         &self,
-        req: ListConnectorsRequest,
+        req: &ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
         if let Some(ref bot_id) = req.bot_id
             && !is_valid_id(bot_id)
@@ -332,7 +332,7 @@ impl ConnectorsServiceState {
 
     pub fn disconnect(
         &self,
-        req: DisconnectConnectorRequest,
+        req: &DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));

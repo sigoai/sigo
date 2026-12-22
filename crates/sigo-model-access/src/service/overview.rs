@@ -15,7 +15,7 @@ use super::{
 impl ModelAccessServiceState {
     pub(super) fn get_overview_sync(
         &self,
-        req: GetOverviewRequest,
+        req: &GetOverviewRequest,
     ) -> Result<GetOverviewResponse, Trailer> {
         let now = self.clock.now().0;
         let _ = self.store.flush_due_quota_windows(now);
@@ -263,7 +263,7 @@ impl ModelAccessServiceState {
 
     pub(super) fn clear_quota_sync(
         &self,
-        req: ClearQuotaRequest,
+        req: &ClearQuotaRequest,
     ) -> Result<ClearQuotaResponse, Trailer> {
         let subscription_key = req.subscription_key.trim();
         if subscription_key.is_empty() || subscription_key.len() > 128 {

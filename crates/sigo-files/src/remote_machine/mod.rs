@@ -217,13 +217,11 @@ fn is_machine_unavailable_core_error(err: &CoreError) -> bool {
 }
 
 fn has_image_extension(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".png")
-        || lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".gif")
-        || lower.ends_with(".webp")
-        || lower.ends_with(".svg")
+    std::path::Path::new(path).extension().is_some_and(|ext| {
+        ["png", "jpg", "jpeg", "gif", "webp", "svg"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
 }
 
 /// Validates read-only git subcommands and prepends ADR-0009 hardening `-c` overrides.
@@ -666,6 +664,12 @@ pub(crate) async fn list_remote_dir(
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalDirListResult, FilesError> {
+    struct RawEntry {
+        name: String,
+        rel_path: String,
+        kind: FilesEntryKind,
+    }
+
     check_cancelled(cancel)?;
     let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
     let root_str = root.root_path.to_string_lossy().into_owned();
@@ -843,11 +847,6 @@ pub(crate) async fn list_remote_dir(
         return Err(FilesError::not_found("Path not found."));
     }
 
-    struct RawEntry {
-        name: String,
-        rel_path: String,
-        kind: FilesEntryKind,
-    }
     let mut raw: Vec<RawEntry> = subtree
         .children
         .iter()

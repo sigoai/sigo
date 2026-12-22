@@ -228,6 +228,13 @@ pub(crate) async fn capture_worktree_diff(
     cwd: &Path,
     options: CaptureWorktreeDiffOptions,
 ) -> CapturedWorktreeDiff {
+    struct TrackedEntry {
+        path: String,
+        add: u32,
+        del: u32,
+        binary: bool,
+    }
+
     let inside = run_readonly_git(
         cwd,
         &["rev-parse", "--is-inside-work-tree"],
@@ -319,12 +326,6 @@ pub(crate) async fn capture_worktree_diff(
     };
 
     let status_map = parse_name_status(&name_status_stdout);
-    struct TrackedEntry {
-        path: String,
-        add: u32,
-        del: u32,
-        binary: bool,
-    }
     let mut tracked_entries = Vec::new();
     for line in numstat_stdout.split('\n') {
         if line.trim().is_empty() {

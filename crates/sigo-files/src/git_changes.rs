@@ -306,6 +306,10 @@ fn count_untracked_file_lines_sync(root_path: &Path, rel_path: &str) -> ParsedNu
             binary: true,
         };
     }
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "one linear scan of an in-memory buffer; the bytecount crate is not a dependency"
+    )]
     let mut lines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
     if bytes.last() != Some(&b'\n') {
         lines += 1;
@@ -774,7 +778,7 @@ async fn run_changes_root_loop(
                 };
                 if let Some(snap) = snapshot {
                     latest_snapshot = Some(snap.clone());
-                    broadcast_changes_snapshot(&inner, &resolved.root_path, snap);
+                    broadcast_changes_snapshot(&inner, &resolved.root_path, &snap);
                 }
                 if rerun_after_flight {
                     rerun_after_flight = false;
@@ -840,7 +844,7 @@ async fn run_changes_root_loop(
 fn broadcast_changes_snapshot(
     inner: &ChangesTrackerInner,
     root_path: &Path,
-    snapshot: FilesChangesSnapshot,
+    snapshot: &FilesChangesSnapshot,
 ) {
     let senders: Vec<mpsc::UnboundedSender<FilesChangesSnapshot>> = {
         let mut entries = inner.entries.lock_unpoisoned();

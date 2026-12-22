@@ -6,6 +6,7 @@ use super::{
     capture_worktree_diff, evaluate_run_interruption, extract_terminal_status,
     is_terminal_finished, short_hex_12,
 };
+use sigo_types::patch::Patch;
 
 impl TaskCoordinator {
     pub async fn start_run_for_task(
@@ -213,7 +214,7 @@ impl TaskCoordinator {
             &run.id,
             RunPatch {
                 status: Some("blocked".to_owned()),
-                last_prompt_key: Some(Some(prompt_key.to_owned())),
+                last_prompt_key: Patch::Set(Some(prompt_key.to_owned())),
                 ..Default::default()
             },
         );
@@ -402,8 +403,8 @@ impl TaskCoordinator {
             &run.id,
             RunPatch {
                 status: Some("failed".to_owned()),
-                finished_at: Some(Some(now_ms)),
-                exit_summary: Some(Some(reason.to_owned())),
+                finished_at: Patch::Set(Some(now_ms)),
+                exit_summary: Patch::Set(Some(reason.to_owned())),
                 ..Default::default()
             },
         );
@@ -547,8 +548,9 @@ impl TaskCoordinator {
                     &run.id,
                     RunPatch {
                         status: Some("succeeded".to_owned()),
-                        finished_at: Some(Some(now_ms)),
-                        exit_summary: summary.map(|s| Some(s.to_owned())),
+                        finished_at: Patch::Set(Some(now_ms)),
+                        exit_summary: summary
+                            .map_or(Patch::Keep, |s| Patch::Set(Some(s.to_owned()))),
                         ..Default::default()
                     },
                 );

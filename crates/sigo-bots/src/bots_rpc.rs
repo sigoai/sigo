@@ -71,7 +71,7 @@ where
     ) -> Result<GetBotResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_bot(request))
+        tokio::task::spawn_blocking(move || state.get_bot(&request))
             .await
             .map_err(internal_err)?
     }
@@ -83,7 +83,7 @@ where
     ) -> Result<UpdateBotResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.update_bot(request))
+        tokio::task::spawn_blocking(move || state.update_bot(&request))
             .await
             .map_err(internal_err)?
     }
@@ -108,7 +108,7 @@ where
     ) -> Result<GetBotDocumentResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_document(request))
+        tokio::task::spawn_blocking(move || state.get_document(&request))
             .await
             .map_err(internal_err)?
     }
@@ -150,7 +150,7 @@ where
     ) -> Result<MarkBotReadResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.turns.mark_read(request))
+        tokio::task::spawn_blocking(move || state.turns.mark_read(&request))
             .await
             .map_err(internal_err)?
     }
@@ -347,7 +347,7 @@ where
     ) -> Result<UpdateBotPolicyResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.tasks.update_policy(request))
+        tokio::task::spawn_blocking(move || state.tasks.update_policy(&request))
             .await
             .map_err(internal_err)?
     }
@@ -371,7 +371,7 @@ where
     ) -> Result<SubmitDeliveryProofResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(request))
+        tokio::task::spawn_blocking(move || state.proofs.submit_delivery_proof(&request))
             .await
             .map_err(internal_err)?
     }
@@ -383,7 +383,7 @@ where
     ) -> Result<ListDeliveryProofsResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(request))
+        tokio::task::spawn_blocking(move || state.proofs.list_delivery_proofs(&request))
             .await
             .map_err(internal_err)?
     }
@@ -395,7 +395,7 @@ where
     ) -> Result<GetProofDiffResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(request))
+        tokio::task::spawn_blocking(move || state.proofs.get_proof_diff(&request))
             .await
             .map_err(internal_err)?
     }

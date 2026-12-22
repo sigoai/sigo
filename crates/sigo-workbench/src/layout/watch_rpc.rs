@@ -50,7 +50,7 @@ impl LayoutManager {
             let Ok(fresh) = read_layout_doc(&session, on.as_deref()).await else {
                 continue;
             };
-            let mut sub = self.subscribe_core(core_id, fresh, on.is_some()).await;
+            let mut sub = self.subscribe_core(core_id, fresh, on.is_some());
             let fresh = sub.rx.borrow_and_update().clone();
             let cwds = self.config.agent_projection.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);

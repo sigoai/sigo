@@ -277,6 +277,10 @@ pub struct InboxEntry {
     pub permission: Option<InboxPermissionPrompt>,
 }
 
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde `skip_serializing_if` passes the field by reference"
+)]
 fn is_false(value: &bool) -> bool {
     !*value
 }
@@ -466,31 +470,6 @@ fn row_urgency(row: &InboxRow) -> InboxGroup {
 /// Arranges flat Inbox entries into the four canonical sections (`attention`, `done`, `active`,
 /// `idle`), nesting helper sub-agents under their parent root and escalating root urgency.
 pub fn arrange_inbox(entries: &[InboxEntry]) -> Vec<InboxSection> {
-    let mut sorted = entries.to_vec();
-    sorted.sort_by(compare_inbox_entries);
-
-    let by_key: HashMap<String, usize> = sorted
-        .iter()
-        .enumerate()
-        .map(|(idx, entry)| (entry.reference.key(), idx))
-        .collect();
-
-    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
-    let mut roots: Vec<usize> = Vec::new();
-    for (idx, entry) in sorted.iter().enumerate() {
-        let parent_idx = entry
-            .parent
-            .as_ref()
-            .and_then(|parent| by_key.get(&parent.key()).copied())
-            .filter(|&p| p != idx);
-        if let Some(p) = parent_idx {
-            children.entry(p).or_default().push(idx);
-        } else if !entry.detached {
-            roots.push(idx);
-        }
-    }
-
-    let mut shown: HashSet<usize> = HashSet::new();
     fn descend(
         idx: usize,
         sorted: &[InboxEntry],
@@ -520,6 +499,32 @@ pub fn arrange_inbox(entries: &[InboxEntry]) -> Vec<InboxSection> {
             descend(child_idx, sorted, children, shown, helpers, depth + 1);
         }
     }
+
+    let mut sorted = entries.to_vec();
+    sorted.sort_by(compare_inbox_entries);
+
+    let by_key: HashMap<String, usize> = sorted
+        .iter()
+        .enumerate()
+        .map(|(idx, entry)| (entry.reference.key(), idx))
+        .collect();
+
+    let mut children: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut roots: Vec<usize> = Vec::new();
+    for (idx, entry) in sorted.iter().enumerate() {
+        let parent_idx = entry
+            .parent
+            .as_ref()
+            .and_then(|parent| by_key.get(&parent.key()).copied())
+            .filter(|&p| p != idx);
+        if let Some(p) = parent_idx {
+            children.entry(p).or_default().push(idx);
+        } else if !entry.detached {
+            roots.push(idx);
+        }
+    }
+
+    let mut shown: HashSet<usize> = HashSet::new();
 
     let mut sections_map: HashMap<InboxGroup, Vec<InboxRow>> =
         INBOX_GROUPS.iter().map(|&g| (g, Vec::new())).collect();
