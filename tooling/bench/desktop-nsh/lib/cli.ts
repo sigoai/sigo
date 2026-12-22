@@ -213,6 +213,7 @@ export async function runCli(argv: readonly string[]): Promise<number> {
                 appBundlePath: options.appBundlePath,
                 appMode: options.appMode,
                 ...(options.daemonBin !== undefined && { daemonBin: options.daemonBin }),
+                warmTrials: options.startupTrials,
                 maxLoad: options.maxLoad,
                 skipQuietWait: options.skipQuietWait,
               }),

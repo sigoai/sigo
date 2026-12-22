@@ -29,6 +29,7 @@ export interface ParsedCliOptions {
   readonly daemonBin?: string;
   readonly samples?: number;
   readonly warmup: number;
+  readonly startupTrials: number;
   readonly dp088: boolean;
   readonly includeFifo: boolean;
   readonly includeGhostty: boolean;
@@ -65,6 +66,7 @@ export function usageText(): string {
     "  --daemon-bin <path>     Explicit path to compiled Rust sigo Host daemon binary",
     "  --samples <n>           Key-to-pixel samples for Gate 1 & Gate 7 (default: 120, or 200 with --dp088)",
     "  --warmup <n>            Key-to-pixel warmup strokes (default: 5)",
+    "  --startup-trials <n>    Warm launches measured by Gate 2 startup (default: 3)",
     "  --dp088                 Run Gate 1 with 200 keys to satisfy DP-088 key-latency parity",
     "  --include-fifo          Also run FIFO present mode alongside Immediate in Gate 1 & Gate 8c",
     "  --no-ghostty            Skip Ghostty reference runs in Gate 1",
@@ -136,6 +138,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
       "daemon-bin": { type: "string" },
       samples: { type: "string" },
       warmup: { type: "string", default: "5" },
+      "startup-trials": { type: "string", default: "3" },
       dp088: { type: "boolean", default: false },
       "include-fifo": { type: "boolean", default: false },
       "no-ghostty": { type: "boolean", default: false },
@@ -172,6 +175,12 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
   }
   if (!Number.isInteger(warmup) || warmup < 0) {
     throw new Error(`--warmup must be a non-negative integer, got "${values.warmup}".`);
+  }
+  const startupTrials = Number(values["startup-trials"]);
+  if (!Number.isInteger(startupTrials) || startupTrials <= 0) {
+    throw new Error(
+      `--startup-trials must be a positive integer, got "${values["startup-trials"]}".`,
+    );
   }
   if (samples !== undefined && (!Number.isInteger(samples) || samples <= 0)) {
     throw new Error(`--samples must be a positive integer, got "${String(values.samples)}".`);
@@ -258,6 +267,7 @@ export function parseCliArgs(argv: readonly string[]): ParsedCliOptions {
     ...(values["daemon-bin"] !== undefined && { daemonBin: resolve(values["daemon-bin"]) }),
     ...(samples !== undefined && { samples }),
     warmup,
+    startupTrials,
     dp088: values.dp088,
     includeFifo: values["include-fifo"],
     includeGhostty: !values["no-ghostty"],
