@@ -104,7 +104,16 @@ fn sim_terminal_handoff_file_roundtrip_preserves_ring_and_core_stream_state() {
             has_last_evicted_grid: false,
             last_evicted_cols: 0,
             last_evicted_rows: 0,
-            had_control_holder: true,
+            control: Some(sigo_terminal_streams::HandoffControl {
+                controller: Some(sigo_terminal_streams::HandoffController::Local(
+                    sigo_terminal_streams::HandoffLocal {
+                        pid: 4242,
+                        start_time_us: 1,
+                    },
+                )),
+                device_name: None,
+                holder_is_device: false,
+            }),
         }],
     };
     let path = write_handoff_file(&dir, &envelope).unwrap();
@@ -170,7 +179,7 @@ fn sim_terminal_handoff_cursor_behind_ring_start_falls_back_to_snapshot() {
         has_last_evicted_grid: snap.last_evicted_grid.is_some(),
         last_evicted_cols: snap.last_evicted_grid.map_or(0, |g| u32::from(g.cols)),
         last_evicted_rows: snap.last_evicted_grid.map_or(0, |g| u32::from(g.rows)),
-        had_control_holder: false,
+        control: None,
     };
     let adopted = ResumeRing::from_snapshot(ring_capacity, snapshot_from_handoff(&handoff));
     assert_eq!(adopted.start_offset(), ring.start_offset());
@@ -228,7 +237,7 @@ proptest! {
             has_last_evicted_grid: exported.last_evicted_grid.is_some(),
             last_evicted_cols: 0,
             last_evicted_rows: 0,
-            had_control_holder: false,
+            control: None,
         };
         let mut adopted = ResumeRing::from_snapshot(capacity, snapshot_from_handoff(&stream));
         prop_assert_eq!(adopted.end_offset(), exported.end_offset);

@@ -30,6 +30,7 @@ use sigo_records::records::ControlHolder;
 use sigo_rpc::{
     AuthPolicy, RpcRouter, StatusCode, Trailer, decode_open_header, encode_trailer_frame,
 };
+use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use tokio_util::sync::CancellationToken;
 
 use crate::access_ports::OperationApprovalGate;
@@ -371,8 +372,16 @@ impl DaemonRouter {
                 let streams = records_streams.clone();
                 let caller = caller.clone();
                 async move {
-                    let (holder, resume_scope) = match &caller {
-                        SessionCaller::Local(_) => (ControlHolder::Computer, "local".to_owned()),
+                    let records_caller = match &caller {
+                        SessionCaller::Local(peer) => RecordsCaller {
+                            holder: ControlHolder::Computer,
+                            controller: Some(ControllerId::Local {
+                                pid: peer.pid,
+                                start_time_us: peer.start_time_us,
+                            }),
+                            resume_scope: "local".to_owned(),
+                            allow_control: true,
+                        },
                         SessionCaller::Relay(relay) => {
                             let enrollment = access
                                 .device_enrollment(&relay.device_id)
@@ -384,20 +393,19 @@ impl DaemonRouter {
                                 .into_iter()
                                 .find(|d| d.id == relay.device_id)
                                 .and_then(|d| d.name);
-                            (
-                                ControlHolder::Device { name: device_name },
-                                format!("device:{}:{enrollment}", relay.device_id),
-                            )
+                            RecordsCaller {
+                                holder: ControlHolder::Device { name: device_name },
+                                controller: Some(ControllerId::Device {
+                                    device_id: relay.device_id.to_string(),
+                                    enrollment,
+                                }),
+                                resume_scope: format!("device:{}:{enrollment}", relay.device_id),
+                                allow_control: true,
+                            }
                         }
                     };
                     streams
-                        .handle_records_stream_scoped_with_control(
-                            stream,
-                            holder,
-                            resume_scope,
-                            ctx,
-                            true,
-                        )
+                        .handle_records_stream_scoped_with_control(stream, records_caller, ctx)
                         .await;
                 }
             },

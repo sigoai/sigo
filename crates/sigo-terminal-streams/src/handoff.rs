@@ -10,11 +10,15 @@ use std::path::{Path, PathBuf};
 use std::os::unix::fs::PermissionsExt;
 
 use prost::Message;
+use sigo_records::records::ControlHolder;
+
+use crate::control::{ControllerId, HandedOverControl};
 
 pub use sigo_host_core::{ENV_HANDOFF_PATH, HANDOFF_STATE_FILE};
 
-/// Current handoff file format version.
-pub const HANDOFF_FORMAT_VERSION: u32 = 1;
+/// Current handoff file format version. Version 2 records who held control so the next Host
+/// daemon can wait for them under a Control grace (ADR-0095).
+pub const HANDOFF_FORMAT_VERSION: u32 = 2;
 
 #[derive(Clone, PartialEq, Eq, Message)]
 pub struct HandoffCredit {
@@ -107,8 +111,95 @@ pub struct HandoffStream {
     pub last_evicted_cols: u32,
     #[prost(uint32, tag = "19")]
     pub last_evicted_rows: u32,
-    #[prost(bool, tag = "20")]
-    pub had_control_holder: bool,
+    /// Who held control when the restart began; absent when nobody did.
+    #[prost(message, optional, tag = "20")]
+    pub control: Option<HandoffControl>,
+}
+
+/// The app instance that held a terminal's control across a planned restart.
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct HandoffControl {
+    #[prost(oneof = "HandoffController", tags = "1, 2")]
+    pub controller: Option<HandoffController>,
+    /// The holder's device name when it held control as a Trusted device.
+    #[prost(string, optional, tag = "3")]
+    pub device_name: Option<String>,
+    /// Whether the holder appeared to other viewers as a Trusted device rather than the computer.
+    #[prost(bool, tag = "4")]
+    pub holder_is_device: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, prost::Oneof)]
+pub enum HandoffController {
+    #[prost(message, tag = "1")]
+    Device(HandoffDevice),
+    #[prost(message, tag = "2")]
+    Local(HandoffLocal),
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct HandoffDevice {
+    #[prost(string, tag = "1")]
+    pub device_id: String,
+    #[prost(int64, tag = "2")]
+    pub enrollment: i64,
+}
+
+#[derive(Clone, PartialEq, Eq, Message)]
+pub struct HandoffLocal {
+    #[prost(uint32, tag = "1")]
+    pub pid: u32,
+    #[prost(uint64, tag = "2")]
+    pub start_time_us: u64,
+}
+
+impl HandoffControl {
+    pub(crate) fn from_handed(handed: &HandedOverControl) -> Option<Self> {
+        let controller = match &handed.controller {
+            ControllerId::Device {
+                device_id,
+                enrollment,
+            } => HandoffController::Device(HandoffDevice {
+                device_id: device_id.clone(),
+                enrollment: *enrollment,
+            }),
+            ControllerId::Local { pid, start_time_us } => HandoffController::Local(HandoffLocal {
+                pid: *pid,
+                start_time_us: *start_time_us,
+            }),
+            ControllerId::Anonymous { .. } => return None,
+        };
+        let (holder_is_device, device_name) = match &handed.holder {
+            ControlHolder::Computer => (false, None),
+            ControlHolder::Device { name } => (true, name.clone()),
+        };
+        Some(Self {
+            controller: Some(controller),
+            device_name,
+            holder_is_device,
+        })
+    }
+
+    pub(crate) fn to_handed(&self) -> Option<HandedOverControl> {
+        let controller = match self.controller.as_ref()? {
+            HandoffController::Device(device) => ControllerId::Device {
+                device_id: device.device_id.clone(),
+                enrollment: device.enrollment,
+            },
+            HandoffController::Local(local) => ControllerId::Local {
+                pid: local.pid,
+                start_time_us: local.start_time_us,
+            },
+        };
+        let holder = if self.holder_is_device {
+            ControlHolder::Device {
+                name: self.device_name.clone(),
+            }
+        } else {
+            ControlHolder::Computer
+        };
+        Some(HandedOverControl { controller, holder })
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Message)]

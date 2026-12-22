@@ -8,6 +8,7 @@ use sigo_channel::session::MuxStream;
 use sigo_protocol::environment::v1::WaitTargetAgentResponse;
 use sigo_records::records::ControlHolder;
 use sigo_rpc::{ResponseSink, RpcContext, Trailer};
+use sigo_terminal_streams::{ControllerId, RecordsCaller};
 use sigo_types::id::DeviceId;
 use sigo_types::time::UnixMs;
 use tokio_util::sync::CancellationToken;
@@ -268,32 +269,33 @@ impl sigo_peer_environment::LocalStreamBridgePort for DaemonLocalStreamBridgePor
     ) -> sigo_peer_environment::PortFuture<()> {
         let state = Arc::clone(&self.state);
         Box::pin(async move {
-            let resume_scope = match device_id.as_deref() {
-                Some(raw) => raw
-                    .parse::<DeviceId>()
-                    .ok()
-                    .map(|device_id| {
-                        let enrollment = state
-                            .access
-                            .device_enrollment(&device_id)
-                            .flatten()
-                            .map(|time| time.0)
-                            .unwrap_or(0);
-                        format!("device:{device_id}:{enrollment}")
-                    })
-                    .unwrap_or_else(|| "local".to_owned()),
-                None => "local".to_owned(),
+            let device = device_id
+                .as_deref()
+                .and_then(|raw| raw.parse::<DeviceId>().ok())
+                .map(|device_id| {
+                    let enrollment = state
+                        .access
+                        .device_enrollment(&device_id)
+                        .flatten()
+                        .map(|time| time.0)
+                        .unwrap_or(0);
+                    (device_id, enrollment)
+                });
+            let caller = RecordsCaller {
+                holder: ControlHolder::Computer,
+                resume_scope: device.as_ref().map_or_else(
+                    || "local".to_owned(),
+                    |(device_id, enrollment)| format!("device:{device_id}:{enrollment}"),
+                ),
+                controller: device.map(|(device_id, enrollment)| ControllerId::Device {
+                    device_id: device_id.to_string(),
+                    enrollment,
+                }),
+                allow_control: state.allow_remote_writes,
             };
-            let allow_control = state.allow_remote_writes;
             state
                 .streams
-                .handle_records_stream_scoped_with_control(
-                    stream,
-                    ControlHolder::Computer,
-                    resume_scope,
-                    ctx,
-                    allow_control,
-                )
+                .handle_records_stream_scoped_with_control(stream, caller, ctx)
                 .await;
         })
     }

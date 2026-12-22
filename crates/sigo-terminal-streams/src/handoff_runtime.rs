@@ -13,8 +13,9 @@ use sigo_types::time::{Clock, SystemClock};
 
 #[cfg(unix)]
 use crate::connection_pool::{core_handoff_from_fd, handoff_metadata, handoff_session_options};
-use crate::control::TerminalControlGroup;
+use crate::control::PtyInstance;
 use crate::events::CoreStreamEvent;
+use crate::handoff::HandoffControl;
 use crate::handoff::{HandoffCore, HandoffEnvelope, HandoffSizeEvent, HandoffStream};
 use crate::manager::TerminalStreams;
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing, ResumeRingSnapshot, SizeEvent};
@@ -110,9 +111,17 @@ impl TerminalStreams {
                     core_id: hs.core_id.clone(),
                     address: hs.address.clone(),
                 };
-                if hs.had_control_holder {
-                    let ctrl = self.control_group_for(&reference).await;
-                    ctrl.mark_had_control_before_restart().await;
+                if let Some(handed) = hs.control.as_ref().and_then(HandoffControl::to_handed) {
+                    let pty = (hs.pty_pid != 0).then_some(PtyInstance {
+                        pid: hs.pty_pid,
+                        created_ms: hs.pty_created_ms,
+                    });
+                    self.inner.controls.adopt(
+                        &reference,
+                        handed,
+                        pty,
+                        tokio::time::Instant::now().into_std(),
+                    );
                 }
                 let routed_address = hs.address.clone();
                 let shared = self.spawn_shared_stream(
@@ -159,22 +168,17 @@ impl TerminalStreams {
         let mut stopped_streams: Vec<(
             Arc<SharedTerminalStream>,
             Option<CoreTerminalChannel>,
-            bool,
+            Option<HandoffControl>,
         )> = Vec::with_capacity(streams.len());
 
         for stream in streams {
             stream.cancel_detach_timer();
-            let had_holder = {
-                let ctrl = {
-                    let controls = self.inner.controls.lock().await;
-                    controls.get(&stream.reference).cloned()
-                };
-                if let Some(ctrl) = ctrl {
-                    ctrl.take_lease_for_handoff().await
-                } else {
-                    false
-                }
-            };
+            let control = match self.inner.controls.get(&stream.reference) {
+                Some(ctrl) => ctrl.hand_over().await,
+                None => None,
+            }
+            .as_ref()
+            .and_then(HandoffControl::from_handed);
             if let Some(stop_tx) = stream.reader_stop_tx.lock().await.take() {
                 let _ = stop_tx.send(());
             }
@@ -183,7 +187,7 @@ impl TerminalStreams {
             } else {
                 None
             };
-            stopped_streams.push((stream, ch, had_holder));
+            stopped_streams.push((stream, ch, control));
         }
 
         // 2. Export every live terminal `CoreSession` (flushes outbound CLOSE frames for active
@@ -196,7 +200,7 @@ impl TerminalStreams {
         // 3. Drain any frames that `run_driver` pushed into `channel.rx` BEFORE `export_handoff`
         //    finished, directly into each stream's `ResumeRing` (0 gaps, 0 duplicates!).
         let mut handoff_streams = Vec::new();
-        for (stream, maybe_ch, had_control_holder) in stopped_streams {
+        for (stream, maybe_ch, control) in stopped_streams {
             if let Some(mut ch) = maybe_ch {
                 while let Some(item) = ch.try_next_frame() {
                     match item {
@@ -258,7 +262,7 @@ impl TerminalStreams {
                 has_last_evicted_grid: snap.last_evicted_grid.is_some(),
                 last_evicted_cols: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.cols)),
                 last_evicted_rows: snap.last_evicted_grid.map_or(0, |gr| u32::from(gr.rows)),
-                had_control_holder,
+                control,
             });
         }
 
@@ -281,11 +285,7 @@ impl TerminalStreams {
                 .close_and_drop_reader_with_reason(UnmountReason::CoreUnavailable)
                 .await;
         }
-        let controls: Vec<Arc<TerminalControlGroup>> = {
-            let mut map = self.inner.controls.lock().await;
-            map.drain().map(|(_, v)| v).collect()
-        };
-        for ctrl in controls {
+        for ctrl in self.inner.controls.drain() {
             ctrl.shutdown().await;
         }
         self.inner.cores.close_all().await;

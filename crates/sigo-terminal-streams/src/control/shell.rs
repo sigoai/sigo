@@ -1,0 +1,553 @@
+//! Single-owner actor that drives one terminal's [`ControlCore`].
+//!
+//! The actor applies commands in arrival order, runs core attaches concurrently and feeds their
+//! results back as events, wakes at the next Control grace deadline, delivers `control` records to
+//! every mount, and exits (removing itself from the registry) once the group is idle.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex as StdMutex};
+use std::time::Instant;
+
+use herdr_client::types::Display as CoreDisplay;
+use sigo_records::records::{
+    ControlOwner, DownstreamRecord, InputRejection, TakeResult, TerminalGrid,
+};
+use sigo_types::sync::MutexExt;
+use tokio::sync::{mpsc, oneshot};
+use tokio_util::task::TaskTracker;
+
+use super::attach::{AttachTerminal, BoxLeaseIo};
+use super::core::{Broadcast, ControlCore, TakeRequest, TakeStep, TakeToken, Viewer, ViewerId};
+use super::{Departure, HandedOverControl, PtyInstance};
+use crate::terminal_images::MountImages;
+
+/// Where a mount receives `control` records and which file landings a control move cancels.
+#[derive(Clone)]
+pub(crate) struct ViewerRuntime {
+    pub(crate) mount_id: u32,
+    pub(crate) control_tx: mpsc::UnboundedSender<DownstreamRecord>,
+    pub(crate) images: Arc<StdMutex<MountImages>>,
+}
+
+/// A take as the records channel requests it.
+pub(crate) struct ControlTake {
+    pub(crate) viewer: ViewerId,
+    pub(crate) mount_id: u32,
+    pub(crate) take_id: u32,
+    pub(crate) grid: TerminalGrid,
+    pub(crate) resume: bool,
+    pub(crate) pty: Option<PtyInstance>,
+    pub(crate) current_grid: Option<TerminalGrid>,
+    pub(crate) display: CoreDisplay,
+    pub(crate) attach: Box<dyn AttachTerminal>,
+}
+
+enum Command {
+    Connect {
+        viewer: Viewer,
+        runtime: ViewerRuntime,
+        reply: oneshot::Sender<DownstreamRecord>,
+    },
+    Leave {
+        viewer: ViewerId,
+        departure: Departure,
+        reply: oneshot::Sender<()>,
+    },
+    SetVisibility {
+        viewer: ViewerId,
+        visible: bool,
+        reply: oneshot::Sender<()>,
+    },
+    Snapshot {
+        viewer: ViewerId,
+        mount_id: u32,
+        take_id: u32,
+        take: TakeResult,
+        reply: oneshot::Sender<DownstreamRecord>,
+    },
+    ApplyDisplay {
+        viewer: ViewerId,
+        display: CoreDisplay,
+        reply: oneshot::Sender<()>,
+    },
+    Holds {
+        viewer: ViewerId,
+        epoch: u32,
+        reply: oneshot::Sender<Result<(), InputRejection>>,
+    },
+    Input {
+        viewer: ViewerId,
+        epoch: u32,
+        data: Vec<u8>,
+        automatic: bool,
+        reply: oneshot::Sender<Result<(), InputRejection>>,
+    },
+    Resize {
+        viewer: ViewerId,
+        epoch: u32,
+        grid: TerminalGrid,
+        reply: oneshot::Sender<bool>,
+    },
+    Take {
+        take: ControlTake,
+        reply: oneshot::Sender<(TakeResult, DownstreamRecord)>,
+    },
+    IsObservedByDevice {
+        reply: oneshot::Sender<bool>,
+    },
+    HandOver {
+        reply: oneshot::Sender<Option<HandedOverControl>>,
+    },
+    Shutdown {
+        reply: oneshot::Sender<()>,
+    },
+}
+
+/// Handle to one terminal's control actor.
+pub(crate) struct TerminalControl {
+    tx: mpsc::Sender<Command>,
+}
+
+impl TerminalControl {
+    /// Spawns the actor; `on_idle` runs once when it exits because the group became idle.
+    pub(crate) fn spawn(
+        tasks: TaskTracker,
+        core: ControlCore<BoxLeaseIo>,
+        on_idle: Box<dyn FnOnce() + Send>,
+    ) -> Self {
+        let (tx, rx) = mpsc::channel(64);
+        let (attach_tx, attach_rx) = mpsc::unbounded_channel();
+        let actor = ControlActor {
+            core,
+            runtimes: HashMap::new(),
+            takes: HashMap::new(),
+            attach_tx,
+            tasks: tasks.clone(),
+        };
+        tasks.spawn(actor.run(rx, attach_rx, on_idle));
+        Self { tx }
+    }
+
+    async fn request<T>(&self, command: Command, rx: oneshot::Receiver<T>) -> Option<T> {
+        self.tx.send(command).await.ok()?;
+        rx.await.ok()
+    }
+
+    /// Adds a mount and returns its first `control` record; `None` when the actor already exited
+    /// (the registry then starts a new group).
+    pub(crate) async fn connect(
+        &self,
+        viewer: Viewer,
+        runtime: ViewerRuntime,
+    ) -> Option<DownstreamRecord> {
+        let (reply, rx) = oneshot::channel();
+        self.request(
+            Command::Connect {
+                viewer,
+                runtime,
+                reply,
+            },
+            rx,
+        )
+        .await
+    }
+
+    pub(crate) async fn leave(&self, viewer: ViewerId, departure: Departure) {
+        let (reply, rx) = oneshot::channel();
+        let _ = self
+            .request(
+                Command::Leave {
+                    viewer,
+                    departure,
+                    reply,
+                },
+                rx,
+            )
+            .await;
+    }
+
+    pub(crate) async fn set_visibility(&self, viewer: ViewerId, visible: bool) {
+        let (reply, rx) = oneshot::channel();
+        let _ = self
+            .request(
+                Command::SetVisibility {
+                    viewer,
+                    visible,
+                    reply,
+                },
+                rx,
+            )
+            .await;
+    }
+
+    /// The viewer's current `control` record, answering `take_id` with `take`.
+    pub(crate) async fn snapshot(
+        &self,
+        viewer: ViewerId,
+        mount_id: u32,
+        take_id: u32,
+        take: TakeResult,
+    ) -> DownstreamRecord {
+        let (reply, rx) = oneshot::channel();
+        self.request(
+            Command::Snapshot {
+                viewer,
+                mount_id,
+                take_id,
+                take,
+                reply,
+            },
+            rx,
+        )
+        .await
+        .unwrap_or_else(|| unavailable_record(mount_id, take_id, take))
+    }
+
+    pub(crate) async fn apply_display(&self, viewer: ViewerId, display: &CoreDisplay) {
+        let (reply, rx) = oneshot::channel();
+        let _ = self
+            .request(
+                Command::ApplyDisplay {
+                    viewer,
+                    display: display.clone(),
+                    reply,
+                },
+                rx,
+            )
+            .await;
+    }
+
+    pub(crate) async fn holds(&self, viewer: ViewerId, epoch: u32) -> Result<(), InputRejection> {
+        let (reply, rx) = oneshot::channel();
+        self.request(
+            Command::Holds {
+                viewer,
+                epoch,
+                reply,
+            },
+            rx,
+        )
+        .await
+        .unwrap_or(Err(InputRejection::Unavailable))
+    }
+
+    pub(crate) async fn input(
+        &self,
+        viewer: ViewerId,
+        epoch: u32,
+        data: &[u8],
+        automatic: bool,
+    ) -> Result<(), InputRejection> {
+        let (reply, rx) = oneshot::channel();
+        self.request(
+            Command::Input {
+                viewer,
+                epoch,
+                data: data.to_vec(),
+                automatic,
+                reply,
+            },
+            rx,
+        )
+        .await
+        .unwrap_or(Err(InputRejection::Unavailable))
+    }
+
+    pub(crate) async fn resize(&self, viewer: ViewerId, epoch: u32, grid: TerminalGrid) -> bool {
+        let (reply, rx) = oneshot::channel();
+        self.request(
+            Command::Resize {
+                viewer,
+                epoch,
+                grid,
+                reply,
+            },
+            rx,
+        )
+        .await
+        .unwrap_or(false)
+    }
+
+    /// Runs a take to completion and returns its result with the requester's `control` record.
+    pub(crate) async fn take(&self, take: ControlTake) -> (TakeResult, DownstreamRecord) {
+        let (mount_id, take_id) = (take.mount_id, take.take_id);
+        let (reply, rx) = oneshot::channel();
+        self.request(Command::Take { take, reply }, rx)
+            .await
+            .unwrap_or_else(|| {
+                (
+                    TakeResult::Unavailable,
+                    unavailable_record(mount_id, take_id, TakeResult::Unavailable),
+                )
+            })
+    }
+
+    pub(crate) async fn is_observed_by_device(&self) -> bool {
+        let (reply, rx) = oneshot::channel();
+        self.request(Command::IsObservedByDevice { reply }, rx)
+            .await
+            .unwrap_or(false)
+    }
+
+    /// Releases control for a planned restart and reports who held it.
+    pub(crate) async fn hand_over(&self) -> Option<HandedOverControl> {
+        let (reply, rx) = oneshot::channel();
+        self.request(Command::HandOver { reply }, rx)
+            .await
+            .flatten()
+    }
+
+    pub(crate) async fn shutdown(&self) {
+        let (reply, rx) = oneshot::channel();
+        let _ = self.request(Command::Shutdown { reply }, rx).await;
+    }
+}
+
+fn unavailable_record(mount_id: u32, take_id: u32, take: TakeResult) -> DownstreamRecord {
+    DownstreamRecord::Control {
+        mount_id,
+        epoch: 0,
+        take_id,
+        take,
+        owner: ControlOwner::None,
+        viewers: Vec::new(),
+    }
+}
+
+struct PendingTake {
+    mount_id: u32,
+    take_id: u32,
+    reply: oneshot::Sender<(TakeResult, DownstreamRecord)>,
+}
+
+struct ControlActor {
+    core: ControlCore<BoxLeaseIo>,
+    runtimes: HashMap<ViewerId, ViewerRuntime>,
+    takes: HashMap<TakeToken, (ViewerId, PendingTake)>,
+    attach_tx: mpsc::UnboundedSender<(TakeToken, Option<BoxLeaseIo>)>,
+    tasks: TaskTracker,
+}
+
+/// The actor's clock: tokio's, so paused-time tests drive Control grace deadlines.
+fn now() -> Instant {
+    tokio::time::Instant::now().into_std()
+}
+
+impl ControlActor {
+    async fn run(
+        mut self,
+        mut rx: mpsc::Receiver<Command>,
+        mut attach_rx: mpsc::UnboundedReceiver<(TakeToken, Option<BoxLeaseIo>)>,
+        on_idle: Box<dyn FnOnce() + Send>,
+    ) {
+        loop {
+            let deadline = self.core.next_deadline();
+            tokio::select! {
+                biased;
+                Some((token, io)) = attach_rx.recv() => self.finish_take(token, io),
+                command = rx.recv() => {
+                    let Some(command) = command else { break };
+                    if !self.handle(command) {
+                        break;
+                    }
+                }
+                () = sleep_until(deadline), if deadline.is_some() => {
+                    if let Some(broadcast) = self.core.tick(now()) {
+                        self.broadcast(broadcast);
+                    }
+                }
+            }
+            if self.core.is_idle() && self.takes.is_empty() {
+                on_idle();
+                break;
+            }
+        }
+        self.core.shut_down();
+    }
+
+    /// Returns `false` when the actor must stop.
+    fn handle(&mut self, command: Command) -> bool {
+        match command {
+            Command::Connect {
+                viewer,
+                runtime,
+                reply,
+            } => {
+                let id = viewer.id;
+                let mount_id = runtime.mount_id;
+                self.runtimes.insert(id, runtime);
+                let broadcast = self.core.connect(viewer);
+                let _ = reply.send(self.core.control_record(id, mount_id, 0, TakeResult::None));
+                self.broadcast(broadcast);
+            }
+            Command::Leave {
+                viewer,
+                departure,
+                reply,
+            } => {
+                self.runtimes.remove(&viewer);
+                let broadcast = self.core.leave(viewer, departure, now());
+                self.broadcast(broadcast);
+                let _ = reply.send(());
+            }
+            Command::SetVisibility {
+                viewer,
+                visible,
+                reply,
+            } => {
+                let broadcast = self.core.set_visibility(viewer, visible);
+                self.broadcast(broadcast);
+                let _ = reply.send(());
+            }
+            Command::Snapshot {
+                viewer,
+                mount_id,
+                take_id,
+                take,
+                reply,
+            } => {
+                let _ = reply.send(self.core.control_record(viewer, mount_id, take_id, take));
+            }
+            Command::ApplyDisplay {
+                viewer,
+                display,
+                reply,
+            } => {
+                self.core.apply_display(viewer, &display);
+                let _ = reply.send(());
+            }
+            Command::Holds {
+                viewer,
+                epoch,
+                reply,
+            } => {
+                let _ = reply.send(self.core.holds(viewer, epoch));
+            }
+            Command::Input {
+                viewer,
+                epoch,
+                data,
+                automatic,
+                reply,
+            } => {
+                let _ = reply.send(self.core.input(viewer, epoch, &data, automatic));
+            }
+            Command::Resize {
+                viewer,
+                epoch,
+                grid,
+                reply,
+            } => {
+                let _ = reply.send(self.core.resize(viewer, epoch, grid));
+            }
+            Command::Take { take, reply } => self.begin_take(take, reply),
+            Command::IsObservedByDevice { reply } => {
+                let _ = reply.send(self.core.is_observed_by_device());
+            }
+            Command::HandOver { reply } => {
+                let _ = reply.send(self.core.hand_over());
+            }
+            Command::Shutdown { reply } => {
+                self.core.shut_down();
+                let _ = reply.send(());
+                return false;
+            }
+        }
+        true
+    }
+
+    fn begin_take(
+        &mut self,
+        take: ControlTake,
+        reply: oneshot::Sender<(TakeResult, DownstreamRecord)>,
+    ) {
+        let ControlTake {
+            viewer,
+            mount_id,
+            take_id,
+            grid,
+            resume,
+            pty,
+            current_grid,
+            display,
+            attach,
+        } = take;
+        let step = self.core.begin_take(TakeRequest {
+            viewer,
+            grid,
+            resume,
+            pty,
+            current_grid,
+            display: display.clone(),
+        });
+        let pending = PendingTake {
+            mount_id,
+            take_id,
+            reply,
+        };
+        match step {
+            TakeStep::Done(outcome) => {
+                self.reply_take(viewer, pending, outcome.result);
+                if let Some(broadcast) = outcome.broadcast {
+                    self.broadcast(broadcast);
+                }
+            }
+            TakeStep::Attach { token, grid } => {
+                self.takes.insert(token, (viewer, pending));
+                let attach_tx = self.attach_tx.clone();
+                self.tasks.spawn(async move {
+                    let io = attach.attach(grid, display).await;
+                    if let Err(mpsc::error::SendError((_, Some(io)))) = attach_tx.send((token, io))
+                    {
+                        super::core::LeaseIo::close(io);
+                    }
+                });
+            }
+        }
+    }
+
+    fn finish_take(&mut self, token: TakeToken, io: Option<BoxLeaseIo>) {
+        let outcome = self.core.finish_take(token, io);
+        if let Some((viewer, pending)) = self.takes.remove(&token) {
+            self.reply_take(viewer, pending, outcome.result);
+        }
+        if let Some(broadcast) = outcome.broadcast {
+            self.broadcast(broadcast);
+        }
+    }
+
+    fn reply_take(&self, viewer: ViewerId, pending: PendingTake, result: TakeResult) {
+        let record = self
+            .core
+            .control_record(viewer, pending.mount_id, pending.take_id, result);
+        let _ = pending.reply.send((result, record));
+    }
+
+    fn broadcast(&self, broadcast: Broadcast) {
+        for viewer in self.core.viewers() {
+            let Some(runtime) = self.runtimes.get(&viewer.id) else {
+                continue;
+            };
+            if broadcast.cancel_files {
+                runtime.images.lock_unpoisoned().cancel_files();
+            }
+            if broadcast.exclude == Some(viewer.id) {
+                continue;
+            }
+            let record = self
+                .core
+                .control_record(viewer.id, runtime.mount_id, 0, TakeResult::None);
+            let _ = runtime.control_tx.send(record);
+        }
+    }
+}
+
+async fn sleep_until(deadline: Option<Instant>) {
+    if let Some(deadline) = deadline {
+        tokio::time::sleep_until(tokio::time::Instant::from_std(deadline)).await;
+    }
+}
+
+#[cfg(test)]
+#[path = "shell_tests.rs"]
+mod tests;

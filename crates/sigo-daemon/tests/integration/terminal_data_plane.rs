@@ -809,11 +809,12 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     )
     .await
     .unwrap();
-    // Viewer 1 sees Viewer 2 in `viewers` presence list.
+    // Viewer 1 is told about Viewer 2's mount. Both clients run in this test process, so they are
+    // one app instance and Viewer 2 is not listed as another viewer (ADR-0095).
     recv_until(&s1, &mut d1, Duration::from_secs(3), |r| {
         matches!(
             r,
-            DownstreamRecord::Control { viewers, .. } if viewers == &[ControlHolder::Computer]
+            DownstreamRecord::Control { take_id: 0, viewers, .. } if viewers.is_empty()
         )
     })
     .await;

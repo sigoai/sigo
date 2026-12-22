@@ -16,7 +16,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::config::{Config, CoreHostPort, resolve_local_environment_id};
 use crate::connection_pool::CoreConnectionPool;
-use crate::control::TerminalControlGroup;
+use crate::control::{ControlRegistry, Departure, TerminalControl, ViewerId};
 use crate::cursor::decode_cursor_id;
 use crate::events::CoreStreamEvent;
 use crate::resume_ring::{RESUME_RING_CAPACITY, ResumeRing};
@@ -47,7 +47,7 @@ pub(crate) struct TerminalStreamsInner {
     pub(crate) next_channel_session_id: AtomicU64,
     pub(crate) cores: CoreConnectionPool,
     pub(crate) streams: Mutex<HashMap<String, Arc<SharedTerminalStream>>>,
-    pub(crate) controls: Mutex<HashMap<TerminalReference, Arc<TerminalControlGroup>>>,
+    pub(crate) controls: ControlRegistry,
     pub(crate) on_device_observe: StdMutex<Option<DeviceObserveCallback>>,
     pub(crate) tracer: Arc<LatencyTracer>,
     pub(crate) events: broadcast::Sender<CoreStreamEvent>,
@@ -63,6 +63,7 @@ impl TerminalStreams {
         let (events, _) = broadcast::channel(128);
         let tasks = TaskTracker::new();
         let cores = CoreConnectionPool::spawn(Arc::clone(&host), tasks.clone(), events.clone());
+        let controls = ControlRegistry::new(tasks.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: config.state_dir,
@@ -74,7 +75,7 @@ impl TerminalStreams {
                 next_channel_session_id: AtomicU64::new(1),
                 cores,
                 streams: Mutex::new(HashMap::new()),
-                controls: Mutex::new(HashMap::new()),
+                controls,
                 on_device_observe: StdMutex::new(None),
                 tracer: Arc::new(LatencyTracer::from_env()),
                 events,
@@ -88,6 +89,7 @@ impl TerminalStreams {
         let tasks = TaskTracker::new();
         let cores =
             CoreConnectionPool::spawn(Arc::clone(&self.inner.host), tasks.clone(), events.clone());
+        let controls = ControlRegistry::new(tasks.clone());
         Self {
             inner: Arc::new(TerminalStreamsInner {
                 state_dir: self.inner.state_dir.clone(),
@@ -99,7 +101,7 @@ impl TerminalStreams {
                 next_channel_session_id: AtomicU64::new(1),
                 cores,
                 streams: Mutex::new(HashMap::new()),
-                controls: Mutex::new(HashMap::new()),
+                controls,
                 on_device_observe: StdMutex::new(None),
                 tracer,
                 events,
@@ -136,16 +138,6 @@ impl TerminalStreams {
             .is_some_and(|set| set.contains(machine_name))
     }
 
-    pub(crate) async fn control_group_for(
-        &self,
-        reference: &TerminalReference,
-    ) -> Arc<TerminalControlGroup> {
-        let mut map = self.inner.controls.lock().await;
-        Arc::clone(map.entry(reference.clone()).or_insert_with(|| {
-            Arc::new(TerminalControlGroup::spawn(self.inner.tasks.clone(), false))
-        }))
-    }
-
     pub fn tracer(&self) -> &Arc<LatencyTracer> {
         &self.inner.tracer
     }
@@ -169,11 +161,7 @@ impl TerminalStreams {
             core_id: core_id.to_owned(),
             address: address.to_owned(),
         };
-        let group = {
-            let map = self.inner.controls.lock().await;
-            map.get(&key).cloned()
-        };
-        let Some(group) = group else {
+        let Some(group) = self.inner.controls.get(&key) else {
             return false;
         };
         group.is_observed_by_device().await
@@ -285,7 +273,7 @@ impl TerminalStreams {
         cursor: Option<&TerminalResumeCursor>,
         screen_only: bool,
         initial_grid: Option<TerminalGrid>,
-    ) -> Result<(Arc<SharedTerminalStream>, u64, bool, Option<(u32, u64)>), UnmountReason> {
+    ) -> Result<(Arc<SharedTerminalStream>, u64, bool), UnmountReason> {
         if reference.environment_id != self.local_environment_id() {
             return Err(UnmountReason::TerminalUnavailable);
         }
@@ -317,7 +305,7 @@ impl TerminalStreams {
                             .is_none_or(|(p, c)| g.pty_pid == Some(p) && g.pty_created_ms == c)
                 };
                 if can_resume {
-                    return Ok((stream, cur.offset, false, None));
+                    return Ok((stream, cur.offset, false));
                 }
                 // Evict stale detached stream for the same terminal and scope when cursor fell out of ring.
                 if stream.is_detached()
@@ -422,8 +410,7 @@ impl TerminalStreams {
             }
         }
 
-        let expected_restart_pty = decoded.and_then(|d| (!same_daemon).then_some(d.pty).flatten());
-        Ok((shared, 0, true, expected_restart_pty))
+        Ok((shared, 0, true))
     }
 
     #[expect(
@@ -591,24 +578,16 @@ impl TerminalStreams {
     pub(crate) async fn detach_viewer(
         &self,
         stream: &Arc<SharedTerminalStream>,
-        control: &Arc<TerminalControlGroup>,
-        viewer_id: u64,
+        control: &TerminalControl,
+        viewer: ViewerId,
+        departure: Departure,
     ) {
         let now_empty = {
             let mut sg = stream.state.lock_unpoisoned();
             sg.active_viewers = sg.active_viewers.saturating_sub(1);
             sg.active_viewers == 0
         };
-        let outcome = control.disconnect(viewer_id).await;
-        if outcome.viewers_empty && control.is_empty().await {
-            let mut controls = self.inner.controls.lock().await;
-            if controls
-                .get(&stream.reference)
-                .is_some_and(|existing| Arc::ptr_eq(existing, control))
-            {
-                controls.remove(&stream.reference);
-            }
-        }
+        control.leave(viewer, departure).await;
         if now_empty {
             self.schedule_detach_grace(Arc::clone(stream));
         }
