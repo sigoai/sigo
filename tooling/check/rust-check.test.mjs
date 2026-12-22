@@ -315,7 +315,7 @@ describe("resolveRustCheckPlan", () => {
     expect(plan.runChannelInterop).toBe(false);
     expect(plan.runWorkerContract).toBe(false);
     expect(formatGithubOutputs(plan)).toBe(
-      "scope=none\ncrates=\ncargo-packages=\nrun-channel-interop=false\nrun-worker-contract=false",
+      "scope=none\ncrates=\ncargo-packages=\nrun-channel-interop=false\nrun-worker-contract=false\nwork=false",
     );
   });
 
@@ -365,6 +365,18 @@ describe("resolveRustCheckPlan", () => {
     expect(plan.scope).toBe("none");
     expect(plan.runChannelInterop).toBe(true);
     expect(plan.runWorkerContract).toBe(false);
+    // The interop check alone still needs the Rust toolchain steps.
+    expect(formatGithubOutputs(plan)).toMatch(/\nwork=true$/);
+  });
+
+  test("publishes work=true for any affected crate", () => {
+    const plan = resolveRustCheckPlan({
+      affectedBase: "HEAD^1",
+      changedFiles: ["crates/sigo-channel/src/noise.rs"],
+      metadata: syntheticMetadata(),
+      workspaceRoot: "/workspace",
+    });
+    expect(formatGithubOutputs(plan)).toMatch(/\nwork=true$/);
   });
 
   test("fails safe to full workspace when git diff or cargo metadata fails", () => {

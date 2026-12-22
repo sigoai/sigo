@@ -98,3 +98,37 @@ test("the macOS Rust job plans its own crates and runs only clippy and nextest",
   assert.match(job, /uses: \.\/\.github\/actions\/setup-sccache/);
   assert.match(workflow, /^ {8}rust-macos,$/m);
 });
+
+const rootManifest = readFileSync(new URL("../../Cargo.toml", import.meta.url), "utf8");
+
+/** The body of one `[section]` of the root Cargo manifest, without the next section. */
+function manifestSection(name) {
+  const start = rootManifest.indexOf(`\n[${name}]\n`);
+  assert.notEqual(start, -1, `Cargo.toml has no [${name}] section`);
+  const body = rootManifest.slice(start + name.length + 4);
+  return body.slice(0, body.search(/^\[/m) === -1 ? undefined : body.search(/^\[/m));
+}
+
+test("local and CI builds share one dev profile with panic line numbers (ADR-0096 section 7)", () => {
+  assert.match(manifestSection("profile.dev"), /^debug = "line-tables-only"$/m);
+  assert.match(manifestSection('profile.dev.package."*"'), /^debug = false$/m);
+  assert.doesNotMatch(workflow, /CARGO_PROFILE_/);
+});
+
+test("the rust job gates its toolchain setup on the plan's single work output", () => {
+  assert.doesNotMatch(workflow, /run-channel-interop == 'true' \|\|/);
+  for (const name of [
+    "Install Rust test tools",
+    "Enable mold linker for Linux host dev/test builds",
+    "Set up sccache",
+    "Cache C sys crate build script outputs",
+  ]) {
+    assert.match(rustStep(name), /^ {8}if: steps\.rust-plan\.outputs\.work == 'true'$/m);
+  }
+});
+
+test("the real-hc contract runs under nextest", () => {
+  const step = rustStep("Run herdr-client real-hc contract tests");
+  assert.match(step, /cargo nextest run --locked --profile ci -p herdr-client --test real_hc_contract/);
+  assert.doesNotMatch(step, /cargo test /);
+});
