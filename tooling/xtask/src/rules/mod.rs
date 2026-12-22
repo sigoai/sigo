@@ -1,5 +1,6 @@
 //! One module per rule; each `check` returns the violations it finds.
 
+pub(crate) mod arithmetic;
 pub(crate) mod clippy_config;
 pub(crate) mod facade;
 pub(crate) mod layers;

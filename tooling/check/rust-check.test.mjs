@@ -89,15 +89,36 @@ test("a full run executes the whole checklist in order", () => {
     "node tooling/check/domain-codes.mjs --check",
     "cargo fmt --all --check",
     "cargo clippy --locked --workspace --lib --bins -- -D warnings",
-    "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
-    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo nextest run --locked --workspace",
     "cargo test --doc --locked --workspace",
     'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --workspace',
     "cargo deny check",
     "cargo machete --with-metadata",
   ]);
+});
+
+test("--only node runs just the Node domain-code check without probing cargo tools", () => {
+  const { status, output, commands } = rustCheck({
+    missing: ["fmt", "clippy", "nextest"],
+    args: ["--strict", "--only", "node"],
+  });
+  assert.equal(status, 0, output);
+  const executed = output
+    .split("\n")
+    .filter((line) => line.startsWith("$ "))
+    .map((line) => line.slice(2).replace(process.execPath, "node"));
+  assert.deepEqual(executed, ["node tooling/check/domain-codes.mjs --check"]);
+  assert.deepEqual(commands, []);
+});
+
+test("--only cargo keeps the cargo checks and leaves out the Node domain-code check", () => {
+  const { status, output } = rustCheck({ args: ["--only", "cargo"] });
+  assert.equal(status, 0, output);
+  assert.doesNotMatch(output, /domain-codes/);
+  assert.match(output, /\$ cargo xtask invariants/);
 });
 
 test("CI runs nextest with the ci profile", () => {
@@ -177,7 +198,7 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
     "cargo xtask invariants",
     "cargo fmt -p sigo -p sigo-daemon --check",
     "cargo clippy --locked -p sigo -p sigo-daemon --lib --bins -- -D warnings",
-    "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked -p sigo -p sigo-daemon --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::unreachable -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo nextest run --locked -p sigo -p sigo-daemon --no-tests=pass",
     "cargo test --doc --locked -p sigo -p sigo-daemon",
     "RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked -p sigo -p sigo-daemon",

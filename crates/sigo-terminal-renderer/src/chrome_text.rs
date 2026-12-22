@@ -121,9 +121,9 @@ impl UiText {
     pub fn new() -> Self {
         let mut fonts = FontStack::new();
         for (bytes, style) in [(INTER_REGULAR, 0), (INTER_SEMIBOLD, Style::BOLD)] {
-            fonts
-                .add_shared_face(Arc::from(bytes), UI_FAMILY, style)
-                .unwrap_or_else(|error| unreachable!("bundled Inter is unreadable: {error}"));
+            // Bundled Inter always parses (the chrome text tests shape with it); if a build ever
+            // ships a broken copy, UI text falls back to the built-in faces instead of aborting.
+            let _ = fonts.add_shared_face(Arc::from(bytes), UI_FAMILY, style);
         }
         fonts.set_families(UI_FAMILY);
         Self {

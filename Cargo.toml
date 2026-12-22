@@ -164,6 +164,9 @@ allow_attributes_without_reason = "deny"
 unwrap_used = "deny"
 expect_used = "deny"
 panic = "deny"
+# `unreachable!()` is a panic too: prove the case away with types or a total function, or keep a
+# local `#[expect(clippy::unreachable, reason = "<invariant proof>")]` (ADR-0096 section 5).
+unreachable = "deny"
 # Out-of-bounds indexing panics, and release aborts on panic (ADR-0096 section 5). A proven-in-bounds
 # hot path keeps a local `#[expect(clippy::indexing_slicing, reason = "<proof>")]`.
 indexing_slicing = "deny"

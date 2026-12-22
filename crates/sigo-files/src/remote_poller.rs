@@ -687,7 +687,7 @@ async fn run_remote_root_coordinator(
                 .lock_unpoisoned()
                 .collect_visible_open_files(&managed.info.handle, &watching_sessions);
 
-            *cycle_counter += 1;
+            *cycle_counter = cycle_counter.saturating_add(1);
             let cid = *cycle_counter;
             *active_cycle_id = Some(cid);
             let (tx, rx) = watch::channel(false);
@@ -711,7 +711,7 @@ async fn run_remote_root_coordinator(
                     branch_c,
                     fps_c,
                     has_baseline,
-                    seq + 1,
+                    seq.saturating_add(1),
                     rx,
                 )
                 .await;
@@ -847,7 +847,7 @@ async fn run_remote_root_coordinator(
                     continue;
                 }
                 if has_visible(&watch_subs, &changes_subs) {
-                    next_tick = Some(tokio::time::Instant::now() + poll_interval);
+                    next_tick = Some(crate::numeric::instant_in(poll_interval));
                 } else {
                     next_tick = None;
                 }

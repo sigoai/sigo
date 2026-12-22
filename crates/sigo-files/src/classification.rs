@@ -78,6 +78,10 @@ fn is_previewable_image_mime(mime: &str) -> bool {
 
 /// Heuristic matching `isbinaryfile`: detects NUL bytes and excessive non-text/control bytes
 /// while permitting valid UTF-8 (including CJK/emoji) and UTF-16 BOM text.
+#[expect(
+    clippy::arithmetic_side_effects,
+    reason = "every index and count is bounded by the sniff window length, far below usize::MAX / 100"
+)]
 fn is_binary_sample(sample: &[u8]) -> bool {
     if sample.is_empty() {
         return false;
@@ -145,12 +149,12 @@ fn looks_like_svg(sample: &[u8]) -> bool {
     loop {
         if cursor.starts_with("<?") {
             if let Some(end) = cursor.find("?>") {
-                cursor = cursor[end + 2..].trim_start();
+                cursor = cursor[end.saturating_add(2)..].trim_start();
                 continue;
             }
         } else if cursor.starts_with("<!--") {
             if let Some(end) = cursor.find("-->") {
-                cursor = cursor[end + 3..].trim_start();
+                cursor = cursor[end.saturating_add(3)..].trim_start();
                 continue;
             }
         } else if cursor
@@ -163,7 +167,7 @@ fn looks_like_svg(sample: &[u8]) -> bool {
                 && after != b'_'
                 && let Some(end) = cursor.find('>')
             {
-                cursor = cursor[end + 1..].trim_start();
+                cursor = cursor[end.saturating_add(1)..].trim_start();
                 continue;
             }
         }
@@ -257,7 +261,7 @@ pub(crate) fn count_text_lines(bytes: &[u8]) -> u64 {
     if bytes.last() == Some(&b'\n') {
         newlines
     } else {
-        newlines + 1
+        newlines.saturating_add(1)
     }
 }
 

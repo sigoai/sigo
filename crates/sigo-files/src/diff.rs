@@ -67,7 +67,7 @@ fn parse_hunk_header(line: &str) -> Option<(u64, u64, u64, u64)> {
     let rest = line.strip_prefix("@@ -")?;
     let space_idx = rest.find(' ')?;
     let old_part = &rest[..space_idx];
-    let after_space = rest[space_idx + 1..].strip_prefix('+')?;
+    let after_space = rest[space_idx.saturating_add(1)..].strip_prefix('+')?;
     let end_idx = after_space.find(" @@")?;
     let new_part = &after_space[..end_idx];
 
@@ -224,9 +224,9 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                 has_new_line: true,
                 text: line[1..].to_owned(),
             });
-            new_cursor += 1;
-            new_remaining -= 1;
-            total_added += 1;
+            new_cursor = new_cursor.saturating_add(1);
+            new_remaining = new_remaining.saturating_sub(1);
+            total_added = total_added.saturating_add(1);
         } else if first == Some(b'-') && old_remaining > 0 {
             current_lines.push(FilesDiffHunkLine {
                 kind: FilesDiffLineKind::Remove as i32,
@@ -236,9 +236,9 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                 has_new_line: false,
                 text: line[1..].to_owned(),
             });
-            old_cursor += 1;
-            old_remaining -= 1;
-            total_removed += 1;
+            old_cursor = old_cursor.saturating_add(1);
+            old_remaining = old_remaining.saturating_sub(1);
+            total_removed = total_removed.saturating_add(1);
         } else if (first == Some(b' ') || line.is_empty()) && old_remaining > 0 && new_remaining > 0
         {
             let text = if first == Some(b' ') {
@@ -254,10 +254,10 @@ pub(crate) fn parse_unified_diff(stdout: &str) -> ParsedUnifiedDiff {
                 has_new_line: true,
                 text,
             });
-            old_cursor += 1;
-            new_cursor += 1;
-            old_remaining -= 1;
-            new_remaining -= 1;
+            old_cursor = old_cursor.saturating_add(1);
+            new_cursor = new_cursor.saturating_add(1);
+            old_remaining = old_remaining.saturating_sub(1);
+            new_remaining = new_remaining.saturating_sub(1);
         } else {
             flush_hunk(
                 &mut hunks,
@@ -308,7 +308,7 @@ pub(crate) fn synthesize_untracked_diff(text: &str) -> SynthesizedUntrackedDiff 
             kind: FilesDiffLineKind::Add as i32,
             old_line: 0,
             has_old_line: false,
-            new_line: (index + 1) as u64,
+            new_line: (index as u64).saturating_add(1),
             has_new_line: true,
             text: line_text.to_owned(),
         })
@@ -340,7 +340,7 @@ fn estimate_removed_bytes(hunks: &[FilesDiffHunk]) -> u64 {
     for hunk in hunks {
         for line in &hunk.lines {
             if line.kind == FilesDiffLineKind::Remove as i32 {
-                bytes = bytes.saturating_add(line.text.len() as u64 + 1);
+                bytes = bytes.saturating_add((line.text.len() as u64).saturating_add(1));
             }
         }
     }
@@ -350,9 +350,9 @@ fn estimate_removed_bytes(hunks: &[FilesDiffHunk]) -> u64 {
 fn estimate_hunks_payload_bytes(hunks: &[FilesDiffHunk]) -> usize {
     let mut total = 0usize;
     for hunk in hunks {
-        total = total.saturating_add(hunk.header.len() + 32);
+        total = total.saturating_add(hunk.header.len().saturating_add(32));
         for line in &hunk.lines {
-            total = total.saturating_add(line.text.len() + 24);
+            total = total.saturating_add(line.text.len().saturating_add(24));
         }
     }
     total

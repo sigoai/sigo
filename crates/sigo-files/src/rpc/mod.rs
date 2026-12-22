@@ -61,7 +61,7 @@ impl SessionSlots {
         if *entry >= max {
             return None;
         }
-        *entry += 1;
+        *entry = entry.saturating_add(1);
         Some(SessionSlotGuard {
             slots: Arc::clone(self),
             session_id: session_id.to_owned(),
@@ -76,7 +76,7 @@ impl Drop for SessionSlotGuard {
             if *count <= 1 {
                 counts.remove(&self.session_id);
             } else {
-                *count -= 1;
+                *count = count.saturating_sub(1);
             }
         }
     }

@@ -43,72 +43,61 @@ impl fmt::Display for Violation {
     }
 }
 
-/// A repository invariant checked by [`invariants`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Rule {
-    /// Every member declares workspace lints and inherits every dependency (ADR-0080).
-    Manifests,
-    /// The crate layer DAG and its allowlisted and forbidden edges (ADR-0082 section 1).
-    CrateLayers,
-    /// Machine crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
-    MachineSansIo,
-    /// `nsh.json`, the workspace NSH pins and both locks name one NSH version (ADR-0096 section 2).
-    NshVersion,
-    /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
-    LockAgreement,
-    /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
-    /// (ADR-0087 section 10).
-    ProtocolLeakage,
-    /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
-    FacadeEncapsulation,
-    /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
-    StringErrors,
-    /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
-    /// ADR-0096 section 5).
-    PanicLintExemptions,
-    /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
-    UnsafeAllowlist,
-    /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out
-    /// (ADR-0087 section 10, ADR-0096 section 8).
-    MachineNoStd,
-    /// A `clippy.toml` below the root keeps every root entry, since clippy reads only the nearest
-    /// one (ADR-0096 section 8).
-    ClippyConfig,
+/// Declares [`Rule`], [`Rule::ALL`] and each rule's [`Check`] from one list, so a rule cannot be
+/// added to the enum without a check or left out of `ALL`.
+macro_rules! rules {
+    ($($(#[doc = $doc:literal])+ $rule:ident => $check:expr,)+) => {
+        /// A repository invariant checked by [`invariants`].
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum Rule {
+            $($(#[doc = $doc])+ $rule,)+
+        }
+
+        impl Rule {
+            /// Every rule, in report order.
+            pub const ALL: &'static [Self] = &[$(Self::$rule,)+];
+
+            const fn check(self) -> Check {
+                match self {
+                    $(Self::$rule => $check,)+
+                }
+            }
+        }
+    };
 }
 
-impl Rule {
-    /// Every rule, in report order.
-    pub const ALL: &'static [Self] = &[
-        Self::Manifests,
-        Self::CrateLayers,
-        Self::MachineSansIo,
-        Self::NshVersion,
-        Self::LockAgreement,
-        Self::ProtocolLeakage,
-        Self::FacadeEncapsulation,
-        Self::StringErrors,
-        Self::PanicLintExemptions,
-        Self::UnsafeAllowlist,
-        Self::MachineNoStd,
-        Self::ClippyConfig,
-    ];
-
-    const fn checks(self) -> &'static [Check] {
-        match self {
-            Self::Manifests => &[Check::Metadata(rules::manifests::check)],
-            Self::CrateLayers => &[Check::Metadata(rules::layers::check)],
-            Self::MachineSansIo => &[Check::Metadata(rules::machine::check)],
-            Self::NshVersion => &[Check::Files(rules::nsh::check)],
-            Self::LockAgreement => &[Check::Files(rules::locks::check)],
-            Self::ProtocolLeakage => &[Check::Source(rules::protocol::check)],
-            Self::FacadeEncapsulation => &[Check::Source(rules::facade::check)],
-            Self::StringErrors => &[Check::Source(rules::string_errors::check)],
-            Self::PanicLintExemptions => &[Check::Source(rules::panic_lints::check)],
-            Self::UnsafeAllowlist => &[Check::Source(rules::unsafe_code::check)],
-            Self::MachineNoStd => &[Check::Source(rules::no_std::check)],
-            Self::ClippyConfig => &[Check::Metadata(rules::clippy_config::check)],
-        }
-    }
+rules! {
+    /// Every member declares workspace lints and inherits every dependency (ADR-0080).
+    Manifests => Check::Metadata(rules::manifests::check),
+    /// The crate layer DAG and its allowlisted and forbidden edges (ADR-0082 section 1).
+    CrateLayers => Check::Metadata(rules::layers::check),
+    /// Machine crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+    MachineSansIo => Check::Metadata(rules::machine::check),
+    /// `nsh.json`, the workspace NSH pins and both locks name one NSH version (ADR-0096 section 2).
+    NshVersion => Check::Files(rules::nsh::check),
+    /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
+    LockAgreement => Check::Files(rules::locks::check),
+    /// Client crates keep `sigo_protocol` out of their public API; `sigo-native` never names it
+    /// (ADR-0087 section 10).
+    ProtocolLeakage => Check::Source(rules::protocol::check),
+    /// Layer 3 crate roots do not export their `store` or `rpc` modules (ADR-0082).
+    FacadeEncapsulation => Check::Source(rules::facade::check),
+    /// Production code returns typed errors, not `Result<_, String>` (ADR-0080).
+    StringErrors => Check::Source(rules::string_errors::check),
+    /// Production code has no crate-level or module-level panic lint exemption (ADR-0080,
+    /// ADR-0096 section 5).
+    PanicLintExemptions => Check::Source(rules::panic_lints::check),
+    /// The untrusted-input crates deny `clippy::arithmetic_side_effects` at their crate root
+    /// (ADR-0096 section 5).
+    ArithmeticSideEffects => Check::Source(rules::arithmetic::check),
+    /// `expect(unsafe_code)` appears only at the unsafe quarantine (ADR-0096 section 3).
+    UnsafeAllowlist => Check::Source(rules::unsafe_code::check),
+    /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out
+    /// (ADR-0087 section 10, ADR-0096 section 8).
+    MachineNoStd => Check::Source(rules::no_std::check),
+    /// A `clippy.toml` below the root keeps every root entry, since clippy reads only the nearest
+    /// one (ADR-0096 section 8).
+    ClippyConfig => Check::Metadata(rules::clippy_config::check),
 }
 
 /// How a rule reads the workspace: through `cargo metadata`, from files under the root, or from
@@ -128,30 +117,41 @@ pub fn invariants(root: &Path, rules: &[Rule]) -> Vec<Violation> {
     let mut violations = Vec::new();
     let mut workspace = None;
     let mut sources = None;
-    for check in rules.iter().flat_map(|rule| rule.checks()) {
-        if let Check::Files(check) = check {
-            violations.extend(check(root));
-            continue;
-        }
-        let workspace = match workspace.get_or_insert_with(|| metadata::Workspace::load(root)) {
-            Ok(workspace) => workspace,
-            Err(violation) => {
-                violations.push(violation.clone());
-                return violations;
-            }
-        };
-        match check {
-            Check::Metadata(check) => violations.extend(check(workspace)),
-            Check::Source(check) => {
-                let sources = sources.get_or_insert_with(|| {
-                    let sources = source::Sources::load(workspace);
-                    violations.extend(sources.errors.iter().cloned());
-                    sources
-                });
-                violations.extend(check(sources));
-            }
-            Check::Files(_) => {}
+    for rule in rules {
+        match rule.check() {
+            Check::Files(check) => violations.extend(check(root)),
+            Check::Metadata(check) => match loaded(&mut workspace, root) {
+                Ok(workspace) => violations.extend(check(workspace)),
+                Err(violation) => {
+                    violations.push(violation);
+                    return violations;
+                }
+            },
+            Check::Source(check) => match loaded(&mut workspace, root) {
+                Ok(workspace) => {
+                    let sources = sources.get_or_insert_with(|| {
+                        let sources = source::Sources::load(workspace);
+                        violations.extend(sources.errors.iter().cloned());
+                        sources
+                    });
+                    violations.extend(check(sources));
+                }
+                Err(violation) => {
+                    violations.push(violation);
+                    return violations;
+                }
+            },
         }
     }
     violations
+}
+
+/// Loads `cargo metadata` into `slot` on first use and returns it, or the load failure.
+fn loaded<'a>(
+    slot: &'a mut Option<Result<metadata::Workspace, Violation>>,
+    root: &Path,
+) -> Result<&'a metadata::Workspace, Violation> {
+    slot.get_or_insert_with(|| metadata::Workspace::load(root))
+        .as_ref()
+        .map_err(Clone::clone)
 }

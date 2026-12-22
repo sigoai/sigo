@@ -157,13 +157,16 @@ impl CarrierSender for MemorySender {
             let len = frame.len();
             {
                 let mut bytes = self.peer_queued_bytes.lock_unpoisoned();
-                if *bytes + len > MAX_QUEUED_FRAME_BYTES {
+                let Some(queued) = bytes
+                    .checked_add(len)
+                    .filter(|q| *q <= MAX_QUEUED_FRAME_BYTES)
+                else {
                     self.closer.close("Invalid or excessive carrier frames.");
                     return Err(MuxError::SessionClosed(
                         "Invalid or excessive carrier frames.".into(),
                     ));
-                }
-                *bytes += len;
+                };
+                *bytes = queued;
             }
             let send_fut = self.tx.send(frame);
             tokio::select! {

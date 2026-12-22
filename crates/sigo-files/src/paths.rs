@@ -44,12 +44,13 @@ pub(crate) fn validate_relative_path(value: &str) -> Result<&str, &'static str> 
 }
 
 /// Sensitive files per ADR-0038: listed normally in directory trees, but never prefetched or cached.
-/// Matches `.env*`, `*.pem`, `*.key`, `id_*`, `*.p12`, `.npmrc`, and `.netrc` on the file basename.
-pub(crate) fn is_sensitive_file_path(relative_path: &str) -> bool {
-    let base = match relative_path.rfind('/') {
-        Some(idx) => &relative_path[idx + 1..],
-        None => relative_path,
-    };
+/// Matches `.env*`, `id_*`, `.npmrc`, and `.netrc` on the file basename, plus any basename that ends
+/// with `.pem`, `.key`, or `.p12` compared ASCII case-insensitively (so a bare `.pem` and `X.PEM`
+/// match too). The TypeScript contract `isSensitiveFilePath` applies the same rule.
+pub fn is_sensitive_file_path(relative_path: &str) -> bool {
+    let base = relative_path
+        .rsplit_once('/')
+        .map_or(relative_path, |(_, base)| base);
     if base.is_empty() {
         return false;
     }
@@ -57,11 +58,21 @@ pub(crate) fn is_sensitive_file_path(relative_path: &str) -> bool {
         || base == ".netrc"
         || base.starts_with(".env")
         || base.starts_with("id_")
-        || Path::new(base).extension().is_some_and(|ext| {
-            ["pem", "key", "p12"]
-                .iter()
-                .any(|known| ext.eq_ignore_ascii_case(known))
-        })
+        || SENSITIVE_SUFFIXES
+            .iter()
+            .any(|suffix| ends_with_ignore_ascii_case(base, suffix))
+}
+
+const SENSITIVE_SUFFIXES: [&str; 3] = [".pem", ".key", ".p12"];
+
+fn ends_with_ignore_ascii_case(value: &str, suffix: &str) -> bool {
+    value.len() >= suffix.len()
+        && value
+            .as_bytes()
+            .iter()
+            .rev()
+            .zip(suffix.as_bytes().iter().rev())
+            .all(|(a, b)| a.eq_ignore_ascii_case(b))
 }
 
 /// Validates an absolute local or remote file path (rejecting NUL/control bytes and relative paths).
@@ -151,7 +162,7 @@ pub(crate) fn split_parent_dir(file_path: &str, is_remote: bool) -> (String, Str
             } else {
                 normalized[..idx].to_owned()
             };
-            let name = normalized[idx + 1..].to_owned();
+            let name = normalized[idx.saturating_add(1)..].to_owned();
             return (parent, name);
         }
         return (".".to_owned(), normalized);
@@ -218,6 +229,27 @@ mod tests {
         assert!(!is_sensitive_file_path("README.md"));
         assert!(!is_sensitive_file_path("src/env.ts"));
         assert!(!is_sensitive_file_path("key.txt"));
+    }
+
+    #[test]
+    fn classifies_bare_and_mixed_case_sensitive_suffixes() {
+        for path in [
+            ".pem",
+            ".key",
+            ".p12",
+            "certs/.pem",
+            "X.PEM",
+            "a/b/Private.Key",
+            "bundle.P12",
+        ] {
+            assert!(is_sensitive_file_path(path), "expected sensitive: {path:?}");
+        }
+        for path in ["pem", "key", "p12", "certs/pem.txt", "monkey", "a/b/p12.md"] {
+            assert!(
+                !is_sensitive_file_path(path),
+                "expected not sensitive: {path:?}"
+            );
+        }
     }
 
     #[test]

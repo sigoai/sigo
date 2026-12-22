@@ -166,10 +166,10 @@ jobs:
       - uses: ./.github/actions/setup-sccache
         with:
           endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - id: rust-plan
         name: Resolve affected macOS-specific Rust crates
         run: node tooling/check/rust-check.mjs --macos --plan-only --github-output
@@ -243,10 +243,10 @@ jobs:
         uses: ./.github/actions/setup-sccache
         with:
           endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - name: Cache C sys crate build script outputs
         if: steps.rust-plan.outputs.work == 'true'
         uses: actions/cache@v4
@@ -386,10 +386,10 @@ jobs:
       - uses: ./.github/actions/setup-sccache
         with:
           endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - run: pnpm build:test --filter='@sigo/web^...'
       - name: Run Web unit shard
         env:
@@ -429,10 +429,10 @@ jobs:
       - uses: ./.github/actions/setup-sccache
         with:
           endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
       - run: pnpm test:unit:run --lane=integration
       - name: Report sccache statistics
         if: always() && env.RUSTC_WRAPPER == 'sccache'
@@ -497,10 +497,10 @@ jobs:
           save-cache: ${{ ((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && 'true' || 'false' }}
           save-cache-token: ${{ secrets.TURBO_TOKEN }}
           sccache-endpoint: ${{ secrets.SCCACHE_R2_ENDPOINT }}
-          sccache-access-key-id: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID) || secrets.SCCACHE_RO_ACCESS_KEY_ID }}
-          sccache-secret-access-key: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_SECRET_ACCESS_KEY) || secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
-          sccache-recache: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          sccache-read-only: ${{ (((github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule') && secrets.SCCACHE_RW_ACCESS_KEY_ID != '' && secrets.SCCACHE_RW_SECRET_ACCESS_KEY != '') && 'false' || 'true' }}
+          sccache-read-write-access-key-id: ${{ secrets.SCCACHE_RW_ACCESS_KEY_ID }}
+          sccache-read-write-secret-access-key: ${{ secrets.SCCACHE_RW_SECRET_ACCESS_KEY }}
+          sccache-access-key-id: ${{ secrets.SCCACHE_RO_ACCESS_KEY_ID }}
+          sccache-secret-access-key: ${{ secrets.SCCACHE_RO_SECRET_ACCESS_KEY }}
           check-size-budget: "true"
           require-bloat: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       - uses: actions/upload-artifact@v4

@@ -8,22 +8,24 @@ inputs:
     description: S3-compatible R2 endpoint URL for sccache.
     required: false
     default: ""
+  read-write-access-key-id:
+    description: >-
+      R2 S3 access key ID with write access. Used only on trusted runs (push to main, the nightly
+      schedule) and only together with read-write-secret-access-key.
+    required: false
+    default: ""
+  read-write-secret-access-key:
+    description: R2 S3 secret access key with write access; see read-write-access-key-id.
+    required: false
+    default: ""
   access-key-id:
-    description: R2 S3 access key ID for sccache.
+    description: Read-only R2 S3 access key ID, used on every other run.
     required: false
     default: ""
   secret-access-key:
-    description: R2 S3 secret access key for sccache.
+    description: Read-only R2 S3 secret access key, used on every other run.
     required: false
     default: ""
-  recache:
-    description: Set to "true" to force sccache to refresh existing cache entries.
-    required: false
-    default: "false"
-  read-only:
-    description: Set to "true" to run sccache in S3 READ_ONLY mode (skips startup write check and PUTs).
-    required: false
-    default: "false"
 runs:
   using: composite
   steps:
@@ -37,20 +39,45 @@ runs:
         key: cargo-registry-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock') }}
         restore-keys: |
           cargo-registry-${{ runner.os }}-${{ runner.arch }}-
+    # The one place that decides read-write versus read-only: only trusted runs with both
+    # read-write keys write; every other run reads with the read-only keys (docs/agents/remote-cache.md).
+    - name: Select sccache credentials
+      id: credentials
+      shell: bash
+      env:
+        TRUSTED: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || github.event_name == 'schedule' }}
+        RECACHE: ${{ github.event_name == 'schedule' }}
+        RW_ACCESS_KEY_ID: ${{ inputs.read-write-access-key-id }}
+        RW_SECRET_ACCESS_KEY: ${{ inputs.read-write-secret-access-key }}
+        RO_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
+        RO_SECRET_ACCESS_KEY: ${{ inputs.secret-access-key }}
+        ENDPOINT: ${{ inputs.endpoint }}
+      run: |
+        set -euo pipefail
+        if [[ "$TRUSTED" == "true" && -n "$RW_ACCESS_KEY_ID" && -n "$RW_SECRET_ACCESS_KEY" ]]; then
+          mode=read-write
+        elif [[ -n "$RO_ACCESS_KEY_ID" && -n "$RO_SECRET_ACCESS_KEY" ]]; then
+          mode=read-only
+        else
+          mode=off
+        fi
+        [[ -n "$ENDPOINT" ]] || mode=off
+        printf 'mode=%s\n' "$mode" >> "$GITHUB_OUTPUT"
+        printf 'recache=%s\n' "$RECACHE" >> "$GITHUB_OUTPUT"
     - name: Install sccache
-      if: inputs.endpoint != '' && inputs.access-key-id != '' && inputs.secret-access-key != ''
+      if: steps.credentials.outputs.mode != 'off'
       uses: taiki-e/install-action@v2
       with:
         tool: sccache
     - name: Configure sccache for R2
-      if: inputs.endpoint != '' && inputs.access-key-id != '' && inputs.secret-access-key != ''
+      if: steps.credentials.outputs.mode != 'off'
       shell: bash
       env:
+        MODE: ${{ steps.credentials.outputs.mode }}
+        RECACHE: ${{ steps.credentials.outputs.recache }}
         INPUT_ENDPOINT: ${{ inputs.endpoint }}
-        INPUT_ACCESS_KEY_ID: ${{ inputs.access-key-id }}
-        INPUT_SECRET_ACCESS_KEY: ${{ inputs.secret-access-key }}
-        INPUT_RECACHE: ${{ inputs.recache }}
-        INPUT_READ_ONLY: ${{ inputs.read-only }}
+        INPUT_ACCESS_KEY_ID: ${{ steps.credentials.outputs.mode == 'read-write' && inputs.read-write-access-key-id || inputs.access-key-id }}
+        INPUT_SECRET_ACCESS_KEY: ${{ steps.credentials.outputs.mode == 'read-write' && inputs.read-write-secret-access-key || inputs.secret-access-key }}
       run: |
         set -euo pipefail
         {
@@ -70,9 +97,9 @@ runs:
           printf 'SCCACHE_S3_USE_SSL=true\n'
           printf 'AWS_ACCESS_KEY_ID=%s\n' "$INPUT_ACCESS_KEY_ID"
           printf 'AWS_SECRET_ACCESS_KEY=%s\n' "$INPUT_SECRET_ACCESS_KEY"
-          if [[ "$INPUT_READ_ONLY" == "true" ]]; then
+          if [[ "$MODE" == "read-only" ]]; then
             printf 'SCCACHE_S3_RW_MODE=READ_ONLY\n'
-          elif [[ "$INPUT_RECACHE" == "true" ]]; then
+          elif [[ "$RECACHE" == "true" ]]; then
             printf 'SCCACHE_RECACHE=true\n'
           fi
         } >> "$GITHUB_ENV"

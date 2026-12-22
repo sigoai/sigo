@@ -25,7 +25,7 @@ use crate::explainer_follow_ups::{probe_responder, save_authorization};
 use crate::relay_link::read_environment_snapshot;
 use crate::rpc_auth::{DaemonAuthorizer, TrustedRelayCtx, WorkbenchCtx};
 use sigo_access::SessionCaller;
-use sigo_files::FilesError;
+use sigo_files::{FilesError, is_sensitive_file_path};
 use sigo_host_core::explainer_sources::{
     SourceChangeKind, SourceError, SourceOrigin, compare_sources, read_source_diff,
     registered_checkout, registered_checkouts, validate_origin, verify_repository_checkout,
@@ -33,25 +33,6 @@ use sigo_host_core::explainer_sources::{
 use sigo_types::error::ErrorKind;
 
 const FILES_MAX_FRAME_BYTES: u32 = 1024 * 1024;
-
-fn is_sensitive_file_path(relative_path: &str) -> bool {
-    let base = match relative_path.rfind('/') {
-        Some(idx) => &relative_path[idx + 1..],
-        None => relative_path,
-    };
-    if base.is_empty() {
-        return false;
-    }
-    base == ".npmrc"
-        || base == ".netrc"
-        || base.starts_with(".env")
-        || base.starts_with("id_")
-        || std::path::Path::new(base).extension().is_some_and(|ext| {
-            ["pem", "key", "p12"]
-                .iter()
-                .any(|sensitive| ext.eq_ignore_ascii_case(sensitive))
-        })
-}
 
 fn terminal_effective_cwd(term: &herdr_client::types::Terminal) -> Option<String> {
     if let Some(ref fg) = term.foreground
@@ -629,6 +610,14 @@ async fn checkouts(
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn source_diff_marks_bare_and_mixed_case_secret_suffixes_sensitive() {
+        for path in [".pem", "certs/.key", ".p12", "X.PEM", "a/Server.Key"] {
+            assert!(is_sensitive_file_path(path), "expected sensitive: {path:?}");
+        }
+        assert!(!is_sensitive_file_path("src/key.ts"));
+    }
 
     use sigo_channel::session::{MuxSession, SessionOptions, SessionRole};
     use sigo_protocol::files::v1::source_comparison_service;

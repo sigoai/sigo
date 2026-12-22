@@ -137,6 +137,10 @@ fn encode_der_integer(scalar: &[u8; 32], out: &mut Vec<u8>) {
         clippy::cast_possible_truncation,
         reason = "a P-256 scalar is at most 32 bytes plus one pad byte"
     )]
+    #[expect(
+        clippy::arithmetic_side_effects,
+        reason = "a P-256 scalar is at most 32 bytes, so adding one pad byte cannot overflow"
+    )]
     let len = (bytes.len() + usize::from(needs_pad)) as u8;
     out.push(len);
     if needs_pad {
@@ -154,7 +158,7 @@ pub fn device_signature_to_der(signature: &[u8]) -> Result<Vec<u8>, DeviceSignat
     let mut body = Vec::with_capacity(70);
     encode_der_integer(&r, &mut body);
     encode_der_integer(&s, &mut body);
-    let mut der = Vec::with_capacity(2 + body.len());
+    let mut der = Vec::with_capacity(crate::numeric::capacity(&[2, body.len()]));
     der.push(0x30);
     #[expect(
         clippy::cast_possible_truncation,

@@ -116,15 +116,12 @@ mod tests {
 
         let daemon = match outcome {
             DaemonRestartOutcome::Started(d) => d,
-            other => panic!(
-                "expected daemon to start, got unexpected outcome: {}",
-                match other {
-                    DaemonRestartOutcome::AlreadyRunning(_) => "already_running",
-                    DaemonRestartOutcome::Failed { message, .. } =>
-                        Box::leak(message.into_boxed_str()),
-                    DaemonRestartOutcome::Started(_) => unreachable!(),
-                }
-            ),
+            DaemonRestartOutcome::AlreadyRunning(_) => {
+                panic!("expected daemon to start, got unexpected outcome: already_running")
+            }
+            DaemonRestartOutcome::Failed { message, .. } => {
+                panic!("expected daemon to start, got unexpected outcome: {message}")
+            }
         };
 
         let client = LocalDaemonClient::connect(&state, Duration::from_secs(2))

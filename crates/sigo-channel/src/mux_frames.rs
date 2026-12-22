@@ -74,7 +74,7 @@ impl StreamOptions {
 
 /// Encodes a 5-byte big-endian mux header `[type: u8][stream_id: u32 BE]` followed by `payload`.
 pub fn encode_mux_frame(frame_type: u8, stream_id: u32, payload: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(MUX_HEADER_SIZE + payload.len());
+    let mut out = Vec::with_capacity(crate::numeric::capacity(&[MUX_HEADER_SIZE, payload.len()]));
     out.push(frame_type);
     out.extend_from_slice(&stream_id.to_be_bytes());
     out.extend_from_slice(payload);
@@ -84,12 +84,13 @@ pub fn encode_mux_frame(frame_type: u8, stream_id: u32, payload: &[u8]) -> Vec<u
 /// Encodes an OPEN frame payload: `[priority: u8][flags: u8][metadata...]`.
 pub fn encode_open(options: &StreamOptions, frame_size: usize) -> Result<Vec<u8>, MuxError> {
     if options.metadata.len() > MAX_STREAM_METADATA
-        || options.metadata.len() + 7 > frame_size
+        // Bounded by MAX_STREAM_METADATA above, so the sum cannot overflow.
+        || frame_size.saturating_sub(7) < options.metadata.len()
         || (options.compressible && options.priority.is_terminal())
     {
         return Err(MuxError::InvalidOpen);
     }
-    let mut out = Vec::with_capacity(2 + options.metadata.len());
+    let mut out = Vec::with_capacity(crate::numeric::capacity(&[2, options.metadata.len()]));
     out.push(options.priority.as_wire());
     out.push(u8::from(options.compressible));
     out.extend_from_slice(&options.metadata);

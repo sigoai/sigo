@@ -401,7 +401,13 @@ impl CarrierBridge {
         }
 
         match action {
-            BridgeOwnerAccessAction::ListOwnerDevices => unreachable!(),
+            // Answered above without a confirmation prompt; never reaches the confirmed actions.
+            BridgeOwnerAccessAction::ListOwnerDevices => owner_error(
+                request_id,
+                BridgeSensitiveErrorCode::ServiceError,
+                "Listing devices needs no confirmation. Refresh Account and devices.",
+                500,
+            ),
             BridgeOwnerAccessAction::ApproveOwnerDevice {
                 device_id,
                 expected_code,

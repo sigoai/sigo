@@ -651,8 +651,9 @@ impl TerminalPane {
         let actions = core.machine.transition(TerminalEvent::UserInput {
             data: text.as_bytes().to_vec(),
         });
+        // A controlled machine turns one input into exactly one record; anything else sent nothing.
         let [TerminalAction::SendInput { epoch, seq, data }] = actions.as_slice() else {
-            unreachable!("one controlled input produces one record");
+            return PendingTextSubmission::NotReady;
         };
         if tx
             .send(UpstreamRecord::Input {

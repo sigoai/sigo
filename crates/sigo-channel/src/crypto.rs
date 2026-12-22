@@ -242,7 +242,7 @@ impl CryptoProvider for AwsLcCryptoProvider {
         let unbound = UnboundKey::new(&AES_256_GCM, key)
             .map_err(|_| HandshakeError::Crypto("invalid AES-256-GCM key".into()))?;
         let less_safe = LessSafeKey::new(unbound);
-        let mut in_out = Vec::with_capacity(plaintext.len() + 16);
+        let mut in_out = Vec::with_capacity(crate::numeric::capacity(&[plaintext.len(), 16]));
         in_out.extend_from_slice(plaintext);
         less_safe
             .seal_in_place_append_tag(

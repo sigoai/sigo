@@ -107,6 +107,44 @@ describe("Desktop committed Cargo.lock (ADR-0096 section 1)", () => {
     assert.match(messages.join("\n"), /commit .*Cargo\.lock/);
   });
 
+  test("locally a failing NSH command keeps its status and does not write the drift back", () => {
+    const status = run(false, () => {
+      writeFileSync(generated("rust-describe"), COMMITTED + registryPackage("cc", "1.2.40"));
+      return 3;
+    });
+    assert.equal(status, 3);
+    assert.equal(readFileSync(committedLock, "utf8"), COMMITTED);
+    const text = messages.join("\n");
+    assert.match(text, /\+ cc 1\.2\.40/);
+    assert.match(text, /not updated/);
+  });
+
+  test("locally two generated locks that drift alike are written back once", () => {
+    const drifted = COMMITTED + registryPackage("cc", "1.2.40");
+    const status = run(false, () => {
+      writeFileSync(generated("rust"), drifted);
+      writeFileSync(generated("rust-describe"), drifted);
+      return 0;
+    });
+    assert.equal(status, 0);
+    assert.equal(readFileSync(committedLock, "utf8"), drifted);
+    assert.equal(messages.length, 1);
+  });
+
+  test("locally two generated locks that drift differently fail without picking one", () => {
+    const status = run(false, () => {
+      writeFileSync(generated("rust"), COMMITTED + registryPackage("cc", "1.2.40"));
+      writeFileSync(generated("rust-describe"), COMMITTED + registryPackage("cc", "1.2.41"));
+      return 0;
+    });
+    assert.equal(status, 1);
+    assert.equal(readFileSync(committedLock, "utf8"), COMMITTED);
+    const text = messages.join("\n");
+    assert.match(text, /disagree/);
+    assert.match(text, /rust\/Cargo\.lock/);
+    assert.match(text, /rust-describe\/Cargo\.lock/);
+  });
+
   test("in CI a drifted generated lock fails the command and names how to update", () => {
     const status = run(true, () => {
       writeFileSync(

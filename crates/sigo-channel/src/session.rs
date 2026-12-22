@@ -189,16 +189,19 @@ impl StreamState {
         };
         let first = out.offset == 0;
         let header_size = if first { 9 } else { 1 };
-        let remaining = out.encoded.len() - out.offset;
-        let max_by_frame = max_frame_bytes.saturating_sub(MUX_HEADER_SIZE + header_size);
+        // `offset` never passes the encoded length, so these subtractions never saturate.
+        let remaining = out.encoded.len().saturating_sub(out.offset);
+        let max_by_frame = max_frame_bytes
+            .saturating_sub(MUX_HEADER_SIZE)
+            .saturating_sub(header_size);
         let max_by_credit = self.outgoing_credit.saturating_sub(header_size);
         let chunk_len = remaining.min(max_by_frame).min(max_by_credit);
         let start = out.offset;
-        out.offset += chunk_len;
+        out.offset = out.offset.saturating_add(chunk_len);
         let end = out.offset == out.encoded.len();
         let compressed = first && out.encoded.len() != out.original_len;
 
-        let mut payload = Vec::with_capacity(header_size + chunk_len);
+        let mut payload = Vec::with_capacity(crate::numeric::capacity(&[header_size, chunk_len]));
         let flags = (if first { DATA_START } else { 0 })
             | (if end { DATA_END } else { 0 })
             | (if compressed { DATA_COMPRESSED } else { 0 });
@@ -213,7 +216,8 @@ impl StreamState {
             payload.extend_from_slice(&wire_len.to_be_bytes());
         }
         payload.extend(out.encoded.iter().skip(start).take(chunk_len));
-        self.outgoing_credit -= payload.len();
+        // `chunk_len` is capped by the credit left after the header, so this never saturates.
+        self.outgoing_credit = self.outgoing_credit.saturating_sub(payload.len());
         if end {
             self.awaiting_consumption = true;
         }
@@ -225,7 +229,7 @@ impl StreamState {
             clippy::cast_possible_truncation,
             reason = "the grant is at most CREDIT_WINDOW (256 KiB)"
         )]
-        let amount = (CREDIT_WINDOW - self.incoming_credit) as u32;
+        let amount = CREDIT_WINDOW.saturating_sub(self.incoming_credit) as u32;
         self.incoming_credit = CREDIT_WINDOW;
         let mut payload = Vec::with_capacity(5);
         payload.push(u8::from(complete));
@@ -273,10 +277,11 @@ struct SessionState {
 
 impl SessionState {
     fn reserve(&mut self, bytes: usize) -> Result<(), MuxError> {
-        if self.buffered_bytes.saturating_add(bytes) > MAX_BUFFERED_BYTES {
+        let buffered = self.buffered_bytes.saturating_add(bytes);
+        if buffered > MAX_BUFFERED_BYTES {
             return Err(MuxError::BufferLimitExceeded);
         }
-        self.buffered_bytes += bytes;
+        self.buffered_bytes = buffered;
         Ok(())
     }
 
@@ -725,7 +730,8 @@ impl MuxSession {
         if let Some(keepalive) = options.keepalive {
             let ka_session = session.clone();
             let ka_inner = Arc::clone(&inner);
-            let first_tick = Instant::now() + keepalive.interval;
+            let now = Instant::now();
+            let first_tick = now.checked_add(keepalive.interval).unwrap_or(now);
             inner.tasks.spawn(async move {
                 let mut closed_rx = ka_inner.closed_tx.subscribe();
                 let mut ticker = tokio::time::interval_at(first_tick, keepalive.interval);
@@ -829,7 +835,8 @@ impl MuxSession {
             let payload = encode_open(options, state.frame_size)?;
             let normalized = decode_open(&payload)?;
             let id = u32::try_from(state.next_id).map_err(|_| MuxError::StreamLimitExceeded)?;
-            state.next_id += 2;
+            // Checked against u32::MAX above, so a u64 cannot overflow here.
+            state.next_id = state.next_id.saturating_add(2);
             let max_incoming = state
                 .max_incoming_fn
                 .as_ref()
@@ -1098,7 +1105,10 @@ fn receive_data(state: &mut SessionState, id: u32, payload: &[u8]) -> Result<boo
             .filter(|_| end == completes)
             .ok_or(MuxError::MessageLengthMismatch)?;
         destination.copy_from_slice(chunk);
-        stream.incoming_credit -= payload.len();
+        stream.incoming_credit = stream
+            .incoming_credit
+            .checked_sub(payload.len())
+            .ok_or(MuxError::InvalidCredit)?;
         inc.offset = next_offset;
 
         if end {

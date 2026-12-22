@@ -1,6 +1,10 @@
 //! ADR-0072 RPC engine over the Secure channel mux, and the only compiler of
 //! `sigo/rpc/v1/rpc.proto` (ADR-0081). It sits between `sigo-channel` and `sigo-protocol`.
 
+// Integer overflow on untrusted lengths and offsets must be handled, not wrapped (ADR-0096
+// section 5). Unit tests run with overflow checks, so an overflow there already fails the test.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 mod authorize;
 mod client;
 mod error;

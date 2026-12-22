@@ -159,6 +159,10 @@ pub fn format_verification_code(prefix: [u8; 5]) -> String {
         if idx == 4 {
             code.push('-');
         }
+        #[expect(
+            clippy::arithmetic_side_effects,
+            reason = "idx < 8, so the shift stays in 0..=35 and cannot underflow"
+        )]
         let shift = 35 - (idx * 5);
         // The 5-bit mask keeps the index inside the 32-symbol alphabet, so the fallback never shows.
         let symbol = CODE_ALPHABET

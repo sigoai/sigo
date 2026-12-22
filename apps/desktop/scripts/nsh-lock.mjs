@@ -52,10 +52,17 @@ function crateDrift(committedText, generatedText) {
   return [...removed, ...added].toSorted((a, b) => crateName(a).localeCompare(crateName(b)));
 }
 
+/** Whether two lock texts lock the same third-party crates. */
+function sameCrates(aText, bText) {
+  return crateDrift(aText, bText).length === 0;
+}
+
 /**
  * Runs `command` (an NSH invocation returning its exit status) for the app in `appDir` with
  * every generated workspace seeded from `committedLock`, then reconciles the generated locks:
- * in CI a crate drift fails the command; locally the drifted lock is written back for commit.
+ * in CI a crate drift fails the command; locally, after a successful command, the drifted lock is
+ * written back for commit. A failed command never writes back, and generated locks that drifted
+ * to different resolutions fail instead of letting the last one win.
  */
 export function runWithCommittedLock(
   {
@@ -81,25 +88,47 @@ export function runWithCommittedLock(
 
   const status = command();
 
-  let committedText = hasCommitted ? readFileSync(committedLock, "utf8") : "";
-  let drifted = false;
-  for (const lock of generated.filter((path) => existsSync(path))) {
-    const generatedText = readFileSync(lock, "utf8");
-    const drift = crateDrift(committedText, generatedText);
-    if (drift.length === 0) continue;
-    drifted = true;
-    if (ci) {
+  const committedText = hasCommitted ? readFileSync(committedLock, "utf8") : "";
+  const drifted = generated
+    .filter((path) => existsSync(path))
+    .map((lock) => {
+      const text = readFileSync(lock, "utf8");
+      return { lock, text, drift: crateDrift(committedText, text) };
+    })
+    .filter(({ drift }) => drift.length > 0);
+  if (drifted.length === 0) return status;
+
+  if (ci) {
+    for (const { lock, drift } of drifted) {
       report(
         `${lock} resolved different crates than the committed ${committedLock}:\n${drift.join("\n")}\n${UPDATE_HINT}`,
       );
-    } else {
-      copyFileSync(lock, committedLock);
-      committedText = generatedText;
+    }
+    return status !== 0 ? status : 1;
+  }
+  if (status !== 0) {
+    for (const { lock, drift } of drifted) {
       report(
-        `Updated ${committedLock} from ${lock}:\n${drift.join("\n")}\nReview and commit apps/desktop/Cargo.lock (ADR-0096).`,
+        `${lock} resolved different crates than ${committedLock}, which was not updated because the NSH command failed (exit ${status}):\n${drift.join("\n")}\nFix the failure and rerun to update apps/desktop/Cargo.lock (ADR-0096).`,
       );
     }
+    return status;
   }
-  if (status !== 0) return status;
-  return drifted && ci ? 1 : 0;
+  const [first, ...rest] = drifted;
+  const disagreeing = rest.filter(({ text }) => !sameCrates(first.text, text));
+  if (disagreeing.length > 0) {
+    report(
+      `The generated locks disagree, so ${committedLock} was not updated:\n${drifted
+        .map(({ lock, drift }) => `${lock}:\n${drift.join("\n")}`)
+        .join(
+          "\n",
+        )}\nAlign them (for example with \`cargo update --precise\` in one generated workspace), then rerun \`pnpm --filter @sigo/desktop check\` (ADR-0096).`,
+    );
+    return 1;
+  }
+  copyFileSync(first.lock, committedLock);
+  report(
+    `Updated ${committedLock} from ${first.lock}:\n${first.drift.join("\n")}\nReview and commit apps/desktop/Cargo.lock (ADR-0096).`,
+  );
+  return 0;
 }
