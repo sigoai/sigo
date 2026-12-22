@@ -10,7 +10,12 @@ export {
   type SyncOutboxStorageAdapter,
   type SyncReplicaOptions,
 } from "./sync-idb.ts";
-export { eraseSyncReplicas, syncDbName, type SyncScope } from "./sync-scope.ts";
+export {
+  eraseReplicaDatabases,
+  eraseSyncReplicas,
+  syncDbName,
+  type SyncScope,
+} from "./sync-scope.ts";
 export {
   classifySyncMutationRejection,
   syncMutationRejectionSchema,

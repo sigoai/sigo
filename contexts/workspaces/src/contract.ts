@@ -147,9 +147,3 @@ export type {
   WorkspaceSyncMutationContract,
 } from "./contract/sync-contract-part.ts";
 export { PROJECTS_SYNC_CONTRACT } from "./project-sync-contract.ts";
-
-export {
-  LEGACY_TASK_MOVE_MESSAGE,
-  WORKSPACE_REPLICA_SCHEMA_VERSION,
-  upgradeWorkspaceOutboxMutation,
-} from "./contract/replica-upgrade.ts";

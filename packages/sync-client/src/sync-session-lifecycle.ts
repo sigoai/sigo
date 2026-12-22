@@ -1,3 +1,4 @@
+import type { PersistedOutboxEntry } from "./sync-outbox.ts";
 import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
@@ -21,6 +22,31 @@ export function enqueueStorageWrite(
   return next;
 }
 
+/**
+ * Rejects queued changes that another contract version wrote and returns the rest. Replaying one
+ * could write a shape the Service reads differently, so it stays archived with its content instead
+ * (ADR-0090).
+ */
+async function rejectOutdatedMutations(
+  runtime: SyncSessionRuntime,
+): Promise<PersistedOutboxEntry[]> {
+  const { contractVersion, outdatedMutation } = runtime.options;
+  const entries = await runtime.outboxStore.list();
+  if (contractVersion === undefined || !outdatedMutation) return entries;
+  const current: PersistedOutboxEntry[] = [];
+  for (const entry of entries) {
+    if (entry.contractVersion === contractVersion) {
+      current.push(entry);
+      continue;
+    }
+    const { mutationId, type, payload } = entry;
+    const rejection = { mutationId, type, payload, ...outdatedMutation };
+    await runtime.outboxStore.archive(rejection);
+    if (!runtime.closed && !runtime.revoked) runtime.emitRejection(rejection);
+  }
+  return current;
+}
+
 export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<void> {
   const { storage, options } = runtime;
   if (storage) {
@@ -30,19 +56,15 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
         const invalidRows = [...(cached.invalidRows ?? [])];
         runtime.seq = cached.seq;
         const cachedNames = new Set(cached.snapshotCollections ?? Object.keys(cached.collections));
-        const upgrade = options.upgradeReplica;
-        const legacyReplica =
-          runtime.idbStore !== null && upgrade && cached.replicaVersion !== upgrade.version;
-        runtime.needsCollectionSnapshot =
-          Boolean(legacyReplica) || options.collections.some(({ name }) => !cachedNames.has(name));
+        runtime.needsCollectionSnapshot = options.collections.some(
+          ({ name }) => !cachedNames.has(name),
+        );
         runtime.scopeKey = cached.scopeKey;
         if (cached.role !== undefined) runtime.role = cached.role;
         for (const [name, col] of runtime.collectionsByName) {
           const items = cached.collections[name];
           if (!items) continue;
-          const invalid = col.replaceAllSynced(
-            legacyReplica ? items.map((item) => upgrade.upgradeRow(name, item)) : items,
-          );
+          const invalid = col.replaceAllSynced(items);
           if (invalid) invalidRows.push(invalid);
         }
         // The valid rows stay readable while a full snapshot replaces the damaged replica.
@@ -55,34 +77,10 @@ export async function hydrateFromStorage(runtime: SyncSessionRuntime): Promise<v
   }
   if (!options.outbox && !runtime.closed && !runtime.revoked) {
     try {
-      const pendingEntries = await runtime.outboxStore.list();
+      const pendingEntries = await rejectOutdatedMutations(runtime);
       if (!runtime.closed && !runtime.revoked) {
         for (const entry of pendingEntries) {
-          const upgrade = options.upgradeReplica;
-          const upgraded = upgrade ? upgrade.upgradeMutation(entry) : entry;
-          // An old parent patch has no provisional Sub-task order key. The upgraded write still replays.
-          if (upgraded && upgraded.type === entry.type) {
-            runtime.applyOptimisticOps(
-              entry.mutationId,
-              entry.optimistic.map((op) =>
-                op.op === "upsert" && upgrade
-                  ? {
-                      op: "upsert",
-                      collection: op.collection,
-                      item: upgrade.upgradeRow(op.collection, op.item),
-                    }
-                  : op.op === "patch" && upgrade
-                    ? {
-                        op: "patch",
-                        collection: op.collection,
-                        id: op.id,
-                        patch: upgrade.upgradePatch(op.collection, op.patch),
-                        when: op.when,
-                      }
-                    : op,
-              ),
-            );
-          }
+          runtime.applyOptimisticOps(entry.mutationId, entry.optimistic);
         }
         runtime.setPendingCount(pendingEntries.length);
       }

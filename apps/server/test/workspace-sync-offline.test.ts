@@ -2,8 +2,6 @@
 // testing offline outbox replay, retry deduplication, optimistic rollback, restart persistence,
 // streamed snapshot progress, multi-tab coordination, and removed-member IndexedDB purge.
 import "fake-indexeddb/auto";
-import { once } from "node:events";
-
 import {
   createTaskOptimistically,
   deleteTaskOptimistically,
@@ -15,7 +13,6 @@ import {
 import {
   createIndexedDbWorkspaceStorage,
   openWorkspaceSyncSession,
-  workspaceSyncDbName,
   type WorkspaceSyncSession,
   type WorkspaceMutationRejection,
   type WorkspaceSyncProgress,
@@ -367,112 +364,6 @@ describe("WorkspaceStore offline sync, persistence, and multi-tab (Seam 1)", () 
       initial.close();
     }
   });
-
-  it.each(["pre-order", "pre-rename"])(
-    "refreshes an up-to-date %s Task cache and converts only lossless queued edits",
-    async (legacy) => {
-      const service = await startService();
-      activeService = service;
-      const alice = await createTestAccount(await service.d1(), {
-        name: "Alice",
-        email: "alice@example.com",
-      });
-      const workspace = await createWorkspaceViaApi(service, alice.sessionToken, {
-        name: "Payments",
-        key: "PAY",
-      });
-      const net = createControllableMiniflareNetwork(service);
-      const indexedDB = new IDBFactory();
-      const options = {
-        workspaceId: workspace.id,
-        serviceOrigin: service.origin.origin,
-        getToken: () => alice.sessionToken,
-        collections: [tasksCollectionDescriptor],
-        indexedDB,
-        broadcastChannel: null,
-        connectWebSocket: net.connectWebSocket,
-        fetch: net.fetch,
-      };
-      const initial = openWorkspaceSyncSession(options);
-      let restarted: WorkspaceSyncSession | undefined;
-      try {
-        await initial.ready;
-        await createTaskOptimistically(initial, { id: "parent", title: "Parent" }).confirmed;
-        for (const id of ["first", "second", "third"]) {
-          await createTaskOptimistically(initial, { id, title: id, parentTaskId: "parent" })
-            .confirmed;
-        }
-        await moveTasksOptimistically(initial, {
-          ids: ["second"],
-          parentTaskId: "parent",
-          beforeTaskId: "first",
-        }).confirmed;
-        const rows = initial.getCollection(tasksCollectionDescriptor).list();
-        const seq = initial.getSeq();
-        net.setOnline(false);
-        const unsafe = { id: "first", parentTaskId: null, title: "Keep this input" };
-        const queue = (mutationId: string, payload: unknown) =>
-          void initial.mutate({ mutationId, type: "tasks.update", payload }).catch(() => undefined);
-        queue("legacy-parent-only", { id: "third", parentTaskId: null });
-        queue("legacy-combined-edit", unsafe);
-        await expect.poll(() => initial.getPendingCount()).toBe(2);
-        initial.close();
-
-        const request = indexedDB.open(workspaceSyncDbName(options.serviceOrigin, workspace.id));
-        await once(request, "success");
-        const db = request.result;
-        const tx = db.transaction(["meta", "rows"], "readwrite");
-        tx.objectStore("rows").clear();
-        const oldRows = rows.map(({ subTaskOrderKey, ...row }) =>
-          legacy === "pre-rename" ? { ...row, sortKey: subTaskOrderKey } : row,
-        );
-        tx.objectStore("meta").put({
-          key: "state",
-          workspaceId: workspace.id,
-          workspaceKey: "PAY",
-          seq,
-          updatedAt: 1,
-          ...(legacy === "pre-rename" && { replicaVersion: 4 }),
-        });
-        tx.objectStore("meta").put({ key: "snapshot", collections: { tasks: oldRows } });
-        await once(tx, "complete");
-        db.close();
-
-        const rejected: WorkspaceMutationRejection[] = [];
-        restarted = openWorkspaceSyncSession({
-          ...options,
-          onMutationRejected: (item) => rejected.push(item),
-        });
-        await restarted.localReady;
-        expect(
-          restarted.getCollection(tasksCollectionDescriptor).get("second")?.subTaskOrderKey,
-        ).toBe(
-          legacy === "pre-rename"
-            ? rows.find(({ id }) => id === "second")?.subTaskOrderKey
-            : "a00000000000000000003V",
-        );
-        net.setOnline(true);
-        await restarted.ready;
-        await restarted.waitForOutboxIdle();
-        const tasks = restarted.getCollection(tasksCollectionDescriptor);
-        const firstKey = tasks.get("first")?.subTaskOrderKey;
-        const secondKey = tasks.get("second")?.subTaskOrderKey;
-        expect(
-          typeof firstKey === "string" && typeof secondKey === "string" && secondKey < firstKey,
-        ).toBe(true);
-        expect(tasks.get("third")).toMatchObject({ parentTaskId: null, subTaskOrderKey: null });
-        expect(net.sentMutationCounts.get("legacy-parent-only")).toBe(1);
-        expect(net.sentMutationCounts.get("legacy-combined-edit")).toBeUndefined();
-        expect(rejected).toMatchObject([
-          { payload: unsafe, reason: expect.stringContaining("reapply") },
-        ]);
-        expect(await restarted.listArchivedMutations?.()).toMatchObject([{ payload: unsafe }]);
-      } finally {
-        restarted?.close();
-        initial.close();
-      }
-    },
-  );
 
   it("rolls back rejected offline mutations (deleted Task & demoted Guest) with structured rejection reasons", async () => {
     const service = await startService();

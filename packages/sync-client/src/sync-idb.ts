@@ -8,7 +8,7 @@ import {
   readGlobalIndexedDb,
   type SyncIdbFactory,
 } from "./sync-idb-factory.ts";
-import { importLegacyReplica, type SyncLegacyReplica } from "./sync-idb-import.ts";
+import { adoptSupersededOutboxes, type SyncSupersededReplicas } from "./sync-idb-import.ts";
 import { createOutboxStorage, type SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 import {
   META_LEADER_KEY,
@@ -42,7 +42,6 @@ export type { SyncOutboxStorageAdapter } from "./sync-idb-outbox.ts";
 
 export interface SyncPersistedState {
   readonly seq: number;
-  readonly replicaVersion?: number | undefined;
   /** Collections included in the snapshot before overlaying any later deltas. */
   readonly snapshotCollections?: readonly string[] | undefined;
   readonly scopeKey: string;
@@ -76,8 +75,8 @@ export interface SyncIndexedDbStore {
 
 export interface SyncReplicaOptions {
   readonly dbName?: string | undefined;
-  readonly legacy?: SyncLegacyReplica | undefined;
-  readonly version?: number | undefined;
+  /** Replicas of this scope from older clients. Their queued changes move here before first use. */
+  readonly supersedes?: SyncSupersededReplicas | undefined;
   readonly metadataFields?: { readonly id: string; readonly key: string } | undefined;
 }
 
@@ -107,7 +106,7 @@ export function createIndexedDbSyncStorage(
     throw new Error("IndexedDB is not available in this runtime.");
   }
   const factory: SyncIdbFactory = rawFactory;
-  const { dbName, legacy } = options;
+  const { dbName, supersedes } = options;
   const metadataFields = options.metadataFields ?? { id: "scopeId", key: "scopeKey" };
   const writeScopeFields = (key: string): Record<string, string> => ({
     [metadataFields.id]: options.scopeId,
@@ -139,9 +138,9 @@ export function createIndexedDbSyncStorage(
     if (invalidated) return Promise.reject(new Error("The sync replica was removed."));
     if (!dbPromise) {
       dbPromise = openWithFactory(factory, dbName, invalidateHandle).then(async (db) => {
-        if (legacy) {
+        if (supersedes) {
           try {
-            await importLegacyReplica(factory, db, legacy);
+            await adoptSupersededOutboxes(factory, db, supersedes);
           } catch (error) {
             db.close();
             resetHandle();
@@ -266,7 +265,6 @@ export function createIndexedDbSyncStorage(
         seq: parsedState.data.seq,
         snapshotCollections,
         scopeKey: parsedState.data.scopeKey,
-        replicaVersion: parsedState.data.replicaVersion,
         ...(parsedState.data.role !== undefined && { role: parsedState.data.role }),
         collections,
         ...(invalidRows.length > 0 && { invalidRows }),
@@ -297,7 +295,6 @@ export function createIndexedDbSyncStorage(
         metaStore.put({
           key: META_STATE_KEY,
           ...writeScopeFields(input.scopeKey),
-          replicaVersion: options.version,
           seq: input.seq,
           ...(nextRole !== undefined && { role: nextRole }),
           updatedAt: now(),
@@ -343,7 +340,6 @@ export function createIndexedDbSyncStorage(
       await metaStore.put({
         key: META_STATE_KEY,
         ...writeScopeFields(existing.success ? existing.data.scopeKey : ""),
-        replicaVersion: existing.data?.replicaVersion,
         seq: existing.success ? Math.max(existing.data.seq, input.seq) : input.seq,
         ...(existing.success && existing.data.role !== undefined && { role: existing.data.role }),
         updatedAt: now(),
@@ -361,7 +357,6 @@ export function createIndexedDbSyncStorage(
       await tx.store.put({
         key: META_STATE_KEY,
         ...writeScopeFields(input.scopeKey),
-        replicaVersion: existing.data?.replicaVersion,
         seq: existing.success ? existing.data.seq : 0,
         ...(nextRole !== undefined && { role: nextRole }),
         updatedAt: now(),

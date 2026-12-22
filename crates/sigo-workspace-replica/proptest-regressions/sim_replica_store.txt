@@ -1,7 +1,0 @@
-# Seeds for failure cases proptest has generated in the past. It is
-# automatically read and these particular cases re-run before any
-# novel cases are generated.
-#
-# It is recommended to check this file in to source control so that
-# everyone who runs the test benefits from these saved cases.
-cc 94396925592a8681096a663dadbfd6bcfad4db635501444a263c9a1850a4d198 # shrinks to ops = [Delta { target: 0, seq: 0, change: UpsertTask { id: 0, title: 0, priority: 0, deleted: false } }]

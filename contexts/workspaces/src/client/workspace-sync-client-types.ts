@@ -85,7 +85,7 @@ export interface OpenWorkspaceSyncSessionOptions {
   readonly outbox?: WorkspaceSyncOutboxPort | undefined;
   /** Custom IDBFactory (e.g. `fake-indexeddb` in Node tests), `null` to disable IndexedDB, or omitted to use global `indexedDB`. */
   readonly indexedDB?: WorkspaceSyncIdbFactory | null | undefined;
-  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName(serviceOrigin, workspaceId)`). */
+  /** Explicit IndexedDB database name override (defaults to `workspaceSyncDbName`). */
   readonly dbName?: string | undefined;
   /** Custom BroadcastChannel factory for multi-tab coordination, `null` to disable, or omitted to use global `BroadcastChannel`. */
   readonly broadcastChannel?: WorkspaceSyncBroadcastChannelFactory | null | undefined;

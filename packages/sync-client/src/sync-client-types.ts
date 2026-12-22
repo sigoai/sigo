@@ -85,6 +85,8 @@ export interface SyncOutboxPort {
 export interface OpenSyncSessionOptions {
   readonly scope: SyncScope;
   readonly transport: SyncTransport;
+  /** Code and reason for a queued change that another contract version wrote. */
+  readonly outdatedMutation?: { readonly code: string; readonly reason: string } | undefined;
   readonly permanentRejectionCodes?: ReadonlySet<string> | undefined;
   readonly collections: readonly SyncCollectionEntry[];
   readonly storage?: SyncStoragePort | undefined;
@@ -106,20 +108,14 @@ export interface OpenSyncSessionOptions {
   readonly leaderHeartbeatMs?: number | undefined;
   readonly onProgress?: ((progress: SyncProgress) => void) | undefined;
   readonly onStatusChange?: ((status: SyncStatus) => void) | undefined;
-  /** Contract version this client reads, included in every reported protocol error. */
+  /**
+   * Contract version this client reads. Queued changes from another version are rejected instead of
+   * sent, and every reported protocol error includes it.
+   */
   readonly contractVersion?: number | undefined;
   readonly onProtocolError?: ((error: SyncProtocolError) => void) | undefined;
   readonly onAccessRevoked?: ((reason: string) => void) | undefined;
   readonly onMutationAcknowledged?: ((type: string, ack: SyncMutateOutput) => void) | undefined;
-  readonly upgradeReplica?:
-    | {
-        readonly version: number;
-        upgradeRow(collection: string, row: Record<string, unknown>): Record<string, unknown>;
-        upgradePatch(collection: string, patch: Record<string, unknown>): Record<string, unknown>;
-        upgradeMutation(input: SyncMutateInput): SyncMutateInput | null;
-        readonly rejectedMutationReason: string;
-      }
-    | undefined;
   readonly onMutationRejected?: ((rejection: SyncMutationRejection) => void) | undefined;
   readonly onPendingCountChange?: ((count: number) => void) | undefined;
 }

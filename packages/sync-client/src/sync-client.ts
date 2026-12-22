@@ -73,17 +73,17 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     if (factory) {
       idbStore = createIndexedDbSyncStorage({
         ...options.replica,
-        version: options.upgradeReplica?.version,
         scopeId: scope.id,
         dbName,
         indexedDB: factory,
       });
-      if (dbName === syncDbName(scope)) rememberSyncReplica(scope);
+      rememberSyncReplica(dbName);
     }
   }
   const storage: SyncStoragePort | null = options.storage ?? idbStore;
   const outboxStore: SyncOutboxStore = createSyncOutboxStore(
     idbStore ? idbStore.outboxStorage : createMemoryOutboxStorage(),
+    { contractVersion: options.contractVersion },
   );
 
   const collectionsByName = new Map<string, InternalCollectionState>();

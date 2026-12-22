@@ -128,23 +128,14 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         break;
       }
 
-      const originalInput: SyncMutateInput = {
+      const input: SyncMutateInput = {
         mutationId: nextEntry.mutationId,
         type: nextEntry.type,
         payload: nextEntry.payload,
       };
 
-      const upgrade = runtime.options.upgradeReplica;
-      const wireInput = upgrade ? upgrade.upgradeMutation(originalInput) : originalInput;
       try {
-        if (wireInput === null) {
-          throw new SyncMutationRejectedError({
-            ...originalInput,
-            code: "INVALID_MUTATION",
-            reason: upgrade?.rejectedMutationReason ?? "Unsupported mutation.",
-          });
-        }
-        const ack = await runtime.sendOverSocket(wireInput);
+        const ack = await runtime.sendOverSocket(input);
         if (runtime.closed || runtime.revoked) break;
         const changes = ack.deduplicated && ack.seq <= runtime.seq ? [] : ack.changes;
         runtime.applyMutationAck(nextEntry.mutationId, changes);
@@ -166,7 +157,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           type: "outbox_settled",
           senderId: runtime.tabCoordinator.tabId,
           mutationId: nextEntry.mutationId,
-          mutationType: originalInput.type,
+          mutationType: input.type,
           ack,
           pendingCount: remaining,
         });
@@ -176,7 +167,7 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
           waiter.resolve(ack);
         }
         runtime.notifySession();
-        runtime.notifyMutationAcknowledged(originalInput.type, ack);
+        runtime.notifyMutationAcknowledged(input.type, ack);
       } catch (error) {
         if (runtime.closed || runtime.revoked) break;
         if (error instanceof SyncRowError) {
@@ -188,16 +179,11 @@ export async function drainOutbox(runtime: SyncSessionRuntime): Promise<void> {
         const rejection = classifySyncMutationRejection(
           runtime.options.permanentRejectionCodes,
           error,
-          {
-            mutationId: nextEntry.mutationId,
-            type: nextEntry.type,
-            payload: nextEntry.payload,
-          },
+          input,
         );
         if (rejection) {
           runtime.clearOptimisticEverywhere(nextEntry.mutationId);
-          if (wireInput === null) await runtime.outboxStore.archive(rejection);
-          else await runtime.outboxStore.remove(nextEntry.mutationId);
+          await runtime.outboxStore.remove(nextEntry.mutationId);
           const remaining = await runtime.outboxStore.count();
           runtime.setPendingCount(remaining);
           runtime.tabCoordinator?.broadcast({

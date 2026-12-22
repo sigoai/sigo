@@ -45,7 +45,7 @@ export type {
   WorkspaceTasksContextValue,
   WorkspaceTasksSyncProviderProps,
 } from "./workspace-tasks-sync-helpers.ts";
-import { useOfflineTaskEditRecovery } from "./use-offline-task-edit-recovery.ts";
+import { useOutdatedChangeRecovery } from "./use-outdated-change-recovery.ts";
 import { useTaskDescriptionConversions } from "./use-task-description-conversions.ts";
 import { useWorkspaceCollabPrefetch } from "./use-workspace-collab-prefetch.ts";
 import { useWorkspaceSyncState } from "./use-workspace-sync-state.ts";
@@ -275,7 +275,7 @@ function ActiveWorkspaceTasksSyncProvider({
     return createSyncTokenProvider(service, desktopHost)();
   }
 
-  const offlineEditRecovery = useOfflineTaskEditRecovery(session);
+  const outdatedChangeRecovery = useOutdatedChangeRecovery(session);
   const descriptionConversion = useTaskDescriptionConversions(
     workspaceId && service && session && currentAccountId && canMutate
       ? { workspaceId, serviceOrigin, session, accountId: currentAccountId, getToken: getAuthToken }
@@ -375,7 +375,7 @@ function ActiveWorkspaceTasksSyncProvider({
           isHydrating,
           isFirstLoad,
           loadProgress: activeState.loadProgress,
-          toastNotice: activeState.toastNotice ?? offlineEditRecovery.notice,
+          toastNotice: activeState.toastNotice ?? outdatedChangeRecovery.notice,
           onManageLabels: canMutate ? onManageLabels : undefined,
           newTaskOpen,
           newTaskInitialTitle,
@@ -404,7 +404,7 @@ function ActiveWorkspaceTasksSyncProvider({
           moveTask,
           recordWorkspaceUndo,
           showInfoToast,
-          dismissToast: activeState.toastNotice ? dismissToast : offlineEditRecovery.dismiss,
+          dismissToast: activeState.toastNotice ? dismissToast : outdatedChangeRecovery.dismiss,
           getAuthToken,
           setCollabRoomActive,
           setCollabPendingCount,
