@@ -367,6 +367,8 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
   });
 
   it("keeps the invitation open when signing out to use another account fails", async () => {
+    // Signed in, the shell reopens a remembered invitation at once and would hide a sheet that closed too early.
+    mocks.signedIn = false;
     const { renderer } = renderShell({
       destination: { kind: "workspace_join", token: "inv_secret-1", source: "invitation" },
       fromLink: true,

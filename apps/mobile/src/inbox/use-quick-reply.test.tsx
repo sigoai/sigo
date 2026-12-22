@@ -19,6 +19,13 @@ import { useQuickReply } from "./use-quick-reply.ts";
 const reference: TerminalReference = { environmentId: "env-1", coreId: "core-1", terminalId: "t1" };
 const request: InboxRequest = { reference, createdAt: 1, turn: 1, blockedAt: 1 };
 
+async function settle(check: () => void) {
+  await vi.waitFor(async () => {
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
+    check();
+  });
+}
+
 it("says that nothing was sent when the connection is gone before or during a reply", async () => {
   let token: symbol | undefined;
   let latest!: ReturnType<typeof useQuickReply>;
@@ -53,12 +60,17 @@ it("says that nothing was sent when the connection is gone before or during a re
   token = Symbol("connection");
   api.replyInboxRequest.mockResolvedValueOnce({ status: "sent", agent: null });
   await act(async () => latest.reply({ kind: "key", key: "1" }));
-  await vi.waitFor(() => expect(latest.notSent).toBe(false));
+  // A reply is ignored while another is on its way, so the first has to settle before the next press.
+  await settle(() => {
+    expect(api.replyInboxRequest).toHaveBeenCalledTimes(1);
+    expect(latest.sending).toBe(false);
+  });
+  expect(latest.notSent).toBe(false);
 
   // The connection changed while the reply was leaving.
   api.replyInboxRequest.mockRejectedValueOnce(new InboxConnectionChanged());
   await act(async () => latest.reply({ kind: "key", key: "1" }));
-  await vi.waitFor(() => expect(latest.notSent).toBe(true));
+  await settle(() => expect(latest.notSent).toBe(true));
   expect(latest.unconfirmed).toBe(false);
   act(() => root.unmount());
   client.clear();
