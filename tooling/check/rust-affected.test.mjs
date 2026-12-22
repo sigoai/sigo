@@ -78,6 +78,7 @@ test.each([
   ".cargo/config.toml",
   "tooling/check/rust-check.mjs",
   "tooling/check/rust-binary-guard.mjs",
+  "tooling/xtask/src/rules/layers.rs",
 ])("the global input %s affects every crate", (file) => {
   const { cwd } = workspace();
   expect(rustAffected({ cwd, files: [file] })).toMatchObject({ all: true, crates: ALL });
@@ -104,6 +105,16 @@ test.each([
   expect(crates).toEqual(expect.arrayContaining([...readers, "sigo"]));
   for (const name of [...unrelated, "sigo-terminal-renderer"]) expect(crates).not.toContain(name);
 });
+
+test.each(["apps/desktop/Cargo.lock", "apps/desktop/nsh.json"])(
+  "the Desktop input %s affects sigo-native, whose run starts with cargo xtask invariants",
+  (file) => {
+    expect(rustAffected({ cwd: REPO_ROOT, files: [file] })).toMatchObject({
+      all: false,
+      crates: ["sigo-native"],
+    });
+  },
+);
 
 test("an external input whose reader no longer exists affects every crate", () => {
   const { cwd } = workspace();
@@ -288,6 +299,7 @@ test.each([
   ".cargo/config.toml",
   "tooling/check/rust-check.mjs",
   "tooling/check/rust-affected.mjs",
+  "tooling/xtask/Cargo.toml",
 ])("returns scope all for global invalidation input %s", (file) => {
   const metadata = syntheticMetadata();
   const result = computeAffectedRustCrates({

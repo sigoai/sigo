@@ -10,7 +10,7 @@ import { git } from "./git.mjs";
 
 /** Global inputs that only configure the checks; they cannot change a compiled artifact. */
 const GLOBAL_CHECK_INPUT =
-  /^(?:(?:rustfmt|clippy|deny)\.toml$|\.config\/nextest\.toml$|tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.(?:mjs|json)$)/;
+  /^(?:(?:rustfmt|clippy|deny)\.toml$|\.config\/nextest\.toml$|tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.(?:mjs|json)$|tooling\/xtask\/)/;
 const GLOBAL_BUILD_INPUT = /^(?:Cargo\.(?:toml|lock)$|rust-toolchain\.toml$|\.cargo\/)/;
 
 /** Files outside every crate that a build script or a test reads. */
@@ -27,6 +27,8 @@ const EXTERNAL_INPUTS = [
     crates: ["sigo-conversations", "sigo-daemon"],
   },
   { pattern: /^tooling\/tests\/cli-attach-pty\.py$/, crates: ["sigo"] },
+  // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0096 sections 1 and 2).
+  { pattern: /^apps\/desktop\/(?:Cargo\.lock|nsh\.json)$/, crates: ["sigo-native"] },
 ];
 
 const isGlobalInput = (file) => GLOBAL_CHECK_INPUT.test(file) || GLOBAL_BUILD_INPUT.test(file);
@@ -163,6 +165,8 @@ const RUST_CHECK_GLOBAL_INPUT_PATTERNS = [
   /^deny\.toml$/,
   /^\.config\/nextest\.toml$/,
   /^tooling\/check\/rust-(?!.*\.test\.mjs$)[^/]+\.mjs$/,
+  // The invariants tool checks the whole workspace (ADR-0096 section 4).
+  /^tooling\/xtask\//,
 ];
 
 export const RUST_GLOBAL_INPUT_PATTERNS = [
@@ -226,6 +230,12 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     pattern: /^tooling\/tests\/cli-attach-pty\.py$/,
     crates: ["sigo"],
     affectsCliBinary: true,
+  },
+  {
+    // Read by `cargo xtask invariants` (NSH version and lock agreement, ADR-0096 sections 1 and 2).
+    pattern: /^apps\/desktop\/(?:Cargo\.lock|nsh\.json)$/,
+    crates: ["sigo-native"],
+    affectsCliBinary: false,
   },
 ];
 
