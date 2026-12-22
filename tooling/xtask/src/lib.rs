@@ -54,6 +54,12 @@ pub enum Rule {
     NshVersion,
     /// The root and Desktop locks resolve every shared semver-compatible line alike (ADR-0096 section 1).
     LockAgreement,
+    /// Machine crates declare `no_std`, so the compiler keeps std I/O, threads and clocks out
+    /// (ADR-0087 section 10, ADR-0096 section 8).
+    MachineNoStd,
+    /// A `clippy.toml` below the root keeps every root entry, since clippy reads only the nearest
+    /// one (ADR-0096 section 8).
+    ClippyConfig,
 }
 
 impl Rule {
@@ -64,6 +70,8 @@ impl Rule {
         Self::MachineSansIo,
         Self::NshVersion,
         Self::LockAgreement,
+        Self::MachineNoStd,
+        Self::ClippyConfig,
     ];
 
     const fn check(self) -> Check {
@@ -73,6 +81,8 @@ impl Rule {
             Self::MachineSansIo => Check::Metadata(rules::machine::check),
             Self::NshVersion => Check::Files(rules::nsh::check),
             Self::LockAgreement => Check::Files(rules::locks::check),
+            Self::MachineNoStd => Check::Metadata(rules::no_std::check),
+            Self::ClippyConfig => Check::Metadata(rules::clippy_config::check),
         }
     }
 }

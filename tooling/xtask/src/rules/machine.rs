@@ -45,7 +45,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .collect()
 }
 
-fn is_machine(name: &str) -> bool {
+pub(crate) fn is_machine(name: &str) -> bool {
     name.strip_prefix("sigo-")
         .and_then(|rest| rest.strip_suffix("-machine"))
         .is_some_and(|middle| !middle.is_empty())

@@ -8,6 +8,8 @@
 //! - On control loss or stream reset, ambiguous/unconfirmed state is cleared rather than silently
 //!   replayed (ADR-0016).
 
+// Sans-IO by construction: import from `core` and `alloc`; I/O, threads and clocks belong to the
+// client crate that drives this machine (ADR-0087 section 10, ADR-0096 section 8).
 #![cfg_attr(not(test), no_std)]
 
 extern crate alloc;
