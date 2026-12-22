@@ -236,6 +236,8 @@ export interface NativeMenuItemVm {
   readonly displayLabel: string;
   readonly accelerator: string;
   readonly enabled: boolean;
+  /** Hidden Scratch has an active foreground process (Create/View menu status). */
+  readonly statusDot: boolean;
   readonly generation: number;
   readonly targetSpaceId: string;
 }
@@ -288,8 +290,19 @@ export interface ShortcutsSnapshot {
   readonly revision: number;
 }
 
+export interface TerminalCommandRequest {
+  readonly sequence: number;
+  readonly action: string;
+}
+
+export interface TerminalCommandQueue {
+  readonly requests: readonly TerminalCommandRequest[];
+}
+
 export interface SigoShortcutsModule {
   snapshot(): Promise<Accessor<ShortcutsSnapshot>>;
+  terminalCommands(): Promise<Accessor<TerminalCommandQueue>>;
+  ackTerminalCommands(sequence: number): void;
   savePreferences(preferencesJson: string): Promise<ShortcutsSnapshot>;
   exportPreferences(path: string): Promise<void>;
   resetAll(): Promise<ShortcutsSnapshot>;

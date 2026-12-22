@@ -1071,6 +1071,13 @@
       "title": "Desktop · Several agents on one task",
       "expand": "fill",
       "is_interactive": true
+    },
+    "DeskWebSurfaceHost.dc.html": {
+      "title": "Desktop · Web surface loading",
+      "w": 1176,
+      "h": 900,
+      "x": 0,
+      "y": 14400
     }
   },
   "createdOnFiles": {

@@ -750,7 +750,6 @@ impl ComputersManager {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.signed_in = true;
         }
-        let _ = self.link_local_daemon_if_available().await;
         self.refresh_computers().await
     }
 
@@ -817,6 +816,16 @@ impl ComputersManager {
             .await
             .map_err(|err| ShellError::Workbench(err.to_string()))?;
         Ok(res.linked_account_id.is_some())
+    }
+
+    /// Whether the local Host daemon considers itself linked on `service_origin`.
+    async fn local_daemon_is_linked(&self, service_origin: &str) -> bool {
+        let Some(env) = self.inner.workbench.local_environment() else {
+            return false;
+        };
+        env.status().await.is_ok_and(|status| {
+            status.link_state == "linked" && status.service_origin == service_origin
+        })
     }
 
     /// Refreshes `My computers` from Service and reconciles local + remote Relay sessions.
@@ -894,17 +903,25 @@ impl ComputersManager {
             return Ok(self.publish_snapshot());
         }
 
-        // Link local Host daemon if present so it shows up online in Account environments.
-        let _ = self.link_local_daemon_if_available().await;
-
         let service_origin = self.inner.account.service_origin();
         let service_client = ServiceClient::new(service_origin.clone())
             .map_err(|err| ShellError::Account(err.to_string()))?;
         let bearer = self.inner.account.session_bearer().await?;
-        let listed: AccountEnvironments = service_client
-            .list_environments(bearer.expose_secret())
-            .await
-            .map_err(|err| ShellError::Account(err.to_string()))?;
+        let list = || async {
+            service_client
+                .list_environments(bearer.expose_secret())
+                .await
+                .map_err(|err| ShellError::Account(err.to_string()))
+        };
+        let mut listed: AccountEnvironments = list().await?;
+        // Link this computer only when it is not linked yet. Linking is a write on the Service, so
+        // repeating it on every refresh runs into its rate limit.
+        let is_listed = listed.environments.iter().any(|env| env.id == local_env_id);
+        if (!is_listed || !self.local_daemon_is_linked(service_origin.as_str()).await)
+            && self.link_local_daemon_if_available().await.unwrap_or(false)
+        {
+            listed = list().await?;
+        }
         let meta = service_client
             .discover()
             .await

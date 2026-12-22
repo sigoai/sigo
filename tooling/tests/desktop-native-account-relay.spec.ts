@@ -7,6 +7,7 @@ import { z } from "zod";
 import { createEnvironment, link } from "../../apps/server/test/environments.ts";
 import { fakeGitHub } from "../../apps/server/test/fake-github.ts";
 import { signInOnWeb } from "../../apps/server/test/web-sign-in.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { startCore } from "./core-fixture.ts";
 import { ComputersAutomationClient } from "./desktop-native-computers-client.ts";
@@ -105,13 +106,14 @@ test.describe("native NSH desktop account relay link & My computers management @
       const github = fakeGitHub();
       site = await startAccountSite({ github });
       cliDaemon = runHostDaemon(hostDaemonEnv(root, site.service.origin.origin));
-      const daemonOrigin = await cliDaemon.origin;
+      await cliDaemon.origin;
 
       session = await launchNativeDesktop(root, {
         serviceOrigin: site.service.origin.origin,
         env: {
           SIGO_MANAGE_HOST_DAEMON: "0",
-          ...(mode === "dev" && { SIGO_DEV_WEB_ORIGIN: daemonOrigin }),
+          ...(mode === "dev" &&
+            desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" })),
         },
       });
 

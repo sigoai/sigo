@@ -15,6 +15,8 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::scratch::ScratchController;
+use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
 
 const PREFERENCES_FILE: &str = "keyboard-preferences.json";
@@ -78,6 +80,8 @@ pub struct NativeMenuItemVm {
     /// Display-only accelerator string (`""` when handled via `keymap.bind`).
     pub accelerator: String,
     pub enabled: bool,
+    /// Hidden Scratch has an active foreground process (Create/View menu status).
+    pub status_dot: bool,
     pub generation: u64,
     pub target_space_id: String,
 }
@@ -89,13 +93,30 @@ pub struct RegisteredKeyBindingVm {
     pub action: String,
     /// Canonical NSH keystroke string (e.g. `"cmd+k"`, `"ctrl+shift+y"`).
     pub keystroke: String,
-    /// `"always"`, `"notEditing"`, or `"auto"`.
+    /// `"always"`, `"notEditing"`, or `"terminal"` (never an NSH binding; only a focused native
+    /// terminal takes it).
     pub when: String,
     pub repeat: bool,
     /// `"application"`, `"workbench"`, or `"terminal"`.
     pub scope: String,
     /// Human-readable macOS shortcut label (e.g. `"⌘K"`, `"⌃⇧Y"`).
     pub label: String,
+}
+
+/// One workbench command pressed while a native terminal owned the keyboard.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCommandRequest {
+    pub sequence: u64,
+    pub action: String,
+}
+
+/// Commands waiting for TSX. A queue, because a `watch` signal keeps only its latest value and two
+/// quick presses must both run.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalCommandQueue {
+    pub requests: Vec<TerminalCommandRequest>,
 }
 
 /// Acyclic view-model snapshot exposed from Rust to NSH TSX as `SigoShortcuts.snapshot()`.
@@ -302,6 +323,8 @@ struct ShortcutsInner {
     data_dir: PathBuf,
     snapshot: ShortcutsSnapshot,
     space_visit_order: Vec<String>,
+    scratch_enabled: bool,
+    terminal_command_sequence: u64,
 }
 
 /// Thread-safe native controller managing shortcuts, persisted `0600` preferences, and menu state.
@@ -309,6 +332,8 @@ struct ShortcutsInner {
 pub struct ShortcutsController {
     inner: Arc<RwLock<ShortcutsInner>>,
     tx: watch::Sender<ShortcutsSnapshot>,
+    scratch: Arc<RwLock<Option<ScratchController>>>,
+    terminal_commands_tx: watch::Sender<TerminalCommandQueue>,
 }
 
 impl ShortcutsController {
@@ -337,9 +362,32 @@ impl ShortcutsController {
                 data_dir,
                 snapshot,
                 space_visit_order: Vec::new(),
+                scratch_enabled: true,
+                terminal_command_sequence: 0,
             })),
             tx,
+            scratch: Arc::new(RwLock::new(None)),
+            terminal_commands_tx: watch::Sender::new(TerminalCommandQueue::default()),
         }
+    }
+
+    /// Attaches the desktop Scratch controller so `toggle-pane-zoom` routes to the Scratch sheet
+    /// whenever Scratch owns logical focus (`Decision 0113`, `SIGO-1190`).
+    pub fn attach_scratch(&self, scratch: ScratchController) {
+        if let Ok(mut guard) = self.scratch.write() {
+            *guard = Some(scratch);
+        }
+    }
+
+    fn scratch_owns_focus(&self) -> Option<ScratchController> {
+        let scratch = self
+            .scratch
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        let snap = scratch.snapshot();
+        let owns = snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target);
+        owns.then_some(scratch)
     }
 
     /// Returns the current acyclic snapshot.
@@ -356,6 +404,58 @@ impl ShortcutsController {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<ShortcutsSnapshot> {
         self.tx.subscribe()
+    }
+
+    /// Decides what a focused native terminal does with `keystroke` (canonical NSH order).
+    #[must_use]
+    pub fn terminal_key_route(&self, keystroke: &str) -> TerminalKeyRoute {
+        let guard = self
+            .inner
+            .read()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        resolve_terminal_key(
+            keystroke,
+            &guard.snapshot.registered_bindings,
+            &guard.snapshot.terminal_pass_chords,
+        )
+    }
+
+    /// Queues a workbench command for TSX, which owns workbench command execution.
+    pub fn request_terminal_command(&self, action: String) {
+        let sequence = {
+            let mut guard = self
+                .inner
+                .write()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.terminal_command_sequence = guard.terminal_command_sequence.saturating_add(1);
+            guard.terminal_command_sequence
+        };
+        self.terminal_commands_tx.send_modify(|queue| {
+            queue
+                .requests
+                .push(TerminalCommandRequest { sequence, action });
+        });
+    }
+
+    /// Returns workbench commands TSX has not run yet.
+    #[must_use]
+    pub fn terminal_commands(&self) -> TerminalCommandQueue {
+        self.terminal_commands_tx.borrow().clone()
+    }
+
+    /// Subscribes to queued workbench commands.
+    #[must_use]
+    pub fn subscribe_terminal_commands(&self) -> watch::Receiver<TerminalCommandQueue> {
+        self.terminal_commands_tx.subscribe()
+    }
+
+    /// Drops commands up to `sequence`.
+    pub fn ack_terminal_commands(&self, sequence: u64) {
+        self.terminal_commands_tx.send_if_modified(|queue| {
+            let before = queue.requests.len();
+            queue.requests.retain(|request| request.sequence > sequence);
+            queue.requests.len() != before
+        });
     }
 
     /// Returns the file path of the persisted `0600` keyboard preferences JSON file.
@@ -490,12 +590,25 @@ impl ShortcutsController {
                 inner.snapshot.menu_target_space_id = payload.target_space_id.clone();
                 inner.snapshot.menu_target_pane_id = payload.target_pane_id.clone();
                 let next_gen = inner.snapshot.menu_generation;
+                let scratch_available = inner.scratch_enabled || inner.snapshot.scratch_open;
+                let scratch_open = inner.snapshot.scratch_open;
                 inner.snapshot.menu_items = payload
                     .menu_items
                     .into_iter()
                     .map(|mut item| {
                         item.generation = next_gen;
                         item.target_space_id = payload.target_space_id.clone();
+                        if item.id == "toggle-scratch" {
+                            let enabled = item.enabled && scratch_available;
+                            let status_dot = item.status_dot && !scratch_open && scratch_available;
+                            apply_scratch_item_state(
+                                &mut item,
+                                scratch_open,
+                                enabled,
+                                status_dot,
+                                next_gen,
+                            );
+                        }
                         item
                     })
                     .collect();
@@ -611,13 +724,14 @@ impl ShortcutsController {
     /// Toggles the Scratch visibility state without disturbing active pane PTY sizing (`DP-107`).
     pub fn toggle_scratch(&self) -> ShortcutsSnapshot {
         self.commit(|inner| {
-            inner.snapshot.scratch_open = !inner.snapshot.scratch_open;
+            let open = !inner.snapshot.scratch_open;
+            inner.snapshot.scratch_open = open;
             inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
             let generation = inner.snapshot.menu_generation;
+            let enabled = inner.scratch_enabled || open;
             for item in &mut inner.snapshot.menu_items {
                 if item.id == "toggle-scratch" {
-                    item.enabled = true;
-                    item.generation = generation;
+                    apply_scratch_item_state(item, open, enabled, false, generation);
                 }
             }
         })
@@ -625,14 +739,27 @@ impl ShortcutsController {
 
     /// Synchronizes Scratch open state and native `"toggle-scratch"` menu generation (`DP-112`).
     pub fn set_scratch_open(&self, open: bool) -> ShortcutsSnapshot {
+        self.set_scratch_menu_state(open, true, false)
+    }
+
+    /// Synchronizes Scratch sheet visibility, runtime availability, and hidden foreground activity
+    /// (offline/core-lost/no root disable the native `"toggle-scratch"` item) for the macOS menu
+    /// (`Decision 0113`).
+    pub fn set_scratch_menu_state(
+        &self,
+        open: bool,
+        can_open: bool,
+        foreground_busy: bool,
+    ) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.scratch_open = open;
+            inner.scratch_enabled = can_open;
             inner.snapshot.menu_generation = inner.snapshot.menu_generation.saturating_add(1);
             let generation = inner.snapshot.menu_generation;
+            let status_dot = !open && can_open && foreground_busy;
             for item in &mut inner.snapshot.menu_items {
                 if item.id == "toggle-scratch" {
-                    item.enabled = true;
-                    item.generation = generation;
+                    apply_scratch_item_state(item, open, can_open || open, status_dot, generation);
                 }
             }
         })
@@ -1438,6 +1565,10 @@ impl ShortcutsController {
                 Ok(true)
             }
             "toggle-pane-zoom" => {
+                if let Some(scratch) = self.scratch_owns_focus() {
+                    let _ = scratch.toggle_zoom();
+                    return Ok(true);
+                }
                 let _ = layout
                     .dispatch_intent_async(LayoutShellIntent::ToggleZoomPane)
                     .await
@@ -1738,7 +1869,7 @@ fn find_matching_binding(
         if normalize_keystroke(&binding.keystroke) != keystroke {
             return None;
         }
-        if is_editing && binding.when == "notEditing" {
+        if binding.when == TERMINAL_ONLY_WHEN || (is_editing && binding.when == "notEditing") {
             return None;
         }
         let scope_ok = match binding.scope.as_str() {
@@ -1849,7 +1980,7 @@ fn key_from_dom_code_or_key(code: &str, key: &str) -> (i32, u32) {
     (0, ch)
 }
 
-fn resolve_data_dir() -> PathBuf {
+pub(crate) fn resolve_data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("SIGO_TEST_DATA_DIR")
         && !dir.is_empty()
     {
@@ -1871,6 +2002,28 @@ fn resolve_data_dir() -> PathBuf {
         return PathBuf::from(home).join(".config").join("sigo");
     }
     std::env::temp_dir().join("sigo-shortcuts")
+}
+
+fn apply_scratch_item_state(
+    item: &mut NativeMenuItemVm,
+    open: bool,
+    enabled: bool,
+    status_dot: bool,
+    generation: u64,
+) {
+    item.title = String::from(if open {
+        "Hide Scratch"
+    } else {
+        "Toggle Scratch"
+    });
+    item.display_label = if item.shortcut_label.is_empty() {
+        item.title.clone()
+    } else {
+        format!("{}  {}", item.title, item.shortcut_label)
+    };
+    item.enabled = enabled;
+    item.status_dot = status_dot && !open;
+    item.generation = generation;
 }
 
 fn validate_preferences_json(raw: &str) -> Result<String, ShortcutError> {
@@ -2150,6 +2303,7 @@ mod tests {
                     display_label: String::from("New terminal"),
                     accelerator: String::new(),
                     enabled: true,
+                    status_dot: false,
                     generation: 0,
                     target_space_id: String::from("sp-old"),
                 }],
@@ -2251,6 +2405,61 @@ mod tests {
         assert_eq!(zoomed.handled_by, "host");
         assert_eq!(zoomed.snapshot.page_zoom_steps, 1);
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn scratch_menu_item_tracks_open_state_availability_and_hidden_foreground_dot() {
+        let dir = temp_dir("scratch-menu");
+        let controller = ShortcutsController::new(dir.clone());
+        let _ = controller
+            .sync_runtime_bindings(RuntimeSyncPayload {
+                menu_items: vec![NativeMenuItemVm {
+                    id: String::from("toggle-scratch"),
+                    menu: String::from("view"),
+                    title: String::from("Toggle Scratch"),
+                    shortcut_label: String::from("⌘J"),
+                    display_label: String::from("Toggle Scratch  ⌘J"),
+                    accelerator: String::new(),
+                    enabled: true,
+                    status_dot: false,
+                    generation: 0,
+                    target_space_id: String::new(),
+                }],
+                registered_bindings: Vec::new(),
+                terminal_pass_chords: Vec::new(),
+                target_space_id: String::new(),
+                target_pane_id: String::new(),
+            })
+            .unwrap();
+        let hidden = controller.set_scratch_menu_state(false, true, true);
+        let item = hidden
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Toggle Scratch");
+        assert_eq!(item.display_label, "Toggle Scratch  ⌘J");
+        assert!(item.enabled);
+        assert!(item.status_dot);
+        let open = controller.set_scratch_menu_state(true, true, false);
+        let item = open
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Hide Scratch");
+        assert_eq!(item.display_label, "Hide Scratch  ⌘J");
+        assert!(item.enabled);
+        assert!(!item.status_dot);
+        let offline = controller.set_scratch_menu_state(false, false, true);
+        let item = offline
+            .menu_items
+            .iter()
+            .find(|i| i.id == "toggle-scratch")
+            .unwrap();
+        assert_eq!(item.title, "Toggle Scratch");
+        assert!(!item.enabled);
+        assert!(!item.status_dot);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

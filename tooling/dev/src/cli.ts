@@ -239,12 +239,11 @@ async function main(): Promise<number> {
       ? startDevDesktop({
           ...(agentEnv && agentToken && { agent: { token: agentToken }, env: agentEnv }),
           signedOut,
-          webOrigin: `http://127.0.0.1:${vite.port}`,
+          launch: {
+            webOrigin: `http://127.0.0.1:${vite.port}`,
+            webData: ephemeralState ? "ephemeral" : "instance",
+          },
           stateDirectory,
-          userData:
-            signedOut || isolated || parsed.login === "pat"
-              ? join(stateDirectory, "desktop")
-              : join(repositoryRoot, ".scratch/dev/desktop"),
           coreSocket: core.socket,
           onExit: (code) => {
             // Explicit login modes and agent mode end when the Desktop window closes.

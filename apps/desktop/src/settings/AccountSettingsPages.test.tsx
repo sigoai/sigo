@@ -54,6 +54,8 @@ test("Plan shows what the account has and what is left", async () => {
 
 test("Models opens Add provider as a page, and every step goes back", async () => {
   const app = await open("./DeskModels.fixture.tsx", DESKTOP_OPEN);
+  await app.waitFor("id:desk-settings-content");
+  await app.waitFor("id:desk-settings-page-models");
   await app.waitFor("id:desk-settings-models-computer-env-local");
 
   await app.press("id:desk-settings-models-add");
@@ -148,6 +150,8 @@ test("a rejected key cannot be sent again until it changes", async () => {
 
 test("tokens are created and revoked in dialogs, and a new one is wiped after it is shown once", async () => {
   const app = await open("./DeskAccessTokens.fixture.tsx", DESKTOP_OPEN);
+  await app.waitFor("id:desk-settings-content");
+  await app.waitFor("id:desk-settings-page-tokens");
   await app.waitFor("id:desk-settings-tokens-list");
   expect(app.shows("id:desk-settings-token-row-pat-1")).toBe(true);
 

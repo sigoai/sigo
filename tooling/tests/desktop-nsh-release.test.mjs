@@ -6,7 +6,11 @@ import { join, resolve } from "node:path";
 
 import { afterEach, beforeEach, describe, test } from "vitest";
 
-import { DEFAULT_CACHE_BIN, NSH_VERSION } from "../../apps/desktop/scripts/nsh-cli.mjs";
+import {
+  DEFAULT_CACHE_BIN,
+  NSH_VERSION,
+  testEnvironment,
+} from "../../apps/desktop/scripts/nsh-cli.mjs";
 import {
   FEED_CACHE_CONTROL,
   IMMUTABLE_CACHE_CONTROL,
@@ -519,5 +523,21 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
         path,
       );
     }
+  });
+});
+
+test("nsh test runs on throwaway state without the developer's core, account or Host daemon", () => {
+  const env = testEnvironment("/tmp/run", {
+    PATH: "/bin",
+    HC_SOCKET: "/tmp/daily.sock",
+    SIGO_TOKEN: "inherited",
+    SIGO_DEV_KEYCHAIN: "system",
+    SIGO_STATE_DIR: "/tmp/daily",
+  });
+  assert.deepEqual(env, {
+    PATH: "/bin",
+    SIGO_STATE_DIR: "/tmp/run/state",
+    SIGO_TEST_DATA_DIR: "/tmp/run/data",
+    SIGO_MANAGE_HOST_DAEMON: "0",
   });
 });

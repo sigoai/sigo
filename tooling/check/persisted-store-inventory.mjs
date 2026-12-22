@@ -60,7 +60,8 @@ export default {
             }
           },
           VariableDeclarator(node) {
-            if (node.id.type === "Identifier" && node.parent.kind === "const") {
+            // A `for (const name of names)` binding has no initializer and must not hide a same-named key.
+            if (node.id.type === "Identifier" && node.parent.kind === "const" && node.init) {
               declarations.set(node.id.name, unwrap(node.init));
             }
           },

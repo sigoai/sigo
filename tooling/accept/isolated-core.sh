@@ -306,7 +306,7 @@ cmd_desktop() {
   (
     unset HC_SOCKET # Drop explicit socket to verify local discovery
     cd "$desktop"
-    SIGO_DEV_USER_DATA="$root/desktop" nohup "$PYTHON" -c \
+    nohup "$PYTHON" -c \
       'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' \
       node scripts/nsh-cli.mjs run > "$root/desktop.log" 2>&1 &
     printf '%s\n' "$!" > "$root/desktop.pid"

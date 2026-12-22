@@ -26,7 +26,10 @@ import {
 import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
-import { desktopCommandTitle } from "../shortcuts/desktop-command-routing.ts";
+import {
+  desktopCommandTitle,
+  isUnsupportedDesktopCommand,
+} from "../shortcuts/desktop-command-routing.ts";
 import {
   currentTimestampMs,
   decodeInitialScope,
@@ -132,7 +135,7 @@ export function buildRustCommandInputs(
       subtitle: copy[1],
       searchTerms: [action, copy[2]],
       shortcut: binding,
-      disabled: false,
+      disabled: isUnsupportedDesktopCommand(action),
       targetId: action,
     });
   }

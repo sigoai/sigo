@@ -79,7 +79,7 @@ async function measureNshMemory(
           const webDeadline = Date.now() + 20_000;
           while (Date.now() < webDeadline) {
             const ws = await app.client.webviewState().catch(() => undefined);
-            if (ws?.mounted && ws.ready) {
+            if (ws?.host.kind === "ready") {
               await app.client.webviewEval("document.readyState").catch(() => undefined);
               break;
             }

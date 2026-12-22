@@ -37,6 +37,7 @@ const updaterSnapshot = await SigoUpdater.snapshot();
 const computerSnapshot = await SigoComputer.snapshot();
 const trayProjection = await SigoComputer.trayProjection();
 const shortcuts = await SigoShortcuts.snapshot();
+const terminalCommands = await SigoShortcuts.terminalCommands();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
 
@@ -77,7 +78,12 @@ mount(() => (
       account={account}
       onTargetWindow={(id) => confirmationWindow.set(id)}
     />
-    <DesktopShortcutsBootstrap shortcuts={shortcuts} layout={layout} />
+    <DesktopShortcutsBootstrap
+      shortcuts={shortcuts}
+      layout={layout}
+      scratch={scratch}
+      terminalCommands={terminalCommands}
+    />
     <NativeTrayBridge
       trayProjection={trayProjection}
       onOpenWindow={openMainWindow}

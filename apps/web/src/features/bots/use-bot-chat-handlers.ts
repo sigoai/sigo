@@ -232,6 +232,7 @@ export function useBotChatHandlers({
   function handleDelete() {
     conversation.deleteBot.mutate(undefined, {
       onSuccess() {
+        setComposerDraft("");
         toast.success(`Deleted ${bot?.name ?? "Bot"}`);
         void navigate({ to: "/" });
       },

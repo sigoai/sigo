@@ -1,14 +1,13 @@
 import { mount, signal, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
-import type { WebSurfaceSnapshot } from "sigo-native";
+import type { WebHostPhase, WebSurfaceSnapshot } from "sigo-native";
 
 import { ExplainerPeek } from "./ExplainerPeek.tsx";
 import { WebSurfaceView } from "./WebSurfaceView.tsx";
 
 function initialWebSurface(): WebSurfaceSnapshot {
   return {
-    mounted: true,
-    ready: false,
+    host: { kind: "loading", slow: false },
     presentation: { kind: "page" },
     activeTabId: "tab-workspaces",
     activeRoute: "/?workspaces=ws-1",
@@ -35,7 +34,6 @@ function initialWebSurface(): WebSurfaceSnapshot {
     resolvedTheme: "dark",
     density: "comfortable",
     reducedMotion: true,
-    devOrigin: "",
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
     lastFocusTarget: "webview",
@@ -51,6 +49,14 @@ function initialWebSurface(): WebSurfaceSnapshot {
 const webState = signal<WebSurfaceSnapshot>(initialWebSurface());
 const lastAction = signal("none");
 
+const PHASES: Readonly<Record<string, WebHostPhase>> = {
+  slow: { kind: "loading", slow: true },
+  unreachable: { kind: "failed", reason: { kind: "unreachable" } },
+  crashed: { kind: "failed", reason: { kind: "crashed" } },
+  bundleMissing: { kind: "failed", reason: { kind: "bundleMissing" } },
+  originMissing: { kind: "failed", reason: { kind: "originMissing" } },
+};
+
 mount(() => (
   <Window
     id="web-surface-fixture"
@@ -60,17 +66,29 @@ mount(() => (
     {() => (
       <View class="flex-1 gap-2 p-3">
         <Text testID="fixture-action">{() => `Action: ${lastAction()}`}</Text>
-        <View class="flex-row gap-2">
+        <View class="flex-row flex-wrap gap-2">
           <View
             testID="fixture-mark-ready"
             role="button"
             onPress={() => {
               const cur = webState();
-              webState.set({ ...cur, ready: true, revision: cur.revision + 1 });
+              webState.set({ ...cur, host: { kind: "ready" }, revision: cur.revision + 1 });
             }}
           >
             <Text>Mark ready</Text>
           </View>
+          {Object.entries(PHASES).map(([name, host]) => (
+            <View
+              testID={`fixture-phase-${name}`}
+              role="button"
+              onPress={() => {
+                const cur = webState();
+                webState.set({ ...cur, host, revision: cur.revision + 1 });
+              }}
+            >
+              <Text>{name}</Text>
+            </View>
+          ))}
           <View
             testID="fixture-open-peek"
             role="button"
@@ -89,7 +107,7 @@ mount(() => (
             <Text>Open peek</Text>
           </View>
         </View>
-        <WebSurfaceView webSurface={webState} />
+        <WebSurfaceView webSurface={webState} onRetry={() => lastAction.set("retry")} />
         <ExplainerPeek
           webSurface={webState}
           sidebarCollapsed={() => true}

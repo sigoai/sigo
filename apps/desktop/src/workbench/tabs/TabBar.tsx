@@ -1,19 +1,19 @@
 import { type Accessor, cleanup, computed, signal, View, type ViewRef } from "nsh";
 import {
-  type AgentAvailabilityVm,
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   SigoLayout,
-  SigoScratch,
   type TabBarSliceVm,
 } from "sigo-native";
 
+import { registerComponentCommand } from "../../shortcuts/index.ts";
 import { IconButton, popupMenu, Scroll, Tabs, toast } from "../../ui/index.ts";
 import { type PaneDragPayload, registerTabBarDropMeasurer } from "../drag/index.ts";
+import { scratchMenuStateFromSnapshot } from "../scratch/scratch-sheet-model.ts";
 import { createAgentAvailabilityCache } from "./agent-availability-cache.ts";
+import { createMenuActionHandlers, type TabBarActionOverrides } from "./tab-bar-actions.ts";
 import {
   adaptLayoutToTabBarSlice,
-  type AgentPresetId,
   buildCreateMenuEntries,
   buildTabContextMenuEntries,
   computeTabDropIndex,
@@ -28,22 +28,6 @@ import {
 } from "./tab-bar-pane-drop.ts";
 import { TabBarEmptyDropZone } from "./TabBarEmptyDropZone.tsx";
 import { TabCapsule } from "./TabCapsule.tsx";
-
-export interface TabBarActionOverrides {
-  readonly onSelectTab?: (tabId: string) => void;
-  readonly onCloseTab?: (tabId: string) => void;
-  readonly onRenameTab?: (tabId: string, nextName: string) => Promise<void> | void;
-  readonly onMoveTab?: (tabId: string, index: number) => void;
-  readonly onCreateTerminal?: () => void;
-  readonly onToggleScratch?: () => void;
-  readonly onCreateAgent?: (preset: AgentPresetId) => void;
-  readonly onCreateSpace?: () => void;
-  readonly onNewWorktree?: () => void;
-  readonly onOpenWorktree?: () => void;
-  readonly onDropPaneToTab?: (payload: PaneDragPayload, targetTabId: string) => void;
-  readonly onDetachPaneToNewTab?: (payload: PaneDragPayload) => void;
-  readonly getAgentAvailability?: () => Promise<AgentAvailabilityVm>;
-}
 
 export interface TabBarProps {
   /** Fine-grained TabBar projection slice from `SigoProjection.tabBar()`. */
@@ -86,6 +70,15 @@ export function TabBar(props: TabBarProps) {
   );
   cleanup(unregisterMeasurer);
 
+  cleanup(
+    registerComponentCommand("rename-tab", () => {
+      const { activeTabId } = slice();
+      if (!activeTabId) return false;
+      renamingTabId.set(activeTabId);
+      return true;
+    }),
+  );
+
   const slice = computed<TabBarSliceVm>(() => {
     if (props.tabBar) return props.tabBar();
     if (props.layout) return adaptLayoutToTabBarSlice(props.layout());
@@ -103,7 +96,10 @@ export function TabBar(props: TabBarProps) {
   const tabs = computed(() => slice().tabs);
   const spaceId = computed(() => slice().spaceId);
   const spaceName = computed(() => slice().spaceName || "Space");
-  const scratchRunning = computed(() => Boolean(props.scratch?.().terminalId));
+  const scratchMenuState = computed(() => {
+    const current = props.scratch?.();
+    return current ? scratchMenuStateFromSnapshot(current) : undefined;
+  });
 
   const availabilityCore = computed(() => {
     if (props.actions?.getAgentAvailability || !props.layout) return slice().environmentId;
@@ -288,71 +284,9 @@ export function TabBar(props: TabBarProps) {
 
     const entries = buildCreateMenuEntries({
       availability: agentAvailability.snapshot(),
-      scratchRunning: scratchRunning(),
+      ...(scratchMenuState() ? { scratch: scratchMenuState()! } : {}),
       ...(props.onOpenNewTerminal ? { onOpenNewTerminal: props.onOpenNewTerminal } : {}),
-      onCreateTerminal: () => {
-        if (props.actions?.onCreateTerminal) {
-          props.actions.onCreateTerminal();
-          return;
-        }
-        void SigoLayout.dispatch(
-          JSON.stringify({
-            type: "createTab",
-            ...(spaceId() ? { spaceId: spaceId() } : {}),
-          }),
-        ).catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
-      },
-      onToggleScratch: () => {
-        if (props.actions?.onToggleScratch) {
-          props.actions.onToggleScratch();
-          return;
-        }
-        void SigoScratch.toggle().catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
-      },
-      onCreateAgent: (preset) => {
-        if (props.actions?.onCreateAgent) {
-          props.actions.onCreateAgent(preset);
-          return;
-        }
-        void SigoLayout.dispatch(JSON.stringify({ type: "createAgentTab", preset })).catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
-      },
-      onCreateSpace: () => {
-        if (props.actions?.onCreateSpace) {
-          props.actions.onCreateSpace();
-          return;
-        }
-        void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" })).catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
-      },
-      onNewWorktree: () => {
-        if (props.actions?.onNewWorktree) {
-          props.actions.onNewWorktree();
-          return;
-        }
-        void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "new" })).catch(
-          () => {
-            // Non-fatal when local core is disconnected.
-          },
-        );
-      },
-      onOpenWorktree: () => {
-        if (props.actions?.onOpenWorktree) {
-          props.actions.onOpenWorktree();
-          return;
-        }
-        void SigoLayout.dispatch(
-          JSON.stringify({ type: "openWorktreePicker", mode: "open" }),
-        ).catch(() => {
-          // Non-fatal when local core is disconnected.
-        });
-      },
+      ...createMenuActionHandlers(props.actions, spaceId),
     });
 
     await popupMenu(entries, {

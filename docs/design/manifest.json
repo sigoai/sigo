@@ -117,6 +117,18 @@
       ]
     },
     {
+      "board": "DeskWebSurfaceHost",
+      "state": {
+        "state": "loading|slow|unreachable|crashed|bundleMissing|originMissing"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/web-surface/WebHostStatus.tsx#WebHostStatus"
+      },
+      "fixture": "desktop-native:apps/desktop/src/web-surface/WebSurfaceView.fixture.tsx",
+      "status": "implemented"
+    },
+    {
       "board": "Foundations",
       "state": {},
       "platform": "desktop",
@@ -9233,7 +9245,25 @@
         "component": "apps/desktop/src/workbench/scratch/ScratchSheet.tsx#ScratchSheet"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/scratch/ScratchSheet.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "scratch": "open|zoomed|with-peek|core-lost"
+          },
+          "what": "Live native terminal surface, fixture DeskShell data, and sigo.pane cell metrics",
+          "reason": "The board paints static sample terminal lines, sample pane/sidebar/inbox copy, and a 12.5px/20px 10x16-inset text sample. The native fixture mounts the real TerminalSurface (sigo.pane) over the real DeskShell component with fixture slices and shared native cell metrics/typography (8pt padding, terminal font setting), so the live surface is blank without an attached core session and the surrounding sample content differs. The Scratch outer surface, 2px outset, 40px single header, drag handle, actions, surface-card body, core-lost dimming/desaturation, and layer order follow the board. The header Open as pane label uses the --text-body-sm design token (12px/18px) instead of the board's 12.5px literal.",
+          "ticket": "SIGO-1190"
+        },
+        {
+          "state": {
+            "scratch": "hidden|running-dot|offline"
+          },
+          "what": "Create menu native surface and live DeskShell fixture data",
+          "reason": "The board draws an inline Create menu with a colored status-active dot and static sidebar/inbox copy. The screenshot fixture shows the same model-driven menu rows over live DeskShell fixture slices, while the production app opens a native macOS NSMenu whose template icon (terminal-active) carries a monochrome foreground-process dot because template menu icons cannot preserve status-active color; the native View menu item uses the same terminal-active template icon for hidden foreground activity and state-dependent title/enabled for open and disabled states.",
+          "ticket": "SIGO-1190"
+        }
+      ]
     },
     {
       "board": "DeskSettingsGeneral",

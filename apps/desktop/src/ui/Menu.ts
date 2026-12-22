@@ -30,6 +30,10 @@ export type DesktopMenuItem =
       readonly checked?: boolean;
       readonly destructive?: boolean;
       readonly icon?: IconName | ImageAsset;
+      /** Optional explanatory hint for disabled menu rows (recorded in the native menu probe). */
+      readonly hint?: string;
+      /** Foreground-activity status dot on a menu row icon (`Scratch` hidden running shell). */
+      readonly statusDot?: boolean;
       readonly symbol?: string;
       readonly submenu?: readonly DesktopMenuEntry[];
       readonly inline?: boolean;
@@ -48,6 +52,9 @@ export interface SerializedMenuProbeItem {
   readonly checked?: boolean;
   readonly destructive: boolean;
   readonly hasIcon: boolean;
+  readonly icon?: string;
+  readonly hint?: string;
+  readonly statusDot?: boolean;
   readonly symbol?: string;
   readonly submenu: readonly SerializedMenuProbeItem[];
 }
@@ -151,6 +158,9 @@ function serializeForProbe(
       ...(entry.checked !== undefined && { checked: entry.checked }),
       destructive: entry.destructive === true,
       hasIcon: entry.icon !== undefined,
+      ...(typeof entry.icon === "string" && { icon: entry.icon }),
+      ...(entry.hint !== undefined && { hint: entry.hint }),
+      ...(entry.statusDot !== undefined && { statusDot: entry.statusDot }),
       ...(entry.symbol !== undefined && { symbol: entry.symbol }),
       submenu: entry.submenu ? serializeForProbe(entry.submenu, handlers) : [],
     });
@@ -311,6 +321,8 @@ function buildApplicationMenuPlan(
       x: entry.destructive === true,
       sym: entry.symbol ?? null,
       ic: resolvedIcon !== undefined,
+      hint: entry.hint ?? null,
+      sd: entry.statusDot ?? null,
       inl: entry.inline === true,
       hasFn: entry.onSelect !== undefined,
       sub: sub?.signature ?? null,

@@ -6,6 +6,7 @@ import { EditorContent, useEditor } from "@tiptap/react";
 import { AlertTriangle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useTiptapEditorFocusRestore } from "../desktop-host/use-tiptap-editor-focus-restore.ts";
 import { TableControlsToolbar, withCollabBlockViews } from "../documents/collab-block-views.tsx";
 import {
   WorkspaceMentionPickerBridge,
@@ -17,6 +18,7 @@ import {
   type CollabTiptapSurfaceProps,
   measureSlashMenuPosition,
   sizeLimitWarningFor,
+  taskDescriptionPlaceholder,
   textEncoder,
 } from "./task-collab-description-helpers.ts";
 import {
@@ -51,6 +53,7 @@ export function CollabTiptapSurface({
   onSizeLimitWarningChange,
   initialUploads,
   initialSlashOpen = false,
+  focusRestoreKey,
 }: CollabTiptapSurfaceProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -287,11 +290,7 @@ export function CollabTiptapSurface({
     });
   }, [isBrief, onSizeLimitWarningChange, session]);
 
-  const placeholderText = isBrief
-    ? "Write a brief... type / for blocks"
-    : readOnly
-      ? "No description yet."
-      : "Add description... type / for blocks or - [ ] for a checklist";
+  const placeholderText = taskDescriptionPlaceholder(isBrief, readOnly);
 
   const editor = useEditor({
     editable: !readOnly,
@@ -334,6 +333,8 @@ export function CollabTiptapSurface({
   useEffect(() => {
     editorRef.current = editor;
   }, [editor]);
+
+  useTiptapEditorFocusRestore(editor, focusRestoreKey);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;

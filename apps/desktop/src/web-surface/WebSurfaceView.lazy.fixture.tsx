@@ -6,8 +6,7 @@ import { WebSurfaceView } from "./WebSurfaceView.tsx";
 
 function hiddenSurface(): WebSurfaceSnapshot {
   return {
-    mounted: false,
-    ready: false,
+    host: { kind: "dormant" },
     presentation: { kind: "workbench" },
     activeTabId: "",
     activeRoute: "/",
@@ -21,7 +20,6 @@ function hiddenSurface(): WebSurfaceSnapshot {
     resolvedTheme: "dark",
     density: "comfortable",
     reducedMotion: true,
-    devOrigin: "",
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
     lastFocusTarget: "pane",
@@ -89,7 +87,7 @@ mount(() => (
           role="button"
           onPress={() => {
             const cur = webState();
-            webState.set({ ...cur, mounted: true, ready: true, revision: cur.revision + 1 });
+            webState.set({ ...cur, host: { kind: "ready" }, revision: cur.revision + 1 });
           }}
         >
           <Text>Mark ready</Text>

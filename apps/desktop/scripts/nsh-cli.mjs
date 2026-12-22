@@ -68,6 +68,34 @@ function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   return result.status ?? 1;
 }
 
+/**
+ * Environment for `nsh test`: a throwaway state directory and no inherited core, credentials or
+ * daemon management, so tests never reach the developer's Host daemon, account or Keychain.
+ */
+export function testEnvironment(stateRoot, env = process.env) {
+  const { HC_SOCKET: _core, SIGO_TOKEN: _token, SIGO_DEV_KEYCHAIN: _keychain, ...inherited } = env;
+  return {
+    ...inherited,
+    SIGO_STATE_DIR: join(stateRoot, "state"),
+    SIGO_TEST_DATA_DIR: join(stateRoot, "data"),
+    SIGO_MANAGE_HOST_DAEMON: "0",
+  };
+}
+
+function runTests(args) {
+  if (args.includes("--release")) {
+    throw new Error(
+      "nsh test --release would use the login Keychain: only debug builds isolate it. Run without --release.",
+    );
+  }
+  const stateRoot = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
+  try {
+    return runNsh(["test", ".", ...args], { env: testEnvironment(stateRoot) });
+  } finally {
+    rmSync(stateRoot, { recursive: true, force: true });
+  }
+}
+
 function stageAutomationApp(stageDir) {
   rmSync(stageDir, { recursive: true, force: true });
   mkdirSync(stageDir, { recursive: true });
@@ -139,24 +167,6 @@ function bundleWebDistIntoApp(appBundle, env = process.env) {
     if ((sign.status ?? 1) !== 0) {
       throw new Error(`Failed to ad-hoc codesign ${appBundle} after bundling web-dist`);
     }
-  }
-}
-
-/** Tests change settings and press shortcuts, so they never see this person's own Sigo state. */
-function runTests(args) {
-  const stateDir = mkdtempSync(join(tmpdir(), "sigo-nsh-test-"));
-  try {
-    return runNsh(["test", ".", ...args], {
-      env: {
-        SIGO_STATE_DIR: stateDir,
-        SIGO_TEST_DATA_DIR: stateDir,
-        SIGO_MANAGE_HOST_DAEMON: "0",
-        SIGO_DEV_NO_LOGIN: "1",
-        ...process.env,
-      },
-    });
-  } finally {
-    rmSync(stateDir, { recursive: true, force: true });
   }
 }
 

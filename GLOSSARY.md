@@ -54,8 +54,12 @@ The Desktop app's workbench opened directly against the local environment on the
 _Avoid_: Local web, Companion page, localhost page
 
 **Web surface**:
-One Web view (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
+One Web page (a Workspace, Task, Document, Bot, or Explainer) hosted inside the Desktop app beside the workbench, sharing the Desktop app's account session and theme. Desktop Settings are fully native and never use a Web surface ([ADR-0087](./docs/adr/0087-native-desktop-workbench-on-nsh.md)).
 _Avoid_: Workspaces webview, embedded web, web tab
+
+**Web surface host**:
+The one container per Desktop window that carries every Web surface. Loading, failure and recovery belong to the host, never to a single Web surface. The term never appears in UI copy.
+_Avoid_: webview, Web surface (for the container)
 
 **Host daemon**:
 The one long-running Rust Sigo service on an environment (plus its on-demand Runtime process), supervised by the operating system under `sh.sigo.host.*`, that brokers local terminals, device trust, relay transport, and the local Workspace replica for every client on that computer ([ADR-0062](./docs/adr/0062-os-managed-host-daemon.md), [ADR-0072](./docs/adr/0072-rust-host-daemon-and-sigo-cli.md)). Quitting or updating Desktop leaves it running. UI copy describes the Computer's state (`This computer is online`). CLI operations commands such as `sigo daemon ...` and `sigo doctor` may use the word daemon.
@@ -161,6 +165,10 @@ _Avoid_: Read-only, read-only mode
 
 **Take control**:
 The implicit transfer of input ownership so input goes from this device and the program resizes to its viewport. Triggered, as in Herdr App, by user attention on a terminal pane: typing, pasting, sending a reply, pressing on its terminal screen, or keyboard focus moving into it (clicking it, pane navigation, or opening or switching to it so it becomes the focused pane). Mounting, becoming visible, and foregrounding the window or page are passive: they only fill a vacant terminal that no other viewer resized, and never take it from a holder. Terminal Peek opens in Observing mode. A size-control core can apply the measured Peek grid to an unsized terminal before its first screen. Its first input key, paste, or screen click takes control and resizes the PTY to the Peek viewport. Scrolling, hovering, resizing, background connections, and uncommitted IME composition leave ownership unchanged. When another device takes control, the pane shows `<Device> just typed`. The displaced viewer stays Observing until it deliberately takes control again. Reconnecting is passive too: a device that held control when its Secure channel dropped gets it back on return, without resizing, only if no other device took control meanwhile ([ADR-0016](./docs/adr/0016-size-follows-attention.md), [Design Decision 0083](./docs/design/decisions/0083-terminal-peek.md)).
+
+**Control grace**:
+The short window after a holder's Secure channel drops in which its control waits for that same app instance to return, keeping the program's size and input path untouched. The holder gets control back on return only if the terminal is still the same program and no other device took control meanwhile; another device taking control ends the window at once, and so does the holder closing the terminal pane itself. A daemon restart is the same situation: control that was held before the restart waits the same way for its holder ([ADR-0095](./docs/adr/0095-control-survives-channel-reconnect.md)).
+_Avoid_: Detach grace (that keeps output, not control), lease grace
 
 **Message box**:
 The default way to type into a terminal on a phone: text is written and edited locally as a draft, then sent to the terminal whole, followed by Enter. Writing a draft does not take control; sending does ([Design Decision 0128](./docs/design/decisions/0128-mobile-terminal-message-box-first.md)).

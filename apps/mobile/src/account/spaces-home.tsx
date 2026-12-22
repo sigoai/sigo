@@ -108,7 +108,7 @@ export function SpacesHome({
   return (
     <SpacesScrollView
       className="bg-surface-grouped"
-      contentContainerClassName="px-4 pb-6 pt-2 gap-5"
+      contentContainerClassName="gap-5 px-4 pb-6 pt-2"
       testID="spaces-home"
       refreshControl={<PullRefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
     >

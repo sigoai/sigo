@@ -11,6 +11,7 @@ import {
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -110,19 +111,19 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
 
     // WKWebView starts when the first Web surface is requested.
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     await session.client.webviewOpenTab({ tabId: "appearance-tab", route: "/" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -231,19 +232,19 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     session = await launchNativeDesktop(root, {
       serviceOrigin: site.service.origin.origin,
       env: {
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
     const reopenedBeforeDemand = await session.client.webviewState();
-    expect(reopenedBeforeDemand.mounted).toBe(false);
+    expect(reopenedBeforeDemand.host.kind).toBe("dormant");
     expect((await session.client.layoutSnapshot()).theme).toBe("light");
     await session.client.webviewOpenTab({ tabId: "reopen", route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 20_000 },
       )
@@ -294,7 +295,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === "";
+          return st.host.kind === "ready" && st.accountId === "";
         },
         { timeout: 20_000 },
       )
@@ -316,7 +317,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedInB.accountId;
+          return st.host.kind === "ready" && st.accountId === signedInB.accountId;
         },
         { timeout: 20_000 },
       )
@@ -376,13 +377,13 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin!,
         SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
 
     // Terminal-only launch leaves WebKit unallocated; demand arrives with Explainer Peek below.
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
 
     // Wait for native terminal pane to connect against real isolated herdr-core.
     await expect
@@ -412,7 +413,7 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 20_000 },
       )
@@ -640,12 +641,15 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
     // Switch back to Tab A and focus WKWebView with caret restoration; measure flip latency (< 300 ms).
     const t0 = performance.now();
     await session.client.webviewSelectTab("tab-ws-projects");
-    const focusedWeb = await session.client.webviewFocus({
-      target: "webview",
-      restoreCaret: true,
-    });
+    // The view accepts focus once the shell has made it visible, a moment after the selection.
+    await expect
+      .poll(
+        async () =>
+          (await session!.client.webviewFocus({ target: "webview", restoreCaret: true })).focused,
+        { intervals: [10], timeout: 5_000 },
+      )
+      .toBe(true);
     const switchMs = performance.now() - t0;
-    expect(focusedWeb.snapshot.lastFocusTarget).toBe("webview");
     expect(switchMs).toBeLessThan(300);
 
     // Verify Tab A was never unmounted, scroll position + unsaved CJK draft + caret offset restored.

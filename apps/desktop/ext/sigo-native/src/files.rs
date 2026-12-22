@@ -384,6 +384,7 @@ pub struct FilesController {
     handle: tokio::runtime::Handle,
     computers: ComputersManager,
     workbench: WorkbenchManager,
+    layout: Option<crate::layout::LayoutController>,
     projection: Arc<FilesProjection>,
 }
 
@@ -400,8 +401,22 @@ impl FilesController {
             handle,
             computers,
             workbench,
+            layout: None,
             projection: Arc::new(FilesProjection::default()),
         }
+    }
+
+    /// Attaches the layout controller so Files and Scratch share one Files root resolver
+    /// (`Decision 0113`, `SIGO-1189`).
+    pub fn attach_layout(&mut self, layout: crate::layout::LayoutController) {
+        self.layout = Some(layout);
+    }
+
+    /// Resolves the focused-pane Files root target with the same rule as Scratch.
+    #[must_use]
+    pub fn resolve_root_target(&self) -> Option<crate::files_root::FilesRootTarget> {
+        let layout = self.layout.as_ref()?;
+        crate::files_root::resolve_files_root_target(&self.workbench, layout, None)
     }
 
     #[must_use]
@@ -435,6 +450,16 @@ impl FilesController {
             self.projection.close_rail();
             return Ok(());
         }
+        // Share the focused-pane root rule with Scratch; fall back to the explicit Space only
+        // when the resolver has no usable Workbench target (e.g. an empty workspace shell).
+        let resolved_space_id = self
+            .resolve_root_target()
+            .and_then(|target| match target.kind {
+                crate::files_root::FilesRootTargetKind::Space { space_id } => Some(space_id),
+                _ => (!target.space_id.is_empty()).then_some(target.space_id),
+            })
+            .filter(|id| !id.is_empty())
+            .unwrap_or(space_id);
         let this = self.clone();
         self.runtime.spawn_tracked(async move {
             let (client, is_local) = match this
@@ -453,7 +478,14 @@ impl FilesController {
             };
             let cancel = match this
                 .projection
-                .open_rail(&port, &environment_id, "", &space_id, is_local, None)
+                .open_rail(
+                    &port,
+                    &environment_id,
+                    "",
+                    &resolved_space_id,
+                    is_local,
+                    None,
+                )
                 .await
             {
                 Ok(tok) => tok,

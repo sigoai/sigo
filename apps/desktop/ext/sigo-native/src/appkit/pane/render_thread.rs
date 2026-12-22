@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use nsh_core::JsonValue;
-use sigo_terminal_client::{TerminalPane, WakeSink};
+use sigo_terminal_client::{DefaultColors, TerminalPane, WakeSink};
 use sigo_terminal_renderer::color::{Rgb, Theme};
 use sigo_terminal_renderer::gpu::GpuRenderer;
 use sigo_terminal_renderer::gpu_kitty::ImageStamp;
@@ -284,14 +284,27 @@ impl PaneRenderShared {
     }
 }
 
-fn terminal_theme(palette: &JsonValue) -> Option<Theme> {
-    fn rgb(value: &JsonValue) -> Option<Rgb> {
-        let hex = value.as_str()?.strip_prefix('#')?;
-        if hex.len() != 6 {
-            return None;
-        }
-        u32::from_str_radix(hex, 16).ok().map(Rgb::from_u32)
+/// Parses an opaque `#RRGGBB` color.
+fn hex_color(value: &JsonValue) -> Option<u32> {
+    let hex = value.as_str()?.strip_prefix('#')?;
+    if hex.len() != 6 {
+        return None;
     }
+    u32::from_str_radix(hex, 16).ok()
+}
+
+/// Parses the `defaultColors` prop; the cursor is drawn in the foreground color.
+pub(crate) fn parse_default_colors(value: &JsonValue) -> Option<DefaultColors> {
+    let foreground = hex_color(value.get("foreground")?)?;
+    Some(DefaultColors {
+        foreground,
+        background: hex_color(value.get("background")?)?,
+        cursor: foreground,
+    })
+}
+
+fn terminal_theme(palette: &JsonValue) -> Option<Theme> {
+    let rgb = |value: &JsonValue| hex_color(value).map(Rgb::from_u32);
 
     let foreground = rgb(palette.get("foreground")?)?;
     let background = rgb(palette.get("background")?)?;
@@ -1099,6 +1112,28 @@ mod tests {
         shared.set_palette(&palette);
         assert_eq!(shared.theme(), light);
         assert!(!*shared.wake.lock().unwrap());
+    }
+
+    #[test]
+    fn default_colors_parse_opaque_hex_and_reject_malformed_values() {
+        assert_eq!(
+            parse_default_colors(
+                &serde_json::json!({ "foreground": "#27272A", "background": "#ffffff" })
+            ),
+            Some(DefaultColors {
+                foreground: 0x0027_272a,
+                background: 0x00ff_ffff,
+                cursor: 0x0027_272a,
+            })
+        );
+        for background in ["#ffffffff", "ffffff", "#fff"] {
+            assert_eq!(
+                parse_default_colors(
+                    &serde_json::json!({ "foreground": "#27272A", "background": background })
+                ),
+                None
+            );
+        }
     }
 
     #[test]

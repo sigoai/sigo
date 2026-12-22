@@ -272,7 +272,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let native_cases = vectors["nativeToWeb"]
         .as_array()
         .expect("nativeToWeb array");
-    assert_eq!(native_cases.len(), 17);
+    assert_eq!(native_cases.len(), 18);
     for case in native_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -414,6 +414,25 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                     assert_eq!(
                         focus.restore_caret,
                         expected["restoreCaret"].as_bool().unwrap()
+                    );
+                    if let Some(generation) = expected["generation"].as_u64() {
+                        assert_eq!(focus.generation, generation);
+                    }
+                    if let Some(route) = expected["route"].as_str() {
+                        assert_eq!(focus.route, route);
+                    }
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "webFocusState" => match &decoded.payload {
+                Some(native_to_web::Payload::WebFocusState(state)) => {
+                    assert_eq!(
+                        state.page_focused,
+                        expected["pageFocused"].as_bool().unwrap()
+                    );
+                    assert_eq!(
+                        state.generation,
+                        expected["generation"].as_u64().unwrap()
                     );
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),

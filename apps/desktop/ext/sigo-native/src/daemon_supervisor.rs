@@ -430,9 +430,14 @@ impl ComputerController {
 
     /// Starts tracked background tasks watching account sign-in/out, event-driven daemon and
     /// environment lifecycle transitions, state-directory readiness, macOS sleep/wake, and window demand.
-    pub fn start(&self, runtime: &ShellRuntime, layout: LayoutController) {
+    pub fn start(
+        &self,
+        runtime: &ShellRuntime,
+        layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
+    ) {
         self.spawn_account_watcher(runtime);
-        self.spawn_supervisor_loop(runtime, layout);
+        self.spawn_supervisor_loop(runtime, layout, scratch);
         self.spawn_power_observer(runtime);
         self.spawn_window_demand_watcher(runtime);
     }
@@ -1269,7 +1274,12 @@ impl ComputerController {
         });
     }
 
-    fn spawn_supervisor_loop(&self, runtime: &ShellRuntime, layout: LayoutController) {
+    fn spawn_supervisor_loop(
+        &self,
+        runtime: &ShellRuntime,
+        layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
+    ) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         let spawner = runtime.spawner();
@@ -1343,6 +1353,7 @@ impl ComputerController {
                     &handle,
                     supervisor_cancel.clone(),
                     layout.clone(),
+                    scratch.clone(),
                     spawner.clone(),
                 ));
                 if snap.connected {
@@ -1427,6 +1438,7 @@ impl ComputerController {
                                         &handle,
                                         supervisor_cancel.clone(),
                                         layout.clone(),
+                                        scratch.clone(),
                                         spawner.clone(),
                                     ));
                                 if snap.connected {
@@ -1597,6 +1609,10 @@ impl ComputerController {
         });
     }
 
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "stream reader task carries supervisor, layout, and scratch lifecycle handles"
+    )]
     fn spawn_environment_stream_reader(
         &self,
         env: EnvironmentClient,
@@ -1604,6 +1620,7 @@ impl ComputerController {
         handle: &tokio::runtime::Handle,
         shutdown: CancellationToken,
         layout: LayoutController,
+        scratch: crate::scratch::ScratchController,
         spawner: RuntimeSpawner,
     ) -> CancellationToken {
         let controller = self.clone();
@@ -1712,6 +1729,7 @@ impl ComputerController {
                                     cursor = Some(resumed.clone());
                                 }
                                 layout.observe_shell_completion(&env, &event, &spawner);
+                                scratch.observe_environment_event(&env, &event);
                                 let _ = controller.workbench.recover_terminal_session(&env).await;
                                 if !env
                                     .ingest_stream_event_for_generation(&event, generation)

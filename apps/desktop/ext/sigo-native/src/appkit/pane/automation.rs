@@ -5,9 +5,23 @@ use nsh_platform_macos::objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSResponder,
 };
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSProcessInfo, NSString};
+use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
+
+/// Reads the held modifiers of a `test.window.keyDown` request.
+pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
+    [
+        ("command", NSEventModifierFlags::Command),
+        ("shift", NSEventModifierFlags::Shift),
+        ("option", NSEventModifierFlags::Option),
+        ("control", NSEventModifierFlags::Control),
+    ]
+    .into_iter()
+    .filter(|(name, _)| params.get(name).and_then(Value::as_bool) == Some(true))
+    .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
+}
 
 /// Sends a test keystroke through AppKit to the window's current responder.
 pub(crate) async fn send_window_key(
@@ -15,8 +29,9 @@ pub(crate) async fn send_window_key(
     text: String,
     key_code: u16,
     expected_pane: String,
-    command: bool,
+    modifiers: NSEventModifierFlags,
 ) -> Option<String> {
+    let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let result = (|| {
@@ -37,7 +52,7 @@ pub(crate) async fn send_window_key(
             let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
                 NSEventType::KeyDown,
                 NSPoint::new(0.0, 0.0),
-                if command { NSEventModifierFlags::Command } else { NSEventModifierFlags::empty() },
+                modifiers,
                 NSProcessInfo::processInfo().systemUptime(),
                 window.windowNumber(),
                 None,

@@ -127,15 +127,13 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
         data: { code: "pane_not_found" },
       });
       expect(await session.client.webviewState()).toMatchObject({
-        mounted: false,
-        ready: false,
-        visible: false,
+        host: { kind: "dormant" },
       });
       await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
       await expect
         .poll(async () => {
           const state = await session!.client.webviewState();
-          return state.mounted && state.ready;
+          return state.host.kind === "ready";
         })
         .toBe(true);
       const webEval = await session.client.evalWebSurface("typeof document.title");
@@ -160,8 +158,7 @@ test.describe("native NSH desktop automation seam @desktop-native", () => {
     // Neither the protocol marker nor dev/automation override env vars exist in release binaries.
     expect(binaryBytes.includes(Buffer.from("sigo.automation.v1"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_AUTOMATION_SOCKET"))).toBe(false);
-    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DEV_ORIGIN"))).toBe(false);
-    expect(binaryBytes.includes(Buffer.from("SIGO_WEB_DIST_DIR"))).toBe(false);
+    expect(binaryBytes.includes(Buffer.from("SIGO_DEV_LAUNCH"))).toBe(false);
     expect(binaryBytes.includes(Buffer.from("SIGO_WEB_INSPECTABLE"))).toBe(false);
 
     // Launching the release binary with SIGO_AUTOMATION_SOCKET set must not bind the socket.

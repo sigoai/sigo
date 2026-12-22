@@ -30,6 +30,7 @@ pub use config::{
 pub use error::FilesError;
 pub use local_source::{
     LocalDirListResult, LocalFileBody, LocalFileReadPrepared, ResolvedLocalRoot,
+    ResolvedLocalRootPath, resolve_local_root, resolve_local_root_path,
 };
 pub use manager::{
     FilesManager, ManagedFilesRoot, OperationGuard, TerminalResolveOutput,

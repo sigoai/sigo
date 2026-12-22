@@ -9,6 +9,7 @@ import type {
 
 import { DesktopShell } from "../../DesktopShell.tsx";
 import {
+  makeFixtureScratchSnapshot,
   makeFixtureComputerSnapshot,
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
@@ -19,6 +20,7 @@ import {
 } from "../../shell/fixture-snapshots.ts";
 import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
 import { CollapsedSpaceChip } from "./CollapsedSpaceChip.tsx";
+import { ScratchMenuControls, summarizeLastMenu } from "./TabBar.fixture.parts.tsx";
 import { TabBar } from "./TabBar.tsx";
 import { TitleBarHints } from "./TitleBarHints.tsx";
 
@@ -158,22 +160,23 @@ const availabilityGate = new Promise<void>((resolve) => {
   else resolve();
 });
 
-const scratchState = signal<ScratchSnapshot>({
-  open: false,
-  paneId: "",
-  terminalId: "scratch-live-1",
-  root: "/Users/dev/sigo",
-  name: "Scratch",
-  heading: "Scratch",
-  zoomed: false,
-  focusTarget: "terminal",
-  pasteMenuEnabled: false,
-  searchCommandEnabled: false,
-  searchOpen: false,
-  observing: false,
-  pasteGeneration: 0,
-  revision: 1,
-});
+const scratchState = signal<ScratchSnapshot>(
+  makeFixtureScratchSnapshot({
+    open: false,
+    phase: "hidden",
+    paneId: "",
+    terminalId: "scratch-live-1",
+    root: "/Users/dev/sigo",
+    name: "sigo",
+    heading: "Scratch · sigo",
+    focusTarget: "main-pane",
+    pasteMenuEnabled: false,
+    searchCommandEnabled: false,
+    foregroundBusy: false,
+    canOpen: true,
+    disabledReason: "",
+  }),
+);
 
 const stripWidthOverride = signal(720);
 const simulateRenameConflict = signal(false);
@@ -241,12 +244,8 @@ async function renameSpace(_spaceId: string, nextName: string) {
 }
 
 function recordLastMenuSummary() {
-  const snap = getLastPopupMenuSnapshot();
-  const summary = snap.items
-    .filter((item) => item.kind === "item")
-    .map((item) => `${item.id ?? ""}:${item.label ?? ""}${item.disabled ? "[disabled]" : ""}`)
-    .join("|");
-  lastMenuSummary.set(`${snap.menuId ?? ""}=>${summary}`);
+  const menuId = getLastPopupMenuSnapshot().menuId ?? "";
+  lastMenuSummary.set(`${menuId}=>${summarizeLastMenu()}`);
 }
 
 mount(() => (
@@ -415,6 +414,7 @@ mount(() => (
                   tabBarState.set({ ...prev, tabs: [...INITIAL_TABS, ...extra] });
                 }}
               />
+              <ScratchMenuControls scratch={scratchState} />
             </View>
           </View>
         ) : null}

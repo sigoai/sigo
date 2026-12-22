@@ -9,9 +9,9 @@ use sigo_protocol::desktop_bridge::v1::{
     DensityPreference, FocusWebSurface, NativeToWeb, NavigateWebSurface, OwnerAccessActionResponse,
     PaletteSearchItemKind, PaletteSearchRequest, SensitiveAccountActionCompleted,
     SensitiveAccountActionError, SensitiveAccountActionResponse, SensitiveActionErrorCode,
-    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebToNative, native_to_web,
-    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
-    sensitive_account_action_response, web_to_native,
+    SessionCleared, SyncPreferences, SyncShortcuts, ThemePreference, WebFocusState, WebToNative,
+    native_to_web, owner_access_action_request, owner_access_action_response,
+    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
 };
 use sigo_service_client::ServiceError;
 use sigo_service_client::account::DeleteUserOutcome;
@@ -720,11 +720,25 @@ pub fn encode_bridge_outgoing(outgoing: &BridgeOutgoing) -> Vec<u8> {
             request_id,
             tab_id,
             restore_caret,
+            generation,
+            route,
         } => NativeToWeb {
             request_id: request_id.clone(),
             payload: Some(native_to_web::Payload::FocusWebSurface(FocusWebSurface {
                 tab_id: tab_id.clone(),
                 restore_caret: *restore_caret,
+                generation: *generation,
+                route: route.clone(),
+            })),
+        },
+        BridgeOutgoing::WebFocusState {
+            page_focused,
+            generation,
+        } => NativeToWeb {
+            request_id: String::new(),
+            payload: Some(native_to_web::Payload::WebFocusState(WebFocusState {
+                page_focused: *page_focused,
+                generation: *generation,
             })),
         },
         BridgeOutgoing::SessionCleared {
@@ -948,12 +962,27 @@ mod tests {
             request_id: String::new(),
             tab_id: "tab-1".into(),
             restore_caret: true,
+            generation: 7,
+            route: "/?workspaces=ws-1&task=task-1".into(),
         });
         let decoded_focus = NativeToWeb::decode(focus_bytes.as_slice()).unwrap();
         assert!(matches!(
             decoded_focus.payload,
             Some(native_to_web::Payload::FocusWebSurface(f))
-                if f.tab_id == "tab-1" && f.restore_caret
+                if f.tab_id == "tab-1"
+                    && f.restore_caret
+                    && f.generation == 7
+                    && f.route == "/?workspaces=ws-1&task=task-1"
+        ));
+        let state_bytes = encode_bridge_outgoing(&BridgeOutgoing::WebFocusState {
+            page_focused: false,
+            generation: 8,
+        });
+        let decoded_state = NativeToWeb::decode(state_bytes.as_slice()).unwrap();
+        assert!(matches!(
+            decoded_state.payload,
+            Some(native_to_web::Payload::WebFocusState(s))
+                if !s.page_focused && s.generation == 8
         ));
     }
 

@@ -327,6 +327,8 @@ SIGO_SERVICE_ORIGIN=https://api.sigo.sh
 SIGO_TOKEN=<your production personal access token>
 ```
 
+Development builds keep credentials in memory unless `pnpm dev:desktop` opts in to the macOS Keychain, where they use their own service (`sh.sigo.desktop.dev`) and never touch the installed app's session. The dev app is signed with an Apple Development certificate when one is installed, so macOS remembers "Always Allow" across rebuilds; set `SIGO_DEV_SIGN_IDENTITY` to choose a specific certificate.
+
 PAT sign-in defaults to staging when `SIGO_SERVICE_ORIGIN` is unset. Shell values override `.env.local`. Use the regular Desktop command to test signing in manually. Existing automation can keep using `--agent` with its original worktree profile.
 
 ## Verification

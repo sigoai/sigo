@@ -54,10 +54,10 @@ describe("FormScrollView", () => {
 
   it("bottomOffset 保留公开契约但不透传给 ScrollView；className / contentContainerClassName 原样传", () => {
     const scroll = render(
-      <FormScrollView bottomOffset={64} className="flex-1" contentContainerClassName="p-4 gap-3" />,
+      <FormScrollView bottomOffset={64} className="flex-1" contentContainerClassName="gap-3 p-4" />,
     );
     expect(scroll.props.bottomOffset).toBeUndefined();
     expect(scroll.props.className).toBe("flex-1");
-    expect(scroll.props.contentContainerClassName).toBe("p-4 gap-3");
+    expect(scroll.props.contentContainerClassName).toBe("gap-3 p-4");
   });
 });

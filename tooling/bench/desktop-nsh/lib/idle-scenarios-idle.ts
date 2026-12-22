@@ -312,7 +312,7 @@ export async function runColdWebOpen(
     if (opened.presentation.kind !== "page") {
       throw new Error("Cold Web open did not select the page presentation for feedback.");
     }
-    if (opened.ready) {
+    if (opened.host.kind === "ready") {
       throw new Error(
         "Cold Web open became ready synchronously before the native loading feedback state could appear.",
       );
@@ -320,7 +320,7 @@ export async function runColdWebOpen(
     await waitForCondition(
       async () => {
         const state = await session.client.webviewState();
-        if (!state.mounted || state.presentation.kind !== "page" || !state.ready) return false;
+        if (state.presentation.kind !== "page" || state.host.kind !== "ready") return false;
         try {
           return typeof (await session.client.webviewEval("document.readyState")) === "string";
         } catch {

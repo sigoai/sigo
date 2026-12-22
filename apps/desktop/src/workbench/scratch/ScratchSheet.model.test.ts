@@ -1,0 +1,71 @@
+import { MOTION_DURATION, MOTION_EASING } from "@sigo/design-tokens";
+import { expect, test } from "nsh/test";
+
+import {
+  clampScratchInnerHeight,
+  computeScratchSheetRect,
+  scratchDisabledHint,
+  SCRATCH_SHEET_MOTION,
+  scratchMenuStateFromSnapshot,
+  scratchOwnsFocus,
+  scratchRootName,
+} from "./scratch-sheet-model.ts";
+
+test("Scratch sheet geometry: 40% grid + 2px bottom outset, zoom covers the stage, clamps resize", () => {
+  const snapshot = { heightPx: 340, heightRatio: 0.4 };
+  const grid = { x: 270, y: 44, width: 1164, height: 850 };
+  const open = computeScratchSheetRect({ grid, zoomed: false, snapshot });
+  expect(open).toEqual({ left: 268, top: 554, width: 1168, height: 342, innerHeight: 340 });
+
+  const zoomed = computeScratchSheetRect({ grid, zoomed: true, snapshot });
+  expect(zoomed).toEqual({ left: 268, top: 42, width: 1168, height: 854, innerHeight: 850 });
+
+  expect(clampScratchInnerHeight(40, 850)).toBe(120);
+  expect(clampScratchInnerHeight(900, 850)).toBe(722);
+  const dragged = computeScratchSheetRect({
+    grid,
+    zoomed: false,
+    snapshot,
+    dragHeightPx: 500,
+  });
+  expect(dragged.innerHeight).toBe(500);
+  expect(dragged.height).toBe(502);
+  expect(dragged.top).toBe(394);
+});
+
+test("Scratch root name uses the short root only and never the full path", () => {
+  expect(scratchRootName({ name: "sigo", root: "~/repos/sigo" })).toBe("sigo");
+  expect(scratchRootName({ name: "", root: "/Users/dev/repos/herdr-core/" })).toBe("herdr-core");
+  expect(scratchRootName({ name: "", root: "/" })).toBe("");
+  expect(scratchOwnsFocus("scratch-input")).toBe(true);
+  expect(scratchOwnsFocus("scratch-header")).toBe(true);
+  expect(scratchOwnsFocus("scratch-search")).toBe(true);
+  expect(scratchOwnsFocus("main-pane")).toBe(false);
+});
+
+test("Scratch menu states and disabled hints", () => {
+  expect(
+    scratchMenuStateFromSnapshot({
+      open: true,
+      canOpen: true,
+      disabledReason: "",
+      foregroundBusy: false,
+    }),
+  ).toEqual({
+    open: true,
+    canOpen: true,
+    disabledReason: "",
+    foregroundBusy: false,
+  });
+  expect(scratchDisabledHint("offline")).toBe("Computer offline");
+  expect(scratchDisabledHint("core_lost")).toBe("Reconnect to continue");
+  expect(scratchDisabledHint("no_root")).toBe("Choose a Space to open Scratch");
+});
+
+test("Scratch motion uses shared motion tokens (200ms enter, 150ms exit, 24px offset)", () => {
+  expect(SCRATCH_SHEET_MOTION.offsetPx).toBe(24);
+  expect(SCRATCH_SHEET_MOTION.enter.duration).toBe(MOTION_DURATION.base.value);
+  expect(SCRATCH_SHEET_MOTION.exit.duration).toBe(MOTION_DURATION.fast.value);
+  expect(SCRATCH_SHEET_MOTION.enter.easing).toEqual([...MOTION_EASING.enter]);
+  expect(SCRATCH_SHEET_MOTION.exit.easing).toEqual([...MOTION_EASING.exit]);
+});

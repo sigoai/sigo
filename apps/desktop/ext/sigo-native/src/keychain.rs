@@ -19,6 +19,21 @@ use sigo_types::secret::SecretString;
 #[cfg(any(debug_assertions, feature = "automation", test))]
 pub const TEST_KEYCHAIN_FILE_ENV: &str = "SIGO_TEST_KEYCHAIN_FILE";
 
+/// Opts a debug build into the OS credential store when set to `system`.
+///
+/// Debug builds are signed ad hoc by default and are also what `nsh test` and `cargo test` load, so
+/// they stay in memory unless a launcher asks for the real store (`pnpm dev:desktop`).
+#[cfg(debug_assertions)]
+pub const DEV_KEYCHAIN_ENV: &str = "SIGO_DEV_KEYCHAIN";
+
+/// OS credential store service. Debug builds never share items with the installed app: macOS ties
+/// each item to the code signature that created it, and sharing one session would let either app
+/// sign the other out.
+#[cfg(not(debug_assertions))]
+const SYSTEM_SERVICE: &str = DESKTOP_KEYCHAIN_SERVICE;
+#[cfg(debug_assertions)]
+const SYSTEM_SERVICE: &str = "sh.sigo.desktop.dev";
+
 /// Isolated `KeychainBackend` for signed-out development and automation tests.
 ///
 /// Persists secrets as JSON inside the temp directory specified by `SIGO_TEST_KEYCHAIN_FILE`
@@ -155,14 +170,9 @@ impl DesktopKeychain {
     ///
     /// Release builds always use `sigo-platform`'s `SystemKeychain`. Automation builds honor
     /// `SIGO_TEST_KEYCHAIN_FILE` (falling back to an isolated in-memory store when `SIGO_AUTOMATION_SOCKET`
-    /// is active) so tests never touch the host macOS Keychain. The signed-out dev profile
-    /// uses an in-memory Keychain.
+    /// is active). Debug builds use an in-memory store unless `SIGO_DEV_KEYCHAIN=system`, so tests
+    /// never touch the host macOS Keychain.
     pub fn from_env() -> Self {
-        #[cfg(debug_assertions)]
-        if std::env::var("SIGO_DEV_NO_LOGIN").as_deref() == Ok("1") {
-            return Self::with_isolated_backend(None);
-        }
-
         #[cfg(feature = "automation")]
         {
             let file_path = std::env::var_os(TEST_KEYCHAIN_FILE_ENV)
@@ -175,7 +185,15 @@ impl DesktopKeychain {
             }
         }
 
-        let port: Arc<dyn KeychainPort> = Arc::new(PlatformKeychainPort::system());
+        #[cfg(debug_assertions)]
+        if !uses_system_keychain(std::env::var(DEV_KEYCHAIN_ENV).ok().as_deref()) {
+            return Self::with_isolated_backend(None);
+        }
+
+        let port: Arc<dyn KeychainPort> = Arc::new(PlatformKeychainPort::with_backend(
+            SystemKeychain,
+            SYSTEM_SERVICE,
+        ));
         Self {
             port,
             #[cfg(any(debug_assertions, feature = "automation", test))]
@@ -219,7 +237,7 @@ impl DesktopKeychain {
         if let Some(backend) = &self.test_backend {
             return backend.get(DESKTOP_KEYCHAIN_SERVICE, name);
         }
-        SystemKeychain.get(DESKTOP_KEYCHAIN_SERVICE, name)
+        SystemKeychain.get(SYSTEM_SERVICE, name)
     }
 
     /// Writes a named secret to the active Desktop keychain backend.
@@ -228,7 +246,7 @@ impl DesktopKeychain {
         if let Some(backend) = &self.test_backend {
             return backend.set(DESKTOP_KEYCHAIN_SERVICE, name, value);
         }
-        SystemKeychain.set(DESKTOP_KEYCHAIN_SERVICE, name, value)
+        SystemKeychain.set(SYSTEM_SERVICE, name, value)
     }
 
     /// Deletes a named secret from the active Desktop keychain backend.
@@ -237,8 +255,14 @@ impl DesktopKeychain {
         if let Some(backend) = &self.test_backend {
             return backend.delete(DESKTOP_KEYCHAIN_SERVICE, name);
         }
-        SystemKeychain.delete(DESKTOP_KEYCHAIN_SERVICE, name)
+        SystemKeychain.delete(SYSTEM_SERVICE, name)
     }
+}
+
+/// Whether a debug build may use the OS credential store; anything but `system` stays isolated.
+#[cfg(debug_assertions)]
+fn uses_system_keychain(configured: Option<&str>) -> bool {
+    configured == Some("system")
 }
 
 impl KeychainPort for DesktopKeychain {
@@ -267,5 +291,23 @@ impl KeychainPort for DesktopKeychain {
 
     fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
         self.port.clear_session(service_origin)
+    }
+}
+
+#[cfg(all(test, debug_assertions))]
+mod tests {
+    use super::{DESKTOP_KEYCHAIN_SERVICE, SYSTEM_SERVICE, uses_system_keychain};
+
+    #[test]
+    fn debug_builds_need_an_explicit_opt_in_for_the_system_keychain() {
+        assert!(uses_system_keychain(Some("system")));
+        for configured in [None, Some(""), Some("1"), Some("memory")] {
+            assert!(!uses_system_keychain(configured), "{configured:?}");
+        }
+    }
+
+    #[test]
+    fn debug_builds_never_share_items_with_the_installed_app() {
+        assert_ne!(SYSTEM_SERVICE, DESKTOP_KEYCHAIN_SERVICE);
     }
 }

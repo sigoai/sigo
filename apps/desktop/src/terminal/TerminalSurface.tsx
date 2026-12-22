@@ -12,7 +12,10 @@ const PaneSurface = nativeComponent<{
   readonly focused: boolean;
   readonly padding: number;
   readonly palette: ReturnType<typeof terminalPalette>;
-}>("sigo.pane", { props: ["padding", "paneId", "visible", "focused", "palette"] });
+  readonly defaultColors: { readonly foreground: string; readonly background: string };
+}>("sigo.pane", {
+  props: ["padding", "paneId", "visible", "focused", "palette", "defaultColors"],
+});
 
 const shell = await SigoShell.snapshot();
 
@@ -35,6 +38,15 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
     // NSH returns #RRGGBBAA. Terminal backgrounds are opaque RGB.
     return backgroundToken ? { ...base, background: token(backgroundToken).slice(0, 7) } : base;
   });
+  // What programs see when they query colors (OSC 10/11). Cards always report the focused surface,
+  // so moving focus never makes programs repaint (ADR-0028).
+  const defaultColors = computed(() => {
+    const { background, foreground } = terminalPalette("theme", colorScheme());
+    return {
+      foreground,
+      background: props.backgroundToken ? token("surface-pane").slice(0, 7) : background,
+    };
+  });
 
   return (
     <PaneSurface
@@ -47,6 +59,7 @@ export function TerminalSurface(props: TerminalSurfaceProps) {
       focused={props.focused}
       padding={2 * SPACING_UNIT_PX}
       palette={palette()}
+      defaultColors={defaultColors()}
     />
   );
 }

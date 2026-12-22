@@ -93,6 +93,7 @@ const CAPABILITIES: &[&str] = &[
     "core.power",
     "webview.eval",
     "webview.state",
+    "webview.processId",
     "webview.tabs",
     "webview.focus",
     "webview.appearance",
@@ -104,6 +105,7 @@ const CAPABILITIES: &[&str] = &[
     "account.sensitiveAction",
     "account.bridgeFrame",
     "computers",
+    "devices",
     "test.keychain",
     "test.externalUrls",
     "test.deepLink",
@@ -830,6 +832,13 @@ async fn dispatch_method(
         }
         "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
         "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "webview.processId" => {
+            #[cfg(target_os = "macos")]
+            let pid = crate::appkit::webview::content_process_id().await;
+            #[cfg(not(target_os = "macos"))]
+            let pid = None::<i32>;
+            RpcResponse::ok(id, json!({ "pid": pid }))
+        }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
             let tab_id = params
@@ -1199,6 +1208,27 @@ async fn dispatch_method(
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
+        "devices.list" => match crate::owner_devices::list(computers).await {
+            Ok(devices) => RpcResponse::ok(id, json!(devices)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "devices.revoke" => {
+            let param = |name: &str| {
+                params
+                    .get(name)
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned()
+            };
+            let action = crate::owner_devices::OwnerDeviceAction::Revoke {
+                device_id: param("deviceId"),
+                ask_as: Some(param("name")),
+            };
+            match crate::owner_devices::apply(computers, account, action).await {
+                Ok(done) => RpcResponse::ok(id, json!({ "done": done })),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
         "computers.listDevices" => {
             let Some(env_id) = params.get("environmentId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: environmentId", None);
@@ -1524,7 +1554,7 @@ async fn dispatch_method(
             {
                 Ok(result) => {
                     if result.executed && item_id == "toggle-scratch" {
-                        let _ = scratch.toggle().await;
+                        let _ = scratch.toggle_and_wait().await;
                     }
                     RpcResponse::ok(id, json!(result))
                 }
@@ -1566,10 +1596,7 @@ async fn dispatch_method(
                 text.to_owned(),
                 key_code,
                 expected_pane.to_owned(),
-                params
-                    .get("command")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false),
+                crate::appkit::pane::automation::modifiers(&params),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
@@ -1586,10 +1613,40 @@ async fn dispatch_method(
                     );
                 }
             };
+            let is_cmd_enter = event.phase == "keyDown"
+                && event.meta
+                && !event.ctrl
+                && !event.alt
+                && !event.shift
+                && (event.key.eq_ignore_ascii_case("enter")
+                    || event.code == "Enter"
+                    || event.code == "NumpadEnter");
+            let scratch_snap = scratch.snapshot();
+            if is_cmd_enter
+                && scratch_snap.open
+                && scratch_snap.phase == "ready"
+                && matches!(
+                    scratch_snap.focus_target.as_str(),
+                    "scratch-input" | "scratch-header" | "scratch-search"
+                )
+            {
+                let _ = scratch.open_as_pane().await;
+                return RpcResponse::ok(
+                    id,
+                    json!({
+                        "handledBy": "native-shortcut",
+                        "action": "open-as-pane",
+                        "keystroke": "cmd+enter",
+                        "consumed": true,
+                        "sentToPty": false,
+                        "snapshot": shortcuts.snapshot(),
+                    }),
+                );
+            }
             match shortcuts.dispatch_key_event(event, layout, workbench).await {
                 Ok(outcome) => {
                     if outcome.consumed && outcome.action == "toggle-scratch" {
-                        let _ = scratch.toggle().await;
+                        let _ = scratch.toggle_and_wait().await;
                     }
                     RpcResponse::ok(id, json!(outcome))
                 }
@@ -1597,16 +1654,75 @@ async fn dispatch_method(
             }
         }
         "scratch.snapshot" => RpcResponse::ok(id, json!(scratch.snapshot())),
-        "scratch.toggle" => match scratch.toggle().await {
+        // Deterministic automation semantics: toggle/open wait until the request settles
+        // (ready/hidden/error/core_lost/needs_space); *Now variants return immediately.
+        "scratch.toggle" => match scratch.toggle_and_wait().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
-        "scratch.open" => match scratch.open().await {
+        "scratch.toggleNow" => match scratch.toggle() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.open" => match scratch.open_and_wait().await {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.openNow" => match scratch.open() {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, err),
         },
         "scratch.close" => RpcResponse::ok(id, json!(scratch.close())),
         "scratch.toggleZoom" => RpcResponse::ok(id, json!(scratch.toggle_zoom())),
+        "scratch.setZoomed" => {
+            let Some(zoomed) = params.get("zoomed").and_then(Value::as_bool) else {
+                return RpcResponse::err(id, -32602, "missing boolean param: zoomed", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_zoomed(zoomed)))
+        }
+        "scratch.retry" => match scratch.retry() {
+            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.openForSpace" => {
+            let Some(space_id) = params.get("spaceId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "missing string param: spaceId", None);
+            };
+            match scratch.open_for_space(space_id) {
+                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Err(err) => rpc_shell_error(id, err),
+            }
+        }
+        "scratch.cancelSpacePicker" => RpcResponse::ok(id, json!(scratch.cancel_space_picker())),
+        "scratch.dismissError" => RpcResponse::ok(id, json!(scratch.dismiss_error())),
+        "scratch.openAsPane" => match scratch.open_as_pane().await {
+            Ok(outcome) => RpcResponse::ok(id, json!(outcome)),
+            Err(err) => rpc_shell_error(id, err),
+        },
+        "scratch.setStageGeometry" => {
+            let Some(width) = params.get("width").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: width", None);
+            };
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_stage_geometry(width, height)))
+        }
+        "scratch.setSheetHeight" => {
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_sheet_height(height)))
+        }
+        "scratch.setSheetSize" => {
+            let Some(width) = params.get("width").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: width", None);
+            };
+            let Some(height) = params.get("height").and_then(Value::as_f64) else {
+                return RpcResponse::err(id, -32602, "missing number param: height", None);
+            };
+            RpcResponse::ok(id, json!(scratch.set_sheet_size(width, height)))
+        }
         "scratch.setFocus" => {
             let Some(target) = params.get("target").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: target", None);
@@ -2063,14 +2179,11 @@ async fn handle_webview_eval(
     if script.trim().is_empty() {
         return RpcResponse::err(id, -32602, "script must not be empty", None);
     }
-    if web_surface.snapshot().mounted {
-        return match web_surface.eval_js(script.to_owned()).await {
+    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
+        Ok(true) => match web_surface.eval_js(script.to_owned()).await {
             Ok(value) => RpcResponse::ok(id, json!({ "value": value })),
             Err(err) => rpc_shell_error(id, err),
-        };
-    }
-    match store.with_hooks(|hooks| hooks.web_surface_mounted) {
-        Ok(true) => RpcResponse::ok(id, json!({ "value": Value::Null })),
+        },
         Ok(false) => rpc_shell_error(id, ShellError::WebViewNotMounted),
         Err(err) => rpc_shell_error(id, err),
     }
@@ -2507,7 +2620,7 @@ fn rpc_shell_error(id: Value, err: ShellError) -> RpcResponse {
         ShellError::ActionCancelled => (-32006, "action_cancelled"),
         ShellError::Unauthenticated(_) => (-32007, "unauthenticated"),
         ShellError::Account(_) => (-32008, "account_error"),
-        ShellError::Workbench(_) => (-32009, "workbench_error"),
+        ShellError::Workbench(_) | ShellError::SplitPlacement { .. } => (-32009, "workbench_error"),
         ShellError::RuntimeInit(_) | ShellError::StatePoisoned => (-32000, "internal_error"),
     };
     RpcResponse::err(id, code, err.to_string(), Some(json!({ "code": kind })))
@@ -2576,10 +2689,6 @@ mod tests {
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
-        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
-        let chat = ChatController::new(workbench.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -2587,6 +2696,16 @@ mod tests {
             computers.clone(),
             shortcuts.clone(),
         );
+        let scratch = ScratchController::new(
+            workbench.clone(),
+            layout.clone(),
+            shortcuts.clone(),
+            web_surface.clone(),
+            runtime.spawner(),
+        );
+        let chat = ChatController::new(workbench.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
         start_on_socket(
             &runtime,
             store.clone(),

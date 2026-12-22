@@ -181,7 +181,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     expect(assetFiles.some((f) => f.endsWith(".js"))).toBe(true);
     expect(assetFiles.some((f) => f.endsWith(".css"))).toBe(true);
 
-    // 2. Launch packaged Sigo.app completely offline without SIGO_WEB_DEV_ORIGIN or loopback server.
+    // 2. Launch packaged Sigo.app completely offline without SIGO_DEV_LAUNCH or loopback server.
     root = mkdtempSync("/tmp/sigo-n1061-dp119-");
     chmodSync(root, 0o700);
     session = await launchNativeDesktop(root, {
@@ -197,7 +197,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -457,7 +457,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -475,7 +475,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -614,7 +614,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const moveResult = z
       .object({
         operationId: z.string(),
-        tasks: z.array(z.object({ id: z.string(), sortKey: z.string().nullable() })),
+        tasks: z.array(z.object({ id: z.string(), subTaskOrderKey: z.string().nullable() })),
       })
       .parse(
         await serviceMutate(service, jwt.token, workspace.id, MOVE_TASK_MUTATION, {
@@ -732,13 +732,13 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     });
     await session.client.webviewOpenTab({ route: "/" });
 
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     await session.client.webviewOpenTab({ route: "/", title: "Sigo" });
     await expect
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -832,8 +832,8 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const subTasks = tasksCollection
       .filter((t) => t["parentTaskId"] === moveParentId && t["deletedAt"] === null)
       .sort((a, b) => {
-        const ka = String(a["sortKey"] ?? "");
-        const kb = String(b["sortKey"] ?? "");
+        const ka = String(a["subTaskOrderKey"] ?? "");
+        const kb = String(b["subTaskOrderKey"] ?? "");
         return ka < kb ? -1 : ka > kb ? 1 : 0;
       })
       .map((t) => String(t["title"] ?? ""));

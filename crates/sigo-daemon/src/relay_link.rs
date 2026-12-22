@@ -469,6 +469,11 @@ enum HoldOutcome {
     Disconnected { was_connected: bool, reason: String },
 }
 
+/// Whether this computer is still linked to the same account and Service.
+///
+/// Ignores `linked_at`: linking again to the same account raises it, and must not drop a Relay
+/// connection that stays valid. The unlink CAS still uses it, so a late "unlinked" answer cannot
+/// undo a newer link.
 fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) -> bool {
     let Ok(Some(current)) = read_environment_snapshot(state_dir) else {
         return false;
@@ -477,7 +482,20 @@ fn link_still_matches(state_dir: &Path, expected: &LinkedEnvironmentSnapshot) ->
         && current.environment_id == expected.environment_id
         && current.service_origin == expected.service_origin
         && current.account_id == expected.account_id
-        && current.linked_at == expected.linked_at
+}
+
+/// Resolves once the link no longer matches `expected`, skipping notifications that changed nothing.
+async fn link_changed(
+    state_dir: &Path,
+    relay_state: &RelayState,
+    expected: &LinkedEnvironmentSnapshot,
+) {
+    loop {
+        relay_state.link_notify.notified().await;
+        if !link_still_matches(state_dir, expected) {
+            return;
+        }
+    }
 }
 
 /// Checks `POST /v1/environment-link`; returns `true` if the Service authoritatively reports
@@ -574,7 +592,9 @@ async fn connect_and_hold(
         biased;
         () = link_token.cancelled() => return HoldOutcome::LinkChanged,
         res = tokio::time::timeout(timing.connect_timeout, client.discover()) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+            return HoldOutcome::LinkChanged;
+        }
     } {
         Ok(Ok(meta)) => match ServiceOrigin::parse(&meta.relay) {
             Ok(origin) => {
@@ -613,7 +633,9 @@ async fn connect_and_hold(
             timing.connect_timeout,
             RelayHostConnection::connect(&relay_origin, &snapshot.environment_id, &signer, false),
         ) => res,
-        _ = rpc_state.relay_state.link_notify.notified() => return HoldOutcome::LinkChanged,
+        () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+            return HoldOutcome::LinkChanged;
+        }
     } {
         Ok(Ok(conn)) => conn,
         Ok(Err(err)) => {
@@ -703,11 +725,9 @@ async fn connect_and_hold(
                 let _ = conn.close().await;
                 break HoldOutcome::LinkChanged;
             }
-            _ = rpc_state.relay_state.link_notify.notified() => {
-                if !link_still_matches(&rpc_state.state_dir, snapshot) {
-                    let _ = conn.close().await;
-                    break HoldOutcome::LinkChanged;
-                }
+            () = link_changed(&rpc_state.state_dir, &rpc_state.relay_state, snapshot) => {
+                let _ = conn.close().await;
+                break HoldOutcome::LinkChanged;
             }
             _ = rpc_state.relay_state.wake_notify.notified() => {
                 // Explicit wake/network-change signal: send urgent ping with short deadline or reconnect!
@@ -985,6 +1005,61 @@ fn network_addresses() -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SERVICE: &str = "https://api.sigo.test";
+
+    fn linked(account: &str) -> (PathBuf, EnvironmentStore, LinkedEnvironmentSnapshot) {
+        let dir = PathBuf::from("/tmp").join(format!("sigo-relay-link-{}", uuid::Uuid::new_v4()));
+        sigo_host_core::ensure_private_socket_dir(&dir).unwrap();
+        let store = EnvironmentStore::new(&dir);
+        store.load_or_create_environment_id().unwrap();
+        store.save_account_link(SERVICE, account, None).unwrap();
+        let snapshot = read_environment_snapshot(&dir).unwrap().unwrap();
+        (dir, store, snapshot)
+    }
+
+    #[tokio::test]
+    async fn linking_the_same_account_again_keeps_the_connection() {
+        let (dir, store, snapshot) = linked("acct-1");
+        let state = RelayState::new();
+        store.save_account_link(SERVICE, "acct-1", None).unwrap();
+        let relinked = read_environment_snapshot(&dir).unwrap().unwrap();
+        assert!(relinked.linked_at > snapshot.linked_at);
+        assert!(link_still_matches(&dir, &snapshot));
+
+        state.notify_link_changed();
+        let waited = tokio::time::timeout(
+            Duration::from_millis(50),
+            link_changed(&dir, &state, &snapshot),
+        );
+        assert!(
+            waited.await.is_err(),
+            "an unchanged link ended the connection"
+        );
+
+        store.save_account_link(SERVICE, "acct-2", None).unwrap();
+        state.notify_link_changed();
+        tokio::time::timeout(
+            Duration::from_secs(1),
+            link_changed(&dir, &state, &snapshot),
+        )
+        .await
+        .unwrap();
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_late_unlinked_answer_cannot_undo_a_newer_link() {
+        let (dir, store, old) = linked("acct-1");
+        store.save_account_link(SERVICE, "acct-1", None).unwrap();
+        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", old.linked_at, 1);
+        assert!(link_still_matches(&dir, &old));
+
+        let current = read_environment_snapshot(&dir).unwrap().unwrap();
+        let _ = mark_account_link_unlinked_cas(&dir, SERVICE, "acct-1", current.linked_at, 1);
+        assert!(!link_still_matches(&dir, &old));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 
     #[tokio::test]
     async fn link_change_notifies_watch_generation_and_notify() {

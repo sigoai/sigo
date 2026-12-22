@@ -7,12 +7,17 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
 import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { ownerDevicesSchema } from "../../contexts/access/src/contract.ts";
 import { createBot } from "../../contexts/bots/src/client.ts";
 import { listConnectors } from "../../contexts/connectors/src/client.ts";
-import { getModelAccessOverview } from "../../contexts/model-access/src/client.ts";
 import { listRoutines } from "../../contexts/routines/src/client.ts";
 import { encodeOpenHeader } from "../../packages/daemon-protocol/src/index.ts";
-import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
+import {
+  decodeNativeToWebBase64,
+  encodeWebToNativeBase64,
+  type OwnerAccessActionInit,
+} from "../../packages/desktop-bridge/src/index.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { routeGitHub, startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { withLocalDaemon } from "./desktop-daemon-client.ts";
@@ -27,20 +32,18 @@ import {
   type EnvironmentTarget,
   type TestDevice,
 } from "./environment-client.ts";
-import { startFakeModelProvider, type FakeModelProvider } from "./fake-model-provider.ts";
 import { compiledSigo, runDevices } from "./host-daemon-fixture.ts";
 
 // Environment carrier & default-deny RPC service policy verification (ADR-0087 §5, SIGO-1060):
-// 1. S1 real-core `@desktop-native` DP-137: Bots, Routines, Connectors, and Model settings operate
+// 1. S1 real-core `@desktop-native` DP-137: Bots, Routines, and Connectors operate
 //    inside the real WKWebView over Rust's local Host daemon channel with zero browser Secure
 //    channels, zero Relay connections, and zero 127.0.0.1 Host daemon dials; denied services
 //    (`TerminalService`, `FilesService`, `OwnerAccessService`) are rejected synchronously with
 //    `PERMISSION_DENIED` / `carrier_service_denied`.
-// 2. S1 real-core `@desktop-native` DP-044: Account & Devices routes `OwnerAccess` through native
-//    confirmation (`ConfirmationBroker`): cancel never calls Host daemon; confirm approves, denies,
-//    confirms, revokes, toggles local policy, and signs out.
-
-const API_KEY = "sk-ant-e2e-carrier-key-9c4e";
+// 2. S1 real-core `@desktop-native` DP-044: the bridge routes `OwnerAccess` through native
+//    confirmation (`ConfirmationBroker`): cancel never calls Host daemon; confirm approves,
+//    confirms, revokes, and toggles local policy. Sent as bridge frames because native Settings
+//    replaced the Web page that used to send them.
 
 const carrierStateSchema = z.object({
   openedStreams: z.number(),
@@ -191,7 +194,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
   let site: AccountSite | undefined;
   let session: NativeDesktopSession | undefined;
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
-  let provider: FakeModelProvider | undefined;
   let mcp: { readonly url: string; readonly server: Server } | undefined;
 
   test.afterEach(async () => {
@@ -199,19 +201,17 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       () => session?.close(),
       () => site?.dispose(),
       () => core?.stop(),
-      () => provider?.close(),
       () => (mcp ? new Promise<void>((resolve) => mcp!.server.close(() => resolve())) : undefined),
       () => (root ? rmSync(root, { recursive: true, force: true }) : undefined),
     );
     session = undefined;
     site = undefined;
     core = undefined;
-    provider = undefined;
     mcp = undefined;
     root = undefined;
   });
 
-  test("DP-137: Bots, Routines, Connectors, and Model settings run over Rust carrier with zero WebView Relay/TS channels and default-deny enforcement", async () => {
+  test("DP-137: Bots, Routines, and Connectors run over Rust carrier with zero WebView Relay/TS channels and default-deny enforcement", async () => {
     test.setTimeout(150_000);
     const sigoBin = resolveSigoBin();
     test.skip(
@@ -222,7 +222,6 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     root = mkdtempSync("/tmp/sigo-n1060-dp137-");
     chmodSync(root, 0o700);
     core = await startCore(join(root, "core"), "carrier-dp137");
-    provider = await startFakeModelProvider({ validApiKeys: [API_KEY] });
     mcp = await startMcpServer();
     const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
     site = await startAccountSite({ github });
@@ -232,9 +231,8 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       serviceOrigin: site.service.origin.origin,
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_TEST_MODE: "1",
-        SIGO_MODEL_PROVIDER_BASE_URLS: JSON.stringify({ anthropic: provider.baseUrl }),
       },
     });
 
@@ -252,7 +250,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .toBeGreaterThan(0);
 
     const signedIn = await signInNativeDesktop(session, site.service, github);
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
 
     // First demand happens after sign-in so the initial WKWebView binds the signed-in account store.
     await session.client.webviewOpenTab({ tabId: "carrier-home", route: "/", title: "Home" });
@@ -260,7 +258,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
@@ -321,38 +319,17 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     await clickWebViewSelector(session, '[data-slot="routine-save-button"]');
     await waitForWebViewText(session, "Morning triage");
 
-    // 3. Open Settings > Models over carrier -> add Anthropic API key.
-    await session.client.webviewOpenTab({
-      tabId: "settings-models",
-      route: "/?settings=models",
-      title: "Models",
-    });
-    await clickWebViewButtonByText(session, "Add provider", 20_000);
-    await clickWebViewSelector(
-      session,
-      '[data-slot="add-provider-dialog"] [data-slot="add-provider-row"][data-provider-id="anthropic"]',
-    );
-    await setWebViewInputValue(
-      session,
-      '[data-slot="add-provider-dialog"] input[type="password"], [data-slot="add-provider-dialog"] input',
-      API_KEY,
-    );
-    await clickWebViewSelector(session, '[data-slot="add-provider-submit"]');
-    await waitForWebViewText(session, "Anthropic connected", 20_000);
-
-    // Independently confirm the isolated Host daemon persisted all three mutations.
+    // Independently confirm the isolated Host daemon persisted both mutations.
     const saved = await withLocalDaemon(stateDirectory, async ({ rpc }) => ({
-      overview: await getModelAccessOverview(rpc),
       connectors: await listConnectors(rpc),
       routines: await listRoutines(rpc, { botId: created.bot.id }),
     }));
-    expect(saved.overview.credentials).toMatchObject([{ provider: "anthropic", keyLast4: "9c4e" }]);
     expect(saved.connectors.connections).toMatchObject([{ connectorId: "mcp" }]);
     expect(saved.routines.routines).toMatchObject([
       { name: "Morning triage", botId: created.bot.id },
     ]);
 
-    // 4. Prove WebView opened ZERO WebSockets to Relay and ZERO fetches to Relay or Host daemon.
+    // 3. Prove WebView opened ZERO WebSockets to Relay and ZERO fetches to Relay or Host daemon.
     const audit = z
       .object({ wsUrls: z.array(z.string()), fetchUrls: z.array(z.string()) })
       .parse(await session.client.webviewEval(`window.__sigoCarrierAudit()`));
@@ -368,7 +345,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       );
     expect(unexpectedLoopback.map((u) => u.href)).toEqual([]);
 
-    // 5. Prove denied & native-confirm services (`TerminalService`, `FilesService`, `OwnerAccessService`)
+    // 4. Prove denied & native-confirm services (`TerminalService`, `FilesService`, `OwnerAccessService`)
     //    are rejected immediately on the raw carrier with `PERMISSION_DENIED` / `carrier_service_denied`.
     const deniedMethods = [
       "/sigo.terminals.v1.TerminalService/SendInput",
@@ -427,7 +404,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(carrierState.lastDeniedCode).toBe("carrier_service_denied");
   });
 
-  test("DP-044: Account and devices routes OwnerAccess through native ConfirmationBroker (cancel skips daemon, confirm approves/revokes/toggles policy)", async ({
+  test("DP-044: the bridge routes OwnerAccess through native ConfirmationBroker (cancel skips daemon, confirm approves/revokes/toggles policy)", async ({
     page,
   }) => {
     test.setTimeout(150_000);
@@ -454,11 +431,11 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       serviceOrigin: site.service.origin.origin,
       env: {
         SIGO_HOST_DAEMON_BIN: sigoBin,
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
       },
     });
 
-    expect((await session.client.webviewState()).mounted).toBe(false);
+    expect((await session.client.webviewState()).host.kind).toBe("dormant");
     const signedIn = await signInNativeDesktop(session, site.service, github);
     expect(signedIn.accountId.length).toBeGreaterThan(0);
 
@@ -538,111 +515,124 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
       return { reply, challenge: proof.challenge, nonce: proof.nonce };
     }
 
-    // Open Account & Devices Web surface.
-    await session.client.webviewOpenTab({
-      tabId: "settings-account",
-      route: "/?settings=account",
-      title: "Account and devices",
-    });
-    await waitForWebViewText(session, "Devices that can access this computer", 20_000);
+    /** Sends one owner action over the bridge and returns its payload, or the refusal. */
+    async function ownerAction(action: OwnerAccessActionInit) {
+      const { replyBase64 } = z.object({ replyBase64: z.string() }).parse(
+        await session!.client.call("webview.dispatchBridgeFrame", {
+          frameBase64: encodeWebToNativeBase64({
+            requestId: crypto.randomUUID(),
+            payload: { case: "ownerAccessAction", value: { environmentId: "", action } },
+          }),
+        }),
+      );
+      const { payload } = decodeNativeToWebBase64(replyBase64);
+      if (payload.case !== "ownerAccessAction") throw new Error(`Unexpected reply ${payload.case}`);
+      return payload.value.outcome;
+    }
 
-    // 1. Auto-trusted new device -> cancel native confirmation skips daemon, confirm dismisses notice.
+    async function deviceId(name: string): Promise<string> {
+      const outcome = await ownerAction({ case: "listOwnerDevices", value: {} });
+      if (outcome.case !== "payloadJson") throw new Error("Could not list devices.");
+      const text = new TextDecoder().decode(outcome.value);
+      const { devices, approvals } = ownerDevicesSchema.parse(JSON.parse(text));
+      const known = devices.find((device) => device.name === name)?.id;
+      const id = known ?? approvals.find((approval) => approval.name === name)?.deviceId;
+      if (!id) throw new Error(`No device named ${name}.`);
+      return id;
+    }
+
+    const cancelled = { case: "error", value: { message: "Action cancelled by user." } };
+    const done = { case: "payloadJson" };
+
+    // 1. Auto-trusted new device: cancelling skips the daemon, confirming clears the notice.
     const pixel = await createDevice();
     expect((await requestAccess(pixel, { name: "Pixel 8", kind: "phone" })).reply.status).toBe(200);
-    await waitForWebViewText(session, "Pixel 8 just connected", 15_000);
-
+    const confirmPixel: OwnerAccessActionInit = {
+      case: "confirmOwnerDevice",
+      value: { deviceId: await deviceId("Pixel 8") },
+    };
     await session.client.setConfirmDialogAnswer("cancel");
-    await clickWebViewButtonByText(session, "That's me");
-    await expect
-      .poll(
-        async () =>
-          (await session!.client.confirmDialogs()).some(
-            (c) => c.actionKind === "owner_confirm_device" && c.decision === "cancel",
-          ),
-        { timeout: 10_000 },
-      )
-      .toBe(true);
+    expect(await ownerAction(confirmPixel)).toMatchObject(cancelled);
+    expect(await session.client.confirmDialogs()).toContainEqual(
+      expect.objectContaining({ actionKind: "owner_confirm_device", decision: "cancel" }),
+    );
     expect(runDevices(env).output).toContain("New device, unconfirmed");
-
     await session.client.setConfirmDialogAnswer("confirm");
-    await clickWebViewButtonByText(session, "That's me");
-    await expect
-      .poll(() => runDevices(env).output.includes("New device, unconfirmed"), { timeout: 15_000 })
-      .toBe(false);
+    expect(await ownerAction(confirmPixel)).toMatchObject(done);
+    expect(runDevices(env).output).not.toContain("New device, unconfirmed");
 
-    // 2. Toggle New-device approval policy -> native confirmation -> updates local Host daemon.
-    await clickWebViewSelector(session, '[role="switch"]');
-    await expect
-      .poll(() => runDevices(env).output.includes("New-device approval: on"), { timeout: 15_000 })
-      .toBe(true);
+    // 2. New-device approval policy.
+    expect(
+      await ownerAction({ case: "setOwnerPolicy", value: { policy: "approve" } }),
+    ).toMatchObject(done);
+    expect(runDevices(env).output).toContain("New-device approval: on");
 
-    // 3. Pending approval with verification code -> cancel does NOT approve; confirm approves!
+    // 3. Pending approval: the dialog names the verification code, and cancelling does not approve.
     const ipad = await createDevice();
     const asked = await requestAccess(ipad, { name: "iPad Air", kind: "tablet" });
     expect(asked.reply.status).toBe(202);
     const code = await verificationCode(target.pin, ipad.key, asked.challenge, asked.nonce);
-    await waitForWebViewText(session, "iPad Air requests access", 15_000);
-    await waitForWebViewText(session, code, 10_000);
-
+    const approval = async () =>
+      (await environmentRequest(target, "/api/approval", {}, asked.reply.session ?? null)).body;
+    const ipadId = await deviceId("iPad Air");
+    const approveIpad: OwnerAccessActionInit = {
+      case: "approveOwnerDevice",
+      value: {
+        deviceId: ipadId,
+        expectedCode: "",
+        hasExpectedApproval: false,
+        expectedExpiresAtMs: 0n,
+      },
+    };
     await session.client.setConfirmDialogAnswer("cancel");
-    await clickWebViewButtonByText(session, "Approve");
-    await expect
-      .poll(
-        async () =>
-          (await session!.client.confirmDialogs()).some(
-            (c) =>
-              c.actionKind === "owner_approve_device" &&
-              c.decision === "cancel" &&
-              c.target.includes(code),
-          ),
-        { timeout: 10_000 },
-      )
-      .toBe(true);
-    expect(
-      (await environmentRequest(target, "/api/approval", {}, asked.reply.session ?? null)).body,
-    ).toEqual({ state: "pending", expiresAt: expect.any(Number) });
-
+    expect(await ownerAction(approveIpad)).toMatchObject(cancelled);
+    expect(await session.client.confirmDialogs()).toContainEqual(
+      expect.objectContaining({
+        actionKind: "owner_approve_device",
+        decision: "cancel",
+        target: expect.stringContaining(code),
+      }),
+    );
+    expect(await approval()).toEqual({ state: "pending", expiresAt: expect.any(Number) });
     await session.client.setConfirmDialogAnswer("confirm");
-    await clickWebViewButtonByText(session, "Approve");
-    await expect
-      .poll(
-        async () =>
-          (
-            (await environmentRequest(target, "/api/approval", {}, asked.reply.session ?? null))
-              .body as { state?: string }
-          ).state,
-        { timeout: 15_000 },
-      )
-      .toBe("approved");
+    expect(await ownerAction(approveIpad)).toMatchObject(done);
+    await expect.poll(approval, { timeout: 15_000 }).toMatchObject({ state: "approved" });
 
-    // 4. Revoke iPad Air -> native confirmation -> disconnects Relay channel and removes device.
-    await waitForWebViewText(session, "iPad Air", 15_000);
-    await session.client.webviewEval(`(() => {
-      const items = Array.from(document.querySelectorAll('[role="listitem"]'));
-      const row = items.find((el) => (el.textContent || "").includes("iPad Air"));
-      const btn = row?.querySelector('button');
-      if (btn) btn.click();
-      return Boolean(btn);
-    })()`);
-    await clickWebViewButtonByText(session, "Revoke device");
-    const ipadSession = asked.reply.session;
-    if (ipadSession) await ipadSession.closed;
+    // 4. Native Settings lists the device and revokes it: cancelling keeps it, confirming
+    //    disconnects its Relay channel.
+    const nativeDevices = z
+      .object({
+        askBeforeConnecting: z.boolean(),
+        devices: z.array(z.object({ id: z.string(), name: z.string().nullable() })),
+      })
+      .parse(await session.client.call("devices.list"));
+    expect(nativeDevices.askBeforeConnecting).toBe(true);
+    expect(new Set(nativeDevices.devices.map((device) => device.name))).toEqual(
+      new Set(["Pixel 8", "iPad Air"]),
+    );
+    const revokeIpad = () =>
+      session!.client.call("devices.revoke", { deviceId: ipadId, name: "iPad Air" });
+    await session.client.setConfirmDialogAnswer("cancel");
+    expect(await revokeIpad()).toEqual({ done: false });
+    expect(runDevices(env).output).toContain("iPad Air");
+    await session.client.setConfirmDialogAnswer("confirm");
+    expect(await revokeIpad()).toEqual({ done: true });
+    expect((await session.client.confirmDialogs()).at(-1)).toMatchObject({
+      title: "Revoke iPad Air?",
+      confirmLabel: "Revoke device",
+      decision: "confirm",
+    });
+    await asked.reply.session?.closed;
     const revokedChannel = await openTestChannel(target, ipad);
     expect(revokedChannel.status.status).toBe("revoked");
     await revokedChannel.session.closed;
     expect(runDevices(env).output).not.toContain("iPad Air");
 
-    // 5. Sign out from Account section -> native account signs out.
-    await clickWebViewButtonByText(session, "Sign out");
-    await expect
-      .poll(async () => (await session!.client.accountSnapshot()).phase, { timeout: 15_000 })
-      .toBe("signedOut");
-
     const carrierState = carrierStateSchema.parse(
       await session.client.call("webview.carrierState"),
     );
     expect(carrierState.ownerActionsCancelled).toBeGreaterThanOrEqual(2);
-    expect(carrierState.ownerActionsConfirmed).toBeGreaterThanOrEqual(4);
+    expect(carrierState.ownerActionsConfirmed).toBeGreaterThanOrEqual(3);
     void page;
   });
 });

@@ -108,6 +108,13 @@ export interface DesktopBridgeNavigateEvent {
 export interface DesktopBridgeFocusEvent {
   readonly tabId: string;
   readonly restoreCaret: boolean;
+  readonly generation: number;
+  readonly route: string;
+}
+
+export interface DesktopBridgeFocusStateEvent {
+  readonly pageFocused: boolean;
+  readonly generation: number;
 }
 
 export interface DesktopBridgeShortcutsSyncEvent {
@@ -203,6 +210,7 @@ export interface DesktopBridgeClient {
   onSyncPreferences(listener: (prefs: DesktopBridgePreferences) => void): () => void;
   onSyncShortcuts(listener: (event: DesktopBridgeShortcutsSyncEvent) => void): () => void;
   onFocusSurface(listener: (event: DesktopBridgeFocusEvent) => void): () => void;
+  onFocusState(listener: (event: DesktopBridgeFocusStateEvent) => void): () => void;
   onPaletteSearchRequest(
     listener: (event: DesktopBridgePaletteSearchRequestEvent) => void,
   ): () => void;

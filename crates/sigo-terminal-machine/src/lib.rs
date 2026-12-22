@@ -65,6 +65,14 @@ pub struct CellSize {
     pub height: u16,
 }
 
+/// Default colors (`0xRRGGBB`) the terminal reports to programs that query them (OSC 10/11/12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct DefaultColors {
+    pub foreground: u32,
+    pub background: u32,
+    pub cursor: u32,
+}
+
 /// Who currently holds write control of the terminal.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LeaseOwner {
@@ -152,6 +160,8 @@ pub enum TerminalEvent {
         grid: GridSize,
         cell: Option<CellSize>,
     },
+    /// Terminal scheme or appearance changed the default colors programs should see.
+    DefaultColorsChanged { colors: DefaultColors },
     /// Host daemon sent a `DownstreamRecord::Control` update.
     ControlUpdate {
         epoch: u32,
@@ -191,6 +201,8 @@ pub enum TerminalAction {
     SendResize { epoch: u32, grid: GridSize },
     /// Send `UpstreamRecord::Cell` (non-zero device-pixel cell metrics).
     SendCell { cell: CellSize },
+    /// Send `UpstreamRecord::Colors` (cached by the Host daemon until this mount holds control).
+    SendColors { colors: DefaultColors },
     /// Send `UpstreamRecord::Input` (always with non-zero `epoch` and `seq`).
     SendInput { epoch: u32, seq: u32, data: Vec<u8> },
     /// Send `UpstreamRecord::Reply` (always with non-zero `epoch` and `seq`).
@@ -209,6 +221,7 @@ pub struct TerminalMachine {
     auto_take: bool,
     grid: GridSize,
     cell: Option<CellSize>,
+    default_colors: Option<DefaultColors>,
     viewers: Vec<ViewerPresence>,
     last_take_outcome: TakeOutcome,
     pending_resize: Option<GridSize>,
@@ -237,6 +250,7 @@ impl TerminalMachine {
             auto_take: true,
             grid: GridSize::new(80, 24),
             cell: None,
+            default_colors: None,
             viewers: Vec::new(),
             last_take_outcome: TakeOutcome::None,
             pending_resize: None,
@@ -368,6 +382,10 @@ impl TerminalMachine {
             TerminalEvent::MountedAck => {
                 if matches!(self.state, ControlState::Mounting) {
                     self.state = ControlState::Observing { other_holder: None };
+                    // Report before `Take` so core attaches this viewer with its colors.
+                    if let Some(colors) = self.default_colors {
+                        actions.push(TerminalAction::SendColors { colors });
+                    }
                     if self.auto_take || !self.pending_inputs.is_empty() {
                         self.emit_take(&mut actions);
                     }
@@ -460,13 +478,31 @@ impl TerminalMachine {
                     ControlState::Unmounted => {}
                 }
             }
+            TerminalEvent::DefaultColorsChanged { colors } => {
+                if self.default_colors != Some(colors) {
+                    self.default_colors = Some(colors);
+                    // Unmounted and mounting panes report on `MountedAck`.
+                    if !matches!(self.state, ControlState::Unmounted | ControlState::Mounting) {
+                        actions.push(TerminalAction::SendColors { colors });
+                    }
+                }
+            }
             TerminalEvent::ControlUpdate {
                 epoch,
-                take_id: _,
+                take_id,
                 take,
                 owner,
             } => {
                 if matches!(self.state, ControlState::Unmounted) {
+                    return actions;
+                }
+                // Mounted is followed by an unsolicited control snapshot. It cannot
+                // reject the Take that Mounted triggered or discard its queued input.
+                if matches!(self.state, ControlState::Taking { .. })
+                    && take_id == 0
+                    && take == TakeOutcome::None
+                    && !matches!(owner, LeaseOwner::SelfOwned)
+                {
                     return actions;
                 }
                 self.last_take_outcome = take;
@@ -695,6 +731,100 @@ mod tests {
     }
 
     #[test]
+    fn default_colors_precede_take_on_every_mount_and_report_only_changes() {
+        let light = DefaultColors {
+            foreground: 0x0027_272a,
+            background: 0x00ff_ffff,
+            cursor: 0x0027_272a,
+        };
+        let dark = DefaultColors {
+            foreground: 0x00d4_d4d9,
+            background: 0x001d_1d23,
+            cursor: 0x00d4_d4d9,
+        };
+        let mount = || TerminalEvent::MountRequested {
+            grid: GridSize::new(80, 24),
+            cell: None,
+            visible: true,
+            auto_take: true,
+        };
+        let take = |take_id| TerminalAction::SendTake {
+            take_id,
+            grid: GridSize::new(80, 24),
+            resume: false,
+        };
+        let mut machine = TerminalMachine::new();
+        let _ = machine.transition(mount());
+        let changed = |colors| TerminalEvent::DefaultColorsChanged { colors };
+        assert!(machine.transition(changed(light)).is_empty());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendColors { colors: light }, take(1)]
+        );
+
+        assert!(machine.transition(changed(light)).is_empty());
+        assert_eq!(
+            machine.transition(changed(dark)),
+            vec![TerminalAction::SendColors { colors: dark }]
+        );
+
+        let _ = machine.transition(TerminalEvent::StreamReset);
+        assert!(machine.transition(changed(light)).is_empty());
+        let _ = machine.transition(mount());
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendColors { colors: light }, take(2)]
+        );
+    }
+
+    #[test]
+    fn initial_control_snapshot_preserves_input_until_the_mount_take_is_answered() {
+        let mut machine = TerminalMachine::new();
+        let grid = GridSize::new(80, 24);
+        machine.transition(TerminalEvent::MountRequested {
+            grid,
+            cell: None,
+            visible: true,
+            auto_take: true,
+        });
+        assert_eq!(
+            machine.transition(TerminalEvent::MountedAck),
+            vec![TerminalAction::SendTake {
+                take_id: 1,
+                grid,
+                resume: false
+            }]
+        );
+        machine.transition(TerminalEvent::UserInput {
+            data: b"z".to_vec(),
+        });
+        assert!(
+            machine
+                .transition(TerminalEvent::ControlUpdate {
+                    epoch: 0,
+                    take_id: 0,
+                    take: TakeOutcome::None,
+                    owner: LeaseOwner::None,
+                })
+                .is_empty()
+        );
+        assert_eq!(machine.state(), &ControlState::Taking { take_id: 1, grid });
+        assert_eq!(
+            machine.transition(TerminalEvent::ControlUpdate {
+                epoch: 1,
+                take_id: 1,
+                take: TakeOutcome::Taken,
+                owner: LeaseOwner::SelfOwned,
+            }),
+            vec![TerminalAction::SendInput {
+                epoch: 1,
+                seq: 1,
+                data: b"z".to_vec()
+            }]
+        );
+    }
+
+    #[test]
     fn control_loss_drops_unconfirmed_queue_instead_of_replaying() {
         let mut machine = TerminalMachine::new();
         let _ = machine.transition(TerminalEvent::MountRequested {
@@ -828,6 +958,13 @@ mod tests {
                     owner,
                 }
             }),
+            (0_u32..=0x00ff_ffff).prop_map(|background| TerminalEvent::DefaultColorsChanged {
+                colors: DefaultColors {
+                    foreground: 0,
+                    background,
+                    cursor: 0,
+                },
+            }),
             Just(TerminalEvent::Unmounted),
             Just(TerminalEvent::StreamReset),
             Just(TerminalEvent::UnmountRequested),
@@ -902,7 +1039,9 @@ mod tests {
                             prop_assert!(!data.is_empty());
                             prop_assert!(data.len() <= MAX_INPUT_CHUNK_BYTES);
                         }
-                        TerminalAction::SendVisibility { .. } | TerminalAction::SendUnmount => {}
+                        TerminalAction::SendVisibility { .. }
+                        | TerminalAction::SendColors { .. }
+                        | TerminalAction::SendUnmount => {}
                     }
                 }
             }

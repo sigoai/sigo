@@ -9,6 +9,7 @@ import type {
 
 import {
   makeFixtureLayoutSnapshot,
+  makeFixtureScratchSnapshot,
   makeFixtureShellSnapshot,
   makeFixtureWebSurface,
 } from "../../shell/fixture-snapshots.ts";
@@ -25,22 +26,19 @@ const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot("dark", false, false, true),
 );
 const webSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface("dark"));
-const scratchSnap = signal<ScratchSnapshot>({
-  open: false,
-  paneId: "p1",
-  terminalId: "t1",
-  root: "~/repos/sigo",
-  name: "Scratch",
-  heading: "Scratch",
-  zoomed: false,
-  focusTarget: "scratch-input",
-  pasteMenuEnabled: true,
-  searchCommandEnabled: true,
-  searchOpen: false,
-  observing: false,
-  pasteGeneration: 0,
-  revision: 1,
-});
+const scratchSnap = signal<ScratchSnapshot>(
+  makeFixtureScratchSnapshot({
+    paneId: "p1",
+    terminalId: "t1",
+    root: "~/repos/sigo",
+    name: "sigo",
+    heading: "Scratch · sigo",
+    focusTarget: "scratch-input",
+    stageWidthPx: 960,
+    stageHeightPx: 760,
+    sheetWidthPx: 960,
+  }),
+);
 const newTerminalOpen = signal(false);
 const lastIntent = signal("");
 let clipboardBusy = true;
@@ -148,14 +146,14 @@ function OverlayTestHarness() {
           <View
             testID="harness-open-scratch"
             role="button"
-            onPress={() => scratchSnap.set({ ...scratchSnap(), open: true })}
+            onPress={() => scratchSnap.set({ ...scratchSnap(), open: true, phase: "ready" })}
           >
             <Text>Open Scratch</Text>
           </View>
           <View
             testID="harness-close-scratch"
             role="button"
-            onPress={() => scratchSnap.set({ ...scratchSnap(), open: false })}
+            onPress={() => scratchSnap.set({ ...scratchSnap(), open: false, phase: "hidden" })}
           >
             <Text>Close Scratch</Text>
           </View>

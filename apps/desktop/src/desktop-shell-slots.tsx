@@ -40,6 +40,7 @@ import { SpacesSection } from "./sidebar/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WebSurfaceView } from "./web-surface/index.ts";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
+import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
 import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
 
@@ -265,6 +266,7 @@ export interface DeskOverlayRootProps {
   readonly onAddPhoneOpenChange: (open: boolean) => void;
   readonly resolvedTheme: Accessor<"dark" | "light">;
   readonly windowWidth: Accessor<number>;
+  readonly stageBounds?: Accessor<ScratchStageBounds | undefined>;
 }
 
 export function DeskOverlayRoot(props: DeskOverlayRootProps) {
@@ -288,6 +290,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
         {...(props.sidebarInbox ? { sidebarInbox: props.sidebarInbox } : {})}
         {...(props.overlays ? { slots: props.overlays } : {})}
+        {...(props.stageBounds ? { stageBounds: props.stageBounds } : {})}
       />
 
       {() =>
@@ -297,7 +300,6 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           <FilePeekOverlay peek={props.filePeek} windowWidth={props.windowWidth} />
         ) : null
       }
-
       {props.overlays?.commandPalette ? (
         props.overlays.commandPalette()
       ) : props.shortcuts ? (

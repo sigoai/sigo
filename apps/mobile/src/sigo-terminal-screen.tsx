@@ -172,7 +172,7 @@ export function TerminalScreen({
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
-        <FormScrollView contentContainerClassName="p-4 gap-3">
+        <FormScrollView contentContainerClassName="gap-3 p-4">
           <Callout tone="destructive" alert testID="terminal-refused">
             {refusalMessages[accessRefusal]}
           </Callout>
@@ -194,7 +194,7 @@ export function TerminalScreen({
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
-        <FormScrollView contentContainerClassName="p-4 gap-3">
+        <FormScrollView contentContainerClassName="gap-3 p-4">
           <ComputerUpdateCallout
             action={projection.state.updateAction}
             testID="terminal-update-required"

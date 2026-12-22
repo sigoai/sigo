@@ -1,10 +1,18 @@
+export { buildApplicationMenuTree } from "./application-menu.ts";
 export {
   DesktopShortcutsBootstrap,
   runDesktopCommand,
   type DesktopShortcutsBootstrapProps,
 } from "./DesktopShortcutsBootstrap.tsx";
 export {
+  registerComponentCommand,
+  runComponentCommand,
+  type ComponentCommandHandler,
+  type ComponentCommandId,
+} from "./command-handlers.ts";
+export {
   desktopCommandTitle,
+  isUnsupportedDesktopCommand,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
   type TerminalCreationRoute,
@@ -14,6 +22,7 @@ export { KeyboardSettingsView, type KeyboardSettingsViewProps } from "./Keyboard
 export {
   buildDesktopMenuItems,
   buildNshKeymapSpecs,
+  buildTerminalEditBindings,
   buildTerminalPassKeystrokes,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
   isEditorProtectedKeystroke,

@@ -23,15 +23,19 @@ pub mod confirm_dialog;
 pub mod daemon_supervisor;
 pub mod deep_link;
 pub mod files;
+pub mod files_root;
 pub mod handoff;
 pub mod inbox;
 pub mod keychain;
+#[cfg(target_os = "macos")]
+mod launch;
 pub mod layout;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod models;
 pub mod native_metrics;
+pub mod owner_devices;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -40,7 +44,9 @@ pub mod self_host;
 pub mod shortcuts;
 pub mod state;
 pub mod terminal_interactions;
+pub mod terminal_keys;
 pub mod updater;
+pub mod web_host;
 pub mod web_surface;
 pub mod window;
 pub mod workbench;
@@ -86,6 +92,10 @@ pub use crate::menu_probe::{
 pub use crate::native_metrics::{
     DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
 };
+use crate::owner_devices::OwnerDeviceAction;
+pub use crate::owner_devices::{
+    OwnerDevice, OwnerDeviceApproval, OwnerDevices, RevokedOwnerDevice,
+};
 pub use crate::power::PowerMonitor;
 pub use crate::projection::{
     ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
@@ -99,12 +109,13 @@ pub use crate::projection::{
 };
 pub use crate::runtime::{RuntimeSpawner, ShellRuntime};
 pub use crate::scratch::{
-    GuardedPasteOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
+    GuardedPasteOutcome, OpenAsPaneOutcome, SCRATCH_PANE_ID, ScratchController, ScratchSnapshot,
 };
 pub use crate::shortcuts::{
     DiagnosticStateUpdate, KeyDispatchOutcome, MenuInvokeResult, NativeMenuItemVm,
     PaletteStateUpdate, RegisteredKeyBindingVm, RuntimeSyncPayload, ShortcutError,
-    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot,
+    ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot, TerminalCommandQueue,
+    TerminalCommandRequest,
 };
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
@@ -114,6 +125,7 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
+pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
@@ -144,6 +156,9 @@ static LIFECYCLE_BRIDGE_STARTED: AtomicBool = AtomicBool::new(false);
 fn root() -> Result<&'static CompositionRoot, ShellError> {
     let entry = ROOT.get_or_init(|| {
         runtime::install_panic_hook();
+        // Reject an invalid development launch before any state or window exists.
+        #[cfg(target_os = "macos")]
+        launch::current();
         let runtime = ShellRuntime::new()?;
 
         // Check `--agent` launch mode before booting UI or persisting credentials (`DP-040..043`).
@@ -209,13 +224,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
-        computer.start(&runtime, layout.clone());
         let shortcuts = ShortcutsController::from_env();
-        let scratch = ScratchController::new(workbench.clone(), layout.clone(), shortcuts.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
-        inbox.start_auto_attach(&runtime);
-        let handoff = HandoffController::new(workbench.clone(), layout.clone());
-        handoff.start_auto_watch(&runtime);
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -224,6 +233,21 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts.clone(),
         );
         web_surface.start_watchers(&runtime);
+        let scratch = ScratchController::new(
+            workbench.clone(),
+            layout.clone(),
+            shortcuts.clone(),
+            web_surface.clone(),
+            runtime.spawner(),
+        );
+        shortcuts.attach_scratch(scratch.clone());
+        scratch::install_global_capture(scratch.clone());
+        scratch.start_watchers(&runtime, &computer);
+        computer.start(&runtime, layout.clone(), scratch.clone());
+        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        inbox.start_auto_attach(&runtime);
+        let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_auto_watch(&runtime);
         let projection = ShellProjectionController::new(
             store.clone(),
             account.clone(),
@@ -233,12 +257,13 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
-        let files = FilesController::new(
+        let mut files = FilesController::new(
             runtime.spawner(),
             runtime.handle(),
             computers.clone(),
             workbench.clone(),
         );
+        files.attach_layout(layout.clone());
         {
             let files_for_peek = files.clone();
             workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
@@ -366,6 +391,11 @@ pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), She
 }
 
 #[cfg(target_os = "macos")]
+pub(crate) fn shortcuts_handle() -> Result<ShortcutsController, ShellError> {
+    Ok(root()?.shortcuts.clone())
+}
+
+#[cfg(target_os = "macos")]
 pub(crate) fn web_surface_handles() -> Result<(RuntimeSpawner, WebSurfaceController), ShellError> {
     let active = root()?;
     Ok((active.runtime.spawner(), active.web_surface.clone()))
@@ -485,6 +515,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
     registry.module::<SigoWebSurface>();
+    registry.module::<SigoDevices>();
 }
 
 /// Sigo-owned macOS native AppKit components (`sigo.pane`, `sigo.input`, `sigo.webview`).
@@ -1732,6 +1763,24 @@ impl SigoShortcuts {
         }
     }
 
+    /// Returns workbench commands pressed while a native terminal owned the keyboard.
+    pub fn terminal_commands(_cx: &mut ModuleCx) -> Signal<TerminalCommandQueue> {
+        match root() {
+            Ok(active) => watch_signal(
+                active.shortcuts.terminal_commands(),
+                active.shortcuts.subscribe_terminal_commands(),
+            ),
+            Err(_) => signal(TerminalCommandQueue::default()),
+        }
+    }
+
+    /// Drops terminal commands up to `sequence` once TSX has run them.
+    pub fn ack_terminal_commands(sequence: u64) -> Result<(), ShortcutError> {
+        let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+        active.shortcuts.ack_terminal_commands(sequence);
+        Ok(())
+    }
+
     /// Validates and persists keyboard preferences JSON (`0600`).
     pub fn save_preferences(
         preferences_json: String,
@@ -1858,16 +1907,8 @@ impl SigoShortcuts {
     /// Toggles Scratch without disturbing active terminal pane PTY dimensions (`DP-107`, `DP-112`).
     pub async fn toggle_scratch() -> Result<ShortcutsSnapshot, ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        let scratch = active.scratch.clone();
-        let toggled = active
-            .runtime
-            .run_tracked(async move { scratch.toggle().await })
-            .await;
-        let updated = match toggled {
-            Ok(Ok(_)) => active.shortcuts.snapshot(),
-            Ok(Err(_)) | Err(_) => active.shortcuts.toggle_scratch(),
-        };
-        Ok(updated)
+        let _ = active.scratch.toggle();
+        Ok(active.shortcuts.snapshot())
     }
 
     /// Records a Space visit in most-recently-used order for Spaces quick-switch (`DP-105`).
@@ -2200,6 +2241,88 @@ impl SigoInbox {
     }
 }
 
+/// Devices that can access this computer, exposed to native Settings.
+///
+/// Decisions return `false` when they did not happen: the owner cancelled, or the device or request
+/// changed since it was shown.
+#[module]
+pub struct SigoDevices;
+
+#[module]
+impl SigoDevices {
+    /// Reads the devices, pending requests, revoked devices and new-device policy.
+    pub async fn list() -> Result<OwnerDevices, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move { owner_devices::list(&computers).await })
+            .await?
+    }
+
+    /// Answers a new-device notice with "That's me".
+    pub async fn confirm(device_id: String) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Confirm { device_id }).await
+    }
+
+    /// Ends a device's access after the owner confirms.
+    pub async fn revoke(device_id: String, name: String) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Revoke {
+            device_id,
+            ask_as: Some(name),
+        })
+        .await
+    }
+
+    /// Ends an unrecognized device's access at once.
+    pub async fn revoke_now(device_id: String) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Revoke {
+            device_id,
+            ask_as: None,
+        })
+        .await
+    }
+
+    /// Lets a revoked or denied device connect again.
+    pub async fn restore(device_id: String) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Restore { device_id }).await
+    }
+
+    /// Approves the request that showed `code` and `expires_at_ms`.
+    pub async fn approve(
+        device_id: String,
+        code: String,
+        expires_at_ms: i64,
+    ) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Approve {
+            device_id,
+            code,
+            expires_at_ms,
+        })
+        .await
+    }
+
+    /// Denies a pending request and blocks the device.
+    pub async fn deny(device_id: String) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::Deny { device_id }).await
+    }
+
+    /// Sets whether a new device waits for approval.
+    pub async fn set_ask_before_connecting(ask: bool) -> Result<bool, ShellError> {
+        decide_device(OwnerDeviceAction::AskBeforeConnecting(ask)).await
+    }
+}
+
+async fn decide_device(action: OwnerDeviceAction) -> Result<bool, ShellError> {
+    let active = root()?;
+    let computers = active.computers.clone();
+    let account = active.account.clone();
+    active
+        .runtime
+        .run_tracked(async move { owner_devices::apply(&computers, &account, action).await })
+        .await?
+}
+
 /// Native Web surface controller exposed to TSX via `import { SigoWebSurface } from "sigo-native"`.
 ///
 /// Manages the single long-lived `sigo.webview` tab visibility, bounded mounted tab pool,
@@ -2228,6 +2351,12 @@ impl SigoWebSurface {
     pub fn request_palette_search(query: String, limit: u32) -> Result<bool, ShellError> {
         let active = root()?;
         Ok(active.web_surface.request_palette_search(&query, limit))
+    }
+
+    /// Loads the Web surface host again after a slow or failed load.
+    pub fn retry_load() -> Result<(), ShellError> {
+        root()?.web_surface.retry_load();
+        Ok(())
     }
 
     /// Opens or activates a Web tab inside the long-lived `sigo.webview`.
@@ -2301,8 +2430,9 @@ impl SigoWebSurface {
     ) -> Result<WebSurfaceSnapshot, ShellError> {
         let active = root()?;
         let ws = active.web_surface.clone();
+        let token = ws.begin_focus_generation();
         active.runtime.spawn_tracked(async move {
-            let _ = ws.focus_web(restore_caret).await;
+            let _ = ws.focus_web_guarded(token, restore_caret).await;
         });
         Ok(active.web_surface.snapshot())
     }
@@ -2315,8 +2445,9 @@ impl SigoWebSurface {
         let active = root()?;
         let ws = active.web_surface.clone();
         let pid = (!pane_id.trim().is_empty()).then_some(pane_id);
+        let token = ws.begin_focus_generation();
         active.runtime.spawn_tracked(async move {
-            let _ = ws.focus_pane(pid).await;
+            let _ = ws.focus_pane_guarded(token, pid).await;
         });
         Ok(active.web_surface.snapshot())
     }
@@ -2354,15 +2485,22 @@ impl SigoScratch {
         }
     }
 
-    /// Toggles Scratch open/closed without resizing active layout panes (`DP-091`, `DP-112`).
+    /// Toggles Scratch open/closed immediately (returns `opening` or `ready`; never awaits Host).
     pub async fn toggle() -> Result<ScratchSnapshot, ShellError> {
         let active = root()?;
-        let scratch = active.scratch.clone();
-        let updated = active
-            .runtime
-            .run_tracked(async move { scratch.toggle().await })
-            .await??;
-        Ok(updated)
+        active.scratch.toggle()
+    }
+
+    /// Opens Scratch immediately for the current Files root (warm reopen never calls Host).
+    pub async fn open() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.open()
+    }
+
+    /// Hides Scratch immediately, keeping the shell alive and restoring focus.
+    pub fn close() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.close())
     }
 
     /// Toggles Scratch sheet zoom.
@@ -2370,6 +2508,12 @@ impl SigoScratch {
         let active = root()?;
         let updated = active.scratch.toggle_zoom();
         Ok(updated)
+    }
+
+    /// Sets the Scratch sheet zoomed state explicitly (`SIGO-1190` zoom shortcut seam).
+    pub fn set_zoomed(zoomed: bool) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_zoomed(zoomed))
     }
 
     /// Updates Scratch logical focus target (`"main-pane"`, `"scratch-input"`, `"scratch-header"`, `"scratch-search"`, `"sidebar"`).
@@ -2384,6 +2528,65 @@ impl SigoScratch {
         let active = root()?;
         let updated = active.scratch.set_search_open(open)?;
         Ok(updated)
+    }
+
+    /// Retries a failed or core-lost Scratch request with a fresh generation.
+    pub fn retry() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.retry()
+    }
+
+    /// Opens Scratch for a chosen Workspace Space (`SIGO-1191` chooser binding).
+    pub fn open_for_space(space_id: String) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        active.scratch.open_for_space(&space_id)
+    }
+
+    /// Cancels the Workspace Space chooser (`needsSpace`) and queues page focus restoration for
+    /// when the dialog's close transition finishes (`SIGO-1191`).
+    pub fn cancel_space_picker() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.cancel_space_picker())
+    }
+
+    /// Restores page focus once the Space chooser has closed (`SIGO-1191` Dialog `onClose`).
+    pub fn complete_space_picker_cancel() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.restore_space_picker_focus())
+    }
+
+    /// Dismisses a placement error without closing the Scratch sheet.
+    pub fn dismiss_error() -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.dismiss_error())
+    }
+
+    /// Converts the current Scratch session into a layout pane (`Decision 0113`).
+    pub async fn open_as_pane() -> Result<OpenAsPaneOutcome, ShellError> {
+        let active = root()?;
+        let scratch = active.scratch.clone();
+        active
+            .runtime
+            .run_tracked(async move { scratch.open_as_pane().await })
+            .await?
+    }
+
+    /// Reports measured stage dimensions so the default 40% sheet geometry matches the stage.
+    pub fn set_stage_geometry(width: f64, height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_stage_geometry(width, height))
+    }
+
+    /// Commits a dragged sheet height in points (`SIGO-1190`).
+    pub fn set_sheet_height(height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_sheet_height(height))
+    }
+
+    /// Reports measured sheet outer dimensions for exact PTY grid sizing (`SIGO-1190`).
+    pub fn set_sheet_size(width: f64, height: f64) -> Result<ScratchSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.scratch.set_sheet_size(width, height))
     }
 }
 

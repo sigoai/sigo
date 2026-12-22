@@ -13,6 +13,7 @@ rusqlite.workspace = true
 serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
+sigo-host-core.workspace = true
 sigo-protocol.workspace = true
 sigo-rpc.workspace = true
 sigo-store.workspace = true
@@ -28,7 +29,6 @@ sigo-platform = { workspace = true, features = ["fs-watch", "host"] }
 
 [dev-dependencies]
 sigo-channel.workspace = true
-sigo-host-core.workspace = true
 sigo-platform = { workspace = true, features = ["test-support"] }
 sigo-types = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "net", "rt-multi-thread", "test-util"] }

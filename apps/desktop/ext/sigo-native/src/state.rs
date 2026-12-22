@@ -8,6 +8,20 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::watch;
 
+use crate::terminal_keys::TerminalScrollTarget;
+
+/// Typed failure categories for native `Open as pane` split placement so UI recovery copy never
+/// depends on matching error text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SplitPlacementFailure {
+    /// The layout changed before the split could be applied to the target pane.
+    TargetChanged,
+    /// Transport or ambiguous outcome: reconnect and check the layout before retrying.
+    OutcomeUnconfirmed,
+    /// Other layout rejection; select an open pane in the target Space and retry.
+    Rejected,
+}
+
 /// Typed errors returned by `sigo-native` shell and composition root operations.
 #[derive(Debug, Error)]
 pub enum ShellError {
@@ -34,6 +48,13 @@ pub enum ShellError {
     /// Workbench environment or terminal client operation failed.
     #[error("workbench error: {0}")]
     Workbench(String),
+
+    /// A typed split placement failure for `Open as pane`.
+    #[error("split placement failed: {detail}")]
+    SplitPlacement {
+        kind: SplitPlacementFailure,
+        detail: String,
+    },
 
     /// User cancelled a native confirmation sheet before contacting the Service.
     #[error("action cancelled by user")]
@@ -323,6 +344,12 @@ pub enum ShellIntent {
     ScrollPaneToBottom {
         #[serde(rename = "paneId")]
         pane_id: String,
+    },
+    /// Move a pane's scrollback viewport (`"pageUp" | "pageDown" | "top" | "bottom"`).
+    ScrollPane {
+        #[serde(rename = "paneId")]
+        pane_id: String,
+        target: TerminalScrollTarget,
     },
     /// Update terminal font family and/or size across all mounted panes (`NT-08`, `DP-080`).
     SetTerminalFont {
@@ -721,6 +748,7 @@ impl ShellStore {
             | ShellIntent::SetTerminalCopyOnSelect { .. }
             | ShellIntent::SetSecureKeyboardEntry { .. }
             | ShellIntent::RedrawPane { .. }
+            | ShellIntent::ScrollPane { .. }
             | ShellIntent::SetPaneKeyboardAccess { .. }
             | ShellIntent::CloseFilePeek
             | ShellIntent::OpenFilePeekExternally

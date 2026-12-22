@@ -38,7 +38,7 @@ export function SidebarSearchResults({
   return (
     <FormScrollView
       className="bg-surface-grouped"
-      contentContainerClassName="p-4 gap-6"
+      contentContainerClassName="gap-6 p-4"
       testID="sidebar-search-results"
       {...scrollProps}
     >
