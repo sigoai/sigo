@@ -55,44 +55,58 @@ thread_local! {
         const { RefCell::new(None) };
 }
 
-/// Moves AppKit first responder to the Scratch capture responder so keys, paste, and IME commits
-/// aimed at a not-yet-ready Scratch never reach the previously focused pane or Web editor.
-pub(crate) async fn focus_scratch_capture() -> bool {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        let result = SCRATCH_CAPTURE_VIEW.with(|slot| {
-            if slot.borrow().is_none() {
-                let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else {
-                    return false;
-                };
-                let view = SigoPaneImeView::new(
-                    mtm,
-                    Arc::new(crate::appkit::pane::render_thread::PaneRenderShared::new()),
-                );
-                let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
-                let window = app.keyWindow().or_else(|| app.mainWindow());
-                let Some(window) = window else {
-                    return false;
-                };
+/// Moves AppKit first responder to the Scratch capture responder on the main thread right now so
+/// keys, paste, and IME commits aimed at a not-yet-ready Scratch never reach the previously
+/// focused pane or Web editor, even before the async Host summon settles (`SIGO-1189`).
+fn focus_scratch_capture_on_main() -> bool {
+    SCRATCH_CAPTURE_VIEW.with(|slot| {
+        let Some(mtm) = nsh_platform_macos::objc2::MainThreadMarker::new() else {
+            return false;
+        };
+        let app = nsh_platform_macos::objc2_app_kit::NSApplication::sharedApplication(mtm);
+        let window = app.keyWindow().or_else(|| app.mainWindow());
+        let Some(window) = window else {
+            return false;
+        };
+        let existing = slot.borrow().clone();
+        let view = if let Some(view) = existing {
+            if view.window().is_none() {
                 let Some(content) = window.contentView() else {
                     return false;
                 };
+                view.removeFromSuperview();
                 content.addSubview(&view);
-                *slot.borrow_mut() = Some(view);
             }
-            let view = slot.borrow().clone();
-            let Some(view) = view else {
+            view
+        } else {
+            let Some(content) = window.contentView() else {
                 return false;
             };
-            let Some(window) = view.window() else {
-                return false;
-            };
-            let responder: &nsh_platform_macos::objc2_app_kit::NSResponder = &view;
-            window.makeFirstResponder(Some(responder))
-        });
-        let _ = tx.send(result);
-    });
-    rx.await.unwrap_or(false)
+            let view = SigoPaneImeView::new(
+                mtm,
+                Arc::new(crate::appkit::pane::render_thread::PaneRenderShared::new()),
+            );
+            content.addSubview(&view);
+            *slot.borrow_mut() = Some(view.clone());
+            view
+        };
+        let Some(window) = view.window() else {
+            return false;
+        };
+        let responder: &nsh_platform_macos::objc2_app_kit::NSResponder = &view;
+        window.makeFirstResponder(Some(responder))
+    })
+}
+
+/// Stale-safe synchronous capture handoff: moves first responder only when `generation` is still
+/// the active Scratch generation at the instant the main thread runs the handoff.
+pub(crate) fn focus_scratch_capture_if_current(generation: u64) -> bool {
+    dispatch2::run_on_main(|_| {
+        if !crate::scratch::capture_generation_current(generation) {
+            return false;
+        }
+        focus_scratch_capture_on_main()
+    })
 }
 
 fn holds_split_composition(pane_id: &str) -> bool {
@@ -120,7 +134,7 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
             let target = if pane_id.is_empty() {
                 map.values().next()
             } else {
-                map.get(&pane_id)
+                map.get(&pane_id).or_else(|| map.values().next())
             };
             let Some(ime_view) = target else {
                 return false;

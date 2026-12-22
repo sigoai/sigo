@@ -144,13 +144,45 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
   Object.defineProperty(window, "__sigoSetFocusSuspended", {{
     value: (value) => {{
       const next = Boolean(value);
-      if (next && !focusSuspended) captureSelection();
+      if (next && !focusSuspended) {{
+        captureSelection();
+        const active = document.activeElement;
+        if (
+          active &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          typeof active.blur === "function"
+        ) {{
+          try {{ active.blur(); }} catch {{}}
+        }}
+      }}
       focusSuspended = next;
     }},
     enumerable: false,
     configurable: false,
     writable: false,
   }});
+  const suspendedInputEvents = [
+    "keydown",
+    "keypress",
+    "beforeinput",
+    "input",
+    "paste",
+    "compositionstart",
+    "compositionupdate",
+    "compositionend",
+  ];
+  for (const type of suspendedInputEvents) {{
+    window.addEventListener(
+      type,
+      (event) => {{
+        if (!focusSuspended) return;
+        event.stopImmediatePropagation();
+        event.preventDefault();
+      }},
+      {{ capture: true, passive: false }},
+    );
+  }}
   const restoreCaret = () => {{
     if (focusSuspended) return false;
     if (savedActiveElement && savedActiveElement.isConnected && typeof savedActiveElement.focus === "function") {{
@@ -187,4 +219,33 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
   }});
 }})();"#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bridge_script_suspends_web_editing_and_blocks_input_until_resumed() {
+        let script = build_bridge_user_script(Some("https://api.sigo.test"), false);
+        assert!(script.contains("__sigoSetFocusSuspended"));
+        assert!(script.contains("active.blur()"));
+        assert!(script.contains("focusSuspended"));
+        for event in [
+            "\"keydown\"",
+            "\"keypress\"",
+            "\"beforeinput\"",
+            "\"input\"",
+            "\"paste\"",
+            "\"compositionstart\"",
+            "\"compositionupdate\"",
+            "\"compositionend\"",
+        ] {
+            assert!(script.contains(event), "missing guarded event {event}");
+        }
+        assert!(script.contains("stopImmediatePropagation()"));
+        assert!(script.contains("preventDefault()"));
+        // Resume/restore remains gated by the focus flag so stale focus cannot steal the editor.
+        assert!(script.contains("if (!focusSuspended) restoreCaret()"));
+    }
 }

@@ -2672,22 +2672,37 @@ impl LayoutController {
         &self,
         error: sigo_layout_client::LayoutClientError,
     ) -> Result<LayoutShellSnapshot, ShellError> {
+        use crate::state::SplitPlacementFailure;
         use sigo_layout_client::LayoutClientError;
-        let message = match &error {
-            LayoutClientError::Domain { code, message } if code == "outcome_unknown" => message,
-            LayoutClientError::SplitPlacementVerified => {
-                "The split was found in the layout. Select its pane to continue."
+        let (kind, message) = match &error {
+            LayoutClientError::Domain { code, message } if code == "outcome_unknown" => {
+                (SplitPlacementFailure::OutcomeUnconfirmed, message.clone())
             }
-            LayoutClientError::Transport(_) => {
-                "The split could not be confirmed. Reconnect and check the current layout."
-            }
-            LayoutClientError::Rejected { code } if code == "split_target_changed" => {
-                "The split target changed. Select an open pane and try again."
-            }
-            _ => "Could not split the pane. Select an open terminal and try again.",
-        }
-        .to_owned();
-        self.report_pane_edit_error(error, &message).await
+            LayoutClientError::SplitPlacementVerified => (
+                SplitPlacementFailure::Rejected,
+                String::from("The split was found in the layout. Select its pane to continue."),
+            ),
+            LayoutClientError::Transport(_) => (
+                SplitPlacementFailure::OutcomeUnconfirmed,
+                String::from(
+                    "The split could not be confirmed. Reconnect and check the current layout.",
+                ),
+            ),
+            LayoutClientError::Rejected { code } if code == "split_target_changed" => (
+                SplitPlacementFailure::TargetChanged,
+                String::from("The split target changed. Select an open pane and try again."),
+            ),
+            _ => (
+                SplitPlacementFailure::Rejected,
+                String::from("Could not split the pane. Select an open terminal and try again."),
+            ),
+        };
+        self.record_pane_edit_notice(&message);
+        self.reconcile_and_publish().await;
+        Err(ShellError::SplitPlacement {
+            kind,
+            detail: error.to_string(),
+        })
     }
 
     async fn report_pane_edit_error(

@@ -364,11 +364,7 @@ impl ShortcutsController {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone()?;
         let snap = scratch.snapshot();
-        let owns = snap.open
-            && matches!(
-                snap.focus_target.as_str(),
-                "scratch-input" | "scratch-header" | "scratch-search"
-            );
+        let owns = snap.open && crate::scratch::owns_scratch_focus(&snap.focus_target);
         owns.then_some(scratch)
     }
 

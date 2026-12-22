@@ -770,6 +770,16 @@ impl WebSurfaceController {
         });
     }
 
+    /// Pushes a page focus-ownership update only while `generation` is still current, so a stale
+    /// restore can never resume or steal Web focus (`SIGO-1189`, `SIGO-1191`).
+    pub fn emit_web_focus_state_guarded(&self, page_focused: bool, generation: u64) -> bool {
+        if !self.is_focus_generation_current(generation) {
+            return false;
+        }
+        self.emit_web_focus_state(page_focused, generation);
+        true
+    }
+
     fn is_focus_generation_current(&self, token: u64) -> bool {
         token != 0
             && self

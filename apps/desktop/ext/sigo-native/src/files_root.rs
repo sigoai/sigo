@@ -11,12 +11,18 @@
 //!    pages keep the Workbench root without binding Workspace, Project, or Git remote data).
 //! 6. Otherwise `None` -> Scratch exposes `needsSpace` for the Space chooser (`SIGO-1191`).
 
+use std::collections::BTreeMap;
+use std::path::Path;
+
 use serde::{Deserialize, Serialize};
 use sigo_layout_client::LayoutSceneView;
 use sigo_layout_machine::PaneContent;
 
 use crate::layout::LayoutController;
 use crate::workbench::WorkbenchManager;
+
+/// Latest projected terminal working directories keyed by `(environment_id, core_id, terminal_id)`.
+pub type TerminalCwdIndex = BTreeMap<(String, String, String), String>;
 
 /// Host summon target kind for a resolved Files root.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -226,6 +232,59 @@ pub fn resolve_files_root_target(
         }
         None => fallback_retained(retained, &environment_id, &connected.core_id),
     }
+}
+
+/// Resolves the canonical local root hint for a directory path without a Host round trip.
+///
+/// Mirrors the shared canonical Files root rule for local checkouts: canonicalize the path,
+/// then use the nearest ancestor containing `.git` (directory or worktree file), or that canonical
+/// directory outside a repository. Host remains authoritative for new sessions and unknown paths;
+/// this is used only to locate an already cached live Scratch session by canonical root.
+#[must_use]
+pub fn canonical_local_root_hint(path: &str) -> Option<String> {
+    let Ok(canonical) = std::fs::canonicalize(path) else {
+        return None;
+    };
+    let dir = if canonical.is_dir() {
+        canonical
+    } else {
+        canonical.parent()?.to_path_buf()
+    };
+    for ancestor in dir.ancestors() {
+        if ancestor.join(".git").exists() {
+            return Some(ancestor.to_string_lossy().into_owned());
+        }
+    }
+    Some(dir.to_string_lossy().into_owned())
+}
+
+/// Derives a canonical root hint for a target from its last known hint or local paths.
+#[must_use]
+pub fn target_root_hint(
+    target: &FilesRootTarget,
+    scene: Option<&LayoutSceneView>,
+    terminal_cwds: &TerminalCwdIndex,
+) -> Option<String> {
+    let hint = target.root_path_hint.trim();
+    if !hint.is_empty() {
+        return canonical_local_root_hint(hint).or_else(|| Some(hint.to_owned()));
+    }
+    let candidate_path = match &target.kind {
+        FilesRootTargetKind::File { path } => Path::new(path)
+            .parent()
+            .map(|parent| parent.to_string_lossy().into_owned()),
+        FilesRootTargetKind::Space { space_id } => scene
+            .and_then(|scene| scene.model.space(space_id))
+            .and_then(|space| space.folder.clone()),
+        FilesRootTargetKind::Terminal { terminal_id } => terminal_cwds
+            .get(&(
+                target.environment_id.clone(),
+                target.core_id.clone(),
+                terminal_id.clone(),
+            ))
+            .cloned(),
+    }?;
+    canonical_local_root_hint(&candidate_path)
 }
 
 /// Builds a Workspace Space-chooser target that opens Scratch for `space_id` without binding
@@ -490,5 +549,85 @@ mod tests {
         let usable = resolve_target_from_scene(&scene, "env-1", "core-1", None)
             .expect("space with terminal");
         assert_eq!(usable.source, "terminal");
+    }
+
+    #[test]
+    fn local_root_hints_match_canonical_git_root_and_plain_directory() {
+        let base =
+            std::env::temp_dir().join(format!("sigo-files-root-hint-{}", uuid::Uuid::new_v4()));
+        let repo = base.join("repo");
+        let nested = repo.join("src").join("app");
+        let plain = base.join("plain");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::create_dir_all(&plain).unwrap();
+        std::fs::create_dir_all(repo.join(".git")).unwrap();
+
+        let canonical_repo = std::fs::canonicalize(&repo).unwrap();
+        let canonical_plain = std::fs::canonicalize(&plain).unwrap();
+        assert_eq!(
+            canonical_local_root_hint(nested.to_str().unwrap()),
+            Some(canonical_repo.to_string_lossy().into_owned())
+        );
+        assert_eq!(
+            canonical_local_root_hint(plain.to_str().unwrap()),
+            Some(canonical_plain.to_string_lossy().into_owned())
+        );
+
+        let mut terminal_cwds = TerminalCwdIndex::new();
+        terminal_cwds.insert(
+            (
+                String::from("env-1"),
+                String::from("core-1"),
+                String::from("term-1"),
+            ),
+            nested.to_string_lossy().into_owned(),
+        );
+        let file_target = FilesRootTarget {
+            environment_id: String::from("env-1"),
+            core_id: String::from("core-1"),
+            space_id: String::from("sp-1"),
+            tab_id: String::from("tab-1"),
+            origin_pane_id: String::from("pane-a"),
+            kind: FilesRootTargetKind::File {
+                path: repo
+                    .join("src")
+                    .join("main.ts")
+                    .to_string_lossy()
+                    .into_owned(),
+            },
+            source: String::from("file"),
+            root_path_hint: String::new(),
+            name_hint: String::new(),
+        };
+        assert_eq!(
+            target_root_hint(&file_target, None, &terminal_cwds),
+            Some(canonical_repo.to_string_lossy().into_owned())
+        );
+        let terminal_target = FilesRootTarget {
+            kind: FilesRootTargetKind::Terminal {
+                terminal_id: String::from("term-1"),
+            },
+            source: String::from("terminal"),
+            ..file_target.clone()
+        };
+        assert_eq!(
+            target_root_hint(&terminal_target, None, &terminal_cwds),
+            Some(canonical_repo.to_string_lossy().into_owned())
+        );
+        let scene = scene(Some("pane-a"), PaneContent::Empty, "sp-1", "tab-1", None);
+        let space_target = FilesRootTarget {
+            kind: FilesRootTargetKind::Space {
+                space_id: String::from("sp-1"),
+            },
+            source: String::from("space"),
+            ..file_target
+        };
+        let mut scene = scene;
+        scene.model.spaces[0].folder = Some(repo.to_string_lossy().into_owned());
+        assert_eq!(
+            target_root_hint(&space_target, Some(&scene), &terminal_cwds),
+            Some(canonical_repo.to_string_lossy().into_owned())
+        );
+        let _ = std::fs::remove_dir_all(&base);
     }
 }
