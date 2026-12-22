@@ -325,6 +325,26 @@ describe("BotChatScreen (IOSBotChat)", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(onUpgrade).toHaveBeenCalledTimes(1);
 
+    // Without a purchase channel the caller passes no onUpgrade: the lock keeps its reason but offers no upgrade.
+    act(() => {
+      root.render(
+        <NewBotModal
+          visible
+          computers={[{ id: "local-1", name: "MacBook Pro", online: true }]}
+          cloudUsage={undefined}
+          existingCount={0}
+          onClose={onClose}
+          onCreate={vi.fn(async () => undefined)}
+        />,
+      );
+    });
+    expect(root.container.queryAll((n) => n.props.testID === "new-bot-upgrade-link")).toHaveLength(
+      0,
+    );
+    expect(JSON.stringify(byTestId(root, "new-bot-runtime-cloud-note").children)).toContain(
+      "Not on Free",
+    );
+
     // Clearing Name disables Create via resolveNewBotCreateDisabledReason.
     act(() => byTestId(root, "new-bot-name-input").props.onChangeText("   "));
     expect(byTestId(root, "new-bot-submit").props.disabled).toBe(true);

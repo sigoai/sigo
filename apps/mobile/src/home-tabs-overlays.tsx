@@ -9,6 +9,7 @@ import type { useAccountBots } from "./bots/use-account-bots.ts";
 import { replyInboxRequest } from "./environment-api.ts";
 import { relayConnectionFor } from "./environment/relay.ts";
 import { MobileQueueScreen } from "./inbox/mobile-queue-screen.tsx";
+import { planPurchase } from "./workspaces/storekit-upgrade.ts";
 
 type AccountBots = ReturnType<typeof useAccountBots>;
 
@@ -62,10 +63,13 @@ export function HomeOverlays(props: HomeOverlaysProps) {
         cloudUsage={accountBots.cloudUsage}
         existingCount={overlays.newBot.existingCount}
         onClose={() => overlays.newBot.onClose()}
-        onUpgrade={() => {
-          overlays.newBot.onClose();
-          overlays.newBot.onOpenSettings();
-        }}
+        onUpgrade={
+          planPurchase &&
+          (() => {
+            overlays.newBot.onClose();
+            overlays.newBot.onOpenSettings();
+          })
+        }
         onProvisionCloud={() => accountBots.provisionCloudEnvironment()}
         onCreate={async (environmentId, request) => {
           const created = await accountBots.createBotOnEnvironment(environmentId, request);

@@ -2,6 +2,7 @@ import { act, useEffect } from "react";
 import { createRoot } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import { dictationModeStore } from "../storage/preferences-storage.ts";
 import type { VoiceDictationBackend, VoiceDictationState } from "./voice-dictation.ts";
 
 vi.mock("expo", () => ({ requireOptionalNativeModule: () => null }));
@@ -38,6 +39,47 @@ describe("voice dictation (Decision 0053, IOSBotChat)", () => {
     expect(formatRecordingElapsed(65)).toBe("1:05");
     expect(isVoiceCancelDrag(-60)).toBe(true);
     expect(isVoiceCancelDrag(-20)).toBe(false);
+  });
+
+  it("is available only with a native backend and the on-device mode", async () => {
+    const start = vi.fn(async () => undefined);
+    const backend = (available: boolean): VoiceDictationBackend => ({
+      isAvailable: () => available,
+      start,
+      stop: vi.fn(async () => ""),
+      cancel: vi.fn(async () => undefined),
+    });
+    let latest!: VoiceDictationState;
+    const root = createRoot();
+    const render = (available: boolean) =>
+      act(() =>
+        root.render(
+          <Harness
+            backend={backend(available)}
+            onTranscript={vi.fn()}
+            onState={(state) => {
+              latest = state;
+            }}
+          />,
+        ),
+      );
+
+    render(false);
+    expect(latest.available).toBe(false);
+    await act(async () => {
+      await latest.pressIn();
+    });
+    expect(latest.phase).toBe("idle");
+
+    render(true);
+    expect(latest.available).toBe(true);
+    act(() => dictationModeStore.setState("keyboard"));
+    expect(latest.available).toBe(false);
+    act(() => dictationModeStore.setState("off"));
+    expect(latest.available).toBe(false);
+    expect(start).not.toHaveBeenCalled();
+    act(() => root.unmount());
+    dictationModeStore.clear();
   });
 
   it("transcribes on release strictly into draft callback and discards on swipe-up cancel", async () => {

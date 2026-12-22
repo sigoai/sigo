@@ -362,6 +362,27 @@ describe("BotChatScreen (IOSBotChat)", () => {
     act(() => byTestId(root, "bot-chat-move-local").props.onPress());
     expect(onViewPlans).toHaveBeenCalledTimes(1);
     expect(onMoveBackToLocal).toHaveBeenCalledTimes(1);
+
+    // The app shell wires neither action today, so the lock card keeps only its explanation.
+    act(() => {
+      root.render(
+        <BotChatScreen
+          service={new URL("https://relay.example")}
+          environmentId="env-cloud-1"
+          environmentName="cloud-1"
+          online={false}
+          quotaExhausted
+          botId="bot-cloud"
+          active
+          now={2_000}
+          onOpenTerminal={vi.fn()}
+        />,
+      );
+    });
+    expect(byTestId(root, "bot-chat-quota-lock-card")).toBeDefined();
+    for (const id of ["bot-chat-view-plans", "bot-chat-move-local"]) {
+      expect(root.container.queryAll((n) => n.props.testID === id)).toHaveLength(0);
+    }
     act(() => root.unmount());
   });
 
@@ -419,6 +440,7 @@ describe("BotChatScreen (IOSBotChat)", () => {
           }}
           existingCount={0}
           onClose={vi.fn()}
+          onUpgrade={vi.fn()}
           onCreate={vi.fn(async () => undefined)}
         />,
       );
