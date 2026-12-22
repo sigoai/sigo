@@ -375,3 +375,28 @@ test("unsent terminal input stays recoverable after a failed copy and until copi
   expect(app.shows("text:stage:960x760")).toBe(true);
   expect(app.shows("text:pty:120x36")).toBe(true);
 });
+
+test("undo-close notice hides itself after 5 seconds, paused while hovered", async () => {
+  const app = await open("./WorkbenchOverlays.fixture.tsx", { platform: "macos", clock: {} });
+  const toast = "id:workbench-undo-toast";
+
+  await app.press("id:harness-open-undo-toast");
+  await app.waitFor(toast);
+  await app.wait(4_900);
+  expect(app.shows(toast)).toBe(true);
+  await app.wait(200);
+  expect(app.shows(toast)).toBe(false);
+  expect(app.shows('text:intent:{"type":"dismissUndoToast","seq":1}')).toBe(true);
+
+  // Hovering holds the notice; leaving starts its full time again.
+  await app.press("id:harness-open-undo-toast");
+  await app.waitFor(toast);
+  await app.hover(toast);
+  await app.wait(10_000);
+  expect(app.shows(toast)).toBe(true);
+  await app.hover("id:overlay-harness-last-intent");
+  await app.wait(4_900);
+  expect(app.shows(toast)).toBe(true);
+  await app.wait(200);
+  expect(app.shows(toast)).toBe(false);
+});

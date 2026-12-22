@@ -25,6 +25,7 @@ import {
 export type PaneDragBoardState =
   | "none"
   | "grip"
+  | "gripHover"
   | "dragSource"
   | "ghost"
   | "dropLeft"
@@ -45,6 +46,7 @@ export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { drag: "none" },
   { drag: "grip" },
+  { drag: "gripHover" },
   { drag: "dragSource" },
   { drag: "ghost" },
   { drag: "dropLeft" },
@@ -64,6 +66,7 @@ interface DragFixtureBoot {
 const VALID_DRAG_STATES = new Set<PaneDragBoardState>([
   "none",
   "grip",
+  "gripHover",
   "dragSource",
   "ghost",
   "dropLeft",
@@ -192,6 +195,21 @@ const paneSlice = signal<PaneChromeSliceVm>(
 
 activeStageDropZone.set(dropZoneForState(boot.drag, FIXTURE_SIZE.width, FIXTURE_SIZE.height));
 
+/** Interactive buttons that force each board state: test ID, state, label. */
+const BOARD_STATE_BUTTONS: ReadonlyArray<readonly [string, PaneDragBoardState, string]> = [
+  ["btn-drag-none", "none", "none"],
+  ["btn-drag-grip", "grip", "grip"],
+  ["btn-drag-grip-hover", "gripHover", "gripHover"],
+  ["btn-drag-source", "dragSource", "source"],
+  ["btn-drag-ghost", "ghost", "ghost"],
+  ["btn-drop-left", "dropLeft", "left"],
+  ["btn-drop-right", "dropRight", "right"],
+  ["btn-drop-top", "dropTop", "top"],
+  ["btn-drop-bottom", "dropBottom", "bottom"],
+  ["btn-drop-swap", "dropSwap", "swap"],
+  ["btn-drop-outer", "dropOuter", "outer"],
+];
+
 function setBoardDragState(next: PaneDragBoardState): void {
   dragState.set(next);
   activeStageDropZone.set(dropZoneForState(next, FIXTURE_SIZE.width, FIXTURE_SIZE.height));
@@ -269,44 +287,11 @@ mount(() => (
     >
       {boot.interactive ? (
         <View class="flex-row flex-wrap items-center gap-1 p-1.5 bg-surface-ground border-b border-line-hair">
-          <Button testID="btn-drag-none" size="sm" onPress={() => setBoardDragState("none")}>
-            none
-          </Button>
-          <Button testID="btn-drag-grip" size="sm" onPress={() => setBoardDragState("grip")}>
-            grip
-          </Button>
-          <Button
-            testID="btn-drag-source"
-            size="sm"
-            onPress={() => setBoardDragState("dragSource")}
-          >
-            source
-          </Button>
-          <Button testID="btn-drag-ghost" size="sm" onPress={() => setBoardDragState("ghost")}>
-            ghost
-          </Button>
-          <Button testID="btn-drop-left" size="sm" onPress={() => setBoardDragState("dropLeft")}>
-            left
-          </Button>
-          <Button testID="btn-drop-right" size="sm" onPress={() => setBoardDragState("dropRight")}>
-            right
-          </Button>
-          <Button testID="btn-drop-top" size="sm" onPress={() => setBoardDragState("dropTop")}>
-            top
-          </Button>
-          <Button
-            testID="btn-drop-bottom"
-            size="sm"
-            onPress={() => setBoardDragState("dropBottom")}
-          >
-            bottom
-          </Button>
-          <Button testID="btn-drop-swap" size="sm" onPress={() => setBoardDragState("dropSwap")}>
-            swap
-          </Button>
-          <Button testID="btn-drop-outer" size="sm" onPress={() => setBoardDragState("dropOuter")}>
-            outer
-          </Button>
+          {BOARD_STATE_BUTTONS.map(([testID, state, label]) => (
+            <Button testID={testID} size="sm" onPress={() => setBoardDragState(state)}>
+              {label}
+            </Button>
+          ))}
           <Button
             testID="btn-start-session"
             size="sm"
@@ -386,7 +371,12 @@ mount(() => (
           paneSlice={paneSlice}
           offline={offlineMode}
           skipNativeMenuPopup={true}
-          showGripOverride={() => dragState() === "grip"}
+          gripOverride={() => {
+            const state = dragState();
+            if (state === "grip") return "rest";
+            if (state === "gripHover") return "hover";
+            return undefined;
+          }}
           dragSourceOverride={() => dragState() === "dragSource" || dragState() === "ghost"}
         />
 

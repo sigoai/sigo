@@ -9,7 +9,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 
 ## Structure
 
-- **Header grip (`PaneChromeHeader`)**: Horizontally centered 40x18 capsule (`rounded-(--radius-capsule)`) with three dots (`more-horizontal` in `fg-muted`) over an opaque `bg-surface-card` + `bg-fill-regular` surface and `1px` `line-hair` border. Shown on multi-pane hover when not solo, zoomed, or offline.
+- **Header grip (`PaneChromeHeader`)**: Horizontally centered 24x18 `rounded-(--radius-inner)` area holding the 16px `grip-horizontal` icon (six dots, `fg-muted`), painted with the pane's focus surface so it hides title text without a visible capsule. Shown while the pointer is over the header (not the pane body) or while the pane is the active drag source — keeping the drag source mounted after the pointer leaves the header — when not solo, zoomed, or offline. Under the pointer it takes `bg-fill-hover` with `fg` dots and the `grab` cursor, `bg-fill-selected` while pressed, and starts a drag like the rest of the title bar.
 - **Drag initiation (`PaneChromeHeader`)**: Non-interactive header area binds NSH in-app `dragValue` (4px native movement threshold) and `dragPreview` (`PaneDragGhost`). Pressing and releasing within `< 4px` focuses the pane via `onPress`; dragging `>= 4px` starts the drag without stealing focus or control, and never invokes `windowDrag`.
 - **Source wash (`PaneDragSourceDim`)**: Full-card `bg-surface-ground` overlay at 55% opacity over the dragged source pane while leaving the pane mounted in place.
 - **Ghost preview (`PaneDragGhost`)**: 28px high, `max-w-[220px]` capsule using `bg-surface-popover`, `border-line-overlay`, `shadow-overlay`, 16px `AgentMark`, and single-line truncated title.
@@ -20,7 +20,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 
 ## Variants
 
-- `drag`: `none` / `grip` / `dragSource` / `ghost` / `dropLeft` / `dropRight` / `dropTop` / `dropBottom` / `dropSwap` / `dropOuter`
+- `drag`: `none` / `grip` / `gripHover` / `dragSource` / `ghost` / `dropLeft` / `dropRight` / `dropTop` / `dropBottom` / `dropSwap` / `dropOuter`
 
 ## States
 
@@ -30,7 +30,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
 - `agent`: claude / codex / agy / shell
-- `drag`: none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
+- `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
 ## Props mapping
 
@@ -63,7 +63,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 | `transfer`      | Delegated to `PaneUploadBar`                                               | Preserved during drag                                                             |
 | `marks`         | Delegated to `sigo.pane`                                                   | Preserved during drag                                                             |
 | `interrupted`   | Delegated to `PaneBottomBar`                                               | Preserved during drag                                                             |
-| `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 10 states of Decision 0082 (`none`, `grip`, `dragSource`, `ghost`, `drop*`)   |
+| `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 11 states of Decision 0082 (`none`, `grip`, `gripHover`, `dragSource`, `ghost`, `drop*`) |
 | `dragLabel`     | `PaneDragGhost` (`title`, `agentKey`, `isAgent`)                           | 28px capsule with 16px `AgentMark` and `max-w-[220px]` single-line truncated text |
 | `onFocus`       | `PaneChromeHeader` (`onPress`)                                             | Deferred to release within `< 4px`; drags `>= 4px` never fire `onFocus`           |
 | `onView`        | Delegated to `PaneChrome`                                                  | Interactive view switch never starts a pane drag                                  |
@@ -84,7 +84,7 @@ Not in code yet ([Decision 0168](../../../../../docs/design/decisions/0168-main-
 
 - `surface-ground` (55% source dim wash)
 - `surface-popover`, `line-overlay`, `shadow-overlay` (follow-the-pointer ghost capsule)
-- `surface-card`, `fill-regular`, `line-hair`, `fg-muted` (40x18 centered three-dot grip)
+- `surface-pane` / `surface-pane-dim` / `surface-pane-solo`, `fill-hover`, `fill-selected`, `fg-muted`, `fg`, `radius-inner` (24x18 centered six-dot grip)
 - `accent-dim`, `accent`, `radius-row`, `radius-capsule` (single reusable drop highlight overlay)
 
 ## Accessibility

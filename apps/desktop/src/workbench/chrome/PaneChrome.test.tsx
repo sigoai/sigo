@@ -61,13 +61,19 @@ test("PaneChrome renders 3-state focus, real Inbox status, conditional Chat togg
   await app.keyboard.press("Escape");
   expect(app.shows("id:pane-rename-input-p1")).toBe(false);
 
-  // 6. Hover stability: moving pointer from p1 header into p1 terminal surface keeps card hovered with 0 leaves.
+  // 6. Drag grip (Decision 0082): appears only while the pointer is over the header, highlights
+  // while the pointer is over the grip itself, and hides over the body. Headless viewStyle does not
+  // report the open-hand cursor, so verify-desktop covers it.
+  expect(app.shows("id:pane-drag-grip-p1")).toBe(false);
   await app.hover("id:pane-chrome-header-p1");
-  expect(app.shows("text:Hover:in|leaves:0")).toBe(true);
   expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
+  const restingGrip = app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor;
+  await app.hover("id:pane-drag-grip-p1");
+  expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
+  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).toBe("#00000008"); // light fill-hover rgba(0,0,0,0.03)
+  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).not.toBe(restingGrip);
   await app.hover("id:terminal-surface-slot-p1");
-  expect(app.shows("text:Hover:in|leaves:0")).toBe(true);
-  expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
+  expect(app.shows("id:pane-drag-grip-p1")).toBe(false);
 
   // 7. In-pane bars: Observing takeover, Other typed, File upload, Search bar, Scrollback pill, Exit bar, Offline bar.
   await app.press("id:btn-p1-observing");

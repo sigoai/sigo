@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:72c50c0af677c670`
+- Source hash: `sha256:f6599579c5832a13`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -53,7 +53,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `transfer` | data | — | — |
 | `marks` | data | — | — |
 | `interrupted` | data | — | — |
-| `drag` | enum | none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | "none" |
+| `drag` | enum | none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | "none" |
 | `dragLabel` | data | — | — |
 | `onFocus` | data | — | — |
 | `onView` | data | — | — |
@@ -66,7 +66,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=chat, chatAvailable=true, requestMode=options / terminal | desktop | partial | 0 |
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
-| drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
+| drag=none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
 | requestMode=question | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
@@ -163,6 +163,8 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 | drag=none | light | `PaneCard/drag-none.light.png` |
 | drag=grip | dark | `PaneCard/drag-grip.dark.png` |
 | drag=grip | light | `PaneCard/drag-grip.light.png` |
+| drag=gripHover | dark | `PaneCard/drag-gripHover.dark.png` |
+| drag=gripHover | light | `PaneCard/drag-gripHover.light.png` |
 | drag=dragSource | dark | `PaneCard/drag-dragSource.dark.png` |
 | drag=dragSource | light | `PaneCard/drag-dragSource.light.png` |
 | drag=ghost | dark | `PaneCard/drag-ghost.dark.png` |

@@ -10,7 +10,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 ## Structure
 
 - **Card shell**: 16px continuous-curve corners (`--radius-panel` + `corner-squircle`), zero outer border and zero drop shadow, full opacity on unfocused panes (`sigo/no-dim-unfocused-pane`). Focus relies exclusively on three-state background surfaces (`surface-pane` / `surface-pane-dim` / `surface-pane-solo`), with a `1.5px` `--status-attention-ring` stroke ONLY when unfocused and `agentState === "Needs you"`.
-- **32px persistent header (`PaneChromeHeader`)**: Always rendered even on single-pane tabs (Decision 0115), separated from the body by a 1px `line-hair` bottom border. Contains `AgentMark` (brand or shell icon), title with double-click inline rename (`Input` on `Enter` commit / `Escape` cancel), priority-truncated subtitle (`agent · cwd · machine` or `<Device> just typed`), `PaneStatusBadge` (real Inbox state: red dot for `Needs you`, shared-clock 3 FPS Braille spinner for `In progress` with Reduce Motion static dot fallback, red `circle-x` for `Error` / `exited`, hollow circle for offline), conditional `Terminal | Chat` segmented toggle (`PaneViewToggle`, rendered only when `chatAvailable` is `true`), hover drag grip (multi-pane unzoomed hover), and `...` native menu trigger.
+- **32px persistent header (`PaneChromeHeader`)**: Always rendered even on single-pane tabs (Decision 0115), separated from the body by a 1px `line-hair` bottom border. Contains `AgentMark` (brand or shell icon), title with double-click inline rename (`Input` on `Enter` commit / `Escape` cancel), priority-truncated subtitle (`agent · cwd · machine` or `<Device> just typed`), `PaneStatusBadge` (real Inbox state: red dot for `Needs you`, shared-clock 3 FPS Braille spinner for `In progress` with Reduce Motion static dot fallback, red `circle-x` for `Error` / `exited`, hollow circle for offline), conditional `Terminal | Chat` segmented toggle (`PaneViewToggle`, rendered only when `chatAvailable` is `true`), header-hover drag grip (multi-pane unzoomed; six-dot `grip-horizontal`, `fill-hover` highlight and `grab` cursor under the pointer; stays mounted and visible while its pane is the active drag source), and `...` native menu trigger.
 - **Native `NSMenu` (`buildPaneMenuItems` + `popupMenu`)**: Triggered by `...` or header right-click (`onContextMenu`), floating above `sigo.pane` without changing terminal height.
 - **Body & in-pane bars**: `PaneUploadBar`, `PaneObservingBar`, `PaneOtherInputBar`, persistent `sigo.pane` Metal view with floating `TerminalSearchBar` (`Cmd+F`) and `ViewportScrollPill`, same-pane `ChatPane` slot, and priority-ordered `PaneBottomBar` (offline retry / exit rerun-close / `Waiting for reply` + `Next`).
 - **Shared pane background**: The title bar and Chat inherit the card surface. The Metal terminal uses the same token for its default background and renders explicit program colors over it. Focus, zoom, and appearance changes update the surface without remounting the terminal (decisions 0138 and 0162).
@@ -31,7 +31,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
 - `agent`: claude / codex / agy / shell
-- `drag`: none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
+- `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
 ## Props mapping
 
@@ -64,7 +64,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `transfer`      | `PaneChromeProps.transfer` -> `PaneUploadBar`                              | Shows file upload progress, retry, cancel, and dismiss actions               |
 | `marks`         | Native `sigo.pane`                                                         | Command position marks rendered on terminal surface                          |
 | `interrupted`   | `PaneBottomBar`                                                            | Handled via exit/offline recovery strips                                     |
-| `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 10 drag-to-rearrange states (Decision 0082, `SIGO-1110`)                 |
+| `drag`          | `PaneChromeHeader` grip + `PaneDragSourceDim` + `PaneDragHighlightOverlay` | All 11 drag-to-rearrange states (Decision 0082, `SIGO-1110`)                 |
 | `dragLabel`     | `PaneDragGhost` (`title`, `agentKey`, `isAgent`)                           | 28px follow-the-pointer capsule (`bg-surface-popover`, `SIGO-1110`)          |
 | `onFocus`       | `SigoLayout.dispatch({ type: "focusPane" })`                               | Focuses pane and `sigo.pane` first responder                                 |
 | `onView`        | `SigoChat.setViewMode(...)`                                                | Switches between `terminal` and `chat` without unmounting `sigo.pane`        |

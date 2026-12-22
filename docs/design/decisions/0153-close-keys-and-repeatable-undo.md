@@ -9,7 +9,7 @@ date: 2026-12-17
 
 > Wording changed by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): messages say `terminals` and `on its own` instead of `tab`. The keys and the undo rules stay.
 
-> 2026-12-17. Supersedes [0044](./0044-undo-close-pane.md). Web and Desktop; mobile is out of scope.
+> 2026-12-17, notice timing revised 2026-12-22. Supersedes [0044](./0044-undo-close-pane.md). Web and Desktop; mobile is out of scope.
 
 ## Background
 
@@ -52,9 +52,11 @@ date: 2026-12-17
 
 ### Notice
 
-- Every close that keeps programs running shows one notice, at the bottom, centered on the workbench beside the sidebar, for 8 seconds: `Closed "zsh", still running`, then `Undo` with its key. It does not take focus.
-- Closes in a row update the same notice: `Closed 3 panes, still running`. Its `Undo` reopens the latest one, and the notice then counts what is left.
+- Every close that keeps programs running shows one notice, at the bottom, centered on the workbench beside the sidebar, for 5 seconds: `Closed "zsh", still running`, then `Undo` with its key. It does not take focus. The notice is a hint, not the only way back: the key keeps working after it goes, so it does not need to stay long.
+- Closes in a row update the same notice: `Closed 3 panes, still running`, and its time starts again. It counts only the closes made while it shows, not the whole history. Its `Undo` reopens the latest one, and the notice then counts what is left; when nothing is left it goes away.
 - A restore that puts everything back says nothing. The pane returning is the feedback.
+- A restore result that says what could not be put back (a new tab, programs that ended, a failure) shows for 8 seconds.
+- While the pointer is on a notice its time stops; when the pointer leaves, the time starts again. `×` hides it at once.
 
 ### End terminal
 

@@ -4,6 +4,7 @@ import {
   type ContextMenuEvent,
   type Point,
   type PressEvent,
+  signal,
   Text,
   View,
 } from "nsh";
@@ -11,7 +12,8 @@ import { Input } from "nsh/base";
 
 import { type PaneViewMode, PaneViewToggle } from "../../chat/index.ts";
 import { AgentMark, Icon, IconButton } from "../../ui/index.ts";
-import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
+import { activePaneDrag, type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
+import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 import { PaneStatusBadge } from "./PaneStatusBadge.tsx";
 
 export interface PaneChromeHeaderProps {
@@ -29,13 +31,14 @@ export interface PaneChromeHeaderProps {
   readonly theme: Accessor<string>;
   readonly solo: Accessor<boolean>;
   readonly zoomed: Accessor<boolean>;
-  readonly hovered: Accessor<boolean>;
+  /** Card surface token behind the header; the grip paints it so long titles never show through. */
+  readonly surface: Accessor<PaneFocusSurface>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
   /** Optional pane drag payload; undefined disables drag initiation (solo / zoomed / offline). */
   readonly dragPayload?: Accessor<PaneDragPayload | undefined>;
-  /** Optional override forcing the centered hover drag grip visible (used by design fixtures). */
-  readonly showGripOverride?: Accessor<boolean>;
+  /** Optional override forcing the drag grip into a board state (used by design fixtures). */
+  readonly gripOverride?: Accessor<PaneGripPreview | undefined>;
   readonly onRenameDraftChange: (value: string) => void;
   readonly onStartRename: () => void;
   readonly onCommitRename: () => void;
@@ -45,11 +48,14 @@ export interface PaneChromeHeaderProps {
   readonly onOpenMenu: (at?: Point) => void;
 }
 
+/** Forced drag grip appearance for design fixtures: shown at rest, or highlighted as under the pointer. */
+export type PaneGripPreview = "rest" | "hover";
+
 /**
  * 32px persistent pane header row (`PaneCard.dc.html`, `DeskPaneName.dc.html`, Decision 0115).
  * Always rendered even on solo panes; supports double-click inline rename, right-click native
  * context menu, priority-truncated subtitle, real Inbox status badge, conditional `Terminal | Chat`
- * switch, hover drag grip, and `...` native menu trigger.
+ * switch, header-hover drag grip (highlighted with an open-hand cursor), and `...` native menu trigger.
  */
 export function PaneChromeHeader(props: PaneChromeHeaderProps) {
   const handleTitlePress = (event: PressEvent) => {
@@ -70,12 +76,25 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
 
   const activeDragValue = computed(() => (canDrag() ? props.dragPayload?.() : undefined));
 
+  const headerHovered = signal(false);
+  const gripHovered = signal(false);
+  // Keep the grip mounted while it is the drag source, even after the pointer
+  // leaves the header: unmounting the source view cancels NSH's active drag.
+  const paneDragging = computed(() => activePaneDrag()?.paneId === props.paneId);
+
   const showGrip = computed(
     () =>
-      (Boolean(props.showGripOverride?.()) || props.hovered()) &&
+      (props.gripOverride?.() !== undefined || headerHovered() || paneDragging()) &&
       !props.solo() &&
       !props.zoomed() &&
       !props.offline(),
+  );
+
+  // Only the icon tint needs JS; the hover fill itself is a native `hover:` style.
+  const gripHighlighted = computed(() => props.gripOverride?.() === "hover" || gripHovered());
+
+  const renderDragGhost = () => (
+    <PaneDragGhost title={props.title()} agentKey={props.agentKey()} isAgent={props.isAgent()} />
   );
 
   return (
@@ -83,18 +102,17 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
       testID={`pane-chrome-header-${props.paneId}`}
       class="relative h-8 flex-row items-center justify-between gap-2 px-2.5 border-b border-line-hair select-none"
       onContextMenu={handleContextMenu}
+      onMouseEnter={() => headerHovered.set(true)}
+      onMouseLeave={() => {
+        headerHovered.set(false);
+        gripHovered.set(false);
+      }}
     >
       <View
         testID={`pane-drag-handle-${props.paneId}`}
         class="flex-row items-center gap-1.5 min-w-0 flex-1 h-full"
         dragValue={activeDragValue()}
-        dragPreview={
-          <PaneDragGhost
-            title={props.title()}
-            agentKey={props.agentKey()}
-            isAgent={props.isAgent()}
-          />
-        }
+        dragPreview={renderDragGhost()}
         onPress={props.onFocus}
       >
         <AgentMark
@@ -168,22 +186,28 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
         />
       </View>
 
-      {() =>
-        showGrip() ? (
+      <View
+        class="absolute inset-0 items-center justify-center pointer-events-none"
+        style={{ visibility: showGrip() ? "visible" : "hidden" }}
+      >
+        <View
+          class={`pointer-events-auto rounded-(--radius-inner) corner-squircle bg-${props.surface()}`}
+        >
           <View
             testID={`pane-drag-grip-${props.paneId}`}
             role="image"
             accessibilityLabel="Drag to move pane"
-            class="absolute inset-0 items-center justify-center pointer-events-none"
+            class={`w-6 h-[18px] items-center justify-center rounded-(--radius-inner) corner-squircle cursor-grab hover:bg-fill-hover active:bg-fill-selected ${props.gripOverride?.() === "hover" ? "bg-fill-hover" : ""}`}
+            dragValue={activeDragValue()}
+            dragPreview={renderDragGhost()}
+            onPress={props.onFocus}
+            onMouseEnter={() => gripHovered.set(true)}
+            onMouseLeave={() => gripHovered.set(false)}
           >
-            <View class="w-[40px] h-[18px] items-center justify-center rounded-(--radius-capsule) bg-surface-card border border-line-hair overflow-hidden">
-              <View class="w-full h-full items-center justify-center bg-fill-regular">
-                <Icon name="more-horizontal" size="md" tone="muted" />
-              </View>
-            </View>
+            <Icon name="grip-horizontal" size="md" tone={gripHighlighted() ? "default" : "muted"} />
           </View>
-        ) : null
-      }
+        </View>
+      </View>
 
       <View class="flex-row items-center gap-1.5 shrink-0">
         {() =>

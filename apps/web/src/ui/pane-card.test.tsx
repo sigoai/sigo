@@ -206,7 +206,10 @@ describe("PaneCard", () => {
       </PaneCard>,
     );
     expect(parts().head).toHaveAttribute("data-draggable", "true");
-    expect(screen.getByRole("img", { name: "Drag to move pane" })).toBeInTheDocument();
+    const grip = screen.getByRole("img", { name: "Drag to move pane" });
+    // Six-dot drag-handle icon, not the three-dot glyph the pane menu uses.
+    expect(grip.querySelector("svg.lucide-grip-horizontal")).not.toBeNull();
+    expect(grip.querySelectorAll("circle")).toHaveLength(6);
 
     rerender(
       <PaneCard status="exited" focused={false} title="build" draggable>

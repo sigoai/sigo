@@ -206,6 +206,7 @@ function OverlayTestHarness() {
                 ...cur,
                 undoToast: {
                   visible: true,
+                  seq: cur.undoToast.seq + 1,
                   variant: "offer",
                   text: 'Closed "zsh", still running',
                   detail: "",
@@ -268,6 +269,12 @@ function OverlayTestHarness() {
                 ...cur,
                 undoToast: { ...cur.undoToast, visible: false },
               });
+            }}
+            onExpire={(seq) => {
+              const cur = layoutSnap();
+              lastIntent.set(JSON.stringify({ type: "dismissUndoToast", seq }));
+              if (cur.undoToast.seq !== seq) return;
+              layoutSnap.set({ ...cur, undoToast: { ...cur.undoToast, visible: false } });
             }}
           />
         </View>

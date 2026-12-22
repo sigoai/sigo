@@ -1551,8 +1551,9 @@ impl LayoutClient {
         self.mutate_scene(|m| m.set_theme(theme))
     }
 
-    pub fn dismiss_undo_toast(&self) -> LayoutSceneView {
-        self.mutate_scene(WorkbenchSceneMachine::dismiss_undo_toast)
+    /// Hides the Reopen Closed notice; with `Some(seq)` only if it is still that notice.
+    pub fn dismiss_undo_toast(&self, seq: Option<u64>) -> LayoutSceneView {
+        self.mutate_scene(|m| m.dismiss_undo_toast(seq))
     }
 
     /// Gracefully stops the background `WatchLayout` task.
