@@ -320,6 +320,118 @@ const BOTS_MIGRATIONS: &[Migration] = &[
     },
 ];
 
+/// Applied `bots` migration names written by the pre-Rust (TS) Host daemon. They reuse versions
+/// 1..=4 with different DDL, so the version-only migration runner treats those databases as
+/// current while columns the Rust store reads are missing.
+const PRE_RUST_BOTS_MIGRATION_NAMES: [&str; 4] = [
+    "create_bot_core_tables",
+    "add_bot_tasks_runs_delegated_and_policy",
+    "add_bot_delivery_proofs",
+    "migrate_assistant_messages_to_parts",
+];
+
+/// Brings a pre-Rust `bots` schema to the shape of `BOTS_MIGRATIONS` 1..=4. Tool idempotency
+/// rows from the TS engine cannot be resumed by the Rust engine, so that table is rebuilt.
+const PRE_RUST_BOTS_REPAIR_SQL: &str = "
+ALTER TABLE bot_turns ADD COLUMN taint_source TEXT;
+ALTER TABLE bot_turns ADD COLUMN parked_card_id TEXT;
+ALTER TABLE bot_turns ADD COLUMN parked_call_id TEXT;
+ALTER TABLE bot_turns ADD COLUMN prompt_text TEXT;
+ALTER TABLE bot_turns ADD COLUMN updated_at INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_compaction_mirror ADD COLUMN tainted INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE bot_decision_cards ADD COLUMN stale_reason TEXT;
+ALTER TABLE bot_runs ADD COLUMN repo_root TEXT;
+
+DROP TABLE IF EXISTS bot_tool_idempotency;
+CREATE TABLE bot_tool_idempotency (
+    bot_id TEXT NOT NULL,
+    pi_tool_call_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    tool_name TEXT NOT NULL,
+    effect_class TEXT NOT NULL,
+    args_json TEXT NOT NULL,
+    args_hash TEXT NOT NULL,
+    status TEXT NOT NULL CHECK (status IN ('parked', 'in_flight', 'committed', 'uncertain')),
+    result_json TEXT,
+    task_id TEXT,
+    signal_key TEXT,
+    card_id TEXT,
+    tainted_at_call INTEGER NOT NULL DEFAULT 0,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, pi_tool_call_id),
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+CREATE INDEX bot_tool_idempotency_turn_idx
+    ON bot_tool_idempotency (bot_id, turn_id, status);
+
+CREATE TABLE IF NOT EXISTS bot_turn_messages (
+    id TEXT PRIMARY KEY,
+    bot_id TEXT NOT NULL,
+    turn_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    tool_name TEXT,
+    tool_call_id TEXT,
+    content TEXT NOT NULL,
+    tainted INTEGER NOT NULL DEFAULT 0,
+    created_at INTEGER NOT NULL,
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS bot_turn_messages_turn_idx
+    ON bot_turn_messages (bot_id, turn_id, seq);
+
+CREATE TABLE IF NOT EXISTS bot_cli_cursors (
+    bot_id TEXT NOT NULL,
+    adapter TEXT NOT NULL,
+    compaction_epoch INTEGER NOT NULL,
+    cli_session_id TEXT NOT NULL,
+    synced_message_count INTEGER NOT NULL,
+    prefix_hash TEXT NOT NULL,
+    updated_at INTEGER NOT NULL,
+    PRIMARY KEY (bot_id, adapter, compaction_epoch),
+    FOREIGN KEY (bot_id) REFERENCES bot_bots(id) ON DELETE CASCADE
+);
+
+DROP TABLE IF EXISTS bot_engine_outbox;
+";
+
+/// Repairs a pre-Rust `bots.sqlite` in one transaction before the migration runner opens it, then
+/// records the current migration names so the repair runs once. Other databases are untouched.
+fn repair_pre_rust_bots_schema(path: &Path) -> Result<(), StoreError> {
+    if !path.exists() {
+        return Ok(());
+    }
+    let mut conn = Connection::open(path)?;
+    let has_ledger: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'schema_migrations')",
+        [],
+        |r| r.get(0),
+    )?;
+    if !has_ledger {
+        return Ok(());
+    }
+    let applied: Vec<String> = conn
+        .prepare("SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    if applied != PRE_RUST_BOTS_MIGRATION_NAMES {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    tx.execute_batch(PRE_RUST_BOTS_REPAIR_SQL)?;
+    for migration in BOTS_MIGRATIONS
+        .iter()
+        .take(PRE_RUST_BOTS_MIGRATION_NAMES.len())
+    {
+        tx.execute(
+            "UPDATE schema_migrations SET name = ?1 WHERE namespace = 'bots' AND version = ?2",
+            params![migration.name, migration.version],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 /// Copy-rehearsed schema migration plan for the `bots` namespace inside `bots.sqlite`.
 pub const BOTS_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "bots",
@@ -428,6 +540,7 @@ impl BotStore {
     }
 
     pub fn open_path(path: PathBuf) -> Result<Self, StoreError> {
+        repair_pre_rust_bots_schema(&path)?;
         let config = StoreConfig {
             writer_cache_size_kib: -2048,
             reader_cache_size_kib: -1024,
@@ -895,6 +1008,83 @@ mod tests {
     use uuid::Uuid;
 
     use super::*;
+
+    fn bot_table_columns(store: &BotStore) -> Vec<(String, Vec<String>)> {
+        store
+            .sqlite()
+            .write(|conn| {
+                let mut tables = conn.prepare(
+                    "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'bot_%' ORDER BY name",
+                )?;
+                let names: Vec<String> =
+                    tables.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+                let mut out = Vec::new();
+                for name in names {
+                    let mut cols = conn.prepare(&format!("PRAGMA table_info(\"{name}\")"))?;
+                    let mut columns: Vec<String> =
+                        cols.query_map([], |r| r.get(1))?.collect::<Result<_, _>>()?;
+                    columns.sort();
+                    out.push((name, columns));
+                }
+                Ok(out)
+            })
+            .unwrap()
+    }
+
+    #[test]
+    fn pre_rust_bots_database_is_repaired_to_the_current_schema() {
+        use std::os::unix::fs::DirBuilderExt;
+
+        let fresh_dir = std::env::temp_dir().join(format!("sigo-bots-fresh-{}", Uuid::new_v4()));
+        let fresh = BotStore::open_in_state_dir(&fresh_dir).unwrap();
+
+        let legacy_dir = std::env::temp_dir().join(format!("sigo-bots-legacy-{}", Uuid::new_v4()));
+        std::fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&legacy_dir)
+            .unwrap();
+        {
+            let conn = Connection::open(legacy_dir.join(BOTS_SQLITE_FILE)).unwrap();
+            conn.execute_batch(include_str!("../tests/fixtures/pre_rust_bots_schema.sql"))
+                .unwrap();
+            conn.execute(
+                "INSERT INTO bot_bots (id, environment_id, name, preset, avatar_seed, avatar_tone,
+                    responsibility, runtime, agent_driver, status, created_at, updated_at,
+                    last_activity_at, last_message_preview, soul_updated_at, soul_updated_by,
+                    memory_updated_at, memory_updated_by)
+                 VALUES ('b1', 'env', 'Iris', 'custom', 1, 1, '', 'local', 'pi', 'active',
+                    1, 1, 1, '', 1, 'user', 1, 'user')",
+                [],
+            )
+            .unwrap();
+        }
+
+        let repaired = BotStore::open_in_state_dir(&legacy_dir).unwrap();
+        assert_eq!(bot_table_columns(&repaired), bot_table_columns(&fresh));
+
+        let (names, bot_kept, stale_reason_readable): (Vec<String>, i64, i64) = repaired
+            .sqlite()
+            .write(|conn| {
+                let mut stmt = conn.prepare(
+                    "SELECT name FROM schema_migrations WHERE namespace = 'bots' ORDER BY version",
+                )?;
+                let names = stmt
+                    .query_map([], |r| r.get(0))?
+                    .collect::<Result<_, _>>()?;
+                let kept = conn.query_row("SELECT count(*) FROM bot_bots", [], |r| r.get(0))?;
+                let stale = conn.query_row(
+                    "SELECT count(stale_reason) FROM bot_decision_cards",
+                    [],
+                    |r| r.get(0),
+                )?;
+                Ok((names, kept, stale))
+            })
+            .unwrap();
+        let plan_names: Vec<String> = BOTS_MIGRATIONS.iter().map(|m| m.name.to_owned()).collect();
+        assert_eq!(names, plan_names);
+        assert_eq!(bot_kept, 1);
+        assert_eq!(stale_reason_readable, 0);
+    }
 
     #[test]
     fn bot_store_enforces_wal_explicit_cache_size_and_query_only_readers() {
