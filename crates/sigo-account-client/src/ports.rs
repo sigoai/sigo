@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_platform::keychain::{KeychainBackend, KeychainError, SystemKeychain};
+use sigo_platform::keychain::{KeychainBackend, KeychainError};
 use sigo_service_client::account::{AccountSession, AddDeviceLogin, DeleteUserOutcome};
 use sigo_service_client::cloud::CloudUsageSummary;
 use sigo_service_client::environments::{
@@ -150,16 +150,9 @@ pub trait KeychainPort: Send + Sync {
 
 /// Keychain adapter backed by `sigo-platform`'s `KeychainBackend` (`SystemKeychain` in prod,
 /// `FakeKeychain` in unit tests).
-pub struct PlatformKeychainPort<K: KeychainBackend = SystemKeychain> {
+pub struct PlatformKeychainPort<K: KeychainBackend> {
     backend: K,
     service_name: String,
-}
-
-impl PlatformKeychainPort<SystemKeychain> {
-    /// Creates a production Keychain port backed by the OS credential store (`SystemKeychain`).
-    pub fn system() -> Self {
-        Self::with_backend(SystemKeychain, DESKTOP_KEYCHAIN_SERVICE)
-    }
 }
 
 impl<K: KeychainBackend> PlatformKeychainPort<K> {

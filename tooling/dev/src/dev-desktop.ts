@@ -6,6 +6,7 @@ import { AGENT_MODE_DEFAULT_SERVICE } from "@sigo/accounts/contract";
 
 import { scrubCoreEnvironment } from "./dev-core.ts";
 import { withoutToken } from "./dev-environment.ts";
+import { resolveDevSigningIdentity } from "./dev-signing.ts";
 import { repositoryRoot } from "./workspace-sources.ts";
 
 // `pnpm dev:desktop`: launch the native NSH Desktop app (`apps/desktop`) on top of `pnpm dev`.
@@ -55,12 +56,20 @@ export interface DevDesktop {
   stop(): Promise<void>;
 }
 
-/** Arguments passed to `node apps/desktop/scripts/nsh-cli.mjs`: `run`, plus `-- --agent` in agent mode. */
+/**
+ * Arguments passed to `node apps/desktop/scripts/nsh-cli.mjs`: `run`, a stable signing identity when
+ * there is one, plus `-- --agent` in agent mode.
+ */
 export function devDesktopArguments(
   scriptPath: string,
-  agent: DevDesktopOptions["agent"],
+  options: Pick<DevDesktopOptions, "agent"> & { signingIdentity?: string | undefined },
 ): string[] {
-  return agent ? [scriptPath, "run", "--", "--agent"] : [scriptPath, "run"];
+  return [
+    scriptPath,
+    "run",
+    ...(options.signingIdentity ? ["--sign", options.signingIdentity] : []),
+    ...(options.agent ? ["--", "--agent"] : []),
+  ];
 }
 
 /** Desktop environment: scrub inherited core / state-dir variables, then point explicitly at this instance. */
@@ -71,7 +80,7 @@ export function devDesktopEnvironment(
   >,
   env: NodeJS.ProcessEnv = process.env,
 ): NodeJS.ProcessEnv {
-  const { SIGO_DEV_NO_LOGIN: _noLogin, ...scrubbed } = withoutToken(scrubCoreEnvironment(env));
+  const { SIGO_DEV_KEYCHAIN: _keychain, ...scrubbed } = withoutToken(scrubCoreEnvironment(env));
   const service = options.agent
     ? scrubbed["SIGO_SERVICE_ORIGIN"] || AGENT_MODE_DEFAULT_SERVICE
     : scrubbed["SIGO_SERVICE_ORIGIN"] ||
@@ -80,7 +89,7 @@ export function devDesktopEnvironment(
   return {
     ...scrubbed,
     ...(options.agent && { SIGO_TOKEN: options.agent.token }),
-    ...(options.signedOut && { SIGO_DEV_NO_LOGIN: "1" }),
+    ...(!options.signedOut && { SIGO_DEV_KEYCHAIN: "system" }),
     HC_SOCKET: options.coreSocket,
     SIGO_SERVICE_ORIGIN: service,
     SIGO_STATE_DIR: options.stateDirectory,
@@ -110,12 +119,24 @@ function signalDesktop(pid: number, signal: NodeJS.Signals): void {
 /** Start this instance's NSH Desktop app with a detached watchdog that terminates it when owner exits. */
 export function startDevDesktop(options: DevDesktopOptions): DevDesktop {
   mkdirSync(options.userData, { recursive: true, mode: 0o700 });
-  const child: ChildProcess = spawn(process.execPath, devDesktopArguments(NSH_CLI, options.agent), {
-    cwd: DESKTOP,
-    env: devDesktopEnvironment(options, options.env ?? process.env),
-    detached: process.platform !== "win32",
-    stdio: "inherit",
-  });
+  const env = options.env ?? process.env;
+  // A signed-out Desktop never opens the Keychain, so its signature does not matter.
+  const signingIdentity = options.signedOut ? undefined : resolveDevSigningIdentity(env);
+  if (!options.signedOut && !signingIdentity) {
+    console.warn(
+      "[dev] No Apple Development certificate found: macOS asks for Keychain access again after each native rebuild. Create one in Xcode > Settings > Accounts, or use --no-login.",
+    );
+  }
+  const child: ChildProcess = spawn(
+    process.execPath,
+    devDesktopArguments(NSH_CLI, { agent: options.agent, signingIdentity }),
+    {
+      cwd: DESKTOP,
+      env: devDesktopEnvironment(options, env),
+      detached: process.platform !== "win32",
+      stdio: "inherit",
+    },
+  );
   const pid = child.pid;
   if (pid === undefined) throw new Error("NSH Desktop failed to start.");
   let exited = false;
