@@ -244,7 +244,7 @@ async fn terminal_directory_rerun_snapshot_previews_and_screenshot_work_on_real_
         .expect("ListDirectory");
     let dir = dir_resp.directory.expect("directory present");
     let env_id = dir.environment_id.clone();
-    assert!(!env_id.is_empty());
+    assert_ne!(env_id, "");
     let listed_core = dir
         .cores
         .iter()

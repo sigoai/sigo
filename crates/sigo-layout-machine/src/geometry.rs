@@ -579,7 +579,7 @@ mod tests {
         let solved = solve_layout_geometry(&root, StageSize::new(1000.0, 600.0), None);
         assert_eq!(solved.gap, STANDARD_PANE_GAP);
         assert_eq!(solved.panes.len(), 1);
-        assert!(solved.dividers.is_empty());
+        assert_eq!(solved.dividers, Vec::<SolvedDividerRect>::new());
         assert_eq!(
             solved.panes[0].rect,
             StageRect::new(0.0, 0.0, 1000.0, 600.0)
@@ -651,7 +651,7 @@ mod tests {
         );
         let solved = solve_layout_geometry(&root, StageSize::new(1000.0, 600.0), Some("p2"));
         assert_eq!(solved.panes.len(), 2);
-        assert!(solved.dividers.is_empty());
+        assert_eq!(solved.dividers, Vec::<SolvedDividerRect>::new());
         let p1 = solved.pane("p1").expect("p1 preserved");
         let p2 = solved.pane("p2").expect("p2 preserved");
         assert!(!p1.visible);

@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    ConditionStateSnapshot, InboundDeliveryRecord, InsertRoutineProposal, OptionalExtension,
+    PushableRoutineOutput, RoutineOutputRecord, RoutineProposalRecord, RoutineStore, StoreError,
+    TriggerOneof, WebhookEndpointRecord, create_uninitialized_condition_state, decrypt_webhook_row,
+    encode_trigger_json, map_delivery_row, map_output_row, map_raw_webhook_row, params,
+    query_condition_state, query_routine_by_id, query_webhook_endpoint,
+};
+use sigo_types::patch::Patch;
 
 impl RoutineStore {
     pub(crate) fn get_condition_state(
@@ -382,7 +389,7 @@ impl RoutineStore {
         output: RoutineOutputRecord,
         fired_at: i64,
         notified_at: Option<i64>,
-        next_run_at: Option<Option<i64>>,
+        next_run_at: Patch<Option<i64>>,
         delivery_id: Option<String>,
     ) -> Result<bool, StoreError> {
         let operation_id = operation_id.to_owned();
@@ -395,7 +402,7 @@ impl RoutineStore {
             )?;
             if inserted == 0 {
                 // Already executed prior to restart: advance next_run_at if needed without double-recording!
-                if let Some(next_at) = next_run_at {
+                if let Patch::Set(next_at) = next_run_at {
                     tx.execute(
                         "UPDATE routine_routines SET next_run_at = ?1, updated_at = ?2 WHERE id = ?3",
                         params![next_at, fired_at, output.routine_id],
@@ -434,7 +441,7 @@ impl RoutineStore {
             )?;
 
             match next_run_at {
-                Some(next_at) => {
+                Patch::Set(next_at) => {
                     tx.execute(
                         "UPDATE routine_routines
                          SET last_fired_at = ?1,
@@ -445,7 +452,7 @@ impl RoutineStore {
                         params![fired_at, notified_at, next_at, output.routine_id],
                     )?;
                 }
-                None => {
+                Patch::Keep => {
                     tx.execute(
                         "UPDATE routine_routines
                          SET last_fired_at = ?1,

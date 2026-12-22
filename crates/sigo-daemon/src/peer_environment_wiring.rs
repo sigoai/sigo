@@ -329,8 +329,7 @@ pub(crate) fn new_peer_environment(
         Arc::new(DaemonLocalStreamBridgePort {
             state: Arc::clone(state),
         });
-    let pool =
-        sigo_peer_environment::PeerEnvironmentPool::start(config.clone(), Arc::clone(&identity));
+    let pool = sigo_peer_environment::PeerEnvironmentPool::start(&config, Arc::clone(&identity));
     let rpc = sigo_peer_environment::PeerEnvironmentRpc::new(
         config.clone(),
         pool.clone(),

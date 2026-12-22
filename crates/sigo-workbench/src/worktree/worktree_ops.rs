@@ -60,7 +60,7 @@ impl WorktreeManager {
                 .lock()
                 .await
                 .get(&req.core_id)
-                .cloned()
+                .copied()
             {
                 return Ok(last_known);
             }
@@ -118,7 +118,7 @@ impl WorktreeManager {
             .lock()
             .await
             .get(&req.core_id)
-            .cloned()
+            .copied()
         {
             return Ok(last_known);
         }

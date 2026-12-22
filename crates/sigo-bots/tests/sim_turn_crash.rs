@@ -34,7 +34,7 @@ use uuid::Uuid;
 const BOT_ID: &str = "bot_sim";
 const BASE_NOW: i64 = 1_760_000_000_000;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 enum SimOp {
     SendMessage { tainted: bool },
     SteerMessage { tainted: bool },
@@ -753,15 +753,12 @@ impl SimDriver {
         for effect in &effects[..apply_count] {
             self.apply_effect_checked(effect);
         }
-        match crash_at {
-            Some(_) => {
-                self.crash_and_reconcile();
-                StepOutcome::Crashed
-            }
-            None => {
-                assert_eq!(self.oracle, next, "pure next snapshot mismatch");
-                StepOutcome::Applied
-            }
+        if crash_at.is_some() {
+            self.crash_and_reconcile();
+            StepOutcome::Crashed
+        } else {
+            assert_eq!(self.oracle, next, "pure next snapshot mismatch");
+            StepOutcome::Applied
         }
     }
 

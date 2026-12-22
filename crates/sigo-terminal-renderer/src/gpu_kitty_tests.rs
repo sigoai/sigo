@@ -115,7 +115,7 @@ fn batches_skip_stale_generations() {
         ..placement(1, 0, 0, 0)
     }];
     let out = batches(&placements, &metrics(), 0, |_, generation| generation == 1);
-    assert!(out.instances.is_empty());
+    assert_eq!(out.instances, Vec::<KittyInstance>::new());
 }
 
 #[test]

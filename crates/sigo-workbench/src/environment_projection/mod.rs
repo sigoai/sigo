@@ -301,4 +301,4 @@ mod watch_core;
 #[cfg(test)]
 mod tests;
 
-use machines::*;
+use machines::{project_core_terminal, reconcile_host_machines};

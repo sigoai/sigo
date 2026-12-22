@@ -174,7 +174,7 @@ pub(crate) async fn open_raw_call(
         trace_id: trace_id.into(),
     });
     let stream = client
-        .open_stream(StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
+        .open_stream(&StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
         .unwrap();
     stream.send(Vec::new()).await.unwrap();
     stream.close();

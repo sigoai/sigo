@@ -754,127 +754,136 @@ mod tests {
     }
 
     impl DeviceAccessService<DummyAuth> for FakeDeviceAccess {
-        async fn redeem_grant(
+        fn redeem_grant(
             &self,
             _caller: DummyCap,
             request: RedeemGrantRequest,
-        ) -> Result<RedeemGrantResponse, Trailer> {
+        ) -> impl Future<Output = Result<RedeemGrantResponse, Trailer>> + Send {
             if let Some(label) = request.device {
                 *self.seen_label.lock().unwrap() = Some((label.name, label.kind));
             }
-            Ok(RedeemGrantResponse {
+            std::future::ready(Ok(RedeemGrantResponse {
                 outcome: self.outcome as i32,
                 pending_expires_at_ms: self.pending_expires_at_ms,
-            })
+            }))
         }
 
-        async fn redeem_add_device_code(
+        fn redeem_add_device_code(
             &self,
             _caller: DummyCap,
             _request: RedeemAddDeviceCodeRequest,
-        ) -> Result<RedeemAddDeviceCodeResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<RedeemAddDeviceCodeResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn get_approval_status(
+        fn get_approval_status(
             &self,
             _caller: DummyCap,
             _request: GetApprovalStatusRequest,
-        ) -> Result<GetApprovalStatusResponse, Trailer> {
-            let state = *self.poll_state.lock().unwrap();
-            Ok(GetApprovalStatusResponse {
-                state: state as i32,
-                expires_at_ms: self.pending_expires_at_ms,
-                ..Default::default()
+        ) -> impl Future<Output = Result<GetApprovalStatusResponse, Trailer>> + Send {
+            std::future::ready({
+                let state = *self.poll_state.lock().unwrap();
+                Ok(GetApprovalStatusResponse {
+                    state: state as i32,
+                    expires_at_ms: self.pending_expires_at_ms,
+                    ..Default::default()
+                })
             })
         }
 
-        async fn list_devices(
+        fn list_devices(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::ListDevicesRequest,
-        ) -> Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn set_policy(
+        fn set_policy(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::SetPolicyRequest,
-        ) -> Result<sigo_protocol::access::v1::SetPolicyResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::SetPolicyResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn approve_device(
+        fn approve_device(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::ApproveDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::ApproveDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ApproveDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn deny_device(
+        fn deny_device(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::DenyDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::DenyDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::DenyDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn confirm_device(
+        fn confirm_device(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::ConfirmDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::ConfirmDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ConfirmDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn revoke_device(
+        fn revoke_device(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::RevokeDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::RevokeDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::RevokeDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn logout(
+        fn logout(
             &self,
             _caller: DummyCap,
             _request: sigo_protocol::access::v1::LogoutRequest,
-        ) -> Result<sigo_protocol::access::v1::LogoutResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::LogoutResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
     }
 

@@ -25,8 +25,22 @@ impl Rgb {
 
 /// Slots omitted by the theme use the xterm default 16 colors (matching the renderer-side mirror `mirror.ts` fallback).
 const DEFAULT_PALETTE: [u32; 16] = [
-    0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f,
-    0xff0000, 0x00ff00, 0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
+    0x0000_0000,
+    0x00cd_0000,
+    0x0000_cd00,
+    0x00cd_cd00,
+    0x0000_00ee,
+    0x00cd_00cd,
+    0x0000_cdcd,
+    0x00e5_e5e5,
+    0x007f_7f7f,
+    0x00ff_0000,
+    0x0000_ff00,
+    0x00ff_ff00,
+    0x005c_5cff,
+    0x00ff_00ff,
+    0x0000_ffff,
+    0x00ff_ffff,
 ];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -40,9 +54,9 @@ pub struct Theme {
 impl Default for Theme {
     fn default() -> Self {
         Self {
-            foreground: Rgb::from_u32(0xcccccc),
-            background: Rgb::from_u32(0x1e1e1e),
-            cursor: Rgb::from_u32(0xffffff),
+            foreground: Rgb::from_u32(0x00cc_cccc),
+            background: Rgb::from_u32(0x001e_1e1e),
+            cursor: Rgb::from_u32(0x00ff_ffff),
             palette: DEFAULT_PALETTE.map(Rgb::from_u32),
         }
     }
@@ -114,7 +128,7 @@ fn readable_text(text: Rgb, background: Rgb) -> Rgb {
     };
     let (mut low, mut high) = (0, 255);
     while low + 1 < high {
-        let middle = (low + high) / 2;
+        let middle = u16::midpoint(low, high);
         if contrast(blend(middle), background) >= MINIMUM {
             high = middle;
         } else {
@@ -211,7 +225,8 @@ impl Theme {
         };
         let faint = cell.attrs & attrs::FAINT != 0;
         let mixed = |foreground: u8, background: u8| {
-            u8::try_from((u16::from(foreground) + u16::from(background)) / 2).unwrap_or(u8::MAX)
+            u8::try_from(u16::midpoint(u16::from(foreground), u16::from(background)))
+                .unwrap_or(u8::MAX)
         };
         let faint_text = Rgb(
             mixed(text.0, background.0),
@@ -261,11 +276,11 @@ mod tests {
 
     fn theme() -> Theme {
         let mut theme = Theme {
-            foreground: Rgb::from_u32(0xf0f0f0),
-            background: Rgb::from_u32(0x101010),
+            foreground: Rgb::from_u32(0x00f0_f0f0),
+            background: Rgb::from_u32(0x0010_1010),
             ..Theme::default()
         };
-        theme.palette[1] = Rgb::from_u32(0xff0000);
+        theme.palette[1] = Rgb::from_u32(0x00ff_0000);
         theme
     }
 
@@ -285,24 +300,24 @@ mod tests {
     fn resolves_default_palette_cube_gray_and_truecolor() {
         let theme = theme();
         let text = |fg| theme.paint(&cell(fg, Color::Default, 0)).text;
-        assert_eq!(text(Color::Default), Rgb::from_u32(0xf0f0f0));
-        assert_eq!(text(Color::Palette(1)), Rgb::from_u32(0xff0000));
-        assert_eq!(text(Color::Palette(4)), Rgb::from_u32(0x0000ee));
+        assert_eq!(text(Color::Default), Rgb::from_u32(0x00f0_f0f0));
+        assert_eq!(text(Color::Palette(1)), Rgb::from_u32(0x00ff_0000));
+        assert_eq!(text(Color::Palette(4)), Rgb::from_u32(0x0000_00ee));
         // Known values from the xterm 256-color table.
-        assert_eq!(text(Color::Palette(16)), Rgb::from_u32(0x000000));
-        assert_eq!(text(Color::Palette(21)), Rgb::from_u32(0x0000ff));
-        assert_eq!(text(Color::Palette(196)), Rgb::from_u32(0xff0000));
-        assert_eq!(text(Color::Palette(173)), Rgb::from_u32(0xd7875f));
-        assert_eq!(text(Color::Palette(231)), Rgb::from_u32(0xffffff));
-        assert_eq!(text(Color::Palette(232)), Rgb::from_u32(0x080808));
-        assert_eq!(text(Color::Palette(244)), Rgb::from_u32(0x808080));
+        assert_eq!(text(Color::Palette(16)), Rgb::from_u32(0x0000_0000));
+        assert_eq!(text(Color::Palette(21)), Rgb::from_u32(0x0000_00ff));
+        assert_eq!(text(Color::Palette(196)), Rgb::from_u32(0x00ff_0000));
+        assert_eq!(text(Color::Palette(173)), Rgb::from_u32(0x00d7_875f));
+        assert_eq!(text(Color::Palette(231)), Rgb::from_u32(0x00ff_ffff));
+        assert_eq!(text(Color::Palette(232)), Rgb::from_u32(0x0008_0808));
+        assert_eq!(text(Color::Palette(244)), Rgb::from_u32(0x0080_8080));
         assert_eq!(text(Color::Rgb(1, 2, 3)), Rgb(1, 2, 3));
     }
 
     #[test]
     fn default_and_black_backgrounds_show_the_theme_surface() {
         let theme = theme();
-        let surface = Rgb::from_u32(0x101010);
+        let surface = Rgb::from_u32(0x0010_1010);
         assert_eq!(
             theme
                 .paint(&cell(Color::Default, Color::Default, 0))

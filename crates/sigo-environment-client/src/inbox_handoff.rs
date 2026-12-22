@@ -292,8 +292,8 @@ pub(crate) fn map_agent_state_label(raw: i32) -> &'static str {
         Ok(AgentState::NeedsYou) => "Needs you",
         Ok(AgentState::InProgress) => "In progress",
         Ok(AgentState::Done) => "Done",
-        Ok(AgentState::Idle) => "Idle",
         Ok(AgentState::Error) => "Error",
+        // `Idle` and states this build does not know.
         _ => "Idle",
     }
 }
@@ -313,7 +313,7 @@ pub(crate) fn map_inbox_group_label(raw: i32) -> &'static str {
         Ok(InboxGroup::NeedsYou) => "Needs you",
         Ok(InboxGroup::Done) => "Done",
         Ok(InboxGroup::InProgress) => "In progress",
-        Ok(InboxGroup::Idle) => "Idle",
+        // `Idle` and groups this build does not know.
         _ => "Idle",
     }
 }
@@ -920,7 +920,9 @@ mod tests {
                 assert_eq!(snapshot.entries[0].progress, Some(50));
                 assert_eq!(snapshot.entries[0].state, "In progress");
             }
-            other => panic!("expected Snapshot, got {other:?}"),
+            other @ InboxDisplayStreamEvent::Resumed { .. } => {
+                panic!("expected Snapshot, got {other:?}")
+            }
         }
     }
 }

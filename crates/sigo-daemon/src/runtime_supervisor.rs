@@ -759,7 +759,7 @@ impl RuntimeSupervisorActor {
                 };
                 let opts = incoming.options();
                 let upstream = match active.session.open_stream(
-                    StreamOptions::new(opts.priority)
+                    &StreamOptions::new(opts.priority)
                         .with_compressible(opts.compressible)
                         .with_metadata(encode_open_header(&header)),
                 ) {
@@ -1427,7 +1427,9 @@ async fn forward_streams(incoming: MuxStream, upstream: MuxStream, call_token: C
                     }
                 }
                 Ok(None) => {
-                    if !saw_trailer {
+                    if saw_trailer {
+                        r2c_in.close();
+                    } else {
                         send_trailer_and_close(
                             &r2c_in,
                             &Trailer::error(
@@ -1437,13 +1439,13 @@ async fn forward_streams(incoming: MuxStream, upstream: MuxStream, call_token: C
                             ),
                         )
                         .await;
-                    } else {
-                        r2c_in.close();
                     }
                     return true;
                 }
                 Err(_) => {
-                    if !saw_trailer {
+                    if saw_trailer {
+                        r2c_in.close();
+                    } else {
                         send_trailer_and_close(
                             &r2c_in,
                             &Trailer::error(
@@ -1453,8 +1455,6 @@ async fn forward_streams(incoming: MuxStream, upstream: MuxStream, call_token: C
                             ),
                         )
                         .await;
-                    } else {
-                        r2c_in.close();
                     }
                     return true;
                 }
@@ -1759,21 +1759,17 @@ impl RuntimeSupervisor {
         self.inner.live_preview.close().await;
         self.ensure_actor_started();
         let (reply_tx, reply_rx) = oneshot::channel();
-        match self
+        if let Ok(()) = self
             .inner
             .commands_tx
             .send(Command::Shutdown { reply: reply_tx })
         {
-            Ok(()) => {
-                let _ = reply_rx.await;
-                self.inner.tracker.close();
-                let _ =
-                    tokio::time::timeout(Duration::from_secs(15), self.inner.tracker.wait()).await;
-            }
-            Err(_) => {
-                self.inner.tracker.close();
-                let () = self.inner.tracker.wait().await;
-            }
+            let _ = reply_rx.await;
+            self.inner.tracker.close();
+            let _ = tokio::time::timeout(Duration::from_secs(15), self.inner.tracker.wait()).await;
+        } else {
+            self.inner.tracker.close();
+            let () = self.inner.tracker.wait().await;
         }
     }
 }

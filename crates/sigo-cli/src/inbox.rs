@@ -5,6 +5,6 @@ use crate::codes::ExitCode;
 use crate::output::OutputWriter;
 
 /// Runs `sigo inbox [--computer <c>]`, listing pinned agents and agents currently in `Needs you`.
-pub fn run_inbox(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_inbox(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     run_agent_list_impl(computer, true, output)
 }

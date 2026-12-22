@@ -242,15 +242,15 @@ pub(crate) fn handle_mouse_moved(
 
 fn set_pointing_hand_cursor(pointing: bool) {
     let cursor_class = class!(NSCursor);
-    // SAFETY: Standard AppKit `NSCursor` class methods (`pointingHandCursor`, `IBeamCursor`, `set`).
-    unsafe {
-        let cursor: Option<Retained<AnyObject>> = if pointing {
-            msg_send![cursor_class, pointingHandCursor]
-        } else {
-            msg_send![cursor_class, IBeamCursor]
-        };
-        if let Some(c) = cursor {
-            let _: () = msg_send![&*c, set];
-        }
+    let cursor: Option<Retained<AnyObject>> = if pointing {
+        // SAFETY: `+[NSCursor pointingHandCursor]` returns the shared cursor.
+        unsafe { msg_send![cursor_class, pointingHandCursor] }
+    } else {
+        // SAFETY: `+[NSCursor IBeamCursor]` returns the shared cursor.
+        unsafe { msg_send![cursor_class, IBeamCursor] }
+    };
+    if let Some(c) = cursor {
+        // SAFETY: `-[NSCursor set]` takes no arguments and returns void.
+        let _: () = unsafe { msg_send![&*c, set] };
     }
 }

@@ -109,7 +109,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     // 1. Official skill binding and listing.
     state.bind_preset_official_skill(&bot_id, "issue-to-pr");
     let listed = state
-        .list_skills(ListSkillsRequest {
+        .list_skills(&ListSkillsRequest {
             bot_id: Some(bot_id.clone()),
             checkout_root: None,
         })
@@ -122,7 +122,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(official.enabled_for_bot);
     assert!(official.in_catalog);
     let got = state
-        .get_skill(GetSkillRequest {
+        .get_skill(&GetSkillRequest {
             slug_or_id: "issue-to-pr".to_owned(),
             bot_id: Some(bot_id.clone()),
             checkout_root: None,
@@ -150,7 +150,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
 
     // 3. Fork official skill -> editable disk-synced fork disables official binding for Bot.
     let forked = state
-        .fork_official_skill(ForkOfficialSkillRequest {
+        .fork_official_skill(&ForkOfficialSkillRequest {
             official_slug: "issue-to-pr".to_owned(),
             new_slug: None,
             name: None,
@@ -212,7 +212,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         Some(v1_id.as_str())
     );
     let versions = state
-        .list_versions(ListSkillVersionsRequest {
+        .list_versions(&ListSkillVersionsRequest {
             skill_id: skill_id.clone(),
         })
         .unwrap();
@@ -225,7 +225,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
         vec![2, 1]
     );
     let toggled_off = state
-        .toggle_skill(ToggleSkillRequest {
+        .toggle_skill(&ToggleSkillRequest {
             skill_ref: skill_id.clone(),
             enabled: false,
             bot_id: None,
@@ -234,7 +234,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(!toggled_off.skill.unwrap().enabled);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
     let toggled_on = state
-        .toggle_skill(ToggleSkillRequest {
+        .toggle_skill(&ToggleSkillRequest {
             skill_ref: skill_id.clone(),
             enabled: true,
             bot_id: None,
@@ -249,7 +249,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
             .exists()
     );
     let catalog = state
-        .get_catalog(GetSkillCatalogRequest {
+        .get_catalog(&GetSkillCatalogRequest {
             bot_id: Some(bot_id.clone()),
             checkout_root: None,
             max_tokens: Some(1200),
@@ -266,7 +266,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(state.prompt_section_for_bot(&bot_id).is_some());
     let export_dir = root.join("exports");
     let exported = state
-        .export_skill(ExportSkillRequest {
+        .export_skill(&ExportSkillRequest {
             slug_or_id: "deploy-check".to_owned(),
             target_directory: Some(export_dir.to_string_lossy().into_owned()),
         })
@@ -285,7 +285,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(deleted.deleted);
     assert!(!state_dir.join("skills").join("deploy-check").exists());
     let missing = state
-        .get_skill(GetSkillRequest {
+        .get_skill(&GetSkillRequest {
             slug_or_id: "deploy-check".to_owned(),
             bot_id: None,
             checkout_root: None,
@@ -341,14 +341,14 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     assert!(preprocessed.content.contains("User request: Fix billing"));
 
     let preview = state
-        .preview_revocation(PreviewRevocationRequest {
+        .preview_revocation(&PreviewRevocationRequest {
             skill_id: imp_summary.id.clone(),
             version_id: None,
         })
         .unwrap();
     assert_eq!(preview.preview.unwrap().total_affected, 1);
     let executed = state
-        .execute_revocation(ExecuteRevocationRequest {
+        .execute_revocation(&ExecuteRevocationRequest {
             skill_id: imp_summary.id,
             version_id: None,
             reason: Some("revoke test".to_owned()),
@@ -367,7 +367,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     )
     .unwrap();
     let discovered = state
-        .discover_checkout_skills(DiscoverCheckoutSkillsRequest {
+        .discover_checkout_skills(&DiscoverCheckoutSkillsRequest {
             checkout_root: checkout.to_string_lossy().into_owned(),
         })
         .unwrap();
@@ -378,7 +378,7 @@ fn skills_facade_crud_disk_sync_checkout_revocation_and_bindings_work() {
     // 7. Deleting Bot bindings removes only Bot-scoped state.
     state.delete_bot_bindings(&bot_id);
     let after = state
-        .list_skills(ListSkillsRequest {
+        .list_skills(&ListSkillsRequest {
             bot_id: Some(bot_id),
             checkout_root: None,
         })

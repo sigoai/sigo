@@ -249,6 +249,10 @@ pub(crate) fn count_text_lines(bytes: &[u8]) -> u64 {
     if bytes.is_empty() {
         return 0;
     }
+    #[expect(
+        clippy::naive_bytecount,
+        reason = "one linear scan of an in-memory buffer; the bytecount crate is not a dependency"
+    )]
     let newlines = bytes.iter().filter(|&&b| b == b'\n').count() as u64;
     if bytes.last() == Some(&b'\n') {
         newlines
@@ -285,7 +289,7 @@ mod tests {
         let cut = [b"text ".as_slice(), &[0xe4, 0xb8]].concat();
         assert!(!is_binary_sample(&cut));
         assert!(!is_binary_sample(&[0xfe, 0xff]));
-        assert!(byte_prefix(&[], 4).is_empty());
+        assert_eq!(byte_prefix(&[], 4), Vec::<u8>::new());
         assert_eq!(byte_prefix(&[1, 2], 4), &[1, 2]);
         assert_eq!(byte_prefix(&[1, 2, 3], 2), &[1, 2]);
     }

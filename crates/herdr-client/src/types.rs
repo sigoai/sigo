@@ -28,7 +28,7 @@ mod tests {
             "argv": ["claude"],
             "cwd": "/tmp/demo",
             "state": "hibernating",
-            "created_ms": 1700000000000u64,
+            "created_ms": 1_700_000_000_000_u64,
             "screen": "reconstructed_v2",
             "cols": 120,
             "rows": 40,

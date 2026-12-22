@@ -432,7 +432,7 @@ mod tests {
             buf.push(byte);
             decoded.extend(drain_frames(&mut buf).unwrap());
         }
-        assert!(buf.is_empty());
+        assert_eq!(buf, Vec::<u8>::new());
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded[0].channel, 0);
         assert_eq!(decoded[0].kind, FrameKind::Data);
@@ -442,7 +442,7 @@ mod tests {
         assert_eq!(decode_credit_payload(&decoded[1].payload).unwrap(), 4096);
         assert_eq!(decoded[2].channel, 7);
         assert_eq!(decoded[2].kind, FrameKind::Close);
-        assert!(decoded[2].payload.is_empty());
+        assert_eq!(decoded[2].payload, Vec::<u8>::new());
     }
 
     #[test]
@@ -479,25 +479,25 @@ mod tests {
         let frame = encode_frame(3, FrameKind::Data, b"abc").unwrap();
         let (head, tail) = frame.split_at(frame.len() - 1);
         let mut buf = head.to_vec();
-        assert!(drain_frames(&mut buf).unwrap().is_empty());
+        assert_eq!(drain_frames(&mut buf).unwrap(), Vec::<CoreFrame>::new());
         assert_eq!(buf, head);
         buf.extend_from_slice(tail);
         let frames = drain_frames(&mut buf).unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0].payload, b"abc");
-        assert!(buf.is_empty());
+        assert_eq!(buf, Vec::<u8>::new());
     }
 
     #[test]
     fn json_lines_reassembles_across_frame_boundaries_and_skips_blank_lines() {
         let mut lines = JsonLines::new();
-        assert!(
+        assert_eq!(
             lines
                 .push(b"{\"method\":\"event\",\"params\":{\"seq\":1")
-                .unwrap()
-                .is_empty()
+                .unwrap(),
+            Vec::<Vec<u8>>::new()
         );
-        assert!(!lines.buffered().is_empty());
+        assert_ne!(lines.buffered(), Vec::<u8>::new());
 
         let batch = lines
             .push(b"}}\n  \r\n{\"method\":\"heartbeat\"}\n{\"method\":\"event\"")
@@ -512,7 +512,7 @@ mod tests {
             final_batch[0],
             b"{\"method\":\"event\",\"params\":{\"seq\":2}}"
         );
-        assert!(lines.buffered().is_empty());
+        assert_eq!(lines.buffered(), Vec::<u8>::new());
     }
 
     #[test]

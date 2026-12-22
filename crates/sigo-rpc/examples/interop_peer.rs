@@ -367,7 +367,7 @@ async fn run_initiator_workload(cfg: &InteropConfig, session: MuxSession) -> Res
                 .with_compressible(action.compressible)
                 .with_metadata(meta);
             let stream = sess
-                .open_stream(opts)
+                .open_stream(&opts)
                 .map_err(|e| format!("action {idx} open failed: {e}"))?;
             if stream.id() % 2 != 1 {
                 return Err(format!(
@@ -466,7 +466,7 @@ async fn run_responder_workload(cfg: &InteropConfig, session: MuxSession) -> Res
         let meta = hex::decode(&push.metadata_hex).map_err(|e| e.to_string())?;
         let stream = session
             .open_stream(
-                StreamOptions::new(parse_priority(&push.priority))
+                &StreamOptions::new(parse_priority(&push.priority))
                     .with_compressible(push.compressible)
                     .with_metadata(meta),
             )
@@ -578,7 +578,7 @@ async fn expect_peer_deadline_trailer(session: &MuxSession) -> Result<(), String
         trace_id: "rust-deadline".into(),
     });
     let stream = session
-        .open_stream(StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
+        .open_stream(&StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
         .map_err(|e| format!("open Hang failed: {e}"))?;
     stream
         .send(hello_request("hang").encode_to_vec())

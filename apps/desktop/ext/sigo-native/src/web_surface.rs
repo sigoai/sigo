@@ -354,7 +354,7 @@ impl WebSurfaceController {
                         snap.service_origin.clone_from(&next.service_origin);
                     });
                     #[cfg(target_os = "macos")]
-                    crate::appkit::webview::update_service_origin(next.service_origin.clone());
+                    crate::appkit::webview::update_service_origin(&next.service_origin);
                 }
             }
         });
@@ -371,7 +371,7 @@ impl WebSurfaceController {
                     .filter(|b| b.when == "always")
                     .map(|b| b.keystroke.clone())
                     .collect();
-                controller_sc.push_outgoing(BridgeOutgoing::SyncShortcuts {
+                controller_sc.push_outgoing(&BridgeOutgoing::SyncShortcuts {
                     request_id: String::new(),
                     preferences_json: snap.preferences_json,
                     global_keystrokes: globals,
@@ -485,10 +485,10 @@ impl WebSurfaceController {
     pub fn open_tab(
         &self,
         tab_id: Option<String>,
-        route: String,
+        route: &str,
         title: Option<String>,
     ) -> WebSurfaceSnapshot {
-        let normalized_route = normalize_web_route(&route);
+        let normalized_route = normalize_web_route(route);
         if let Some(section) = settings_section_for_route(&normalized_route) {
             self.shortcuts.set_settings_state(true, section);
             return self.snapshot();
@@ -543,7 +543,7 @@ impl WebSurfaceController {
         #[cfg(target_os = "macos")]
         crate::appkit::webview::set_active_visible(true);
 
-        self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
+        self.push_outgoing(&BridgeOutgoing::NavigateWebSurface {
             request_id: String::new(),
             tab_id: resolved_tab_id,
             route: normalized_route,
@@ -589,7 +589,7 @@ impl WebSurfaceController {
             #[cfg(target_os = "macos")]
             crate::appkit::webview::set_active_visible(true);
 
-            self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
+            self.push_outgoing(&BridgeOutgoing::NavigateWebSurface {
                 request_id: String::new(),
                 tab_id: tab_id.to_owned(),
                 route,
@@ -630,13 +630,13 @@ impl WebSurfaceController {
             (next_active, snap)
         };
 
-        self.push_outgoing(BridgeOutgoing::CloseWebTab {
+        self.push_outgoing(&BridgeOutgoing::CloseWebTab {
             request_id: String::new(),
             tab_id: tab_id.to_owned(),
         });
 
         if let Some((next_id, next_route, _)) = next_active {
-            self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
+            self.push_outgoing(&BridgeOutgoing::NavigateWebSurface {
                 request_id: String::new(),
                 tab_id: next_id,
                 route: next_route,
@@ -667,8 +667,8 @@ impl WebSurfaceController {
 
     /// Opens an Explainer Peek floating over the native pane grid without tearing down or
     /// resizing underlying terminal panes (`DP-132`).
-    pub fn open_explainer_peek(&self, route: String, title: Option<String>) -> WebSurfaceSnapshot {
-        let normalized = normalize_web_route(&route);
+    pub fn open_explainer_peek(&self, route: &str, title: Option<String>) -> WebSurfaceSnapshot {
+        let normalized = normalize_web_route(route);
         let peek_title = title
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| "Explainer".to_owned());
@@ -685,7 +685,7 @@ impl WebSurfaceController {
         #[cfg(target_os = "macos")]
         crate::appkit::webview::set_active_visible(true);
 
-        self.push_outgoing(BridgeOutgoing::NavigateWebSurface {
+        self.push_outgoing(&BridgeOutgoing::NavigateWebSurface {
             request_id: String::new(),
             tab_id: peek_tab_id,
             route: normalized,
@@ -712,7 +712,7 @@ impl WebSurfaceController {
                 seq
             })
         );
-        self.open_tab(Some(pinned_id), route, Some(title))
+        self.open_tab(Some(pinned_id), &route, Some(title))
     }
 
     /// Closes the floating Explainer Peek and hides `sigo.webview` if no regular Web tab is active.
@@ -731,7 +731,7 @@ impl WebSurfaceController {
         };
 
         if !peek_id.is_empty() {
-            self.push_outgoing(BridgeOutgoing::CloseWebTab {
+            self.push_outgoing(&BridgeOutgoing::CloseWebTab {
                 request_id: String::new(),
                 tab_id: peek_id,
             });
@@ -744,6 +744,14 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder into `sigo.webview` and notifies the SPA to restore caret.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn focus_web(&self, restore_caret: bool) -> (bool, WebSurfaceSnapshot) {
         #[cfg(target_os = "macos")]
         let focused = crate::appkit::webview::focus_active_webview().await;
@@ -759,7 +767,7 @@ impl WebSurfaceController {
             }
         };
 
-        self.push_outgoing(BridgeOutgoing::FocusWebSurface {
+        self.push_outgoing(&BridgeOutgoing::FocusWebSurface {
             request_id: String::new(),
             tab_id: active_tab_id,
             restore_caret,
@@ -772,6 +780,14 @@ impl WebSurfaceController {
     }
 
     /// Moves AppKit first responder explicitly back to a native `sigo.pane`.
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits AppKit focus on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn focus_pane(&self, pane_id: Option<String>) -> (bool, WebSurfaceSnapshot) {
         #[cfg(target_os = "macos")]
         let focused = {
@@ -849,7 +865,7 @@ impl WebSurfaceController {
             })
             .await;
 
-        self.push_outgoing(BridgeOutgoing::SyncPreferences {
+        self.push_outgoing(&BridgeOutgoing::SyncPreferences {
             request_id: String::new(),
             theme: next_theme,
             density: next_density,
@@ -1018,7 +1034,7 @@ impl WebSurfaceController {
             BridgeIncoming::UpdateShortcuts {
                 preferences_json, ..
             } => {
-                if let Err(err) = self.shortcuts.save_preferences(preferences_json) {
+                if let Err(err) = self.shortcuts.save_preferences(&preferences_json) {
                     tracing::warn!(error = %err, "rejected shortcut update from Web surface");
                 }
                 Ok(None)
@@ -1292,6 +1308,14 @@ impl WebSurfaceController {
 
     /// Evaluates JavaScript in the live `WKWebView` (test-only `automation` seam).
     #[cfg(feature = "automation")]
+    #[cfg_attr(
+        not(target_os = "macos"),
+        expect(
+            clippy::unused_async,
+            clippy::unused_async_trait_impl,
+            reason = "awaits the WKWebView on macOS; other platforms build a stub"
+        )
+    )]
     pub async fn eval_js(&self, script: String) -> Result<serde_json::Value, ShellError> {
         #[cfg(target_os = "macos")]
         {
@@ -1304,8 +1328,8 @@ impl WebSurfaceController {
         }
     }
 
-    fn push_outgoing(&self, outgoing: BridgeOutgoing) {
-        let bytes = encode_bridge_outgoing(&outgoing);
+    fn push_outgoing(&self, outgoing: &BridgeOutgoing) {
+        let bytes = encode_bridge_outgoing(outgoing);
         self.push_raw_b64(BASE64_STD.encode(bytes));
     }
 
@@ -1352,6 +1376,13 @@ impl WebSurfaceController {
     }
 }
 
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(
+        clippy::needless_pass_by_value,
+        reason = "AppKit takes the frame by value on macOS; other platforms drop it"
+    )
+)]
 fn deliver_b64(b64: String) {
     #[cfg(target_os = "macos")]
     crate::appkit::webview::deliver_bridge_frame_b64(b64);

@@ -69,7 +69,7 @@ mod tests {
     use sigo_protocol::environment::v1::{
         DegradedCapabilityCode, HelloRequest, HelloResponse, StatusRequest, environment_service,
     };
-    use sigo_rpc::RpcClient;
+    use sigo_rpc::{RpcCallOptions, RpcClient};
     use sigo_types::error::codes;
     use tokio::net::UnixStream;
     use uuid::Uuid;
@@ -155,7 +155,7 @@ mod tests {
 
         let status = client.status(Duration::from_secs(2)).await.unwrap();
         assert_eq!(status.link_state, "not_linked");
-        assert!(status.workbench_origin.is_empty());
+        assert_eq!(status.workbench_origin, "");
 
         let diag = client.diagnostics(Duration::from_secs(2)).await.unwrap();
         assert_eq!(
@@ -316,7 +316,7 @@ mod tests {
         let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
         let dispatch = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(rpc_state),
+            DaemonRouter::new(&rpc_state),
             foreign_peer,
             disconnect_rx,
         ));
@@ -330,7 +330,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     features: vec![],
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -340,7 +340,7 @@ mod tests {
             .unary::<StatusRequest, sigo_protocol::environment::v1::StatusResponse>(
                 environment_service::methods::STATUS,
                 &StatusRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();

@@ -1117,28 +1117,26 @@ impl ComputerController {
             .collect::<Vec<_>>()
             .join("; ");
 
-        match &coord.startup_health {
-            Some(StartupHealthSummary::Failed {
-                version,
-                code,
-                message,
-                consecutive_failures,
-                last_failure_at_ms,
-                ..
-            }) => {
-                snap.startup_failure_version.clone_from(version);
-                snap.startup_failure_code = code.clone().unwrap_or_default();
-                snap.startup_failure_message.clone_from(message);
-                snap.startup_failure_count = *consecutive_failures;
-                snap.startup_failure_at_ms = *last_failure_at_ms;
-            }
-            _ => {
-                snap.startup_failure_version.clear();
-                snap.startup_failure_code.clear();
-                snap.startup_failure_message.clear();
-                snap.startup_failure_count = 0;
-                snap.startup_failure_at_ms = 0;
-            }
+        if let Some(StartupHealthSummary::Failed {
+            version,
+            code,
+            message,
+            consecutive_failures,
+            last_failure_at_ms,
+            ..
+        }) = &coord.startup_health
+        {
+            snap.startup_failure_version.clone_from(version);
+            snap.startup_failure_code = code.clone().unwrap_or_default();
+            snap.startup_failure_message.clone_from(message);
+            snap.startup_failure_count = *consecutive_failures;
+            snap.startup_failure_at_ms = *last_failure_at_ms;
+        } else {
+            snap.startup_failure_version.clear();
+            snap.startup_failure_code.clear();
+            snap.startup_failure_message.clear();
+            snap.startup_failure_count = 0;
+            snap.startup_failure_at_ms = 0;
         }
 
         snap.input_allowed = !matches!(snap.service_phase.as_str(), "offline" | "removed")
@@ -1348,49 +1346,46 @@ impl ComputerController {
                         }
                         ev = stream.next_event() => ev,
                     };
-                    match next {
-                        Ok(Some(event)) => {
-                            if let EnvironmentStreamEvent::CaughtUp {
-                                cursor: Some(ref c),
-                            } = event
-                            {
-                                cursor = Some(c.clone());
-                            }
-                            layout.observe_shell_completion(&env, &event, &spawner);
-                            env.ingest_stream_event(&event).await;
-                            let core_snap = env.core_health_snapshot().await;
-                            if !controller
-                                .workbench
-                                .active_environment()
-                                .is_some_and(|active| active.same_client(&env))
-                            {
-                                return;
-                            }
-                            {
-                                let mut guard = controller
-                                    .inner
-                                    .write()
-                                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
-                                core_snap
-                                    .directory_freshness
-                                    .clone_into(&mut guard.snapshot.directory_freshness);
-                                guard.snapshot.directory_event_count =
-                                    guard.snapshot.directory_event_count.saturating_add(1);
-                                guard.connection_history.push(format!(
-                                    "core:{} dir:{}",
-                                    core_snap.phase, core_snap.directory_freshness
-                                ));
-                            }
-                            if core_snap.phase == "connected" {
-                                controller.power.mark_idle();
-                            }
-                            let _ = controller.refresh_projection();
+                    if let Ok(Some(event)) = next {
+                        if let EnvironmentStreamEvent::CaughtUp {
+                            cursor: Some(ref c),
+                        } = event
+                        {
+                            cursor = Some(c.clone());
                         }
-                        Ok(None) | Err(_) => {
-                            stream.close();
-                            break;
+                        layout.observe_shell_completion(&env, &event, &spawner);
+                        env.ingest_stream_event(&event).await;
+                        let core_snap = env.core_health_snapshot().await;
+                        if !controller
+                            .workbench
+                            .active_environment()
+                            .is_some_and(|active| active.same_client(&env))
+                        {
+                            return;
                         }
+                        {
+                            let mut guard = controller
+                                .inner
+                                .write()
+                                .unwrap_or_else(std::sync::PoisonError::into_inner);
+                            core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
+                            core_snap
+                                .directory_freshness
+                                .clone_into(&mut guard.snapshot.directory_freshness);
+                            guard.snapshot.directory_event_count =
+                                guard.snapshot.directory_event_count.saturating_add(1);
+                            guard.connection_history.push(format!(
+                                "core:{} dir:{}",
+                                core_snap.phase, core_snap.directory_freshness
+                            ));
+                        }
+                        if core_snap.phase == "connected" {
+                            controller.power.mark_idle();
+                        }
+                        let _ = controller.refresh_projection();
+                    } else {
+                        stream.close();
+                        break;
                     }
                 }
             }

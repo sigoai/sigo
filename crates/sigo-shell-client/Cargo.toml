@@ -15,6 +15,7 @@ serde_json = { workspace = true }
 sigo-environment-client = { workspace = true }
 sigo-layout-client = { workspace = true }
 sigo-service-client = { workspace = true }
+sigo-types = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 tokio-util = { workspace = true }

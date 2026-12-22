@@ -21,10 +21,9 @@ mod linux_allocator {
     pub(crate) fn configure() {
         // SAFETY: `mi_option_set` updates mimalloc's global option table and is safe to call
         // at process startup before multi-threaded daemon work begins.
-        unsafe {
-            libmimalloc_sys::mi_option_set(MI_OPTION_ARENA_EAGER_COMMIT, 0);
-            libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, 0);
-        }
+        unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_ARENA_EAGER_COMMIT, 0) };
+        // SAFETY: as above; still at process startup, before multi-threaded daemon work begins.
+        unsafe { libmimalloc_sys::mi_option_set(MI_OPTION_PURGE_DELAY, 0) };
     }
 
     #[cfg(test)]
@@ -34,14 +33,13 @@ mod linux_allocator {
         #[test]
         fn configures_mimalloc_options() {
             configure();
-            // SAFETY: `mi_option_get` reads mimalloc's global option table.
-            unsafe {
-                assert_eq!(
-                    libmimalloc_sys::mi_option_get(MI_OPTION_ARENA_EAGER_COMMIT),
-                    0
-                );
-                assert_eq!(libmimalloc_sys::mi_option_get(MI_OPTION_PURGE_DELAY), 0);
-            }
+            // SAFETY: `mi_option_get` only reads mimalloc's global option table.
+            let eager_commit =
+                unsafe { libmimalloc_sys::mi_option_get(MI_OPTION_ARENA_EAGER_COMMIT) };
+            // SAFETY: `mi_option_get` only reads mimalloc's global option table.
+            let purge_delay = unsafe { libmimalloc_sys::mi_option_get(MI_OPTION_PURGE_DELAY) };
+            assert_eq!(eager_commit, 0);
+            assert_eq!(purge_delay, 0);
         }
     }
 }

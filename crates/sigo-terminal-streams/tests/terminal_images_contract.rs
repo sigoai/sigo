@@ -18,10 +18,10 @@ fn build_png(width: u32, height: u32, idat: &[u8]) -> Vec<u8> {
         }
         !crc
     }
-    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    fn push_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
         out.extend_from_slice(&(u32::try_from(data.len()).unwrap()).to_be_bytes());
         let crc_start = out.len();
-        out.extend_from_slice(kind);
+        out.extend_from_slice(&kind);
         out.extend_from_slice(data);
         let sum = crc32(&out[crc_start..]);
         out.extend_from_slice(&sum.to_be_bytes());
@@ -31,11 +31,11 @@ fn build_png(width: u32, height: u32, idat: &[u8]) -> Vec<u8> {
     ihdr.extend_from_slice(&width.to_be_bytes());
     ihdr.extend_from_slice(&height.to_be_bytes());
     ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
-    push_chunk(&mut out, b"IHDR", &ihdr);
+    push_chunk(&mut out, *b"IHDR", &ihdr);
     if !idat.is_empty() {
-        push_chunk(&mut out, b"IDAT", idat);
+        push_chunk(&mut out, *b"IDAT", idat);
     }
-    push_chunk(&mut out, b"IEND", &[]);
+    push_chunk(&mut out, *b"IEND", &[]);
     out
 }
 

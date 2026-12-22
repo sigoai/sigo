@@ -105,7 +105,7 @@ fn discover_default_core_sockets() -> Vec<PathBuf> {
 
 pub(crate) fn format_core_report_json(
     config: &CoreConfig,
-    diag: &CoreDiagnostics,
+    diag: CoreDiagnostics,
 ) -> CoreReportJson {
     let state = match CoreHealthState::try_from(diag.state) {
         Ok(CoreHealthState::Reachable) => "reachable",
@@ -126,7 +126,7 @@ pub(crate) fn format_core_report_json(
     }
 }
 
-pub(crate) fn describe_core_human(config: &CoreConfig, diag: &CoreDiagnostics) -> String {
+pub(crate) fn describe_core_human(config: &CoreConfig, diag: CoreDiagnostics) -> String {
     let source_name = match config.source {
         CoreSourceKind::Explicit => "HC_SOCKET",
         CoreSourceKind::Selected => "saved desktop selection",

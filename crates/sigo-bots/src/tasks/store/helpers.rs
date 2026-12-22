@@ -1,4 +1,10 @@
-use super::*;
+use super::{
+    BotConversationItem, BotDelegatedAnswer, BotInboxAvatar, BotRunRow, BotSummary, BotTask,
+    BotTaskCriterion, BotTaskInboxEntry, BotTerminalRef, Connection, DecisionCardView, HashMap,
+    OptionalExtension, Row, StoreError, TaskPatch, Uuid, Value, map_item_row, params,
+    query_bot_by_id,
+};
+use sigo_types::patch::Patch;
 
 /// Projects active BotTasks into single-row Inbox entries in canonical group order
 /// (`attention` -> `active` -> `done`), matching `projectBotTasksToInbox` in `@sigo/bots/contract`.
@@ -137,8 +143,8 @@ pub(crate) fn apply_decision_answer_to_task_tx(
         )?;
         TaskPatch {
             status: Some("canceled".to_owned()),
-            waiting_reason: Some(None),
-            completed_at: Some(Some(now_ms)),
+            waiting_reason: Patch::Set(None),
+            completed_at: Patch::Set(Some(now_ms)),
             updated_at: now_ms,
             ..Default::default()
         }
@@ -152,14 +158,14 @@ pub(crate) fn apply_decision_answer_to_task_tx(
         TaskPatch {
             status: Some("done".to_owned()),
             read: Some(true),
-            completed_at: Some(Some(now_ms)),
+            completed_at: Patch::Set(Some(now_ms)),
             updated_at: now_ms,
             ..Default::default()
         }
     } else {
         TaskPatch {
             status: Some("in_progress".to_owned()),
-            waiting_reason: Some(None),
+            waiting_reason: Patch::Set(None),
             updated_at: now_ms,
             ..Default::default()
         }
@@ -187,13 +193,13 @@ pub(crate) fn update_task_tx(
             params![status, task_id],
         )?;
     }
-    if let Some(ref waiting) = patch.waiting_reason {
+    if let Patch::Set(ref waiting) = patch.waiting_reason {
         conn.execute(
             "UPDATE bot_tasks SET waiting_reason = ?1 WHERE id = ?2",
             params![waiting, task_id],
         )?;
     }
-    if let Some(ref term_opt) = patch.active_terminal {
+    if let Patch::Set(ref term_opt) = patch.active_terminal {
         let (core_id, address, space_id) = match term_opt {
             Some(t) => (
                 Some(t.core_id.as_str()),
@@ -227,13 +233,13 @@ pub(crate) fn update_task_tx(
             params![i32::from(read), task_id],
         )?;
     }
-    if let Some(ref pr_url) = patch.pr_url {
+    if let Patch::Set(ref pr_url) = patch.pr_url {
         conn.execute(
             "UPDATE bot_tasks SET pr_url = ?1 WHERE id = ?2",
             params![pr_url, task_id],
         )?;
     }
-    if let Some(ref pr_label) = patch.pr_label {
+    if let Patch::Set(ref pr_label) = patch.pr_label {
         conn.execute(
             "UPDATE bot_tasks SET pr_label = ?1 WHERE id = ?2",
             params![pr_label, task_id],
@@ -247,7 +253,7 @@ pub(crate) fn update_task_tx(
             params![json, task_id],
         )?;
     }
-    if let Some(completed_at) = patch.completed_at {
+    if let Patch::Set(completed_at) = patch.completed_at {
         conn.execute(
             "UPDATE bot_tasks SET completed_at = ?1 WHERE id = ?2",
             params![completed_at, task_id],

@@ -220,7 +220,10 @@ async fn zero_boot_unconfigured_then_on_demand_crud_materials_and_idle_exit() {
         )
         .await
         .expect("ListBots");
-    assert!(listed.bots.is_empty());
+    assert_eq!(
+        listed.bots,
+        Vec::<sigo_protocol::bots::v1::BotSummary>::new()
+    );
 
     let pids_after_wake = runtime_child_pids(daemon.pid);
     assert_eq!(pids_after_wake.len(), 1, "expected 1 on-demand Runtime PID");

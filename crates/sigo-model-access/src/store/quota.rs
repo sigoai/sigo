@@ -22,7 +22,7 @@ impl ModelAccessStore {
                 .collect::<Result<Vec<_>, _>>()?;
             let mut out = Vec::with_capacity(rows.len());
             for raw in rows {
-                out.push(raw_to_quota_window(raw, conn)?);
+                out.push(raw_to_quota_window(raw, conn));
             }
             Ok(out)
         })?)
@@ -209,10 +209,7 @@ fn map_raw_quota_window_row(row: &Row<'_>) -> rusqlite::Result<RawQuotaWindowRow
     })
 }
 
-fn raw_to_quota_window(
-    raw: RawQuotaWindowRow,
-    conn: &Connection,
-) -> Result<QuotaWindowState, StoreError> {
+fn raw_to_quota_window(raw: RawQuotaWindowRow, conn: &Connection) -> QuotaWindowState {
     let queued_count: u32 = conn
         .query_row(
             "SELECT COALESCE(SUM(event_count), 0) FROM model_quota_queue WHERE subscription_key = ?1",
@@ -222,7 +219,7 @@ fn raw_to_quota_window(
         .unwrap_or(0);
     let affected_bot_ids: Vec<String> =
         serde_json::from_str(&raw.affected_bot_ids_json).unwrap_or_default();
-    Ok(QuotaWindowState {
+    QuotaWindowState {
         subscription_key: raw.subscription_key,
         environment_id: raw.environment_id,
         status: raw.status,
@@ -236,7 +233,7 @@ fn raw_to_quota_window(
         affected_bot_ids,
         queued_count,
         updated_at: raw.updated_at,
-    })
+    }
 }
 
 fn query_quota_window_by_key(
@@ -253,7 +250,7 @@ fn query_quota_window_by_key(
         )
         .optional()?;
     match raw {
-        Some(r) => Ok(Some(raw_to_quota_window(r, conn)?)),
+        Some(r) => Ok(Some(raw_to_quota_window(r, conn))),
         None => Ok(None),
     }
 }

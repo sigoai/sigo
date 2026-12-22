@@ -197,8 +197,8 @@ pub(crate) struct SkillStore {
 
 impl SkillStore {
     /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
-    pub(crate) fn open(sqlite: SqliteStore) -> Result<Self, StoreError> {
-        Ok(Self { sqlite })
+    pub(crate) fn open(sqlite: SqliteStore) -> Self {
+        Self { sqlite }
     }
 
     pub(crate) fn list_skills(&self) -> Result<Vec<StoredSkillRow>, StoreError> {
@@ -758,7 +758,7 @@ mod tests {
             sigo_store::StoreConfig::default(),
         )
         .unwrap();
-        let store = SkillStore::open(sqlite).unwrap();
+        let store = SkillStore::open(sqlite);
 
         // 1. Import untrusted skill (tainted).
         let imported = store

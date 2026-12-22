@@ -58,7 +58,17 @@ struct AgyResolved {
 #[derive(Debug, Default, Clone)]
 pub struct AgyAdapter {
     home_override: Option<PathBuf>,
-    version_override: Option<Option<String>>,
+    version: AgyVersionSource,
+}
+
+/// Where [`AgyAdapter`] gets the `agy` version from.
+#[derive(Debug, Default, Clone)]
+enum AgyVersionSource {
+    /// Ask the terminal's `agy` binary.
+    #[default]
+    Detect,
+    /// A fixed version for tests (`None`: no version).
+    Fixed(Option<String>),
 }
 
 impl AgyAdapter {
@@ -71,7 +81,7 @@ impl AgyAdapter {
     pub fn for_test(agy_home: PathBuf, version: Option<&str>) -> Self {
         Self {
             home_override: Some(agy_home),
-            version_override: Some(version.map(ToOwned::to_owned)),
+            version: AgyVersionSource::Fixed(version.map(ToOwned::to_owned)),
         }
     }
 }
@@ -99,16 +109,17 @@ impl ChatAdapter for AgyAdapter {
             .home_override
             .clone()
             .unwrap_or_else(|| paths.agy_home.clone());
-        let allow_live_probe = self.home_override.is_none() && self.version_override.is_none();
-        let version_override = self.version_override.clone();
+        let allow_live_probe =
+            self.home_override.is_none() && matches!(self.version, AgyVersionSource::Detect);
+        let version_source = self.version.clone();
         let argv = terminal.argv.clone();
         let range = self.version_range();
 
         Box::pin(async move {
             let res = tokio::task::spawn_blocking(move || {
-                let version = match version_override {
-                    Some(v) => v,
-                    None => detect_agy_version(&argv),
+                let version = match version_source {
+                    AgyVersionSource::Fixed(v) => v,
+                    AgyVersionSource::Detect => detect_agy_version(&argv),
                 };
                 if let Err(reason) = range.check_required(version.as_deref()) {
                     return ResolvedConversation::Unavailable(reason);
@@ -145,10 +156,7 @@ impl ChatAdapter for AgyAdapter {
         })
     }
 
-    fn read<'a>(
-        &'a self,
-        request: ReadFeedRequest,
-    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
         Box::pin(async move {
             let Ok(resolved) = request.resolved.metadata.downcast::<AgyResolved>() else {
                 return Err(UnavailableReason::UnreadableTranscript);
@@ -192,7 +200,8 @@ impl ChatAdapter for AgyAdapter {
             .home_override
             .clone()
             .unwrap_or_else(|| paths.agy_home.clone());
-        let allow_live_probe = self.home_override.is_none() && self.version_override.is_none();
+        let allow_live_probe =
+            self.home_override.is_none() && matches!(self.version, AgyVersionSource::Detect);
         let pid = terminal.pid;
         let argv = terminal.argv.clone();
         Box::pin(async move {

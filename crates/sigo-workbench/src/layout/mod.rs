@@ -194,22 +194,19 @@ fn diff_topic_value(before: &Value, after: &Value) -> Option<Vec<Value>> {
                 }
                 for (key, next_val) in next_obj {
                     path.push(Value::String(key.clone()));
-                    match old_obj.get(key) {
-                        Some(old_val) => {
-                            if !visit(old_val, next_val, path, ops) {
-                                return false;
-                            }
+                    if let Some(old_val) = old_obj.get(key) {
+                        if !visit(old_val, next_val, path, ops) {
+                            return false;
                         }
-                        None => {
-                            if ops.len() >= MAX_PATCH_OPS {
-                                return false;
-                            }
-                            ops.push(serde_json::json!({
-                                "op": "set",
-                                "path": path.clone(),
-                                "value": next_val,
-                            }));
+                    } else {
+                        if ops.len() >= MAX_PATCH_OPS {
+                            return false;
                         }
+                        ops.push(serde_json::json!({
+                            "op": "set",
+                            "path": path.clone(),
+                            "value": next_val,
+                        }));
                     }
                     path.pop();
                 }
@@ -373,4 +370,12 @@ mod watch_rpc;
 pub use service::LayoutRpcService;
 mod wire;
 
-use wire::*;
+use wire::{
+    CloseMode, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
+    ParsedTerminalLaunch, conflict_response, home_dir, invalid_req, is_existing_dir, login_shell,
+    map_layout_core_error, nothing_runs_in, parse_proto_intent, read_layout_doc,
+    read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal, rejected_response,
+    release_closed_terminals, remote_is_existing_dir, route_terminal_address, run_session_terminal,
+    settled_response, strip_machine_address, terminal_created_response, validate_id,
+    write_layout_doc,
+};

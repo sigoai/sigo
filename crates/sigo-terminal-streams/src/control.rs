@@ -158,7 +158,7 @@ struct ControlActor {
 }
 
 impl TerminalControlGroup {
-    pub(crate) fn spawn(tasks: TaskTracker, had_control_before_restart: bool) -> Self {
+    pub(crate) fn spawn(tasks: &TaskTracker, had_control_before_restart: bool) -> Self {
         let (tx, rx) = mpsc::channel(64);
         let actor = ControlActor {
             state: ControlState::new(had_control_before_restart),
@@ -587,7 +587,7 @@ impl ControlActor {
                     display,
                     reply,
                 } => {
-                    let reply_value = self.prepare_take(&request, grid, display);
+                    let reply_value = self.prepare_take(&request, grid, &display);
                     let _ = reply.send(reply_value);
                 }
                 Command::CommitTake {
@@ -647,7 +647,7 @@ impl ControlActor {
         &mut self,
         request: &TakeRequest,
         grid: TerminalGrid,
-        display: CoreDisplay,
+        display: &CoreDisplay,
     ) -> TakePrepareReply {
         let plan = self.state.take_plan(request);
         match plan {
@@ -675,7 +675,7 @@ impl ControlActor {
                     });
                 }
                 if let Some(io) = self.lease.as_mut() {
-                    merge_display(&mut io.display, &display);
+                    merge_display(&mut io.display, display);
                     if has_display(&io.display) {
                         let _ = io.writer.send_facts(&io.display);
                     }
@@ -703,7 +703,7 @@ impl ControlActor {
                     });
                 }
                 if let Some(io) = self.lease.as_mut() {
-                    merge_display(&mut io.display, &display);
+                    merge_display(&mut io.display, display);
                     if has_display(&io.display) {
                         let _ = io.writer.send_facts(&io.display);
                     }

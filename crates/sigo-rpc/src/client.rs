@@ -40,10 +40,10 @@ impl Default for RpcCallOptions {
 }
 
 pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
-    M::decode(bytes).map_err(invalid_response)
+    M::decode(bytes).map_err(|err| invalid_response(&err))
 }
 
-fn invalid_response(err: prost::DecodeError) -> RpcError {
+fn invalid_response(err: &prost::DecodeError) -> RpcError {
     RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
 }
 
@@ -90,12 +90,11 @@ impl RpcCallStream {
     pub async fn recv_response_bytes(&mut self) -> Result<Option<Vec<u8>>, RpcError> {
         loop {
             let next = if let Some(deadline) = self.deadline {
-                match tokio::time::timeout_at(deadline, self.stream.recv()).await {
-                    Ok(res) => res,
-                    Err(_) => {
-                        self.stream.reset();
-                        return Err(RpcError::DeadlineExceeded);
-                    }
+                if let Ok(res) = tokio::time::timeout_at(deadline, self.stream.recv()).await {
+                    res
+                } else {
+                    self.stream.reset();
+                    return Err(RpcError::DeadlineExceeded);
                 }
             } else {
                 self.stream.recv().await
@@ -243,7 +242,7 @@ impl RpcClient {
         };
         let metadata = encode_open_header(&header);
         let stream = self.session.open_stream(
-            StreamOptions::new(options.priority)
+            &StreamOptions::new(options.priority)
                 .with_compressible(options.compressible)
                 .with_metadata(metadata),
         )?;

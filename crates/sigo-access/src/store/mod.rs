@@ -215,14 +215,20 @@ fn is_trusted_on_conn(conn: &Connection, device_id: &str) -> rusqlite::Result<bo
     .map(|row| row.is_some())
 }
 
+/// A device row's `added_at` enrollment stamp (a row may have none). A session compares the stamp
+/// it was admitted with against the current row, so a re-enrolled device ends the old session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct EnrollmentStamp(pub(crate) Option<UnixMs>);
+
+/// Touches the device row; `enrollment: None` matches any enrollment of the device.
 fn touch_device_on_conn(
     conn: &Connection,
     device_id: &str,
-    enrollment: Option<Option<UnixMs>>,
+    enrollment: Option<EnrollmentStamp>,
     now: UnixMs,
 ) {
-    let any_enrollment: i64 = if enrollment.is_none() { 1 } else { 0 };
-    let expected_added_at: Option<i64> = enrollment.flatten().map(|time| time.0);
+    let any_enrollment: i64 = i64::from(enrollment.is_none());
+    let expected_added_at: Option<i64> = enrollment.and_then(|stamp| stamp.0).map(|time| time.0);
     let _ = conn.execute(
         "UPDATE devices SET last_active_at = ?1
          WHERE id = ?2 AND (?3 OR added_at IS ?4)
@@ -372,7 +378,7 @@ impl AccessStore {
         self.check_device_trust(device_id) == DeviceTrust::Trusted
     }
 
-    pub(crate) fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
+    pub(crate) fn device_enrollment(&self, device_id: &DeviceId) -> Option<EnrollmentStamp> {
         let conn = open_ro_existing(&self.state_dir)?;
         conn.query_row(
             "SELECT added_at FROM devices WHERE id = ?1",
@@ -382,7 +388,7 @@ impl AccessStore {
         .optional()
         .ok()
         .flatten()
-        .map(|inner| inner.map(UnixMs))
+        .map(|inner| EnrollmentStamp(inner.map(UnixMs)))
     }
 
     pub(crate) fn trusted_device_count(&self) -> u32 {
@@ -817,7 +823,7 @@ impl AccessStore {
         })
     }
 
-    pub(crate) fn touch_device(&self, device_id: &DeviceId, enrollment: Option<Option<UnixMs>>) {
+    pub(crate) fn touch_device(&self, device_id: &DeviceId, enrollment: Option<EnrollmentStamp>) {
         if let Ok(conn) = open_rw(&self.state_dir) {
             touch_device_on_conn(&conn, device_id.as_str(), enrollment, self.now());
         }

@@ -18,7 +18,7 @@ use sigo_protocol::bots::v1::{
     StreamBotsRequest, SubmitDeliveryProofRequest,
 };
 use sigo_protocol::runtime::v1::PrepareLivePreviewRequest;
-use sigo_rpc::{RpcClient, RpcError, RpcRouter, StatusCode};
+use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, RpcRouter, StatusCode};
 use sigo_types::error::codes;
 use tokio::sync::watch;
 use uuid::Uuid;
@@ -73,7 +73,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 agent_driver: "claude-code".to_owned(),
                 imports: None,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -91,7 +91,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 command: String::new(),
                 cwd: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -105,7 +105,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -144,7 +144,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 task_id: task_id.clone(),
                 payload_json: payload_1.to_string(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -182,7 +182,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -194,7 +194,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 bot_id: bot_id.clone(),
                 task_id: task_id.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -208,7 +208,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 proof_id: proof_1_id.clone(),
                 file_path: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -221,7 +221,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 proof_id: proof_1_id.clone(),
                 file_path: "src/pay.tsx".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -234,7 +234,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 proof_id: "proof_missing".to_owned(),
                 file_path: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap_err();
@@ -252,7 +252,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
 
     // 5. Internal PrepareLivePreview: asleep without wake -> refused; with wake -> transitions to ready!
     let asleep = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_1_id.clone(),
             wake: false,
@@ -262,7 +262,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     assert_eq!(asleep.reason.as_deref(), Some("asleep"));
 
     let woken = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_1_id.clone(),
             wake: true,
@@ -290,7 +290,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 task_id: task_id.clone(),
                 payload_json: payload_2.to_string(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -300,7 +300,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
     let card_2_id = card_2["id"].as_str().unwrap().to_owned();
 
     let ssrf = state
-        .prepare_live_preview(PrepareLivePreviewRequest {
+        .prepare_live_preview(&PrepareLivePreviewRequest {
             bot_id: bot_id.clone(),
             proof_id: proof_2_id,
             wake: false,
@@ -316,7 +316,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 bot_id: bot_id.clone(),
                 protocol_version: BOT_CONVERSATION_PROTOCOL_VERSION,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();
@@ -340,7 +340,7 @@ async fn delivery_proofs_rpc_lifecycle_diff_preview_wake_and_settlement() {
                 answer_json: serde_json::json!({ "decision": "approve_merge" }).to_string(),
                 device_label: "iPhone".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap();

@@ -141,9 +141,10 @@ impl TerminalStreams {
         reference: &TerminalReference,
     ) -> Arc<TerminalControlGroup> {
         let mut map = self.inner.controls.lock().await;
-        Arc::clone(map.entry(reference.clone()).or_insert_with(|| {
-            Arc::new(TerminalControlGroup::spawn(self.inner.tasks.clone(), false))
-        }))
+        Arc::clone(
+            map.entry(reference.clone())
+                .or_insert_with(|| Arc::new(TerminalControlGroup::spawn(&self.inner.tasks, false))),
+        )
     }
 
     pub fn tracer(&self) -> &Arc<LatencyTracer> {
@@ -604,14 +605,14 @@ impl TerminalStreams {
             }
         }
         if now_empty {
-            self.schedule_detach_grace(Arc::clone(stream));
+            self.schedule_detach_grace(stream);
         }
     }
 
-    pub(crate) fn schedule_detach_grace(&self, stream: Arc<SharedTerminalStream>) {
+    pub(crate) fn schedule_detach_grace(&self, stream: &Arc<SharedTerminalStream>) {
         stream.cancel_detach_timer();
         let mgr = self.clone();
-        let stream_for_timer = Arc::clone(&stream);
+        let stream_for_timer = Arc::clone(stream);
         let tasks = self.inner.tasks.clone();
         let handle = tasks.spawn(async move {
             tokio::time::sleep(DETACH_GRACE).await;

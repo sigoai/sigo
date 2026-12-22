@@ -412,38 +412,38 @@ impl CarrierBridge {
                     .approve_device(&device_id, code_ref, expected_expires_at_ms)
                     .await
                 {
-                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Ok(done) => owner_json_ok(request_id, &json!({ "done": done })),
                     Err(err) => map_env_owner_error(request_id, err),
                 }
             }
             BridgeOwnerAccessAction::DenyOwnerDevice { device_id } => {
                 match client.deny_device(&device_id).await {
-                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Ok(done) => owner_json_ok(request_id, &json!({ "done": done })),
                     Err(err) => map_env_owner_error(request_id, err),
                 }
             }
             BridgeOwnerAccessAction::ConfirmOwnerDevice { device_id } => {
                 match client.confirm_owner_device(&device_id).await {
-                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Ok(done) => owner_json_ok(request_id, &json!({ "done": done })),
                     Err(err) => map_env_owner_error(request_id, err),
                 }
             }
             BridgeOwnerAccessAction::RevokeOwnerDevice { device_id } => {
                 match client.revoke_owner_device(&device_id).await {
-                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Ok(done) => owner_json_ok(request_id, &json!({ "done": done })),
                     Err(err) => map_env_owner_error(request_id, err),
                 }
             }
             BridgeOwnerAccessAction::RestoreOwnerDevice { device_id } => {
                 match client.restore_owner_device(&device_id).await {
-                    Ok(done) => owner_json_ok(request_id, json!({ "done": done })),
+                    Ok(done) => owner_json_ok(request_id, &json!({ "done": done })),
                     Err(err) => map_env_owner_error(request_id, err),
                 }
             }
             BridgeOwnerAccessAction::SetOwnerPolicy { policy } => {
                 match client.set_owner_policy(&policy).await {
                     Ok(updated) => {
-                        owner_json_ok(request_id, json!({ "done": true, "policy": updated }))
+                        owner_json_ok(request_id, &json!({ "done": true, "policy": updated }))
                     }
                     Err(err) => map_env_owner_error(request_id, err),
                 }
@@ -470,7 +470,7 @@ fn owner_error(
     }
 }
 
-fn owner_json_ok(request_id: String, value: serde_json::Value) -> BridgeOutgoing {
+fn owner_json_ok(request_id: String, value: &serde_json::Value) -> BridgeOutgoing {
     match serde_json::to_vec(&value) {
         Ok(payload_json) => BridgeOutgoing::OwnerAccessActionPayload {
             request_id,

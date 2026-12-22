@@ -492,7 +492,10 @@ async fn layout_service_read_edit_watch_and_unknown_field_roundtrip_on_real_core
     match closed.result {
         Some(edit_layout_response::Result::Settled(s)) => {
             assert_eq!(s.snapshot.unwrap().version, 5);
-            assert!(s.release_failures.is_empty());
+            assert_eq!(
+                s.release_failures,
+                Vec::<sigo_protocol::layout::v1::LayoutReleaseFailure>::new()
+            );
         }
         other => panic!("expected settled close-tab, got {other:?}"),
     }

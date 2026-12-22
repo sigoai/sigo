@@ -17,12 +17,12 @@ const MAX_QUEUED_FRAME_BYTES: usize = 1024 * 1024;
 /// Outbound half of a reliable, ordered, frame-delimited carrier.
 pub trait CarrierSender: Send + 'static {
     fn max_frame_size(&self) -> usize;
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>>;
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>>;
 }
 
 /// Inbound half of a reliable, ordered, frame-delimited carrier.
 pub trait CarrierReceiver: Send + 'static {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>>;
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>>;
 }
 
 /// Shared handle to close a carrier from either half or a session controller.
@@ -146,7 +146,7 @@ impl CarrierSender for MemorySender {
         self.max_frame_size
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -200,7 +200,7 @@ impl MemoryReceiver {
 }
 
 impl CarrierReceiver for MemoryReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             // Deliver frames already buffered before surfacing a concurrent peer close,
             // matching ordered stream/WebSocket semantics (e.g. ChannelKeyRefresh + close).
@@ -290,7 +290,7 @@ impl<W: AsyncWrite + Unpin + Send + 'static> CarrierSender for FramedWriteHalf<W
         self.max_frame_size
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -325,7 +325,7 @@ struct FramedReadHalf<R> {
 }
 
 impl<R: AsyncRead + Unpin + Send + 'static> CarrierReceiver for FramedReadHalf<R> {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));

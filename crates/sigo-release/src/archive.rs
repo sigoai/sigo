@@ -72,7 +72,7 @@ pub fn file_size_and_sha256(path: &Path) -> Result<(u64, String), ReleaseError> 
     let file = File::open(path)?;
     let mut reader = BufReader::new(file);
     let mut hasher = Sha256::new();
-    let mut buf = [0u8; 64 * 1024];
+    let mut buf = vec![0u8; 64 * 1024];
     let mut total = 0u64;
     loop {
         let n = reader.read(&mut buf)?;

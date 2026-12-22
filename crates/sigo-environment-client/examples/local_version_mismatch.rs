@@ -10,7 +10,7 @@ use sigo_host_core::{ensure_private_socket_dir, resolve_socket_endpoint};
 use sigo_rpc::{StatusCode, Trailer, decode_open_header, encode_trailer_frame};
 use sigo_types::error::codes;
 
-async fn listen(
+fn listen(
     state_dir: &Path,
 ) -> Result<(tokio::net::UnixListener, PathBuf), Box<dyn std::error::Error>> {
     let socket = resolve_socket_endpoint(state_dir)?.path;
@@ -64,7 +64,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     else {
         return Err("state directory already has a live instance".into());
     };
-    let (listener, _socket) = listen(&state_dir).await?;
+    let (listener, _socket) = listen(&state_dir)?;
     loop {
         answer(&listener, update_desktop).await?;
     }
@@ -82,7 +82,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("sigo-mismatch-{}", std::process::id()));
         for (update_desktop, version) in [(true, "99.0.0"), (false, "0.0.1")] {
             let state_dir = root.join(version);
-            let (listener, socket) = listen(&state_dir).await.unwrap();
+            let (listener, socket) = listen(&state_dir).unwrap();
             let (result, served) = tokio::join!(
                 EnvironmentClient::connect_local(state_dir, EnvironmentClientOptions::default()),
                 answer(&listener, update_desktop),

@@ -82,6 +82,10 @@ type WorkerFactory = Arc<dyn Fn() -> Box<dyn WorkerRasterizer> + Send + Sync>;
 
 /// Device-pixel font metrics used to key off-thread CoreText rasterization and prewarming.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[expect(
+    clippy::struct_field_names,
+    reason = "the `_px` suffix names the device-pixel unit of each metric; CoreText works in points"
+)]
 pub(crate) struct GlyphFontMetrics {
     pub size_px: f32,
     pub baseline_px: f32,
@@ -162,7 +166,7 @@ impl AsyncGlyphCache {
     /// Returns a snapshot of current global glyph cache statistics.
     #[cfg(feature = "automation")]
     #[must_use]
-    pub fn global_stats() -> GlyphCacheStats {
+    pub(crate) fn global_stats() -> GlyphCacheStats {
         GLOBAL_CACHE
             .get()
             .map_or_else(GlyphCacheStats::default, |cache| cache.stats())
@@ -707,13 +711,11 @@ struct BitmapStrikes {
 
 impl BitmapStrikes {
     fn from_font(font: &CTFont) -> Option<Self> {
-        // SAFETY: The font is a live CoreText object and both calls return immutable data.
-        let (glyph_count, data) = unsafe {
-            (
-                u16::try_from(font.glyph_count()).ok()?,
-                font.table(u32::from_be_bytes(*b"sbix"), CTFontTableOptions::NoOptions)?,
-            )
-        };
+        // SAFETY: The font is a live CoreText object; the glyph count is a plain value.
+        let glyph_count = u16::try_from(unsafe { font.glyph_count() }).ok()?;
+        // SAFETY: The font is a live CoreText object and the table is immutable data.
+        let data =
+            unsafe { font.table(u32::from_be_bytes(*b"sbix"), CTFontTableOptions::NoOptions) }?;
         Some(Self { data, glyph_count })
     }
 
@@ -751,15 +753,18 @@ unsafe impl Send for CoreTextWorker {}
 
 impl CoreTextWorker {
     fn paint_for_line(&mut self, line: &CTLine) -> Option<GlyphPaint> {
+        // SAFETY: The line is a live CoreText object.
+        let glyph_runs = unsafe { line.glyph_runs() };
         // SAFETY: CoreText documents that the immutable array contains CTRun objects.
-        let runs: CFRetained<CFArray<CTRun>> =
-            unsafe { CFRetained::cast_unchecked(line.glyph_runs()) };
+        let runs: CFRetained<CFArray<CTRun>> = unsafe { CFRetained::cast_unchecked(glyph_runs) };
         let mut paint = GlyphPaint::Coverage;
         // SAFETY: The array and its runs remain immutable while the line is alive.
         for run in unsafe { runs.iter_unchecked() } {
+            // SAFETY: The run is retained by the live line.
+            let run_attributes = unsafe { run.attributes() };
             // SAFETY: CoreText supplies an immutable attribute dictionary with CFString keys.
             let attributes: CFRetained<CFDictionary<CFString, CFType>> =
-                unsafe { CFRetained::cast_unchecked(run.attributes()) };
+                unsafe { CFRetained::cast_unchecked(run_attributes) };
             // SAFETY: The dictionary is immutable and the font attribute key is a CoreText constant.
             let font = unsafe { attributes.get_unchecked(kCTFontAttributeName) }?
                 .downcast_ref::<CTFont>()?;
@@ -856,8 +861,9 @@ impl CoreTextWorker {
             location: 0,
             length: utf16_len,
         };
-        // SAFETY: The range covers the fresh attributed string. Both keys are CoreText
-        // constants, and the attribute values are live CF objects.
+        // The range covers the fresh attributed string. Both keys are CoreText constants, and the
+        // attribute values are live CF objects.
+        // SAFETY: Sets the font attribute over the whole fresh string (see above).
         unsafe {
             CFMutableAttributedString::set_attribute(
                 Some(&attr),
@@ -865,6 +871,9 @@ impl CoreTextWorker {
                 Some(kCTFontAttributeName),
                 Some(font_value),
             );
+        }
+        // SAFETY: Sets the foreground-from-context attribute over the whole fresh string.
+        unsafe {
             CFMutableAttributedString::set_attribute(
                 Some(&attr),
                 range,
@@ -1148,7 +1157,7 @@ mod tests {
             },
         );
         assert!(raster.had_placeholder_this_frame());
-        assert!(scene.glyphs().is_empty());
+        assert_eq!(scene.glyphs(), []);
         assert!(atlas.take_uploads().is_empty());
 
         // Worker completes and wakes pane.

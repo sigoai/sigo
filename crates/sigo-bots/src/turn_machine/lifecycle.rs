@@ -1,7 +1,10 @@
 use serde_json::Value;
 
-use super::helpers::*;
-use super::types::*;
+use super::helpers::{make_card, make_item, next_item_seq, require_status, require_turn};
+use super::types::{
+    BotDurableState, CardStatus, CompactionMirrorState, ConstraintCandidate, ConversationItemState,
+    DecisionCardState, TurnEffect, TurnError, TurnStatus,
+};
 use crate::turns::compaction::{
     extract_constraint_candidates, format_compaction_summary, verify_constraint_candidates,
 };
@@ -335,12 +338,11 @@ pub(crate) fn decide_model_error(
                     && card.status == CardStatus::Pending
             })
             .cloned();
-        let card = match existing {
-            Some(card) => card,
-            None => {
-                card_created = true;
-                make_card(state, "error", &intent_hash, payload, None, now)
-            }
+        let card = if let Some(card) = existing {
+            card
+        } else {
+            card_created = true;
+            make_card(state, "error", &intent_hash, payload, None, now)
         };
         if card_created {
             let item_payload = serde_json::json!({

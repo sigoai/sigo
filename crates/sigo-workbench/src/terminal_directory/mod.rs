@@ -209,10 +209,15 @@ pub use projection::{resolve_program, shown_title, trim_preview_screen};
 pub use service::TerminalDirectoryRpcService;
 
 pub(crate) use projection::project_terminal;
-use service::*;
+use service::ResolvedCoreTarget;
 pub use validation::{image_type_for_name, is_valid_upload_name, valid_terminal_image};
 
-use layout_swap::*;
-use projection::*;
-use upload::*;
-use validation::*;
+use layout_swap::{
+    best_effort_remove_terminal, read_layout_doc_for_target, replace_terminal_in_layout,
+};
+use projection::{diff_preview_maps, project_machine};
+use upload::upload_local_core_file;
+use validation::{
+    core_unavailable_trailer, invalid_request_trailer, session_required_trailer,
+    terminal_unavailable_trailer, validate_preview_request, validate_terminal_ref,
+};

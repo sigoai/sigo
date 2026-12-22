@@ -284,19 +284,20 @@ pub fn apply_layout_intent(
                 return settled_noop(true);
             };
             let ids = layout_ids(id);
-            match apply_create_terminal(&mut doc, id, placement, name.as_deref(), started) {
-                Some((space_id, tab_id, pane_id)) => PureEditOutcome::Settled {
+            if let Some((space_id, tab_id, pane_id)) =
+                apply_create_terminal(&mut doc, id, placement, name.as_deref(), started)
+            {
+                PureEditOutcome::Settled {
                     obsolete: false,
                     created_space_id: space_id,
                     created_tab_id: tab_id,
                     created_pane_id: Some(pane_id.clone()),
                     focused_pane_id: Some(pane_id),
                     after: Some(doc),
-                },
-                None => {
-                    let _ = ids;
-                    settled_noop(true)
                 }
+            } else {
+                let _ = ids;
+                settled_noop(true)
             }
         }
         LayoutIntent::SplitPane {
@@ -660,10 +661,9 @@ pub fn apply_layout_intent(
                 };
                 let direction = match target.zone {
                     MovePaneZone::Left => SplitDirection::Left,
-                    MovePaneZone::Right => SplitDirection::Right,
+                    MovePaneZone::Right | MovePaneZone::Center => SplitDirection::Right,
                     MovePaneZone::Top => SplitDirection::Up,
                     MovePaneZone::Bottom => SplitDirection::Down,
-                    MovePaneZone::Center => SplitDirection::Right,
                 };
                 let group_id = id
                     .as_deref()
@@ -735,25 +735,22 @@ pub fn capture_closed_entry(
         .find(|(_, t)| t.get("id").and_then(Value::as_str) == Some(tab_id))?;
 
     let mut closed_terminals = Vec::new();
-    let label = match pane_id {
-        Some(pid) => {
-            let pane = find_node_by_id(tab.get("root")?, pid)?;
-            collect_terminals_in_value(pane, &mut closed_terminals);
-            pane.get("title")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .or_else(|| closed_terminals.first().map(String::as_str))
-                .unwrap_or(pid)
-                .to_owned()
-        }
-        None => {
-            collect_terminals_in_value(tab.get("root")?, &mut closed_terminals);
-            tab.get("name")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(tab_id)
-                .to_owned()
-        }
+    let label = if let Some(pid) = pane_id {
+        let pane = find_node_by_id(tab.get("root")?, pid)?;
+        collect_terminals_in_value(pane, &mut closed_terminals);
+        pane.get("title")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| closed_terminals.first().map(String::as_str))
+            .unwrap_or(pid)
+            .to_owned()
+    } else {
+        collect_terminals_in_value(tab.get("root")?, &mut closed_terminals);
+        tab.get("name")
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or(tab_id)
+            .to_owned()
     };
 
     // Count all terminal occurrences across the entire document to identify shared terminals.

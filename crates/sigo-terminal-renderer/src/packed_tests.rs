@@ -85,7 +85,7 @@ fn packed_row_carries_text_colors_styles_and_widths() {
     );
     grid.clear_dirty();
     let cells = row(&[
-        cell('a' as u32, PALETTE | 9, RGB | 0x010203, 1 | 16),
+        cell('a' as u32, PALETTE | 9, RGB | 0x0001_0203, 1 | 16),
         cell('中' as u32, 0, 0, WIDE),
         cell(0, 0, 0, SPACER_TAIL),
         cell(0, 0, 0, 0),

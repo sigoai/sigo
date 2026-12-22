@@ -237,13 +237,13 @@ impl TerminalStreams {
                     let bps = writer_budget.load(Ordering::Relaxed);
                     if bps > 0 {
                         let now = Instant::now();
-                        if bps != last_bps {
-                            last_bps = bps;
-                            tokens = approx_f64(bps);
-                            last_refill = now;
-                        } else {
+                        if bps == last_bps {
                             let elapsed = now.saturating_duration_since(last_refill).as_secs_f64();
                             tokens = (tokens + elapsed * approx_f64(bps)).min(approx_f64(bps));
+                            last_refill = now;
+                        } else {
+                            last_bps = bps;
+                            tokens = approx_f64(bps);
                             last_refill = now;
                         }
                         tokens -= approx_f64(u64::try_from(frame_len).unwrap_or(u64::MAX));
@@ -482,7 +482,7 @@ impl TerminalStreams {
                             now_ms().saturating_add(HIDDEN_SETTLE_MS)
                         };
                         let forwarder = spawn_mount_forwarder(
-                            self.inner.tasks.clone(),
+                            &self.inner.tasks,
                             mount_id,
                             Arc::clone(&shared),
                             out_tx.clone(),
@@ -548,14 +548,14 @@ impl TerminalStreams {
                         if prev == visible {
                             continue;
                         }
-                        if !visible {
+                        if visible {
+                            m.visibility_notify.notify_one();
+                        } else {
                             m.images.lock_unpoisoned().cancel_files();
                             if state.focused_mount_id.load(Ordering::Relaxed) == u64::from(mount_id)
                             {
                                 state.focused_mount_id.store(0, Ordering::Relaxed);
                             }
-                        } else {
-                            m.visibility_notify.notify_one();
                         }
                         let epoch_bumped = m.control.set_visibility(m.viewer_id, visible).await;
                         m.control.broadcast_control(None, epoch_bumped).await;

@@ -13,6 +13,7 @@ use sigo_terminal_client::{
     WheelScrollAction, detect_image_type, keys,
 };
 
+use crate::numeric::{narrow_f32, saturating_u16};
 use crate::state::ShellError;
 use crate::terminal_interactions::ClipboardPayload;
 use crate::workbench::WorkbenchManager;
@@ -48,11 +49,11 @@ pub(crate) fn dispatch(
         "pane.keyboardAccess" => handle_keyboard_access(params, workbench),
         "pane.setRemoteMachine" => handle_set_remote_machine(params, workbench),
         "pane.setFallbackCwd" => handle_set_fallback_cwd(params, workbench),
-        "pane.secureInput" => handle_secure_input(params, workbench),
+        "pane.secureInput" => Ok(handle_secure_input(params, workbench)),
         "pane.accessibility" => handle_accessibility(params, workbench),
         "pane.kittyState" => handle_kitty_state(params, workbench),
         "test.clipboard.set" => handle_clipboard_set(params, workbench),
-        "test.clipboard.get" => handle_clipboard_get(workbench),
+        "test.clipboard.get" => Ok(handle_clipboard_get(workbench)),
         _ => return DispatchResult::NotTerminalMethod,
     };
     DispatchResult::Handled(result)
@@ -65,8 +66,33 @@ fn require_pane_id(params: &Value) -> Result<&str, (i32, String)> {
         .ok_or_else(|| (-32602, String::from("missing string param: paneId")))
 }
 
-fn map_shell_err(err: ShellError) -> (i32, String) {
+fn map_shell_err(err: &ShellError) -> (i32, String) {
     (-32000, err.to_string())
+}
+
+/// Optional unsigned integer param `key`; a value that does not fit `T` is an invalid param.
+fn uint_param<T: TryFrom<u64>>(params: &Value, key: &str, default: T) -> Result<T, (i32, String)> {
+    params
+        .get(key)
+        .and_then(Value::as_u64)
+        .map_or(Ok(default), |value| {
+            T::try_from(value).map_err(|_| (-32602, format!("param out of range: {key}")))
+        })
+}
+
+/// Optional signed integer param `key`; a value that does not fit `T` is an invalid param.
+fn int_param<T: TryFrom<i64>>(params: &Value, key: &str, default: T) -> Result<T, (i32, String)> {
+    params
+        .get(key)
+        .and_then(Value::as_i64)
+        .map_or(Ok(default), |value| {
+            T::try_from(value).map_err(|_| (-32602, format!("param out of range: {key}")))
+        })
+}
+
+/// Optional pixel param `key` as `f32`.
+fn f32_param(params: &Value, key: &str) -> Option<f32> {
+    params.get(key).and_then(Value::as_f64).map(narrow_f32)
 }
 
 fn require_pane(
@@ -76,7 +102,7 @@ fn require_pane(
     let pane_id = require_pane_id(params)?;
     workbench
         .terminal_pane(pane_id)
-        .ok_or_else(|| map_shell_err(ShellError::PaneNotFound(pane_id.to_owned())))
+        .ok_or_else(|| map_shell_err(&ShellError::PaneNotFound(pane_id.to_owned())))
 }
 
 fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
@@ -95,27 +121,17 @@ fn handle_scroll(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             json!({ "kind": "localScroll" })
         }
         "rows" => {
-            let delta = params.get("deltaRows").and_then(Value::as_i64).unwrap_or(0) as isize;
+            let delta = int_param(params, "deltaRows", 0isize)?;
             let _ = pane.scroll_by_rows(delta);
             json!({ "kind": "localScroll" })
         }
         _ => {
-            let delta_y = params
-                .get("deltaYPx")
-                .and_then(Value::as_f64)
-                .unwrap_or(0.0) as f32;
-            let cell_h = params
-                .get("cellHeight")
-                .and_then(Value::as_f64)
-                .unwrap_or(16.0) as f32;
-            let cell_w = params
-                .get("cellWidth")
-                .and_then(Value::as_f64)
-                .unwrap_or(8.0) as f32;
-            let x = params.get("x").and_then(Value::as_f64).unwrap_or(4.0) as f32;
-            let y = params.get("y").and_then(Value::as_f64).unwrap_or(4.0) as f32;
-            let mods =
-                KeyMods::from_bits(params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16);
+            let delta_y = f32_param(params, "deltaYPx").unwrap_or(0.0);
+            let cell_h = f32_param(params, "cellHeight").unwrap_or(16.0);
+            let cell_w = f32_param(params, "cellWidth").unwrap_or(8.0);
+            let x = f32_param(params, "x").unwrap_or(4.0);
+            let y = f32_param(params, "y").unwrap_or(4.0);
+            let mods = KeyMods::from_bits(uint_param(params, "mods", 0u16)?);
             match pane.handle_wheel(delta_y, cell_h, x, y, cell_w, mods) {
                 WheelScrollAction::LocalScroll {
                     offset_rows_from_bottom,
@@ -161,22 +177,22 @@ fn handle_select(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             return Ok(json!({ "cleared": cleared, "text": "" }));
         }
         "word" => {
-            let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
-            let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let col = uint_param(params, "col", 0u16)?;
+            let row = uint_param(params, "row", 0u16)?;
             pane.begin_selection(col, row, SelectionMode::Word);
             pane.finish_selection();
         }
         "line" => {
-            let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
-            let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let col = uint_param(params, "col", 0u16)?;
+            let row = uint_param(params, "row", 0u16)?;
             pane.begin_selection(col, row, SelectionMode::Line);
             pane.finish_selection();
         }
         _ => {
-            let start_col = params.get("startCol").and_then(Value::as_u64).unwrap_or(0) as u16;
-            let start_row = params.get("startRow").and_then(Value::as_u64).unwrap_or(0) as u16;
-            let end_col = params.get("endCol").and_then(Value::as_u64).unwrap_or(0) as u16;
-            let end_row = params.get("endRow").and_then(Value::as_u64).unwrap_or(0) as u16;
+            let start_col = uint_param(params, "startCol", 0u16)?;
+            let start_row = uint_param(params, "startRow", 0u16)?;
+            let end_col = uint_param(params, "endCol", 0u16)?;
+            let end_row = uint_param(params, "endRow", 0u16)?;
             let rectangle = params
                 .get("rectangle")
                 .and_then(Value::as_bool)
@@ -202,7 +218,9 @@ fn handle_copy(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
 
 fn handle_paste(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
     let pane = require_pane(params, workbench)?;
-    let outcome = workbench.paste_into_pane(&pane).map_err(map_shell_err)?;
+    let outcome = workbench
+        .paste_into_pane(&pane)
+        .map_err(|err| map_shell_err(&err))?;
     Ok(json!(outcome))
 }
 
@@ -245,7 +263,9 @@ fn handle_ctrl_v(params: &Value, workbench: &WorkbenchManager) -> Result<Value, 
             Ok(json!({ "mode": "passThrough", "bytesSent": total }))
         }
         CtrlVDecision::InterceptForRemoteImagePaste => {
-            let outcome = workbench.paste_into_pane(&pane).map_err(map_shell_err)?;
+            let outcome = workbench
+                .paste_into_pane(&pane)
+                .map_err(|err| map_shell_err(&err))?;
             Ok(json!({ "mode": "remoteIntercept", "paste": outcome }))
         }
     }
@@ -297,23 +317,23 @@ fn handle_hover_link(params: &Value, workbench: &WorkbenchManager) -> Result<Val
         pane.clear_hover();
         return Ok(json!({ "link": Value::Null }));
     }
-    let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
-    let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
+    let col = uint_param(params, "col", 0u16)?;
+    let row = uint_param(params, "row", 0u16)?;
     let link = pane.hover_at(col, row).map(link_to_json);
     Ok(json!({ "link": link }))
 }
 
 fn handle_click_link(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
     let pane = require_pane(params, workbench)?;
-    let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as u16;
-    let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as u16;
+    let col = uint_param(params, "col", 0u16)?;
+    let row = uint_param(params, "row", 0u16)?;
     let Some(link) = pane.link_at(col, row) else {
         return Ok(json!({ "activated": false }));
     };
     let link_json = link_to_json(link.clone());
     let outcome = workbench
         .activate_pane_link(&pane, link.target)
-        .map_err(map_shell_err)?;
+        .map_err(|err| map_shell_err(&err))?;
     Ok(json!({
         "activated": true,
         "link": link_json,
@@ -336,7 +356,7 @@ fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Result<Valu
             let opened = workbench
                 .interactions()
                 .open_file_peek_externally()
-                .map_err(map_shell_err)?;
+                .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
                 "openedPath": opened,
                 "openedExternalFiles": workbench.interactions().opened_external_files(),
@@ -374,31 +394,17 @@ fn handle_mouse_event(
             "wheelDown" => Some(MouseButton::WheelDown),
             _ => None,
         });
-    let mods = KeyMods::from_bits(params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16);
-    let cell_width = params
-        .get("cellWidth")
-        .and_then(Value::as_f64)
-        .unwrap_or(8.0) as f32;
-    let cell_height = params
-        .get("cellHeight")
-        .and_then(Value::as_f64)
-        .unwrap_or(16.0) as f32;
-    let x = params
-        .get("x")
-        .and_then(Value::as_f64)
-        .map(|v| v as f32)
-        .unwrap_or_else(|| {
-            let col = params.get("col").and_then(Value::as_u64).unwrap_or(0) as f32;
-            col * cell_width + 1.0
-        });
-    let y = params
-        .get("y")
-        .and_then(Value::as_f64)
-        .map(|v| v as f32)
-        .unwrap_or_else(|| {
-            let row = params.get("row").and_then(Value::as_u64).unwrap_or(0) as f32;
-            row * cell_height + 1.0
-        });
+    let mods = KeyMods::from_bits(uint_param(params, "mods", 0u16)?);
+    let cell_width = f32_param(params, "cellWidth").unwrap_or(8.0);
+    let cell_height = f32_param(params, "cellHeight").unwrap_or(16.0);
+    let x = match f32_param(params, "x") {
+        Some(x) => x,
+        None => f32::from(uint_param(params, "col", 0u16)?) * cell_width + 1.0,
+    };
+    let y = match f32_param(params, "y") {
+        Some(y) => y,
+        None => f32::from(uint_param(params, "row", 0u16)?) * cell_height + 1.0,
+    };
     let track_last_cell = params
         .get("trackLastCell")
         .and_then(Value::as_bool)
@@ -438,7 +444,7 @@ fn handle_drop_files(params: &Value, workbench: &WorkbenchManager) -> Result<Val
         .unwrap_or_default();
     let outcome = workbench
         .drop_files_onto_pane(&pane, &paths)
-        .map_err(map_shell_err)?;
+        .map_err(|err| map_shell_err(&err))?;
     Ok(json!(outcome))
 }
 
@@ -477,23 +483,20 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
                 .get("family")
                 .and_then(Value::as_str)
                 .map(str::to_owned);
-            let size_px = params
-                .get("sizePx")
-                .and_then(Value::as_f64)
-                .map(|v| v as f32);
+            let size_px = f32_param(params, "sizePx");
             let snapshot = workbench
                 .set_terminal_font(family, size_px)
-                .map_err(map_shell_err)?;
+                .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
                 "family": snapshot.terminal_font_family,
                 "sizePx": snapshot.terminal_font_size_px,
             }))
         }
         "zoom" => {
-            let direction = params.get("direction").and_then(Value::as_i64).unwrap_or(0) as i8;
+            let direction = int_param(params, "direction", 0i8)?;
             let snapshot = workbench
                 .step_terminal_font_size(direction)
-                .map_err(map_shell_err)?;
+                .map_err(|err| map_shell_err(&err))?;
             Ok(json!({
                 "family": snapshot.terminal_font_family,
                 "sizePx": snapshot.terminal_font_size_px,
@@ -503,7 +506,7 @@ fn handle_font(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i
             let settings = workbench.interactions().settings();
             Ok(json!({
                 "family": settings.font_family,
-                "sizePx": settings.font_size_px.round() as u16,
+                "sizePx": saturating_u16(settings.font_size_px.round()),
             }))
         }
     }
@@ -516,7 +519,7 @@ fn handle_option_as_alt(
     if let Some(mode) = params.get("mode").and_then(Value::as_str) {
         let snapshot = workbench
             .set_terminal_option_as_alt(mode)
-            .map_err(map_shell_err)?;
+            .map_err(|err| map_shell_err(&err))?;
         return Ok(json!({ "mode": snapshot.terminal_option_as_alt }));
     }
     Ok(json!({
@@ -536,8 +539,7 @@ fn handle_keyboard_access(
 ) -> Result<Value, (i32, String)> {
     let pane = require_pane(params, workbench)?;
     if let Some(key_action) = params.get("key").and_then(Value::as_str) {
-        let mods =
-            KeyMods::from_bits(params.get("mods").and_then(Value::as_u64).unwrap_or(0) as u16);
+        let mods = KeyMods::from_bits(uint_param(params, "mods", 0u16)?);
         if key_action == "Escape" && mods == KeyMods::SHIFT {
             pane.set_keyboard_access(KeyboardAccessMode::Output);
         } else if key_action == "Enter"
@@ -583,10 +585,7 @@ fn handle_set_fallback_cwd(
     Ok(json!({ "cwd": cwd }))
 }
 
-fn handle_secure_input(
-    params: &Value,
-    workbench: &WorkbenchManager,
-) -> Result<Value, (i32, String)> {
+fn handle_secure_input(params: &Value, workbench: &WorkbenchManager) -> Value {
     let action = params
         .get("action")
         .and_then(Value::as_str)
@@ -620,7 +619,7 @@ fn handle_secure_input(
         }
         _ => workbench.interactions().secure_input_snapshot(),
     };
-    Ok(json!(snap))
+    json!(snap)
 }
 
 fn handle_accessibility(
@@ -735,7 +734,7 @@ fn handle_clipboard_set(
     Ok(json!({ "ok": true }))
 }
 
-fn handle_clipboard_get(workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
+fn handle_clipboard_get(workbench: &WorkbenchManager) -> Value {
     let alert = workbench.interactions().take_last_alert();
     let last_copied = workbench.interactions().last_copied_text();
     let current = match workbench.interactions().read_clipboard() {
@@ -748,11 +747,11 @@ fn handle_clipboard_get(workbench: &WorkbenchManager) -> Result<Value, (i32, Str
         }),
         ClipboardPayload::ReadError(msg) => json!({ "kind": "error", "message": msg }),
     };
-    Ok(json!({
+    json!({
         "current": current,
         "lastCopied": last_copied,
         "lastAlert": alert,
-    }))
+    })
 }
 
 fn link_to_json(link: sigo_terminal_client::DetectedLink) -> Value {

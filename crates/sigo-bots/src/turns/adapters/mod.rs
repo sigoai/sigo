@@ -80,10 +80,10 @@ impl CliTurnDeadlines {
 /// Token usage reported by a Coding plan CLI turn, including prompt cache read/write counts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct CliTurnUsage {
-    pub input_tokens: u64,
-    pub output_tokens: u64,
-    pub cache_read_tokens: Option<u64>,
-    pub cache_write_tokens: Option<u64>,
+    pub input: u64,
+    pub output: u64,
+    pub cache_read: Option<u64>,
+    pub cache_write: Option<u64>,
 }
 
 /// Formats prompt text matching `packages/pi-brain-adapter/src/cli-subprocess-format.ts`.
@@ -228,10 +228,10 @@ pub(crate) fn parse_usage_object(raw: Option<&Value>) -> Option<CliTurnUsage> {
         .or_else(|| obj.get("cache_creation_input_tokens"))
         .and_then(Value::as_u64);
     Some(CliTurnUsage {
-        input_tokens,
-        output_tokens,
-        cache_read_tokens,
-        cache_write_tokens,
+        input: input_tokens,
+        output: output_tokens,
+        cache_read: cache_read_tokens,
+        cache_write: cache_write_tokens,
     })
 }
 
@@ -295,12 +295,12 @@ pub(crate) async fn invoke_coding_plan_cli(
         .unwrap_or_else(|| agent_default_executable(adapter))
         .to_owned();
 
-    let mcp_bridge = if !req.tools.is_empty() {
+    let mcp_bridge = if req.tools.is_empty() {
+        None
+    } else {
         CliMcpBridge::start(req.tools.clone(), mcp_executor)
             .await
             .ok()
-    } else {
-        None
     };
 
     let allowed_tool_names: HashSet<&str> = req.tools.iter().map(|t| t.name.as_str()).collect();
@@ -355,7 +355,7 @@ pub(crate) async fn invoke_coding_plan_cli(
         Ok(c) => c,
         Err(err) => {
             if let Some(b) = mcp_bridge {
-                b.close().await;
+                b.close();
             }
             return ProviderStepOutcome::Failed(ProviderFailure {
                 failure_code: "model_error".to_owned(),
@@ -437,9 +437,8 @@ pub(crate) async fn invoke_coding_plan_cli(
                 res = reader.read_until(b'\n', &mut line_buf) => res,
             };
             let n = match read_res {
-                Ok(0) => break,
+                Ok(0) | Err(_) => break,
                 Ok(n) => n,
-                Err(_) => break,
             };
             if is_claude && n > MAX_CLAUDE_EVENT_BYTES {
                 terminal_error = Some((
@@ -514,17 +513,7 @@ pub(crate) async fn invoke_coding_plan_cli(
                             .get("status")
                             .and_then(Value::as_str)
                             .unwrap_or("SUCCESS");
-                        if status != "SUCCESS" {
-                            let msg = res
-                                .get("error")
-                                .or_else(|| res.get("response"))
-                                .and_then(Value::as_str)
-                                .unwrap_or("Antigravity CLI failed")
-                                .to_owned();
-                            let (code, quota) = classify_error_code(&msg);
-                            let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(&obj));
-                            terminal_error = Some((code, msg, quota, resets_at));
-                        } else {
+                        if status == "SUCCESS" {
                             if accumulated_text.is_empty()
                                 && let Some(resp_text) = res.get("response").and_then(Value::as_str)
                                 && !resp_text.is_empty()
@@ -538,6 +527,16 @@ pub(crate) async fn invoke_coding_plan_cli(
                             }
                             saw_first_content_event = true;
                             terminal_done = true;
+                        } else {
+                            let msg = res
+                                .get("error")
+                                .or_else(|| res.get("response"))
+                                .and_then(Value::as_str)
+                                .unwrap_or("Antigravity CLI failed")
+                                .to_owned();
+                            let (code, quota) = classify_error_code(&msg);
+                            let resets_at = parse_resets_at(res).or_else(|| parse_resets_at(&obj));
+                            terminal_error = Some((code, msg, quota, resets_at));
                         }
                     }
                     continue;
@@ -762,26 +761,25 @@ pub(crate) async fn invoke_coding_plan_cli(
     } else {
         Duration::from_secs(3)
     };
-    let status = match tokio::time::timeout(wait_timeout, child.wait()).await {
-        Ok(Ok(s)) => Some(s),
-        _ => {
-            kill_child_group(child_pid);
-            let _ = child.start_kill();
-            child.wait().await.ok()
-        }
+    let status = if let Ok(Ok(s)) = tokio::time::timeout(wait_timeout, child.wait()).await {
+        Some(s)
+    } else {
+        kill_child_group(child_pid);
+        let _ = child.start_kill();
+        child.wait().await.ok()
     };
 
-    let stderr_text =
-        match tokio::time::timeout(Duration::from_millis(500), stderr_tasks.join_next()).await {
-            Ok(Some(Ok(text))) => text,
-            _ => {
-                stderr_tasks.abort_all();
-                String::new()
-            }
-        };
+    let stderr_text = if let Ok(Some(Ok(text))) =
+        tokio::time::timeout(Duration::from_millis(500), stderr_tasks.join_next()).await
+    {
+        text
+    } else {
+        stderr_tasks.abort_all();
+        String::new()
+    };
 
     if let Some(b) = mcp_bridge {
-        b.close().await;
+        b.close();
     }
 
     if aborted || *cancel_rx.borrow() {
@@ -871,10 +869,10 @@ pub(crate) async fn invoke_coding_plan_cli(
             bot_id = %req.bot_id,
             adapter,
             mode_delta = req.mode_delta,
-            input_tokens = usage.input_tokens,
-            output_tokens = usage.output_tokens,
-            cache_read_tokens = ?usage.cache_read_tokens,
-            cache_write_tokens = ?usage.cache_write_tokens,
+            input_tokens = usage.input,
+            output_tokens = usage.output,
+            cache_read_tokens = ?usage.cache_read,
+            cache_write_tokens = ?usage.cache_write,
             "Coding plan CLI turn completed"
         );
     }
@@ -939,9 +937,9 @@ mod tests {
             "cache_creation_input_tokens": 500
         })))
         .unwrap();
-        assert_eq!(u.input_tokens, 120);
-        assert_eq!(u.output_tokens, 45);
-        assert_eq!(u.cache_read_tokens, Some(9000));
-        assert_eq!(u.cache_write_tokens, Some(500));
+        assert_eq!(u.input, 120);
+        assert_eq!(u.output, 45);
+        assert_eq!(u.cache_read, Some(9000));
+        assert_eq!(u.cache_write, Some(500));
     }
 }

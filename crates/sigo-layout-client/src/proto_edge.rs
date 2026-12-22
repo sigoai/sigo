@@ -111,11 +111,11 @@ impl LayoutTransportPort for EnvironmentLayoutTransport {
         })
     }
 
-    fn watch_layout<'a>(
-        &'a self,
+    fn watch_layout(
+        &self,
         core_ids: Vec<String>,
         resume_cursor: Option<LayoutTopicCursor>,
-    ) -> BoxFuture<'a, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
+    ) -> BoxFuture<'_, Result<Box<dyn LayoutWatchStreamPort>, LayoutClientError>> {
         let env = self.env.clone();
         let req = WatchLayoutRequest {
             core_ids,

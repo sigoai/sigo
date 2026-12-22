@@ -71,10 +71,10 @@ pub trait ConversationAccessPort: Send + Sync {
 
 /// Host-side native caller attribution input (daemon adapter).
 pub trait CallerContextPort: Send + Sync {
-    fn native_caller_input<'a>(
-        &'a self,
+    fn native_caller_input(
+        &self,
         peer: Arc<dyn Any + Send + Sync>,
-    ) -> PortFuture<'a, NativeCallerInput>;
+    ) -> PortFuture<'_, NativeCallerInput>;
 }
 
 /// Terminal input, transcription, and file-placement port (implemented by the daemon adapter).

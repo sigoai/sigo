@@ -43,9 +43,9 @@ use crate::rpc_router::DaemonRouter;
 use crate::runtime_supervisor::has_webhook_endpoints;
 use sigo_host_core::{EnvironmentStore, EnvironmentStoreError};
 
-const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_secs(60 * 60);
+const CHANNEL_KEY_PUBLISH_INTERVAL: Duration = Duration::from_hours(1);
 const CHANNEL_KEY_RETRY_INTERVAL: Duration = Duration::from_secs(60);
-const LINK_POLL_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const LINK_POLL_INTERVAL: Duration = Duration::from_mins(5);
 const CLOCK_JUMP_THRESHOLD: Duration = Duration::from_secs(2);
 const MAX_ACTIVE_TUNNELS: usize = MAX_RELAY_CHANNELS + RELAY_V2_POOL_SIZE + RELAY_V2_DIAL_LIMIT;
 
@@ -391,7 +391,6 @@ async fn run_linked_relay_loop(
                 );
                 // Reconnect immediately (0 ms delay) after wake or network change!
                 backoff = timing.initial_reconnect_delay;
-                continue;
             }
             HoldOutcome::Disconnected {
                 was_connected,

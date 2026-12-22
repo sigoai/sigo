@@ -1,4 +1,16 @@
-use super::*;
+use super::{
+    Arc, BotSkillBindingRow, CheckoutSkillRecord, DeleteSkillRequest, DeleteSkillResponse,
+    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
+    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
+    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, GetSkillRequest,
+    GetSkillResponse, HashMap, ImportSkillRequest, ImportSkillResponse, ListSkillVersionsRequest,
+    ListSkillVersionsResponse, ListSkillsRequest, ListSkillsResponse, MAX_SKILL_FILE_BYTES,
+    MAX_SKILL_REFERENCE_FILES, OfficialSkillDef, PreviewRevocationRequest,
+    PreviewRevocationResponse, RpcAuthorizer, SaveSkillRequest, SaveSkillResponse, SkillDetail,
+    SkillError, SkillReferenceFile, SkillSummary, SkillVersionRecord, SkillsService,
+    SkillsServiceState, StatusCode, StoredSkillRow, ToggleSkillRequest, ToggleSkillResponse,
+    Trailer, WorkbenchCall, is_safe_relative_reference_path, is_skill_catalog_eligible,
+};
 
 /// Generated RPC service adapter for `sigo.skills.v1.SkillsService`.
 pub struct SkillsRpc {
@@ -34,7 +46,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ListSkillsRequest,
     ) -> Result<ListSkillsResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::list_skills)
+        self.run_blocking(request, |state, request| state.list_skills(&request))
             .await
     }
 
@@ -43,7 +55,7 @@ where
         _caller: A::WorkbenchCtx,
         request: GetSkillRequest,
     ) -> Result<GetSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::get_skill)
+        self.run_blocking(request, |state, request| state.get_skill(&request))
             .await
     }
 
@@ -70,7 +82,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ToggleSkillRequest,
     ) -> Result<ToggleSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::toggle_skill)
+        self.run_blocking(request, |state, request| state.toggle_skill(&request))
             .await
     }
 
@@ -79,8 +91,10 @@ where
         _caller: A::WorkbenchCtx,
         request: ForkOfficialSkillRequest,
     ) -> Result<ForkOfficialSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::fork_official_skill)
-            .await
+        self.run_blocking(request, |state, request| {
+            state.fork_official_skill(&request)
+        })
+        .await
     }
 
     async fn import_skill(
@@ -97,7 +111,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ExportSkillRequest,
     ) -> Result<ExportSkillResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::export_skill)
+        self.run_blocking(request, |state, request| state.export_skill(&request))
             .await
     }
 
@@ -106,7 +120,7 @@ where
         _caller: A::WorkbenchCtx,
         request: PreviewRevocationRequest,
     ) -> Result<PreviewRevocationResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::preview_revocation)
+        self.run_blocking(request, |state, request| state.preview_revocation(&request))
             .await
     }
 
@@ -115,7 +129,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ExecuteRevocationRequest,
     ) -> Result<ExecuteRevocationResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::execute_revocation)
+        self.run_blocking(request, |state, request| state.execute_revocation(&request))
             .await
     }
 
@@ -124,7 +138,7 @@ where
         _caller: A::WorkbenchCtx,
         request: ListSkillVersionsRequest,
     ) -> Result<ListSkillVersionsResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::list_versions)
+        self.run_blocking(request, |state, request| state.list_versions(&request))
             .await
     }
 
@@ -133,8 +147,10 @@ where
         _caller: A::WorkbenchCtx,
         request: DiscoverCheckoutSkillsRequest,
     ) -> Result<DiscoverCheckoutSkillsResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::discover_checkout_skills)
-            .await
+        self.run_blocking(request, |state, request| {
+            state.discover_checkout_skills(&request)
+        })
+        .await
     }
 
     async fn get_skill_catalog(
@@ -142,7 +158,7 @@ where
         _caller: A::WorkbenchCtx,
         request: GetSkillCatalogRequest,
     ) -> Result<GetSkillCatalogResponse, Trailer> {
-        self.run_blocking(request, SkillsServiceState::get_catalog)
+        self.run_blocking(request, |state, request| state.get_catalog(&request))
             .await
     }
 }

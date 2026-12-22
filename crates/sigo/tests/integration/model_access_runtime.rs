@@ -25,7 +25,7 @@ use sigo_protocol::model_access::v1::{
     ReplaceCredentialResponse, ReportQuotaRequest, ReportQuotaResponse, UpdateSlotsRequest,
     UpdateSlotsResponse, model_access_service,
 };
-use sigo_rpc::RpcClient;
+use sigo_rpc::{RpcCallOptions, RpcClient};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixStream};
 use uuid::Uuid;
@@ -222,11 +222,14 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
             &GetOverviewRequest {
                 bot_id: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("GetOverview");
-    assert!(initial.credentials.is_empty());
+    assert_eq!(
+        initial.credentials,
+        Vec::<sigo_protocol::model_access::v1::ModelCredentialSummary>::new()
+    );
     assert_eq!(initial.coding_plans.len(), 3);
     assert!(
         !find_runtime_children(daemon_pid).is_empty(),
@@ -246,7 +249,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 agent_driver: "claude-code".to_owned(),
                 imports: None,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("CreateBot");
@@ -261,7 +264,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 model_id: String::new(),
                 bot_id: bot_id.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("ConnectCredential");
@@ -290,7 +293,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
             &GetCredentialBalanceRequest {
                 credential_id: cred.id.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("GetCredentialBalance");
@@ -308,7 +311,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
             &RecheckCredentialRequest {
                 credential_id: cred.id.clone(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("RecheckCredential");
@@ -324,7 +327,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 api_key: "sk-or-rust-rotated-9988".to_owned(),
                 model_id: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("ReplaceCredential");
@@ -341,7 +344,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 model_id: "gpt-4o-mini".to_owned(),
                 bot_id: String::new(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap_err();
@@ -355,7 +358,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 credential_id: cred.id.clone(),
                 replacement: None,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .unwrap_err();
@@ -376,7 +379,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 credential_id: cred.id.clone(),
                 replacement: Some(replacement.clone()),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("DisconnectCredential");
@@ -392,7 +395,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 brain: Some(replacement),
                 routine_cheap: None,
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("UpdateSlots");
@@ -408,7 +411,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
                 reason: "quota reached".to_owned(),
                 affected_bot_ids: vec![bot_id.clone()],
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("ReportQuota");
@@ -418,7 +421,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
         .unary(
             model_access_service::methods::GET_QUOTA,
             &GetQuotaRequest {},
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("GetQuota");
@@ -430,7 +433,7 @@ async fn model_access_zero_boot_prefix_forwarding_balance_and_encryption_work_en
             &ClearQuotaRequest {
                 subscription_key: "cli:codex".to_owned(),
             },
-            Default::default(),
+            RpcCallOptions::default(),
         )
         .await
         .expect("ClearQuota");

@@ -1,6 +1,6 @@
 use super::*;
 
-fn mk_machine(id: &str, name: &str, state: MachineState) -> MachineView {
+fn mk_machine(id: &str, name: &str, state: &MachineState) -> MachineView {
     serde_json::from_value(serde_json::json!({
         "id": id,
         "name": name,
@@ -44,8 +44,8 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
     reconcile_host_machines(
         &mut host,
         &[
-            mk_machine("machine-a", "alpha", MachineState::Connected),
-            mk_machine("machine-b", "beta", MachineState::Connected),
+            mk_machine("machine-a", "alpha", &MachineState::Connected),
+            mk_machine("machine-b", "beta", &MachineState::Connected),
         ],
         &mut terms,
         1_000,
@@ -59,8 +59,8 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
     reconcile_host_machines(
         &mut host,
         &[
-            mk_machine("machine-a", "alpha", MachineState::Unreachable),
-            mk_machine("machine-b", "beta", MachineState::Connected),
+            mk_machine("machine-a", "alpha", &MachineState::Unreachable),
+            mk_machine("machine-b", "beta", &MachineState::Connected),
         ],
         &mut terms_drop,
         2_000,
@@ -91,8 +91,8 @@ fn machine_disconnect_preserves_stale_terminals_and_recovery_increments_only_rec
     reconcile_host_machines(
         &mut host,
         &[
-            mk_machine("machine-a", "alpha", MachineState::Connected),
-            mk_machine("machine-b", "beta", MachineState::Connected),
+            mk_machine("machine-a", "alpha", &MachineState::Connected),
+            mk_machine("machine-b", "beta", &MachineState::Connected),
         ],
         &mut terms_back,
         3_000,
@@ -117,8 +117,8 @@ fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     reconcile_host_machines(
         &mut host,
         &[
-            mk_machine("machine-a", "alpha", MachineState::Connected),
-            mk_machine("machine-b", "beta", MachineState::Connected),
+            mk_machine("machine-a", "alpha", &MachineState::Connected),
+            mk_machine("machine-b", "beta", &MachineState::Connected),
         ],
         &mut terms,
         1_000,
@@ -138,8 +138,8 @@ fn machine_identity_mismatch_locks_target_and_blocks_impostor_core() {
     reconcile_host_machines(
         &mut host,
         &[
-            mk_machine("machine-a-new", "alpha", MachineState::Connected),
-            mk_machine("machine-b", "beta", MachineState::Connected),
+            mk_machine("machine-a-new", "alpha", &MachineState::Connected),
+            mk_machine("machine-b", "beta", &MachineState::Connected),
         ],
         &mut impostor_terms,
         2_000,

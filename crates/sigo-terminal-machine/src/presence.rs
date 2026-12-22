@@ -211,7 +211,7 @@ mod tests {
 
         roster.remove_pane("pane-b");
         assert_eq!(roster.label(), None);
-        assert!(roster.active_viewers().is_empty());
+        assert_eq!(roster.active_viewers(), Vec::<ViewerPresence>::new());
     }
 
     fn arb_viewer() -> impl Strategy<Value = ViewerPresence> {

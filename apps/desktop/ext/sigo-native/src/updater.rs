@@ -302,9 +302,8 @@ impl UpdaterConfig {
                 .unwrap_or_else(|| OFFICIAL_UPDATE_FEED_URL.to_owned());
             let public_key = non_empty_env("SIGO_TEST_UPDATE_PUBLIC_KEY")
                 .or_else(|| OFFICIAL_UPDATE_PUBLIC_KEY.map(ToOwned::to_owned));
-            let data_dir = non_empty_env("SIGO_TEST_UPDATE_DATA_DIR")
-                .map(PathBuf::from)
-                .unwrap_or(default_data_dir);
+            let data_dir =
+                non_empty_env("SIGO_TEST_UPDATE_DATA_DIR").map_or(default_data_dir, PathBuf::from);
             Self {
                 current_version,
                 feed_url,
@@ -1131,10 +1130,10 @@ impl UpdaterStore {
     pub fn open_download_url(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         let url = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            if !guard.snapshot.download_url.is_empty() {
-                guard.snapshot.download_url.clone()
-            } else {
+            if guard.snapshot.download_url.is_empty() {
                 guard.snapshot.release_notes_url.clone()
+            } else {
+                guard.snapshot.download_url.clone()
             }
         };
         self.open_url_internal(&url)
@@ -2212,7 +2211,7 @@ mod tests {
 
         let bg = rt.handle().block_on(store.run_check(false));
         assert_eq!(bg.state, "upToDate");
-        assert!(bg.error_message.is_empty());
+        assert_eq!(bg.error_message, "");
 
         let manual = rt.handle().block_on(store.run_check(true));
         assert_eq!(manual.state, "error");

@@ -214,23 +214,22 @@ pub fn project_local_catalog(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.terminal_id) {
-                Some(sel) => sel.clone(),
-                None => {
-                    unplaced_panes.push(ReferencePane {
-                        id: term.terminal_id.clone(),
-                        name: Some(term.name.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    });
-                    reference_selector(&ReferenceLocation {
-                        computer_id: computer_id.clone(),
-                        target_id: Some(target.id.clone()),
-                        space_id: Some(unplaced_id.clone()),
-                        tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.terminal_id.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    })
-                }
+            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
+                sel.clone()
+            } else {
+                unplaced_panes.push(ReferencePane {
+                    id: term.terminal_id.clone(),
+                    name: Some(term.name.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                });
+                reference_selector(&ReferenceLocation {
+                    computer_id: computer_id.clone(),
+                    target_id: Some(target.id.clone()),
+                    space_id: Some(unplaced_id.clone()),
+                    tab_id: Some("terminals".to_owned()),
+                    pane_id: Some(term.terminal_id.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                })
             };
             terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),
@@ -425,7 +424,7 @@ pub fn terminal_write_error(code: &str) -> CliError {
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_list(computer_filter: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_list(computer_filter: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let state_dir = cli_state_dir();
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
@@ -436,7 +435,7 @@ pub fn run_list(computer_filter: Option<String>, output: &mut OutputWriter<'_>) 
         Err(err) => return output.failure(&err),
     };
 
-    if let Some(ref filter) = computer_filter {
+    if let Some(filter) = computer_filter {
         let resolved = resolve_reference(
             &projected.catalog,
             ResourceKind::Computer,
@@ -485,7 +484,7 @@ pub fn run_list(computer_filter: Option<String>, output: &mut OutputWriter<'_>) 
 }
 
 /// Runs `sigo terminal send <reference> <text>`.
-pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_send(reference: &str, text: String, output: &mut OutputWriter<'_>) -> ExitCode {
     if text.is_empty() || text.len() > MAX_TERMINAL_INPUT_CHUNK_BYTES {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -504,7 +503,7 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
         let multi = read_workbench_catalog(
             &state_dir,
             None,
-            Some(&reference),
+            Some(reference),
             Some(ResourceKind::Pane),
             "sigo terminal send",
         )
@@ -513,7 +512,7 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
             &multi.projected.catalog,
             &multi.projected.terminal_rows,
             &multi.projected.context,
-            Some(&reference),
+            Some(reference),
             "sigo terminal send",
             true,
         )?;
@@ -575,7 +574,7 @@ pub fn run_send(reference: String, text: String, output: &mut OutputWriter<'_>) 
 }
 
 /// Runs `sigo terminal exec <reference> -- <argv...>`.
-pub fn run_exec(args: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_exec(args: &[String], output: &mut OutputWriter<'_>) -> ExitCode {
     let Some((selector, rest)) = args.split_first() else {
         return output.failure(&CliError::new(
             ErrorCode::Usage,

@@ -70,7 +70,7 @@ impl AgyLineParser {
         match record_type {
             "SYSTEM_MESSAGE" => TranscriptLineResult::Ignored,
             "USER_INPUT" => self.parse_user_input(&obj, step_index, at),
-            "PLANNER_RESPONSE" => self.parse_planner_response(&obj, step_index, at),
+            "PLANNER_RESPONSE" => self.parse_planner_response(&obj, step_index, at.as_deref()),
             "GENERIC" => self.parse_generic_result(&obj, step_index, at),
             "ERROR_MESSAGE" => parse_error_message(&obj, step_index, at),
             _ => TranscriptLineResult::Unknown,
@@ -115,7 +115,7 @@ impl AgyLineParser {
         &mut self,
         obj: &Map<String, Value>,
         step_index: u64,
-        at: Option<String>,
+        at: Option<&str>,
     ) -> TranscriptLineResult {
         if let Some(observer) = &self.settings_observer
             && let Some(model) = obj.get("model").and_then(Value::as_str)
@@ -144,7 +144,7 @@ impl AgyLineParser {
                         id: format!("agy-{step_index}-assistant"),
                         kind: MessageKind::Assistant as i32,
                         text: trimmed.to_owned(),
-                        at: at.clone(),
+                        at: at.map(ToOwned::to_owned),
                         usage: remaining_usage.take(),
                         continues: false,
                         ask: None,
@@ -194,7 +194,7 @@ impl AgyLineParser {
                         agent_type,
                         ask: None,
                         parent: None,
-                        at: at.clone(),
+                        at: at.map(ToOwned::to_owned),
                         usage: remaining_usage.take(),
                     })),
                 });

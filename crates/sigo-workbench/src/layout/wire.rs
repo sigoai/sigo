@@ -1,4 +1,18 @@
-use super::*;
+use super::{
+    BTreeMap, CLOSE_TIMEOUT, CloseDisposition, CoreError, CoreRpcCallOptions, CoreSession,
+    CreateTerminalPlacement, DocGetParams, DocGetResult, DocSetParams, DocSetResult, Duration,
+    EditLayoutResponse, HERDR_APP_DOC_NAME, HERDR_SPACE_LABEL, HERDR_TAB_LABEL,
+    IDLE_CHECK_INTERVAL, IDLE_CHECKS, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled,
+    LayoutIntent, LayoutManager, LayoutReleaseFailure, LayoutTerminalCreated, MAX_CLOSED_SPACE_LEN,
+    MAX_COMMAND_LEN, MAX_ID_LEN, MAX_NAME_LEN, MAX_PATH_LEN, MAX_REORDER_SPACES, MAX_SPLIT_SIZES,
+    MAX_SPLIT_WEIGHT, METHOD_DOC_GET, METHOD_DOC_SET, MovePaneTarget, MovePaneZone, Path,
+    ProtoAgentPreset, ProtoMovePaneZone, ProtoSplitDirection, RECLAIM_TIMEOUT, RestoreClosedIntent,
+    SplitChildSize, SplitDirection, StatusCode, TERMINAL_NAME_LABEL, TerminalPosition,
+    TerminalRunParams, TerminalState, Trailer, Uuid, Value, VersionedSnapshot, codes,
+    collect_node_terminals, edit_layout_request, edit_layout_response, find_block_by_id,
+    layout_ids, layout_shows_terminal, terminal_launch, terminal_placement,
+    validate_layout_document,
+};
 
 pub(super) async fn read_layout_doc(
     session: &CoreSession,
@@ -29,7 +43,7 @@ pub(super) async fn read_layout_doc(
     })
 }
 
-pub(super) fn map_layout_core_error(err: CoreError) -> Trailer {
+pub(super) fn map_layout_core_error(err: &CoreError) -> Trailer {
     if err.is_write_outcome_unknown() {
         return Trailer::error(
             StatusCode::DeadlineExceeded,

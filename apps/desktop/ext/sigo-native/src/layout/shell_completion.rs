@@ -284,20 +284,17 @@ mod tests {
             scratch: None,
         };
         retained.ingest(&completion);
-        assert!(
-            retained
-                .take_matches(&model("origin", None), Some("tb"))
-                .is_empty()
+        assert_eq!(
+            retained.take_matches(&model("origin", None), Some("tb")),
+            Vec::<LayoutIntent>::new()
         );
-        assert!(
-            retained
-                .take_matches(&model("origin", Some("t20")), Some("tb"))
-                .is_empty()
+        assert_eq!(
+            retained.take_matches(&model("origin", Some("t20")), Some("tb")),
+            Vec::<LayoutIntent>::new()
         );
-        assert!(
-            retained
-                .take_matches(&model("copy", Some("t19")), Some("tb"))
-                .is_empty()
+        assert_eq!(
+            retained.take_matches(&model("copy", Some("t19")), Some("tb")),
+            Vec::<LayoutIntent>::new()
         );
 
         let confirmed = model("origin", Some("t19"));
@@ -305,7 +302,10 @@ mod tests {
         duplicate_delta.shell_completion = None;
         retained.ingest(&duplicate_delta);
         retained.fresh = false;
-        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+        assert_eq!(
+            retained.take_matches(&confirmed, Some("tb")),
+            Vec::<LayoutIntent>::new()
+        );
         retained.fresh = true;
         assert!(
             matches!(retained.take_matches(&confirmed, Some("tb")).as_slice(), [
@@ -313,7 +313,10 @@ mod tests {
         ] if space_id == "sp" && tab_id == "tb" && pane_id == "origin" && terminal == "t19")
         );
         retained.ingest(&completion);
-        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+        assert_eq!(
+            retained.take_matches(&confirmed, Some("tb")),
+            Vec::<LayoutIntent>::new()
+        );
 
         // An unsent claim can be selected again, but only while the proof is fresh.
         let intent = LayoutIntent::CollapseFinishedShell {
@@ -326,17 +329,22 @@ mod tests {
         };
         retained.fresh = false;
         assert!(!retained.update_claim(&intent, true));
-        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+        assert_eq!(
+            retained.take_matches(&confirmed, Some("tb")),
+            Vec::<LayoutIntent>::new()
+        );
         retained.fresh = true;
-        assert!(
-            retained
-                .take_matches(&confirmed, Some("other-tab"))
-                .is_empty()
+        assert_eq!(
+            retained.take_matches(&confirmed, Some("other-tab")),
+            Vec::<LayoutIntent>::new()
         );
         assert_eq!(retained.take_matches(&confirmed, Some("tb")).len(), 1);
         assert!(retained.update_claim(&intent, true));
         assert!(!retained.update_claim(&intent, false));
         retained.ingest(&completion);
-        assert!(retained.take_matches(&confirmed, Some("tb")).is_empty());
+        assert_eq!(
+            retained.take_matches(&confirmed, Some("tb")),
+            Vec::<LayoutIntent>::new()
+        );
     }
 }

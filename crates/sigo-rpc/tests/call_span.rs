@@ -28,52 +28,6 @@ impl Write for LogBuffer {
 
 #[tokio::test]
 async fn handlers_log_inside_a_span_that_identifies_the_call() {
-    let log = LogBuffer::default();
-    let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-
-    let (client, server_session) = session_pair();
-    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
-        "Call",
-        |_request, _ctx| async move {
-            tracing::info!("direct");
-            run_to_completion(async {
-                tracing::info!("detached");
-                Ok(())
-            })
-            .await?;
-            Ok(Vec::new())
-        },
-    ));
-    let long_trace_id = format!("line\nbreak{}", "x".repeat(500));
-    let serving = async {
-        let stream = server_session.accept_stream().await.unwrap();
-        router.dispatch_stream(stream, &"local").await;
-    }
-    .with_subscriber(subscriber);
-    let calling = async {
-        let stream = open_raw_call(&client, 0, &long_trace_id).await;
-        assert_eq!(read_frames(&stream).await.len(), 2);
-    };
-    tokio::join!(serving, calling);
-
-    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    let direct = text.lines().find(|line| line.ends_with("direct")).unwrap();
-    for field in [
-        "rpc{",
-        "method=\"/sigo.test.v1.Test/Call\"",
-        "stream_id=1",
-        "trace_id=\"line\\nbreakxxx",
-        "caller_kind=\"local\"",
-    ] {
-        assert!(direct.contains(field), "missing {field} in {direct}");
-    }
-    assert!(!direct.contains(&"x".repeat(60)), "unbounded: {direct}");
-
-    // Raw binary streams share the exact same `rpc{...}` span and auth rejection pipeline.
     use sigo_channel::mux_frames::{StreamOptions, StreamPriority};
     use sigo_rpc::{
         AuthPolicy, OpenHeader, ResponseFrame, RpcAuthorizer, RpcCapability, RpcContext, RpcRouter,
@@ -141,6 +95,52 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
         }
     }
 
+    let log = LogBuffer::default();
+    let writer = log.clone();
+    let subscriber = tracing_subscriber::fmt()
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+
+    let (client, server_session) = session_pair();
+    let router = test_router(TestService::new(SERVICE).handle_unary_bytes(
+        "Call",
+        |_request, _ctx| async move {
+            tracing::info!("direct");
+            run_to_completion(async {
+                tracing::info!("detached");
+                Ok(())
+            })
+            .await?;
+            Ok(Vec::new())
+        },
+    ));
+    let long_trace_id = format!("line\nbreak{}", "x".repeat(500));
+    let serving = async {
+        let stream = server_session.accept_stream().await.unwrap();
+        router.dispatch_stream(stream, &"local").await;
+    }
+    .with_subscriber(subscriber);
+    let calling = async {
+        let stream = open_raw_call(&client, 0, &long_trace_id).await;
+        assert_eq!(read_frames(&stream).await.len(), 2);
+    };
+    tokio::join!(serving, calling);
+
+    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let direct = text.lines().find(|line| line.ends_with("direct")).unwrap();
+    for field in [
+        "rpc{",
+        "method=\"/sigo.test.v1.Test/Call\"",
+        "stream_id=1",
+        "trace_id=\"line\\nbreakxxx",
+        "caller_kind=\"local\"",
+    ] {
+        assert!(direct.contains(field), "missing {field} in {direct}");
+    }
+    assert!(!direct.contains(&"x".repeat(60)), "unbounded: {direct}");
+
+    // Raw binary streams share the exact same `rpc{...}` span and auth rejection pipeline.
     let raw_log = LogBuffer::default();
     let raw_writer = raw_log.clone();
     let raw_subscriber = tracing_subscriber::fmt()
@@ -173,7 +173,7 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
         });
         let stream = raw_client
             .open_stream(
-                StreamOptions::new(StreamPriority::InteractiveTerminal).with_metadata(meta),
+                &StreamOptions::new(StreamPriority::InteractiveTerminal).with_metadata(meta),
             )
             .unwrap();
         assert_eq!(
@@ -213,7 +213,7 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
         });
         let stream = guest_client
             .open_stream(
-                StreamOptions::new(StreamPriority::InteractiveTerminal).with_metadata(meta),
+                &StreamOptions::new(StreamPriority::InteractiveTerminal).with_metadata(meta),
             )
             .unwrap();
         let raw = stream.recv().await.unwrap().unwrap();
@@ -222,7 +222,9 @@ async fn handlers_log_inside_a_span_that_identifies_the_call() {
                 assert_eq!(trailer.status_code(), StatusCode::PermissionDenied);
                 assert_eq!(trailer.domain_code, "owner_only");
             }
-            other => panic!("expected rejection trailer, got {other:?}"),
+            other @ ResponseFrame::Message(_) => {
+                panic!("expected rejection trailer, got {other:?}")
+            }
         }
         assert_eq!(stream.recv().await.unwrap(), None);
         stream.close();

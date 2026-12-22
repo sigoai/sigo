@@ -136,17 +136,15 @@ impl ServiceGenerator for SigoServiceGenerator {
         let mut methods = Vec::with_capacity(service.methods.len());
         for method in &service.methods {
             let path = format!("{service_path}/{}", method.proto_name);
-            match self.methods.get(&path) {
-                Some(options) => methods.push((method, path, *options)),
+            let Some(options) = self.methods.get(&path) else {
                 // The pool and the compiled files differ. Never generate a method without a policy.
-                None => {
-                    let _ = writeln!(
-                        out,
-                        "compile_error!(\"no AuthPolicy was read for {path}\");"
-                    );
-                    return;
-                }
-            }
+                let _ = writeln!(
+                    out,
+                    "compile_error!(\"no AuthPolicy was read for {path}\");"
+                );
+                return;
+            };
+            methods.push((method, path, *options));
         }
         let module = snake_case(&service.name);
         // Writing to a `String` cannot fail.

@@ -27,8 +27,8 @@ use sigo_protocol::conversations::v1::{
 };
 use sigo_protocol::terminals::v1::TerminalRef;
 use sigo_rpc::{
-    BidiStream, RpcAuthorizer, RpcCapability, RpcClient, RpcContext, RpcRouter, TerminalOwnerCall,
-    Trailer, WorkbenchCall,
+    BidiStream, RpcAuthorizer, RpcCallOptions, RpcCapability, RpcClient, RpcContext, RpcRouter,
+    TerminalOwnerCall, Trailer, WorkbenchCall,
 };
 use sigo_types::time::UnixMs;
 use tokio::net::UnixStream;
@@ -247,10 +247,10 @@ struct FakeContext {
 }
 
 impl CallerContextPort for FakeContext {
-    fn native_caller_input<'a>(
-        &'a self,
+    fn native_caller_input(
+        &self,
         peer: Arc<dyn std::any::Any + Send + Sync>,
-    ) -> PortFuture<'a, NativeCallerInput> {
+    ) -> PortFuture<'_, NativeCallerInput> {
         let input = peer
             .downcast_ref::<NativeCallerInput>()
             .cloned()
@@ -552,7 +552,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
             terminal_id: "t-publisher".parse().unwrap(),
             agent: Some("codex".to_owned()),
             foreground_pid: Some(7777),
-            created_at: Some(1700000000003),
+            created_at: Some(1_700_000_000_003),
         }),
     };
     let service = Conversations::new(
@@ -575,7 +575,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     let client = ConversationsServiceClient::new(rpc);
 
     let context = client
-        .get_caller_context(&GetCallerContextRequest {}, Default::default())
+        .get_caller_context(&GetCallerContextRequest {}, RpcCallOptions::default())
         .await
         .unwrap();
     assert_eq!(context.environment_id, env_id);
@@ -591,7 +591,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     assert_eq!(conversation.agent, "codex");
     assert_eq!(conversation.id, codex_session);
 
-    let mut call = client.channel(Default::default()).unwrap();
+    let mut call = client.channel(RpcCallOptions::default()).unwrap();
 
     // Claude subscription: 200 latest entries + older page of remaining 10.
     call.send(&ChannelRequest {
@@ -677,7 +677,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
     {
         let state = terminal_state.lock().unwrap();
         assert_eq!(state.sent_texts.as_slice(), ["hello agent"]);
-        assert!(state.sent_keys.is_empty());
+        assert_eq!(state.sent_keys, Vec::<Vec<String>>::new());
     }
     assert_eq!(
         inbox_state.lock().unwrap().credits,
@@ -877,7 +877,7 @@ async fn channel_supports_claude_codex_images_and_control_flow() {
         FakeCaller::Revokable,
     );
     let relay_client = ConversationsServiceClient::new(rpc);
-    let mut relay_call = relay_client.channel(Default::default()).unwrap();
+    let mut relay_call = relay_client.channel(RpcCallOptions::default()).unwrap();
     relay_call
         .send(&ChannelRequest {
             id: 1,
@@ -960,7 +960,7 @@ async fn send_guards_terminal_drafts_and_blocking_screens() {
     };
     let (rpc, _session, dispatch) = spawn_router(auth, service, FakeCaller::Owner);
     let client = ConversationsServiceClient::new(rpc);
-    let mut call = client.channel(Default::default()).unwrap();
+    let mut call = client.channel(RpcCallOptions::default()).unwrap();
     let reference = TerminalRef {
         environment_id: env_id.to_owned(),
         core_id: "core-mock-1".to_owned(),

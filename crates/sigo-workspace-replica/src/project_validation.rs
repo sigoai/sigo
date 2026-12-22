@@ -590,7 +590,6 @@ pub fn create_workspace_project_from_payload(
         .unwrap_or(ProjectStatus::Planned);
     let lead_account_id = match obj.get("leadAccountId") {
         None => actor_id.map(ToOwned::to_owned),
-        Some(Value::Null) => None,
         Some(Value::String(s)) => Some(s.clone()),
         Some(_) => None,
     };

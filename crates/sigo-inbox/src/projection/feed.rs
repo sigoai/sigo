@@ -217,11 +217,11 @@ impl AgentProjectionManager {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();
                     if let Some(host) = hosts.get_mut(core_id) {
                         host.seq = host.seq.max(seq);
-                        if host.placed != placed {
+                        if host.placed == placed {
+                            false
+                        } else {
                             host.placed = placed;
                             true
-                        } else {
-                            false
                         }
                     } else {
                         false
@@ -237,7 +237,6 @@ impl AgentProjectionManager {
             return;
         }
         match event_type {
-            CoreEventType::Size | CoreEventType::Doc => return,
             CoreEventType::Unknown(ref kind) if kind == "foreground" => {
                 // `foreground` event may carry the Foreground object directly, nested under
                 // `data.foreground`, or null when exited. If parsing a non-null payload fails,
@@ -282,7 +281,7 @@ impl AgentProjectionManager {
             CoreEventType::Unknown(ref kind) if kind == "exited" || kind == "supplement" => {
                 // Fall through to `terminal.get` backfill for exited / supplement updates.
             }
-            CoreEventType::Unknown(_) => return,
+            CoreEventType::Size | CoreEventType::Doc | CoreEventType::Unknown(_) => return,
             CoreEventType::Removed => {
                 let changed = {
                     let mut hosts = self.inner.hosts.lock_unpoisoned();

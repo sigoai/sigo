@@ -527,7 +527,7 @@ fn native_checks(
                         state: CoreHealthState::Unknown as i32,
                         source: CoreSourceKind::Unspecified as i32,
                     });
-                    let core = core_check(&core_diag, managed_service);
+                    let core = core_check(core_diag, managed_service);
                     let merged = merge_degraded(&hello.degraded, &diag.degraded);
                     let relay = relay_check(diag.relay, &merged);
                     (core, relay, degraded_module_checks(&merged))
@@ -599,7 +599,7 @@ fn native_checks(
     }
 }
 
-fn core_check(core: &CoreDiagnostics, managed: bool) -> DoctorCheck {
+fn core_check(core: CoreDiagnostics, managed: bool) -> DoctorCheck {
     match CoreHealthState::try_from(core.state) {
         Ok(CoreHealthState::Reachable) => {
             DoctorCheck::pass("core", "reachable", "The Host daemon can reach herdr-core.")

@@ -68,7 +68,7 @@ impl CachedRemotePeer {
         };
         let metadata = encode_open_header(&header);
         self.session.open_stream(
-            StreamOptions::new(StreamPriority::InteractiveTerminal)
+            &StreamOptions::new(StreamPriority::InteractiveTerminal)
                 .with_compressible(false)
                 .with_metadata(metadata),
         )

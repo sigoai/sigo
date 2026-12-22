@@ -611,7 +611,7 @@ mod tests {
         };
         let fitted = fit_push_content(content, 240);
         assert!(json_byte_len(&fitted) <= 240);
-        assert!(fitted.tail.is_empty());
+        assert_eq!(fitted.tail, Vec::<String>::new());
         assert!(fitted.message.as_deref().is_some_and(|m| m.ends_with('…')));
     }
 

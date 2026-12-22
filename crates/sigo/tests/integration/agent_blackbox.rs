@@ -159,10 +159,10 @@ impl MockNewerCoreState {
 }
 
 fn spawn_mock_newer_core(
-    sock_path: PathBuf,
+    sock_path: &Path,
     state: MockNewerCoreState,
 ) -> tokio::task::JoinHandle<()> {
-    let listener = UnixListener::bind(&sock_path).expect("bind mock core socket");
+    let listener = UnixListener::bind(sock_path).expect("bind mock core socket");
     tokio::spawn(async move {
         let mut next_channel: u32 = 10;
         loop {
@@ -593,7 +593,7 @@ async fn no_color_and_cjk_emoji_alignment_blackbox() {
             1_700_000_001_000,
         ),
     ]);
-    let server_handle = spawn_mock_newer_core(sock_path.clone(), mock_state);
+    let server_handle = spawn_mock_newer_core(&sock_path, mock_state);
     let daemon = RunningCliDaemon::start(&state_dir, &sock_path);
 
     // Wait briefly until agent projection is live.
@@ -738,7 +738,7 @@ async fn newer_core_unknown_enums_and_fields_pass_cli_agent_and_terminal_attach(
             1_700_000_003_000,
         ),
     ]);
-    let server_handle = spawn_mock_newer_core(sock_path.clone(), mock_state.clone());
+    let server_handle = spawn_mock_newer_core(&sock_path, mock_state.clone());
     let daemon = RunningCliDaemon::start(&state_dir, &sock_path);
 
     // Emit unknown event types & unknown notification methods while daemon is subscribed.
@@ -908,7 +908,7 @@ async fn newer_core_unknown_enums_and_fields_pass_cli_agent_and_terminal_attach(
     let _ = fs::remove_dir_all(&root);
 }
 
-const REAL_HC_AGENT_PROBE: &str = r#"
+const REAL_HC_AGENT_PROBE: &str = r"
 import base64, os, sys, tty
 def encoded(value): return base64.b64encode(value.encode()).decode()
 def report(fields): print('\x1b]7501;' + fields + '\x1b\\', end='', flush=True)
@@ -934,7 +934,7 @@ while True:
     elif message:
         with open(receipt, 'a') as file: file.write(message + '\n')
         report('state=done:app=claude-code:title=' + encoded(title))
-"#;
+";
 
 fn find_hc_binary() -> Option<PathBuf> {
     if let Ok(explicit) = std::env::var("SIGO_TEST_HC")

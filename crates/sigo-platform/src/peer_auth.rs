@@ -65,7 +65,7 @@ unsafe fn socket_option<T>(
             level,
             option,
             value.as_mut_ptr().cast(),
-            &mut length,
+            &raw mut length,
         )
     };
     if status != 0 {

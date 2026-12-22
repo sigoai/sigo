@@ -1,4 +1,12 @@
-use super::*;
+use super::{
+    AnswerCardOutcome, AnswerDecisionCardRequest, AnswerDecisionCardResponse, Arc,
+    CompactBotContextRequest, CompactBotContextResponse, Duration, InsertUserTurnInput,
+    IntoDomainError, MarkBotReadRequest, MarkBotReadResponse, ReplyDecisionCardRequest,
+    ReplyDecisionCardResponse, SendBotMessageRequest, SendBotMessageResponse, StatusCode,
+    StopBotTurnRequest, StopBotTurnResponse, Trailer, TurnEngine, Value, bot_item_to_json,
+    bot_not_found, bot_summary_to_json, codes, internal_err, invalid_request, is_valid_bot_id,
+    scrub_webhook_tokens, short_hex_12, truncate_preview, wrap_untrusted_content,
+};
 
 impl TurnEngine {
     pub async fn send_message(
@@ -275,7 +283,7 @@ impl TurnEngine {
         })
     }
 
-    pub fn mark_read(&self, req: MarkBotReadRequest) -> Result<MarkBotReadResponse, Trailer> {
+    pub fn mark_read(&self, req: &MarkBotReadRequest) -> Result<MarkBotReadResponse, Trailer> {
         let bot_id = req.bot_id.trim();
         if !is_valid_bot_id(bot_id) {
             return Err(invalid_request("Invalid botId."));

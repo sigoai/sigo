@@ -1,11 +1,21 @@
 //! First-party connection OAuth, token, grant, and disconnect handlers.
 
-use super::*;
+use super::{
+    CompleteConnectorOAuthRequest, CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest,
+    ConnectConnectorTokenResponse, ConnectorsServiceState, DisconnectConnectorRequest,
+    DisconnectConnectorResponse, ListConnectorsRequest, ListConnectorsResponse, OAUTH_STATE_TTL_MS,
+    SecretString, SetConnectionGrantRequest, SetConnectionGrantResponse, SetGrantInput,
+    StartConnectorOAuthRequest, StartConnectorOAuthResponse, StatusCode, StoredConnectionSecret,
+    StoredOAuthState, Trailer, UpsertConnectionInput, Url, assert_allowed_connector_url,
+    auth_failed, codes, connection_not_found, first_party_manifests, generate_oauth_state,
+    generate_pkce_pair, get_connector_manifest, internal_err, invalid_request,
+    is_valid_grant_level, is_valid_id, map_http_err,
+};
 
 impl ConnectorsServiceState {
     pub fn list_connectors(
         &self,
-        req: ListConnectorsRequest,
+        req: &ListConnectorsRequest,
     ) -> Result<ListConnectorsResponse, Trailer> {
         if let Some(ref bot_id) = req.bot_id
             && !is_valid_id(bot_id)
@@ -322,7 +332,7 @@ impl ConnectorsServiceState {
 
     pub fn disconnect(
         &self,
-        req: DisconnectConnectorRequest,
+        req: &DisconnectConnectorRequest,
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         if !is_valid_id(&req.connection_id) {
             return Err(invalid_request("Invalid connectionId."));

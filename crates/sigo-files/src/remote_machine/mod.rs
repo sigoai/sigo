@@ -217,13 +217,11 @@ fn is_machine_unavailable_core_error(err: &CoreError) -> bool {
 }
 
 fn has_image_extension(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.ends_with(".png")
-        || lower.ends_with(".jpg")
-        || lower.ends_with(".jpeg")
-        || lower.ends_with(".gif")
-        || lower.ends_with(".webp")
-        || lower.ends_with(".svg")
+    std::path::Path::new(path).extension().is_some_and(|ext| {
+        ["png", "jpg", "jpeg", "gif", "webp", "svg"]
+            .iter()
+            .any(|known| ext.eq_ignore_ascii_case(known))
+    })
 }
 
 /// Validates read-only git subcommands and prepends ADR-0009 hardening `-c` overrides.
@@ -666,6 +664,12 @@ pub(crate) async fn list_remote_dir(
     timeout_secs: u32,
     cancel: &mut watch::Receiver<bool>,
 ) -> Result<LocalDirListResult, FilesError> {
+    struct RawEntry {
+        name: String,
+        rel_path: String,
+        kind: FilesEntryKind,
+    }
+
     check_cancelled(cancel)?;
     let checked = validate_relative_path(relative_path).map_err(FilesError::invalid_path)?;
     let root_str = root.root_path.to_string_lossy().into_owned();
@@ -843,11 +847,6 @@ pub(crate) async fn list_remote_dir(
         return Err(FilesError::not_found("Path not found."));
     }
 
-    struct RawEntry {
-        name: String,
-        rel_path: String,
-        kind: FilesEntryKind,
-    }
     let mut raw: Vec<RawEntry> = subtree
         .children
         .iter()
@@ -862,16 +861,8 @@ pub(crate) async fn list_remote_dir(
         })
         .collect();
     raw.sort_by(|a, b| {
-        let a_dir = if a.kind == FilesEntryKind::Dir {
-            0u8
-        } else {
-            1u8
-        };
-        let b_dir = if b.kind == FilesEntryKind::Dir {
-            0u8
-        } else {
-            1u8
-        };
+        let a_dir = u8::from(a.kind != FilesEntryKind::Dir);
+        let b_dir = u8::from(b.kind != FilesEntryKind::Dir);
         a_dir
             .cmp(&b_dir)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
@@ -883,7 +874,9 @@ pub(crate) async fn list_remote_dir(
         raw.truncate(FILES_DIR_LIST_MAX_ENTRIES);
     }
 
-    let checked_ignored: HashSet<String> = if !raw.is_empty() {
+    let checked_ignored: HashSet<String> = if raw.is_empty() {
+        HashSet::new()
+    } else {
         let mut stdin = Vec::new();
         for item in &raw {
             stdin.extend_from_slice(item.rel_path.as_bytes());
@@ -903,8 +896,6 @@ pub(crate) async fn list_remote_dir(
         } else {
             HashSet::new()
         }
-    } else {
-        HashSet::new()
     };
 
     let mut entries = Vec::with_capacity(raw.len());

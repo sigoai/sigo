@@ -25,14 +25,12 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
             code: "sign_in_required".to_owned(),
             message: None,
         }),
-        ServiceError::NotFound => Some(MutationOutcome::Rejected {
-            code: "usage".to_owned(),
-            message: None,
-        }),
-        ServiceError::Forbidden { .. } => Some(MutationOutcome::Rejected {
-            code: "usage".to_owned(),
-            message: None,
-        }),
+        ServiceError::NotFound | ServiceError::Forbidden { .. } => {
+            Some(MutationOutcome::Rejected {
+                code: "usage".to_owned(),
+                message: None,
+            })
+        }
         ServiceError::Status {
             status,
             code,
@@ -89,10 +87,8 @@ pub(crate) async fn run_workspace_outbox<F>(
 
     let mut retry_ms = INITIAL_RETRY_MS;
     while !*cancel.borrow() && can_send() {
-        let entry = match store.next_mutation(&credential.scope) {
-            Ok(Some(entry)) => entry,
-            Ok(None) => return,
-            Err(_) => return,
+        let Ok(Some(entry)) = store.next_mutation(&credential.scope) else {
+            return;
         };
 
         if let Some(first_attempt_at) = entry.first_attempt_at

@@ -837,7 +837,7 @@ mod tests {
             handoff: None,
             approvals: Vec::new(),
         };
-        assert!(diff_inbox(&fallback, &fallback).is_empty());
+        assert_eq!(diff_inbox(&fallback, &fallback), Vec::<InboxDiff>::new());
 
         let one = TerminalInbox {
             entries: vec![sample_entry("t1", AgentState::Blocked, false)],

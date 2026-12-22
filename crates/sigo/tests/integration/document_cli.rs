@@ -154,7 +154,7 @@ fn spawn_mock_service(
                     let body_json: Value = serde_json::from_slice(body_bytes).unwrap_or(Value::Null);
 
                     let (status, response_body) =
-                        handle_mock_request(&state, method, path, &auth_header, body_json);
+                        handle_mock_request(&state, method, path, &auth_header, &body_json);
 
                     let encoded = serde_json::to_vec(&response_body).unwrap();
                     let resp = format!(
@@ -176,7 +176,7 @@ fn handle_mock_request(
     method: &str,
     path: &str,
     auth: &str,
-    body: Value,
+    body: &Value,
 ) -> (u16, Value) {
     if path == "/.well-known/sigo" {
         let guard = state.lock().unwrap();

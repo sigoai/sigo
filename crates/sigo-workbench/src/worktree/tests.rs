@@ -1,3 +1,5 @@
+use super::availability::parse_agent_availability_output;
+use super::scratch_support::is_inside_root_path;
 use super::*;
 use std::process::Command as StdCommand;
 use uuid::Uuid;
@@ -91,7 +93,7 @@ async fn hardened_add_new_worktree_blocks_hooks_and_resolves_from_linked_worktre
         ]
     });
     let (repos, pending) = project_space_repositories(Some(&doc), &HashMap::new()).await;
-    assert!(pending.is_empty());
+    assert_eq!(pending, Vec::<String>::new());
     let main_proj: Value = serde_json::from_str(&repos["sp-main"]).unwrap();
     assert_eq!(main_proj["branch"], "main");
     assert_eq!(main_proj["checkout"]["linked"], false);

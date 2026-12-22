@@ -30,7 +30,7 @@ impl CarrierSender for RelayCarrierSender {
         RELAY_V2_MAX_FRAME
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> ChannelBoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> ChannelBoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -50,7 +50,7 @@ struct RelayCarrierReceiver {
 }
 
 impl CarrierReceiver for RelayCarrierReceiver {
-    fn recv<'a>(&'a mut self) -> ChannelBoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> ChannelBoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));

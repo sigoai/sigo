@@ -153,12 +153,11 @@ pub async fn launch_browser(url: &str) -> bool {
         return false;
     };
 
-    match tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
-        Ok(Ok(status)) => status.success(),
-        _ => {
-            let _ = child.kill().await;
-            false
-        }
+    if let Ok(Ok(status)) = tokio::time::timeout(Duration::from_secs(5), child.wait()).await {
+        status.success()
+    } else {
+        let _ = child.kill().await;
+        false
     }
 }
 

@@ -95,18 +95,20 @@ impl OwnerAccess {
 }
 
 impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
-    async fn list_owner_devices(
+    fn list_owner_devices(
         &self,
         _caller: LocalOwnerCtx,
         _request: ListOwnerDevicesRequest,
-    ) -> Result<ListOwnerDevicesResponse, Trailer> {
-        let access = &self.access;
-        let revoked = access.store().revoked_devices();
-        Ok(ListOwnerDevicesResponse {
-            policy: access.store().policy().as_str().to_owned(),
-            approvals: pending_approvals(access),
-            devices: trusted_devices(access),
-            revoked: revoked.into_iter().map(super::map_revoked).collect(),
+    ) -> impl Future<Output = Result<ListOwnerDevicesResponse, Trailer>> + Send {
+        std::future::ready({
+            let access = &self.access;
+            let revoked = access.store().revoked_devices();
+            Ok(ListOwnerDevicesResponse {
+                policy: access.store().policy().as_str().to_owned(),
+                approvals: pending_approvals(access),
+                devices: trusted_devices(access),
+                revoked: revoked.into_iter().map(super::map_revoked).collect(),
+            })
         })
     }
 
@@ -253,11 +255,34 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         Ok(RestoreOwnerDeviceResponse { done: true, policy })
     }
 
-    async fn issue_add_device_code(
+    fn issue_add_device_code(
         &self,
         _caller: LocalOwnerCtx,
         _request: IssueAddDeviceCodeRequest,
-    ) -> Result<IssueAddDeviceCodeResponse, Trailer> {
+    ) -> impl Future<Output = Result<IssueAddDeviceCodeResponse, Trailer>> + Send {
+        std::future::ready(self.issue_add_device_code_now())
+    }
+
+    fn get_add_device_code_status(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: GetAddDeviceCodeStatusRequest,
+    ) -> impl Future<Output = Result<GetAddDeviceCodeStatusResponse, Trailer>> + Send {
+        std::future::ready(self.get_add_device_code_status_now(&request))
+    }
+
+    fn cancel_add_device_code(
+        &self,
+        _caller: LocalOwnerCtx,
+        request: CancelAddDeviceCodeRequest,
+    ) -> impl Future<Output = Result<CancelAddDeviceCodeResponse, Trailer>> + Send {
+        std::future::ready(self.cancel_add_device_code_now(&request))
+    }
+}
+
+// Handlers that complete without awaiting; the trait methods return them as ready futures.
+impl OwnerAccess {
+    fn issue_add_device_code_now(&self) -> Result<IssueAddDeviceCodeResponse, Trailer> {
         let code = self.access.issue_add_device_code().map_err(internal)?;
         let environment_id = self.access.environment().environment_id();
         let environment_name = self.access.environment().environment_name();
@@ -274,10 +299,9 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         })
     }
 
-    async fn get_add_device_code_status(
+    fn get_add_device_code_status_now(
         &self,
-        _caller: LocalOwnerCtx,
-        request: GetAddDeviceCodeStatusRequest,
+        request: &GetAddDeviceCodeStatusRequest,
     ) -> Result<GetAddDeviceCodeStatusResponse, Trailer> {
         require_ticket(&request.code)?;
         let state = self
@@ -321,10 +345,9 @@ impl OwnerAccessService<DaemonAuthorizer> for OwnerAccess {
         })
     }
 
-    async fn cancel_add_device_code(
+    fn cancel_add_device_code_now(
         &self,
-        _caller: LocalOwnerCtx,
-        request: CancelAddDeviceCodeRequest,
+        request: &CancelAddDeviceCodeRequest,
     ) -> Result<CancelAddDeviceCodeResponse, Trailer> {
         require_ticket(&request.code)?;
         self.access

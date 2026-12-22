@@ -7,6 +7,8 @@
 //! on the Web surface carrier proxy). Generated `sigo_protocol` types are strictly private to
 //! this module and never appear in the public API.
 
+use std::fmt::Write as _;
+
 use prost::Message as _;
 use serde::{Deserialize, Serialize};
 use sigo_protocol::files::v1::{
@@ -392,13 +394,15 @@ impl FilesReadDiffResult {
         }
         let mut out = String::new();
         let path = &self.meta.path;
-        out.push_str(&format!("--- a/{path}\n+++ b/{path}\n"));
+        // Writing to a `String` cannot fail.
+        let _ = write!(out, "--- a/{path}\n+++ b/{path}\n");
         for hunk in &self.hunks {
             if hunk.header.is_empty() {
-                out.push_str(&format!(
-                    "@@ -{},{} +{},{} @@\n",
+                let _ = writeln!(
+                    out,
+                    "@@ -{},{} +{},{} @@",
                     hunk.old_start, hunk.old_lines, hunk.new_start, hunk.new_lines
-                ));
+                );
             } else {
                 out.push_str(&hunk.header);
                 if !hunk.header.ends_with('\n') {

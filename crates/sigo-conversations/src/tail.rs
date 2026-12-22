@@ -251,7 +251,7 @@ impl ActiveTail {
                     }
                 }
             });
-        };
+        }
 
         Ok((delta.entries, unreadable, Self { stop_tx, tasks }))
     }
@@ -327,7 +327,7 @@ mod tests {
 
         // Second read before newline yields nothing.
         let d2 = reader.read_delta().unwrap();
-        assert!(d2.entries.is_empty());
+        assert_eq!(d2.entries, Vec::<ConversationEntry>::new());
 
         // Complete the UTF-8 line and append newline.
         f.write_all(&bytes[split_at..]).unwrap();

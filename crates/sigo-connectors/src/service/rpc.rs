@@ -1,6 +1,16 @@
 //! Generated `sigo.connectors.v1.ConnectorsService` implementation.
 
-use super::*;
+use super::{
+    ApproveMcpDriftRequest, ApproveMcpDriftResponse, Arc, CompleteConnectorOAuthRequest,
+    CompleteConnectorOAuthResponse, ConnectConnectorTokenRequest, ConnectConnectorTokenResponse,
+    ConnectorsService, ConnectorsServiceState, DisconnectConnectorRequest,
+    DisconnectConnectorResponse, ExecuteConnectorToolRequest, ExecuteConnectorToolResponse,
+    InspectMcpServerRequest, InspectMcpServerResponse, ListConnectorsRequest,
+    ListConnectorsResponse, RefreshMcpServerRequest, RefreshMcpServerResponse,
+    RemoveMcpServerRequest, RemoveMcpServerResponse, RpcAuthorizer, SaveMcpServerRequest,
+    SaveMcpServerResponse, SetConnectionGrantRequest, SetConnectionGrantResponse,
+    StartConnectorOAuthRequest, StartConnectorOAuthResponse, Trailer, WorkbenchCall, internal_err,
+};
 
 /// Generated RPC service adapter for `sigo.connectors.v1.ConnectorsService`.
 pub struct ConnectorsRpc {
@@ -24,7 +34,7 @@ where
     ) -> Result<ListConnectorsResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_connectors(request))
+        tokio::task::spawn_blocking(move || state.list_connectors(&request))
             .await
             .map_err(internal_err)?
     }
@@ -66,7 +76,7 @@ where
     ) -> Result<DisconnectConnectorResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.disconnect(request))
+        tokio::task::spawn_blocking(move || state.disconnect(&request))
             .await
             .map_err(internal_err)?
     }

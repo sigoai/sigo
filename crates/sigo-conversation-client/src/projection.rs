@@ -2,6 +2,7 @@
 //! acyclic [`ConversationSnapshot`]s ready for NSH's virtualized `<List>` (ADR-0086, ADR-0087).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 use crate::proto_edge::format_unified_diff;
 use crate::types::{
@@ -578,14 +579,14 @@ impl ConversationProjection {
                 description,
                 ask,
             } => self.apply_tool_call(
-                id,
+                &id,
                 tool_use_id,
                 tool_kind,
                 name,
                 text,
                 file,
-                input,
-                description,
+                &input,
+                description.as_deref(),
                 ask,
             ),
             ConversationEntryDomain::ToolResult {
@@ -601,12 +602,12 @@ impl ConversationProjection {
                 duration_ms,
             } => self.apply_tool_result(
                 id,
-                tool_use_id,
+                &tool_use_id,
                 status,
-                text,
+                &text,
                 line_count,
                 exit_code,
-                hunks,
+                &hunks,
                 added,
                 removed,
                 duration_ms,
@@ -909,19 +910,19 @@ impl ConversationProjection {
     )]
     fn apply_tool_call(
         &mut self,
-        id: String,
+        id: &str,
         tool_use_id: String,
         tool_kind: ToolKind,
         name: String,
         text: String,
         file: Option<String>,
-        input: Vec<ToolInputPair>,
-        description: Option<String>,
+        input: &[ToolInputPair],
+        description: Option<&str>,
         ask: Option<ConversationAskDomain>,
     ) {
         let what = file
             .clone()
-            .or_else(|| description.clone())
+            .or_else(|| description.map(ToOwned::to_owned))
             .unwrap_or_else(|| first_line_preview(&text));
         let title = if let Some(ref f) = file {
             format!("{} · {f}", tool_kind.active_verb())
@@ -938,7 +939,7 @@ impl ConversationProjection {
                 .collect::<Vec<_>>()
                 .join("\n");
         }
-        let raw_index = if let Some(&idx) = self.index_by_id.get(&id) {
+        let raw_index = if let Some(&idx) = self.index_by_id.get(id) {
             if let Some(row) = self.raw_rows.get_mut(idx) {
                 row.title = title;
                 row.what = what;
@@ -949,9 +950,9 @@ impl ConversationProjection {
             idx
         } else {
             let idx = self.raw_rows.len();
-            self.index_by_id.insert(id.clone(), idx);
+            self.index_by_id.insert(id.to_owned(), idx);
             self.raw_rows.push(ChatRow {
-                id: id.clone(),
+                id: id.to_owned(),
                 kind: ChatEntryKind::ToolCall,
                 role: String::from("tool"),
                 title,
@@ -981,7 +982,7 @@ impl ConversationProjection {
             self.streaming = true;
         }
         if let Some(ask) = ask {
-            self.apply_ask(&id, ask);
+            self.apply_ask(id, ask);
         }
     }
 
@@ -992,27 +993,27 @@ impl ConversationProjection {
     fn apply_tool_result(
         &mut self,
         id: String,
-        tool_use_id: String,
+        tool_use_id: &str,
         status: ToolStatus,
-        text: String,
+        text: &str,
         line_count: u32,
         exit_code: Option<i32>,
-        hunks: Vec<ToolHunkDomain>,
+        hunks: &[ToolHunkDomain],
         added: Option<u32>,
         removed: Option<u32>,
         duration_ms: Option<u64>,
     ) {
-        let meta = self.tool_calls.get(&tool_use_id).cloned();
+        let meta = self.tool_calls.get(tool_use_id).cloned();
         let file = meta.as_ref().and_then(|m| m.file.clone());
-        let diff_patch = if !hunks.is_empty() {
+        let diff_patch = if hunks.is_empty() {
+            None
+        } else {
             Some(format_unified_diff(
                 file.as_deref().unwrap_or("change.txt"),
-                &hunks,
+                hunks,
             ))
-        } else {
-            None
         };
-        let (diff_added, diff_removed) = count_hunk_changes(&hunks, added, removed);
+        let (diff_added, diff_removed) = count_hunk_changes(hunks, added, removed);
 
         if let Some(meta) = meta
             && let Some(row) = self.raw_rows.get_mut(meta.raw_index)
@@ -1037,7 +1038,7 @@ impl ConversationProjection {
                 row.diff_added = diff_added;
                 row.diff_removed = diff_removed;
             } else if !text.trim().is_empty() {
-                let snippet = truncate_lines(&text, 24);
+                let snippet = truncate_lines(text, 24);
                 row.output = snippet;
             }
             let _ = line_count;
@@ -1047,7 +1048,7 @@ impl ConversationProjection {
         let idx = self.raw_rows.len();
         self.index_by_id.insert(id.clone(), idx);
         let output = if diff_patch.is_none() && !text.trim().is_empty() {
-            truncate_lines(&text, 24)
+            truncate_lines(text, 24)
         } else {
             String::new()
         };
@@ -1331,7 +1332,7 @@ fn truncate_lines(text: &str, max_lines: usize) -> String {
         return text.to_owned();
     }
     let mut kept = lines.get(..max_lines).unwrap_or_default().join("\n");
-    kept.push_str(&format!("\n... ({} more lines)", lines.len() - max_lines));
+    let _ = write!(kept, "\n... ({} more lines)", lines.len() - max_lines);
     kept
 }
 

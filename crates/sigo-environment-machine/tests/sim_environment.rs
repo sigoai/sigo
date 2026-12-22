@@ -226,7 +226,7 @@ proptest! {
         for (event, dt_ms, seed) in steps {
             now = now.saturating_add(Duration::from_millis(dt_ms));
             let was_planned = machine.planned_restart_in_flight();
-            let actions = machine.transition(event.clone(), now, seed);
+            let actions = machine.transition(event, now, seed);
 
             // Invariant 1: Offline and Removed never hold a daemon or emit SpawnManagedDaemon.
             if matches!(

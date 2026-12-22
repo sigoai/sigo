@@ -71,7 +71,7 @@ fn open_records_stream(session: &MuxSession) -> MuxStream {
         trace_id: "structured-concurrency-test".to_owned(),
     });
     session
-        .open_stream(StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
+        .open_stream(&StreamOptions::new(StreamPriority::Control).with_metadata(metadata))
         .unwrap()
 }
 

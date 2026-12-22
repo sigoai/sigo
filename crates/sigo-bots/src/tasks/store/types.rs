@@ -1,4 +1,5 @@
-use super::*;
+use super::{BotConversationItem, BotSummary, DecisionCardView, Deserialize, Serialize};
+use sigo_types::patch::Patch;
 
 /// Terminal reference targeting a Bot-managed coding terminal (`BotTerminalRef`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -139,15 +140,15 @@ pub struct CreateTaskInput {
 #[derive(Debug, Clone, Default)]
 pub struct TaskPatch {
     pub status: Option<String>,
-    pub waiting_reason: Option<Option<String>>,
-    pub active_terminal: Option<Option<BotTerminalRef>>,
+    pub waiting_reason: Patch<Option<String>>,
+    pub active_terminal: Patch<Option<BotTerminalRef>>,
     pub attempt_count: Option<u32>,
     pub retry_count: Option<u32>,
     pub read: Option<bool>,
-    pub pr_url: Option<Option<String>>,
-    pub pr_label: Option<Option<String>>,
+    pub pr_url: Patch<Option<String>>,
+    pub pr_label: Patch<Option<String>>,
     pub acceptance_criteria: Option<Vec<BotTaskCriterion>>,
-    pub completed_at: Option<Option<i64>>,
+    pub completed_at: Patch<Option<i64>>,
     pub updated_at: i64,
 }
 
@@ -170,9 +171,9 @@ pub struct InsertRunInput {
 #[derive(Debug, Clone, Default)]
 pub struct RunPatch {
     pub status: Option<String>,
-    pub finished_at: Option<Option<i64>>,
-    pub exit_summary: Option<Option<String>>,
-    pub last_prompt_key: Option<Option<String>>,
+    pub finished_at: Patch<Option<i64>>,
+    pub exit_summary: Patch<Option<String>>,
+    pub last_prompt_key: Patch<Option<String>>,
 }
 
 #[derive(Debug, Clone)]

@@ -282,24 +282,22 @@ impl ToolKind {
     #[must_use]
     pub const fn active_verb(self) -> &'static str {
         match self {
-            Self::Command => "Running",
             Self::File => "Reading",
             Self::Edit => "Editing",
             Self::Search => "Searching",
             Self::Agent => "Running agent",
-            Self::Other => "Running",
+            Self::Command | Self::Other => "Running",
         }
     }
 
     #[must_use]
     pub const fn past_verb(self) -> &'static str {
         match self {
-            Self::Command => "Ran",
             Self::File => "Read",
             Self::Edit => "Edited",
             Self::Search => "Searched",
             Self::Agent => "Ran agent",
-            Self::Other => "Ran",
+            Self::Command | Self::Other => "Ran",
         }
     }
 }

@@ -405,7 +405,12 @@ where
     let mut caught_up_once = false;
     let mut snapshot: Option<ActiveSnapshot> = None;
     let outcome = loop {
-        let next_res = if !caught_up_once {
+        let next_res = if caught_up_once {
+            tokio::select! {
+                res = stream.next_event() => res,
+                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
+            }
+        } else {
             tokio::select! {
                 res = tokio::time::timeout_at(deadline, stream.next_event()) => match res {
                     Ok(inner) => inner,
@@ -413,20 +418,14 @@ where
                 },
                 _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
             }
-        } else {
-            tokio::select! {
-                res = stream.next_event() => res,
-                _ = cancel.wait_for(|&v| v) => break StreamOutcome::Closed,
-            }
         };
 
         let event = match next_res {
             Ok(Some(ev)) => ev,
-            Ok(None) => break StreamOutcome::Closed,
             Err(ServiceError::Forbidden { .. } | ServiceError::NotFound) => {
                 break StreamOutcome::Revoked;
             }
-            Err(_) => break StreamOutcome::Closed,
+            Ok(None) | Err(_) => break StreamOutcome::Closed,
         };
 
         match event {

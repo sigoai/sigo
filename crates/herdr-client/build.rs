@@ -656,7 +656,7 @@ fn json_schema_to_rust_type(schema: &Value) -> String {
             Some("uint32") => "u32".to_owned(),
             Some("uint64" | "uint") => "u64".to_owned(),
             Some("int32") => "i32".to_owned(),
-            Some("int64" | "int") => "i64".to_owned(),
+            // `int64`, `int` and unknown formats.
             _ => "i64".to_owned(),
         },
         Some("number") => "f64".to_owned(),

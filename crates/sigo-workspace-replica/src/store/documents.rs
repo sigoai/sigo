@@ -4,7 +4,7 @@ use sigo_store::StoreError;
 use sigo_types::time::UnixMs;
 use std::collections::HashMap;
 
-use super::helpers::*;
+use super::helpers::{read_task_checkpoint, read_workspace_tx};
 use super::outbox::{is_receipt_revoked, read_mutation_overlay};
 use crate::documents::queued_documents;
 use crate::model::{DocumentListSnapshot, DocumentViewSnapshot, ReadContentError};
@@ -112,20 +112,19 @@ impl WorkspaceReplicaStore {
                     |r| r.get(0),
                 )
                 .optional()?;
-            let meta = match raw {
-                Some(text) => Some(
+            let meta = if let Some(text) = raw {
+                Some(
                     serde_json::from_str::<WorkspaceDocumentListItem>(&text)
                         .map_err(|err| invalid_data(format!("invalid document row: {err}")))?
                         .with_defaults(),
-                ),
-                None => {
-                    let overlay = if workspace.role == WorkspaceRole::Guest {
-                        Vec::new()
-                    } else {
-                        read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
-                    };
-                    queued_documents(&overlay, workspace.role).remove(&document_id)
-                }
+                )
+            } else {
+                let overlay = if workspace.role == WorkspaceRole::Guest {
+                    Vec::new()
+                } else {
+                    read_mutation_overlay(conn, &scope_id, &workspace.id, seq)?
+                };
+                queued_documents(&overlay, workspace.role).remove(&document_id)
             };
             let Some(meta) = meta else {
                 return Ok(Err(ReadContentError::DocumentNotFound));

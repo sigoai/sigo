@@ -57,7 +57,7 @@ fn resolves_shared_status_fixture_cases() {
         .expect("staging fixture status");
     assert_eq!(staging.description, "Ready for QA");
     assert_eq!(staging.color, "label-teal");
-    assert!(staging.roles.is_empty());
+    assert_eq!(staging.roles, Vec::<TaskStatusRole>::new());
     assert_eq!(staging.category, TaskStatusCategory::Started);
 }
 

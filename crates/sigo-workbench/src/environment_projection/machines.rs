@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    BTreeMap, CoreTerminal, DirectoryFreshness, HashMap, HashSet, HostProjectionState,
+    IDENTITY_MISMATCH_WHY, MachineState, MachineTargetConnectionState, MachineView,
+    ProjectedTerminal, TrackedMachine,
+};
 
 pub(super) fn normalize_machine_state(
     state: &MachineState,
@@ -134,7 +138,7 @@ pub(super) fn reconcile_host_machines(
                 why: if connected { None } else { chosen.why.clone() },
                 host: (!chosen.host.is_empty()).then(|| chosen.host.clone()),
                 version: (!chosen.version.is_empty()).then(|| chosen.version.clone()),
-                generation: if connected { 1 } else { 0 },
+                generation: u64::from(connected),
                 last_synced_at_ms: connected.then_some(now),
                 identity_locked: false,
                 expected_id: None,

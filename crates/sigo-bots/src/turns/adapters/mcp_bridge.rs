@@ -169,7 +169,7 @@ impl CliMcpBridge {
         })
     }
 
-    pub(crate) async fn close(mut self) {
+    pub(crate) fn close(mut self) {
         if let Some(tx) = self.shutdown_tx.take() {
             let _ = tx.send(true);
         }
@@ -478,7 +478,7 @@ mod tests {
             name: &'a str,
             arguments: Value,
         ) -> BoxMcpToolFuture<'a> {
-            let text = format!("{name}({call_id}): {}", arguments);
+            let text = format!("{name}({call_id}): {arguments}");
             Box::pin(async move {
                 McpToolCallResult {
                     text,
@@ -596,7 +596,7 @@ mod tests {
         assert!(text.contains("world"));
 
         let cfg_path = bridge.config_path.clone();
-        bridge.close().await;
+        bridge.close();
         assert!(!cfg_path.exists());
     }
 }

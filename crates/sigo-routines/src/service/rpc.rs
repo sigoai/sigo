@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    Arc, CheckConditionsRequest, CheckConditionsResponse, ClaimProposalWebhookUrlRequest,
+    ClaimProposalWebhookUrlResponse, CreateRoutineRequest, CreateRoutineResponse,
+    DeleteRoutineRequest, DeleteRoutineResponse, GetRoutineRequest, GetRoutineResponse,
+    IngestSealedWebhookRequest, IngestSealedWebhookResponse, ListRoutinesRequest,
+    ListRoutinesResponse, RoutinesService, RoutinesServiceState, RpcAuthorizer,
+    RunRoutineNowRequest, RunRoutineNowResponse, SetBotRoutineMuteRequest,
+    SetBotRoutineMuteResponse, ToggleRoutineRequest, ToggleRoutineResponse, Trailer,
+    UpdateRoutineRequest, UpdateRoutineResponse, WorkbenchCall, internal_err,
+};
 
 pub struct RoutinesRpc {
     state: Arc<RoutinesServiceState>,
@@ -21,7 +30,7 @@ where
     ) -> Result<ListRoutinesResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.list_routines(request))
+        tokio::task::spawn_blocking(move || state.list_routines(&request))
             .await
             .map_err(internal_err)?
     }
@@ -33,7 +42,7 @@ where
     ) -> Result<GetRoutineResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.get_routine(request))
+        tokio::task::spawn_blocking(move || state.get_routine(&request))
             .await
             .map_err(internal_err)?
     }
@@ -63,7 +72,7 @@ where
     ) -> Result<ToggleRoutineResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.toggle_routine(request))
+        tokio::task::spawn_blocking(move || state.toggle_routine(&request))
             .await
             .map_err(internal_err)?
     }
@@ -123,7 +132,7 @@ where
     ) -> Result<ClaimProposalWebhookUrlResponse, Trailer> {
         let state = Arc::clone(&self.state);
         let _lease = state.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || state.claim_proposal_webhook_url(request))
+        tokio::task::spawn_blocking(move || state.claim_proposal_webhook_url(&request))
             .await
             .map_err(internal_err)?
     }

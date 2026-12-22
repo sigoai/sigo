@@ -345,18 +345,17 @@ impl InboxService {
                 }
                 res = self.ensure_decorated() => res,
             };
-            match ensure {
-                Some(current) => current,
-                None => {
-                    let _ = push
-                        .finish_error(Trailer::error(
-                            StatusCode::Unavailable,
-                            codes::CORE_UNAVAILABLE,
-                            "No reachable herdr-core instance.",
-                        ))
-                        .await;
-                    return;
-                }
+            if let Some(current) = ensure {
+                current
+            } else {
+                let _ = push
+                    .finish_error(Trailer::error(
+                        StatusCode::Unavailable,
+                        codes::CORE_UNAVAILABLE,
+                        "No reachable herdr-core instance.",
+                    ))
+                    .await;
+                return;
             }
         } else {
             loop {

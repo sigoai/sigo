@@ -14,6 +14,7 @@ use tokio::sync::watch;
 
 use crate::manager::AccessManager;
 use crate::model::ApprovalPollStatus;
+use crate::store::EnrollmentStamp;
 use crate::watch::DeviceSessionWatch;
 
 /// Transport origin for a local owner session.
@@ -79,7 +80,7 @@ enum DeviceTrust {
 
 struct RelayDeviceMutable {
     trust: DeviceTrust,
-    enrollment_added_at: Option<Option<UnixMs>>,
+    enrollment_added_at: Option<EnrollmentStamp>,
     challenge: Option<String>,
     commitment: Option<String>,
     enrollment_running: bool,
@@ -116,7 +117,11 @@ impl RelayDeviceContext {
         let initial_rev_rx = initial_watch.as_ref().map(|(w, _)| w.receiver());
         let (revocation_rx_tx, revocation_rx_rx) = watch::channel(initial_rev_rx);
         let (trust, enrollment_added_at, session_watch) = match initial_watch {
-            Some((watch, added_at)) => (DeviceTrust::Trusted, Some(added_at), Some(watch)),
+            Some((watch, added_at)) => (
+                DeviceTrust::Trusted,
+                Some(EnrollmentStamp(added_at)),
+                Some(watch),
+            ),
             None => (DeviceTrust::Untrusted, None, None),
         };
         let ctx = Arc::new(Self {

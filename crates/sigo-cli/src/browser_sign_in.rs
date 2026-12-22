@@ -116,13 +116,13 @@ pub async fn browser_sign_in(
     } else {
         launch_browser(sign_in_url.as_str()).await
     };
-    if !launched {
+    if launched {
+        output.progress("Finish signing in in your browser.");
+    } else {
         output.progress(&format!(
             "Open this URL in a browser that can reach {loopback_origin}:\n{}",
             sign_in_url.as_str()
         ));
-    } else {
-        output.progress("Finish signing in in your browser.");
     }
 
     let script_hash = callback_script_csp_hash();
@@ -301,15 +301,12 @@ async fn handle_connection(
     body.truncate(content_length);
 
     let outcome = parse_callback_body(&body, expected_state);
-    match outcome {
-        Some(res) => {
-            let _ = write_response(stream, 204, "No Content", &[], &[]).await;
-            Some(res)
-        }
-        None => {
-            let _ = write_response(stream, 400, "Bad Request", &[], &[]).await;
-            None
-        }
+    if let Some(res) = outcome {
+        let _ = write_response(stream, 204, "No Content", &[], &[]).await;
+        Some(res)
+    } else {
+        let _ = write_response(stream, 400, "Bad Request", &[], &[]).await;
+        None
     }
 }
 

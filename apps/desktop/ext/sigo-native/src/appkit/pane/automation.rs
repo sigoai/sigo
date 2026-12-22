@@ -22,7 +22,7 @@ pub(crate) async fn send_window_key(
             let focused = LIVE_PANE_RESPONDERS.with(|cell| {
                 cell.borrow().iter().find_map(|(pane_id, view)| {
                     let responder: &NSResponder = view;
-                    std::ptr::eq(responder, &*first_responder).then(|| pane_id.clone())
+                    std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
                 })
             })?;
             if focused != expected_pane {
@@ -67,7 +67,7 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
             );
             let point = view.convertPoint_toView(center, None);
             for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-                let Some(event) = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+                let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
                     kind,
                     point,
                     NSEventModifierFlags::empty(),
@@ -77,7 +77,7 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
                     0,
                     1,
                     1.0,
-                ) else { return None };
+                )?;
                 if kind == NSEventType::LeftMouseDown {
                     view.mouseDown(&event);
                 } else {

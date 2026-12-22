@@ -242,7 +242,10 @@ async fn overview_slots_quota_and_activity_ports_follow_fake_clock() {
     let initial = overview(rpc, "").await;
     assert_eq!(initial.environment_id, "env-contract");
     assert_eq!(initial.coding_plans.len(), 3);
-    assert!(initial.credentials.is_empty());
+    assert_eq!(
+        initial.credentials,
+        Vec::<sigo_protocol::model_access::v1::ModelCredentialSummary>::new()
+    );
     assert!(
         fixture.stats.max.load(Ordering::SeqCst) >= 1,
         "RPC handlers must acquire an activity lease through the injected port"

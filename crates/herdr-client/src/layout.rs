@@ -921,7 +921,7 @@ fn apply_open_file_pane_in_place(
         space_id,
         tab_id,
         pane_id,
-        PaneOp::Split {
+        &PaneOp::Split {
             group_id: ids.group_id,
             direction,
             next_pane,
@@ -1127,7 +1127,7 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
             tab_id,
             pane_id,
             ..
-        } => edit_tab_root_pane(doc, space_id, tab_id, pane_id, PaneOp::Close),
+        } => edit_tab_root_pane(doc, space_id, tab_id, pane_id, &PaneOp::Close),
         LayoutIntent::OpenFilePane { .. } | LayoutIntent::CreateTerminal { .. } => {
             EditState::Obsolete
         }
@@ -1185,7 +1185,7 @@ fn split_tab_pane(
         space_id,
         tab_id,
         pane_id,
-        PaneOp::Split {
+        &PaneOp::Split {
             group_id,
             direction,
             next_pane,
@@ -1258,7 +1258,7 @@ fn edit_tab_root_pane(
     space_id: &str,
     tab_id: &str,
     pane_id: &str,
-    op: PaneOp,
+    op: &PaneOp,
 ) -> EditState {
     let Some(spaces) = doc
         .as_object_mut()
@@ -1289,7 +1289,7 @@ fn edit_tab_root_pane(
         let Some(root_ref) = root_val else {
             return EditState::Obsolete;
         };
-        match edit_pane_node(root_ref, pane_id, &op) {
+        match edit_pane_node(root_ref, pane_id, op) {
             PaneEditResult::NotFound => return EditState::Obsolete,
             PaneEditResult::Replaced => false,
             PaneEditResult::RemovedSelf => {
@@ -1369,7 +1369,7 @@ fn edit_pane_node(node: &mut Value, target_pane_id: &str, op: &PaneOp) -> PaneEd
             break;
         };
         match edit_pane_node(child, target_pane_id, op) {
-            PaneEditResult::NotFound => continue,
+            PaneEditResult::NotFound => {}
             PaneEditResult::Replaced => return PaneEditResult::Replaced,
             PaneEditResult::RemovedSelf => {
                 children.remove(idx);
@@ -1584,7 +1584,7 @@ fn remove_block(node: &Value, pane_id: &str) -> RemoveBlockResult {
 
     for (idx, child) in children.iter().enumerate() {
         match remove_block(child, pane_id) {
-            RemoveBlockResult::NotFound => continue,
+            RemoveBlockResult::NotFound => {}
             RemoveBlockResult::RemovedSelf => {
                 let mut next_children = children.clone();
                 next_children.remove(idx);
@@ -2053,9 +2053,9 @@ fn find_block_by_terminal<'a>(node: &'a Value, address: &str) -> Option<&'a Valu
 
 /// Compute per-Space places (first terminal's cwd in layout order, falling back to Space `folder`),
 /// matching `contexts/layout/src/contract/spaces.ts` `spacePlaces`.
-pub fn space_places(
+pub fn space_places<S: std::hash::BuildHasher>(
     doc: Option<&Value>,
-    terminal_cwds: &HashMap<String, String>,
+    terminal_cwds: &HashMap<String, String, S>,
 ) -> HashMap<String, String> {
     let mut places = HashMap::new();
     let Some(spaces) = doc

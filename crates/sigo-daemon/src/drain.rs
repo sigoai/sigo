@@ -391,7 +391,7 @@ mod tests {
         let responder =
             MuxSession::open_local(b, SessionRole::Responder, SessionOptions::default());
         let stream = initiator
-            .open_stream(StreamOptions::new(StreamPriority::Control))
+            .open_stream(&StreamOptions::new(StreamPriority::Control))
             .unwrap();
         let accepted = responder.accept_stream().await.unwrap();
         let trailer = Trailer::ok();

@@ -342,14 +342,13 @@ impl HandoffMachine {
             return;
         }
         match &mut self.phase {
-            HandoffPhase::Idle => {}
             HandoffPhase::Focusing { focus } | HandoffPhase::Surfaced { focus, .. } => {
                 title.clone_into(&mut focus.target.title);
             }
             HandoffPhase::AwayNoHandoff { focus: Some(f), .. } => {
                 title.clone_into(&mut f.target.title);
             }
-            HandoffPhase::AwayNoHandoff { focus: None, .. } => {}
+            HandoffPhase::Idle | HandoffPhase::AwayNoHandoff { focus: None, .. } => {}
         }
     }
 }
@@ -479,12 +478,7 @@ mod tests {
                     let eligible = prev_focus.as_ref().is_some_and(|f| {
                         at_ms >= f.since_ms && at_ms.saturating_sub(f.since_ms) >= HANDOFF_DWELL_MS
                     });
-                    if !eligible {
-                        prop_assert!(
-                            machine.current_entry().is_none(),
-                            "must never surface handoff when dwell < HANDOFF_DWELL_MS"
-                        );
-                    } else {
+                    if eligible {
                         let entry = machine
                             .current_entry()
                             .expect("must surface handoff when dwell >= HANDOFF_DWELL_MS");
@@ -494,6 +488,11 @@ mod tests {
                             matches!(a, HandoffAction::HandoffUpdated { entry: Some(_) })
                         });
                         prop_assert!(surfaced_emitted);
+                    } else {
+                        prop_assert!(
+                            machine.current_entry().is_none(),
+                            "must never surface handoff when dwell < HANDOFF_DWELL_MS"
+                        );
                     }
                 }
                 if let HandoffPhase::Surfaced { away_since_ms, entry, .. } = machine.phase() {

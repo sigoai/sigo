@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    BTreeMap, Duration, HashMap, HashSet, LayoutCaughtUp, LayoutManager, LayoutPatch,
+    MAX_WATCH_CORES, ResponseSink, RpcContext, StatusCode, Trailer, Value, VersionedSnapshot,
+    WatchLayoutRequest, WatchLayoutResponse, build_layout_view_value, codes, diff_topic_value,
+    home_dir, mpsc, read_layout_doc, space_places, validate_id,
+};
 
 impl LayoutManager {
     /// Handles `LayoutService/WatchLayout` (server-streaming RPC).
@@ -45,7 +50,7 @@ impl LayoutManager {
             let Ok(fresh) = read_layout_doc(&session, on.as_deref()).await else {
                 continue;
             };
-            let mut sub = self.subscribe_core(core_id, fresh, on.is_some()).await;
+            let mut sub = self.subscribe_core(core_id, fresh, on.is_some());
             let fresh = sub.rx.borrow_and_update().clone();
             let cwds = self.config.agent_projection.terminal_cwds(core_id);
             let places = space_places(fresh.value.as_ref(), &cwds);

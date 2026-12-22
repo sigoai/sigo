@@ -217,25 +217,24 @@ impl UiText {
                             glyph: glyph.glyph,
                             synthesis: synthesis_bits,
                         };
-                        let entry = match atlas.get(&key) {
-                            Some(found) => found,
-                            None => {
-                                let bitmap = self
-                                    .fonts
-                                    .rasterize(face, glyph.glyph, synthesis)
-                                    .and_then(|raster| {
-                                        Some(Bitmap {
-                                            width: raster.width,
-                                            height: raster.height,
-                                            left: i16::try_from(raster.left).ok()?,
-                                            top: i16::try_from(raster.top).ok()?,
-                                            color: raster.color,
-                                            foreground: None,
-                                            data: raster.data,
-                                        })
-                                    });
-                                atlas.insert(key, bitmap)?
-                            }
+                        let entry = if let Some(found) = atlas.get(&key) {
+                            found
+                        } else {
+                            let bitmap = self
+                                .fonts
+                                .rasterize(face, glyph.glyph, synthesis)
+                                .and_then(|raster| {
+                                    Some(Bitmap {
+                                        width: raster.width,
+                                        height: raster.height,
+                                        left: i16::try_from(raster.left).ok()?,
+                                        top: i16::try_from(raster.top).ok()?,
+                                        color: raster.color,
+                                        foreground: None,
+                                        data: raster.data,
+                                    })
+                                });
+                            atlas.insert(key, bitmap)?
                         };
                         if let Some(entry) = entry {
                             place(

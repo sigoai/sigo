@@ -57,9 +57,11 @@ pub(crate) fn is_sensitive_file_path(relative_path: &str) -> bool {
         || base == ".netrc"
         || base.starts_with(".env")
         || base.starts_with("id_")
-        || base.ends_with(".pem")
-        || base.ends_with(".key")
-        || base.ends_with(".p12")
+        || Path::new(base).extension().is_some_and(|ext| {
+            ["pem", "key", "p12"]
+                .iter()
+                .any(|known| ext.eq_ignore_ascii_case(known))
+        })
 }
 
 /// Validates an absolute local or remote file path (rejecting NUL/control bytes and relative paths).

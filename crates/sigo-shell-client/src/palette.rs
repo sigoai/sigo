@@ -196,10 +196,10 @@ struct Candidate {
 #[must_use]
 #[expect(clippy::cast_possible_truncation, reason = "hash % 4 + 1 is in 1..=4")]
 pub fn tile_tone_for_key(key: &str) -> u8 {
-    let mut hash: u32 = 2166136261;
+    let mut hash: u32 = 2_166_136_261;
     for byte in key.as_bytes() {
         hash ^= u32::from(*byte);
-        hash = hash.wrapping_mul(16777619);
+        hash = hash.wrapping_mul(16_777_619);
     }
     ((hash % 4) + 1) as u8
 }
@@ -578,10 +578,10 @@ fn inbox_candidate(entry: &PaletteInboxItem) -> Candidate {
         meta_parts.push(&entry.computer_name);
     }
     let meta = meta_parts.join(" · ");
-    let tile_source = if !entry.space_name.is_empty() {
-        &entry.space_name
-    } else {
+    let tile_source = if entry.space_name.is_empty() {
         &title
+    } else {
+        &entry.space_name
     };
     let id = format!("inbox:{}:{}", entry.core_id, entry.terminal_id);
     Candidate {
@@ -775,10 +775,10 @@ fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
     } else {
         item.title.clone()
     };
-    let meta = if !item.subtitle.is_empty() {
-        item.subtitle.clone()
-    } else {
+    let meta = if item.subtitle.is_empty() {
         item.workspace_name.clone()
+    } else {
+        item.subtitle.clone()
     };
     let id = format!("{item_kind}:{}", item.id);
     Candidate {

@@ -253,28 +253,28 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 let probe = output.degraded_probe();
                 let probe_state_dir = state_dir.clone();
                 daemon.supervision.register_probe(move || probe(&probe_state_dir));
-                if !json_mode {
-                    output.write_stdout_line(&format!(
-                        "Listening on {}",
-                        daemon.socket_path.display()
-                    ));
-
+                if json_mode {
                     let diag = daemon.probe_core().await;
-                    let core_line = describe_core_human(&daemon.core_config, &diag);
-                    if managed {
-                        output.progress(&core_line);
-                    } else {
-                        output.write_stdout_line(&core_line);
-                    }
-                } else {
-                    let diag = daemon.probe_core().await;
-                    let report = format_core_report_json(&daemon.core_config, &diag);
+                    let report = format_core_report_json(&daemon.core_config, diag);
                     let record = ForegroundReadyRecord {
                         record_type: "daemon_ready",
                         socket: daemon.socket_path.to_string_lossy().into_owned(),
                         core: report,
                     };
                     output.record_ready(&record);
+                } else {
+                    output.write_stdout_line(&format!(
+                        "Listening on {}",
+                        daemon.socket_path.display()
+                    ));
+
+                    let diag = daemon.probe_core().await;
+                    let core_line = describe_core_human(&daemon.core_config, diag);
+                    if managed {
+                        output.progress(&core_line);
+                    } else {
+                        output.write_stdout_line(&core_line);
+                    }
                 }
 
                 #[cfg(unix)]

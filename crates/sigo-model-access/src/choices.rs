@@ -491,7 +491,7 @@ mod tests {
 
         let agy = &choices[2];
         assert_eq!(agy.coding_plan, "antigravity");
-        assert!(agy.models.is_empty());
+        assert_eq!(agy.models, Vec::<CodingPlanModelChoice>::new());
         assert_eq!(
             agy.efforts
                 .iter()

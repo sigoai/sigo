@@ -37,7 +37,7 @@ impl<F: AsFd> RawTerminalGuard<F> {
         let mut raw = original;
         match mode {
             // SAFETY: `raw` is an initialized `termios`.
-            RawMode::Full => unsafe { libc::cfmakeraw(&mut raw) },
+            RawMode::Full => unsafe { libc::cfmakeraw(&raw mut raw) },
             RawMode::KeysWithOutputProcessing => {
                 raw.c_iflag &=
                     !(libc::BRKINT | libc::ICRNL | libc::INPCK | libc::ISTRIP | libc::IXON);
@@ -131,7 +131,7 @@ pub fn read_timeout(
     };
     let timeout = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
     // SAFETY: `poll` is one writable `pollfd`.
-    match unsafe { libc::poll(&mut poll, 1, timeout) } {
+    match unsafe { libc::poll(&raw mut poll, 1, timeout) } {
         0 => return Ok(None),
         -1 => return interrupted_or_error(),
         _ => {}
@@ -165,18 +165,16 @@ pub fn open_pseudo_terminal() -> io::Result<(std::os::fd::OwnedFd, std::os::fd::
     // SAFETY: both descriptors are writable, and the null arguments select the defaults.
     check(unsafe {
         libc::openpty(
-            &mut controller,
-            &mut terminal,
+            &raw mut controller,
+            &raw mut terminal,
             null_mut(),
             null_mut(),
             null_mut(),
         )
     })?;
-    // SAFETY: `openpty` succeeded, so both descriptors are open and have no other owner.
-    Ok(unsafe {
-        (
-            OwnedFd::from_raw_fd(controller),
-            OwnedFd::from_raw_fd(terminal),
-        )
-    })
+    // SAFETY: `openpty` succeeded, so `controller` is open and has no other owner.
+    let controller = unsafe { OwnedFd::from_raw_fd(controller) };
+    // SAFETY: `openpty` succeeded, so `terminal` is open and has no other owner.
+    let terminal = unsafe { OwnedFd::from_raw_fd(terminal) };
+    Ok((controller, terminal))
 }

@@ -271,7 +271,7 @@ async fn scrollback_search_selection_links_kitty_accessibility_and_redraw_work_e
     // Keyboard access toggle & font live update across session.
     pane.set_keyboard_access(KeyboardAccessMode::Output);
     assert_eq!(pane.view_model().keyboard_access, "output");
-    session.set_font_all(TerminalFontSettings::normalized("JetBrains Mono", 18.0));
+    session.set_font_all(&TerminalFontSettings::normalized("JetBrains Mono", 18.0));
     assert_eq!(pane.view_model().font_size_px, 18);
 
     // Redraw emits exactly one rows-1 then rows Resize pair (DP-082).

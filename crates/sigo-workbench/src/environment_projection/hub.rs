@@ -1,4 +1,14 @@
-use super::*;
+use super::{
+    Arc, BROADCAST_CAPACITY, BTreeMap, Clock, CoreSession, CoreStatePort, CoreTerminal,
+    DirectoryFreshness, Duration, EnvironmentCaughtUp, EnvironmentDelta, EnvironmentProjectionHub,
+    EnvironmentProjectionHubInner, EnvironmentScopePort, EnvironmentSnapshot,
+    EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor, HISTORY_CAPACITY,
+    HashMap, HashSet, ListDirectoryResponse, LocalCoreConnectionState, LocalCoreStatus,
+    MachineView, Mutex, MutexExt, Notify, ProjectedTerminal, ProjectionHubState, RETRY_DELAY,
+    SharedCoreFeedEvent, SharedFeedOrigin, StdMutex, StreamEnvironmentResponse, SystemClock,
+    TaskTracker, TerminalStreams, Uuid, VecDeque, broadcast, mpsc, project_core_terminal,
+    stream_environment_response, watch,
+};
 
 impl EnvironmentProjectionHub {
     pub fn new(
@@ -86,7 +96,7 @@ impl EnvironmentProjectionHub {
         self.inner.watcher_exited.notify_one();
     }
 
-    pub(super) fn emit_feed_event(&self, event: SharedCoreFeedEvent) {
+    pub(super) fn emit_feed_event(&self, event: &SharedCoreFeedEvent) {
         let mut listeners = self.inner.feed_listeners.lock_unpoisoned();
         listeners.retain(|tx| tx.send(event.clone()).is_ok());
     }
@@ -649,7 +659,7 @@ impl EnvironmentProjectionHub {
                     let _ = self.inner.tx.send(resp);
                 }
                 if removed {
-                    self.emit_feed_event(SharedCoreFeedEvent::Removed { core_id: stale_id });
+                    self.emit_feed_event(&SharedCoreFeedEvent::Removed { core_id: stale_id });
                 }
             }
 
@@ -700,7 +710,7 @@ impl EnvironmentProjectionHub {
                             h.abort();
                         }
                         for id in old_ids {
-                            self.emit_feed_event(SharedCoreFeedEvent::Removed { core_id: id });
+                            self.emit_feed_event(&SharedCoreFeedEvent::Removed { core_id: id });
                         }
                     }
                 }

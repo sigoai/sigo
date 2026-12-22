@@ -227,7 +227,7 @@ impl CarrierSender for ScriptedTx {
         MAX_SECURE_CHANNEL_FRAME
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -245,7 +245,7 @@ struct ScriptedRx {
 }
 
 impl CarrierReceiver for ScriptedRx {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -735,6 +735,12 @@ async fn replays_all_handshake_error_golden_vectors() {
 
 #[tokio::test]
 async fn responder_rejects_high_s_device_proof_in_flight1() {
+    const ORDER: [u8; 32] = [
+        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63,
+        0x25, 0x51,
+    ];
+
     let provider = Arc::new(AwsLcCryptoProvider);
     let mut rs_scalar = [0u8; 32];
     rs_scalar[31] = 1;
@@ -757,11 +763,6 @@ async fn responder_rejects_high_s_device_proof_in_flight1() {
         .unwrap();
 
     // Flip s -> n - s (strictly > n/2).
-    const ORDER: [u8; 32] = [
-        0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
-        0xff, 0xbc, 0xe6, 0xfa, 0xad, 0xa7, 0x17, 0x9e, 0x84, 0xf3, 0xb9, 0xca, 0xc2, 0xfc, 0x63,
-        0x25, 0x51,
-    ];
     let mut high_s = low_s;
     let mut borrow: u16 = 0;
     for i in (0..32).rev() {

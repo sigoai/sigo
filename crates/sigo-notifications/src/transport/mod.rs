@@ -356,8 +356,9 @@ impl PushTransport {
                     .await
                 {
                     let should_forget = match reply {
-                        GatewayHttpReply::Ok(_) | GatewayHttpReply::Unsupported => true,
-                        GatewayHttpReply::Error { status: 401, .. } => true,
+                        GatewayHttpReply::Ok(_)
+                        | GatewayHttpReply::Unsupported
+                        | GatewayHttpReply::Error { status: 401, .. } => true,
                         GatewayHttpReply::Error { .. } => false,
                     };
                     if should_forget {

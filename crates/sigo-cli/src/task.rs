@@ -1,6 +1,7 @@
 //! CLI Task commands: `sigo task list|view|create|edit|close|comment` (ADR-0063, SIGO-837).
 
 use std::collections::HashMap;
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
@@ -186,7 +187,7 @@ fn resolve_status_argument<'a>(
                     }
                 })
                 .collect();
-            message.push_str(&format!(" Did you mean {}?", rendered.join(" or ")));
+            let _ = write!(message, " Did you mean {}?", rendered.join(" or "));
         }
         CliError::new(ErrorCode::Usage, message, "sigo task list --json")
     })
@@ -666,8 +667,8 @@ async fn list_async(opts: TaskListOptions, output: &mut OutputWriter<'_>) -> Res
 }
 
 pub fn run_view(
-    task: Option<String>,
-    workspace: Option<String>,
+    task: Option<&str>,
+    workspace: Option<&str>,
     web: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -675,12 +676,7 @@ pub fn run_view(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(
-        task.as_deref(),
-        workspace.as_deref(),
-        web,
-        output,
-    )) {
+    match rt.block_on(view_async(task, workspace, web, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -900,7 +896,7 @@ async fn edit_async(
 
 pub fn run_done(
     selector: String,
-    workspace: Option<String>,
+    workspace: Option<&str>,
     no_wait: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -908,7 +904,7 @@ pub fn run_done(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(done_async(selector, workspace.as_deref(), no_wait, output)) {
+    match rt.block_on(done_async(selector, workspace, no_wait, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -955,7 +951,7 @@ async fn done_async(
 pub fn run_comment(
     selector: String,
     body: String,
-    workspace: Option<String>,
+    workspace: Option<&str>,
     no_wait: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -963,13 +959,7 @@ pub fn run_comment(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(comment_async(
-        selector,
-        body,
-        workspace.as_deref(),
-        no_wait,
-        output,
-    )) {
+    match rt.block_on(comment_async(selector, body, workspace, no_wait, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }

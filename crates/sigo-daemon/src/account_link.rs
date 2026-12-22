@@ -275,10 +275,10 @@ impl AccountLinker {
             .now()
             .0
             .saturating_add_unsigned(code.expires_in.saturating_mul(1_000));
-        let verification_uri = if !code.verification_uri_complete.is_empty() {
-            code.verification_uri_complete.clone()
-        } else {
+        let verification_uri = if code.verification_uri_complete.is_empty() {
             code.verification_uri.clone()
+        } else {
+            code.verification_uri_complete.clone()
         };
         self.set_login_if_current(
             round_id,
@@ -314,7 +314,7 @@ impl AccountLinker {
                     return;
                 }
                 match client.poll_device_token(device_code.expose_secret()).await {
-                    Ok(DeviceTokenPoll::AuthorizationPending) => continue,
+                    Ok(DeviceTokenPoll::AuthorizationPending) => {}
                     Ok(DeviceTokenPoll::SlowDown) => {
                         interval_secs = interval_secs.saturating_add(5).min(30);
                     }
@@ -554,7 +554,7 @@ mod tests {
 
         let local = linker.local_environment();
         assert_eq!(local.id, existing_id);
-        assert!(!local.name.is_empty());
+        assert_ne!(local.name, "");
 
         let before = linker.status();
         assert!(before.linked.is_none());

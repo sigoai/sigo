@@ -157,7 +157,7 @@ fn corrupt_inbox_sqlite_degrades_only_inbox_marks_module() {
 struct FakeClassifier(AgentContext);
 
 impl CallerClassifierPort for FakeClassifier {
-    fn classify<'a>(&'a self, _peer: CallerPeer) -> PortFuture<'a, AgentContext> {
+    fn classify(&self, _peer: CallerPeer) -> PortFuture<'_, AgentContext> {
         let context = self.0.clone();
         Box::pin(async move { context })
     }
@@ -277,7 +277,10 @@ async fn operation_approvals_admit_executes_ordinary_immediately_fails_closed_an
         )
         .await;
     assert_eq!(res, Err(OperationAdmissionError::CallerIdentityUnavailable));
-    assert!(unknown.snapshot().is_empty());
+    assert_eq!(
+        unknown.snapshot(),
+        Vec::<sigo_inbox::OperationApproval>::new()
+    );
 
     let (agent, _tx) = approvals_for(
         AgentContext::Agent(sample_pane()),

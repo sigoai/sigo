@@ -178,7 +178,7 @@ fn open_records_on_mux(session: &MuxSession) -> MuxStream {
         trace_id: String::new(),
     });
     session
-        .open_stream(StreamOptions {
+        .open_stream(&StreamOptions {
             priority: StreamPriority::InteractiveTerminal,
             compressible: false,
             metadata,
@@ -223,10 +223,10 @@ fn valid_1x1_png() -> Vec<u8> {
         }
         !crc
     }
-    fn push_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    fn push_chunk(out: &mut Vec<u8>, kind: [u8; 4], data: &[u8]) {
         out.extend_from_slice(&(u32::try_from(data.len()).unwrap()).to_be_bytes());
         let start = out.len();
-        out.extend_from_slice(kind);
+        out.extend_from_slice(&kind);
         out.extend_from_slice(data);
         out.extend_from_slice(&crc32(&out[start..]).to_be_bytes());
     }
@@ -235,15 +235,15 @@ fn valid_1x1_png() -> Vec<u8> {
     ihdr.extend_from_slice(&1u32.to_be_bytes());
     ihdr.extend_from_slice(&1u32.to_be_bytes());
     ihdr.extend_from_slice(&[8, 2, 0, 0, 0]);
-    push_chunk(&mut out, b"IHDR", &ihdr);
+    push_chunk(&mut out, *b"IHDR", &ihdr);
     push_chunk(
         &mut out,
-        b"IDAT",
+        *b"IDAT",
         &[
             0x78, 0x9c, 0x63, 0x60, 0x60, 0x60, 0x00, 0x00, 0x00, 0x04, 0x00, 0x01,
         ],
     );
-    push_chunk(&mut out, b"IEND", &[]);
+    push_chunk(&mut out, *b"IEND", &[]);
     out
 }
 
@@ -440,6 +440,29 @@ async fn loopback_ws_terminal_records_hop_latency_within_one_ms_p99() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
+    async fn recv_until(
+        stream: &MuxStream,
+        decoder: &mut RecordDecoder<DownstreamRecord>,
+        timeout: Duration,
+        mut pred: impl FnMut(&DownstreamRecord) -> bool,
+    ) -> DownstreamRecord {
+        let deadline = Instant::now() + timeout;
+        loop {
+            let rem = deadline.saturating_duration_since(Instant::now());
+            assert!(!rem.is_zero(), "timed out waiting for downstream record");
+            let raw = tokio::time::timeout(rem, stream.recv())
+                .await
+                .expect("recv timeout")
+                .expect("mux recv")
+                .expect("stream open");
+            for rec in decoder.push(&raw).expect("decode downstream") {
+                if pred(&rec) {
+                    return rec;
+                }
+            }
+        }
+    }
+
     let dir = TempDirGuard::new("sigo-rev7-parity");
     let Some(hc) = IsolatedHc::start(dir.path()) else {
         eprintln!("skipping real-hc rev-7 parity test: `hc` binary not found");
@@ -486,28 +509,6 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     let mut d2 = RecordDecoder::downstream();
 
     // Helper: drain records from a stream until predicate matches.
-    async fn recv_until(
-        stream: &MuxStream,
-        decoder: &mut RecordDecoder<DownstreamRecord>,
-        timeout: Duration,
-        mut pred: impl FnMut(&DownstreamRecord) -> bool,
-    ) -> DownstreamRecord {
-        let deadline = Instant::now() + timeout;
-        loop {
-            let rem = deadline.saturating_duration_since(Instant::now());
-            assert!(!rem.is_zero(), "timed out waiting for downstream record");
-            let raw = tokio::time::timeout(rem, stream.recv())
-                .await
-                .expect("recv timeout")
-                .expect("mux recv")
-                .expect("stream open");
-            for rec in decoder.push(&raw).expect("decode downstream") {
-                if pred(&rec) {
-                    return rec;
-                }
-            }
-        }
-    }
 
     // 1. Viewer 1 mounts HIDDEN, pre-caches Cell + Colors, and presizes (suspended lease).
     recv_until(&s1, &mut d1, Duration::from_secs(2), |r| {
@@ -545,9 +546,9 @@ async fn rev7_visibility_presize_multi_viewer_and_image_file_upload_parity() {
     s1.send(
         encode_upstream(&UpstreamRecord::Colors {
             mount_id: 1,
-            fg: 0xeeeeee,
-            bg: 0x111111,
-            cursor: 0x00ff00,
+            fg: 0x00ee_eeee,
+            bg: 0x0011_1111,
+            cursor: 0x0000_ff00,
         })
         .unwrap(),
     )

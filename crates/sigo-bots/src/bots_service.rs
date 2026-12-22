@@ -62,7 +62,7 @@ impl BotsServiceState {
         tasks.recover_on_startup();
         let supervisor = TurnSupervisor::new(
             Arc::clone(&core),
-            config.tracker.clone(),
+            &config.tracker.clone(),
             config.active_turns_token.clone(),
         );
         let turns = TurnEngine::new(
@@ -126,7 +126,7 @@ impl BotsServiceState {
 
     pub fn prepare_live_preview(
         &self,
-        request: sigo_protocol::runtime::v1::PrepareLivePreviewRequest,
+        request: &sigo_protocol::runtime::v1::PrepareLivePreviewRequest,
     ) -> Result<sigo_protocol::runtime::v1::PrepareLivePreviewResponse, Trailer> {
         self.proofs.prepare_live_preview(request)
     }
@@ -297,7 +297,9 @@ impl BotsServiceState {
             skills.bind_preset_official_skill(&bot.id, &bot.preset);
         }
         self.turns.auto_assign_ready_coding_plan(&bot.id);
-        let (bot, items) = if bot.preset != "blank" {
+        let (bot, items) = if bot.preset == "blank" {
+            (bot, items)
+        } else {
             let onboarding_payload = build_onboarding_connect_payload(&bot.preset);
             let _ = self.turns.open_decision_card(
                 &bot.id,
@@ -318,8 +320,6 @@ impl BotsServiceState {
                 .list_items(&refreshed_bot.id)
                 .map_err(internal_err)?;
             (refreshed_bot, refreshed_items)
-        } else {
-            (bot, items)
         };
         self.turns.emit_bots_updated();
         let documents = self.build_documents(&bot)?;
@@ -332,7 +332,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn get_bot(&self, req: GetBotRequest) -> Result<GetBotResponse, Trailer> {
+    pub fn get_bot(&self, req: &GetBotRequest) -> Result<GetBotResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
@@ -406,7 +406,7 @@ impl BotsServiceState {
         })
     }
 
-    pub fn update_bot(&self, req: UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
+    pub fn update_bot(&self, req: &UpdateBotRequest) -> Result<UpdateBotResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) {
             return Err(invalid_request("Invalid botId."));
         }
@@ -469,7 +469,7 @@ impl BotsServiceState {
 
     pub fn get_document(
         &self,
-        req: GetBotDocumentRequest,
+        req: &GetBotDocumentRequest,
     ) -> Result<GetBotDocumentResponse, Trailer> {
         if !is_valid_bot_id(&req.bot_id) || !is_valid_document_kind(&req.kind) {
             return Err(invalid_request("Invalid botId or document kind."));

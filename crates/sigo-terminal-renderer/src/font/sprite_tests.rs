@@ -204,7 +204,7 @@ fn braille_draws_one_dot_per_set_bit() {
         .flat_map(|y| (0..10).map(move |x| (x, y)))
         .filter(|(x, y)| at(&first, 10, *x, *y) > 127)
         .collect();
-    assert!(!ink.is_empty());
+    assert_ne!(ink, Vec::<(u16, u16)>::new());
     assert!(ink.iter().all(|(x, y)| *x < 5 && *y < 5), "{ink:?}");
     let full = draw_ok('\u{28ff}', 10, 20);
     let quarters = [(0, 0), (5, 0), (0, 15), (5, 15)];

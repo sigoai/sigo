@@ -213,47 +213,43 @@ fn place_single(
     let left = metrics.column_edge(x);
     let right = metrics.column_edge(x + cells);
     let width = u16::try_from(right - left).unwrap_or(1).max(1);
-    let placed = match resolved {
-        Resolved::Sprite(c) => {
-            let key = GlyphKey::Sprite { c, width, height };
-            lookup(inputs.atlas, key, || {
-                crate::font::sprite::draw(c, width, height).map(|data| Bitmap {
-                    width,
-                    height,
-                    left: 0,
-                    top: 0,
-                    color: false,
-                    foreground: None,
-                    data,
-                })
+    let placed = if let Resolved::Sprite(c) = resolved {
+        let key = GlyphKey::Sprite { c, width, height };
+        lookup(inputs.atlas, key, || {
+            crate::font::sprite::draw(c, width, height).map(|data| Bitmap {
+                width,
+                height,
+                left: 0,
+                top: 0,
+                color: false,
+                foreground: None,
+                data,
             })
-        }
-        _ => {
-            let key = GlyphKey::Platform {
-                text: cluster.key,
-                style: cluster.style,
-                cells: cluster.cells,
-            };
-            // Add one extra cell width: emojis and symbols in browser fonts are often wider than a single cell (e.g. ❤️ occupies one cell), so overflow is still drawn,
-            // and fully transparent columns on the right are trimmed after rasterization to avoid wasting atlas space.
-            let extra = metrics.column_edge(x + cells + 1) - right;
-            let slot_width = width.saturating_add(u16::try_from(extra).unwrap_or(0));
-            let rasterizer = &mut *inputs.rasterizer;
-            let (text, style) = (cluster.text, cluster.style);
-            match inputs.atlas.get(&key) {
-                Some(found) => Ok(found),
-                None => {
-                    let bitmap = rasterizer
-                        .rasterize(text, style, slot_width, height)
-                        .map(trim_right);
-                    if rasterizer.last_was_placeholder() {
-                        // Never write a placeholder into the atlas: rebuilding the row after the
-                        // off-thread rasterizer completes will fetch and cache the real bitmap.
-                        Ok(None)
-                    } else {
-                        inputs.atlas.insert(key, bitmap)
-                    }
-                }
+        })
+    } else {
+        let key = GlyphKey::Platform {
+            text: cluster.key,
+            style: cluster.style,
+            cells: cluster.cells,
+        };
+        // Add one extra cell width: emojis and symbols in browser fonts are often wider than a single cell (e.g. ❤️ occupies one cell), so overflow is still drawn,
+        // and fully transparent columns on the right are trimmed after rasterization to avoid wasting atlas space.
+        let extra = metrics.column_edge(x + cells + 1) - right;
+        let slot_width = width.saturating_add(u16::try_from(extra).unwrap_or(0));
+        let rasterizer = &mut *inputs.rasterizer;
+        let (text, style) = (cluster.text, cluster.style);
+        if let Some(found) = inputs.atlas.get(&key) {
+            Ok(found)
+        } else {
+            let bitmap = rasterizer
+                .rasterize(text, style, slot_width, height)
+                .map(trim_right);
+            if rasterizer.last_was_placeholder() {
+                // Never write a placeholder into the atlas: rebuilding the row after the
+                // off-thread rasterizer completes will fetch and cache the real bitmap.
+                Ok(None)
+            } else {
+                inputs.atlas.insert(key, bitmap)
             }
         }
     };
@@ -419,25 +415,24 @@ fn flush(
             glyph: glyph.glyph,
             synthesis: synthesis_bits,
         };
-        let entry = match inputs.atlas.get(&key) {
-            Some(found) => Ok(found),
-            None => {
-                let fonts = &mut *inputs.fonts;
-                let raster = fonts
-                    .rasterize(run.face, glyph.glyph, run.synthesis)
-                    .and_then(|raster| {
-                        Some(Bitmap {
-                            width: raster.width,
-                            height: raster.height,
-                            left: i16::try_from(raster.left).ok()?,
-                            top: i16::try_from(raster.top).ok()?,
-                            color: raster.color,
-                            foreground: None,
-                            data: raster.data,
-                        })
-                    });
-                inputs.atlas.insert(key, raster)
-            }
+        let entry = if let Some(found) = inputs.atlas.get(&key) {
+            Ok(found)
+        } else {
+            let fonts = &mut *inputs.fonts;
+            let raster = fonts
+                .rasterize(run.face, glyph.glyph, run.synthesis)
+                .and_then(|raster| {
+                    Some(Bitmap {
+                        width: raster.width,
+                        height: raster.height,
+                        left: i16::try_from(raster.left).ok()?,
+                        top: i16::try_from(raster.top).ok()?,
+                        color: raster.color,
+                        foreground: None,
+                        data: raster.data,
+                    })
+                });
+            inputs.atlas.insert(key, raster)
         };
         match entry {
             Ok(Some(entry)) => {

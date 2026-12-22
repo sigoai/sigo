@@ -34,12 +34,11 @@ pub(crate) fn write_general_pasteboard_text(text: &str) -> bool {
     };
     let ns_type = NSString::from_str("public.utf8-plain-text");
     let ns_text = NSString::from_str(text);
-    // SAFETY: `clearContents` and `setString:forType:` are standard `NSPasteboard` methods.
-    unsafe {
-        let _: isize = msg_send![&*pb, clearContents];
-        let ok: bool = msg_send![&*pb, setString: &*ns_text, forType: &*ns_type];
-        ok
-    }
+    // SAFETY: `clearContents` is a standard `NSPasteboard` method returning the change count.
+    let _: isize = unsafe { msg_send![&*pb, clearContents] };
+    // SAFETY: `setString:forType:` takes two NSStrings and returns a BOOL.
+    let ok: bool = unsafe { msg_send![&*pb, setString: &*ns_text, forType: &*ns_type] };
+    ok
 }
 
 /// Reads macOS `NSPasteboard.generalPasteboard` prioritizing Finder file URLs, then PNG image
@@ -87,17 +86,19 @@ pub(crate) fn read_general_pasteboard() -> NativePasteboardContent {
 /// Extracts local file paths from an `NSPasteboard` (used for both pasteboard & drag-and-drop).
 pub(crate) fn read_pasteboard_file_urls(pb: &AnyObject) -> Vec<PathBuf> {
     let url_class = class!(NSURL);
-    // SAFETY: Creates a 1-element `NSArray` holding `[NSURL class]` and passes it to
-    // `-[NSPasteboard readObjectsForClasses:options:]`.
+    // SAFETY: Creates a 1-element `NSArray` holding `[NSURL class]`.
+    let classes: Retained<AnyObject> =
+        unsafe { msg_send![class!(NSArray), arrayWithObject: url_class] };
+    // SAFETY: `-[NSPasteboard readObjectsForClasses:options:]` takes an NSArray of classes and a
+    // nil options dictionary and returns a nullable NSArray of the requested class.
     let objects: Option<Retained<NSArray<NSURL>>> = unsafe {
-        let classes: Retained<AnyObject> = msg_send![class!(NSArray), arrayWithObject: url_class];
         msg_send![pb, readObjectsForClasses: &*classes, options: std::ptr::null::<AnyObject>()]
     };
     let Some(urls) = objects else {
         return Vec::new();
     };
     let mut paths = Vec::new();
-    for url in urls.iter() {
+    for url in &urls {
         // SAFETY: `isFileURL` and `path` are standard `NSURL` properties.
         let is_file: bool = unsafe { msg_send![&*url, isFileURL] };
         if !is_file {

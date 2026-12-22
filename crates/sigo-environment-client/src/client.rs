@@ -2369,7 +2369,9 @@ mod tests {
             InboxDisplayStreamEvent::Resumed { cursor } => {
                 assert_eq!(cursor.unwrap().seq, 1);
             }
-            other => panic!("expected Resumed, got {other:?}"),
+            other @ InboxDisplayStreamEvent::Snapshot { .. } => {
+                panic!("expected Resumed, got {other:?}")
+            }
         }
         match display_stream.next_event().await.unwrap().unwrap() {
             InboxDisplayStreamEvent::Snapshot { cursor, snapshot } => {
@@ -2378,7 +2380,9 @@ mod tests {
                 assert_eq!(snapshot.entries.len(), 1);
                 assert_eq!(snapshot.entries[0].title, "Review diff");
             }
-            other => panic!("expected Snapshot, got {other:?}"),
+            other @ InboxDisplayStreamEvent::Resumed { .. } => {
+                panic!("expected Snapshot, got {other:?}")
+            }
         }
         display_stream.close();
 

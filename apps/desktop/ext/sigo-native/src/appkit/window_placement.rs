@@ -46,7 +46,7 @@ pub(crate) struct ScreenRect {
 #[cfg(feature = "automation")]
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct ScreenPoint {
+pub(crate) struct ScreenPoint {
     pub x: f64,
     pub y: f64,
 }
@@ -55,7 +55,7 @@ pub struct ScreenPoint {
 #[cfg(feature = "automation")]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct WindowPlacementSnapshot {
+pub(crate) struct WindowPlacementSnapshot {
     pub visible: bool,
     pub bounds: Option<ScreenRect>,
     pub cursor: ScreenPoint,
@@ -66,7 +66,11 @@ pub struct WindowPlacementSnapshot {
 #[cfg(feature = "automation")]
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SettingsWindowSnapshot {
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "JSON reply shape of the automation `settings` method read by the Playwright specs; each flag is an independent NSWindow property"
+)]
+pub(crate) struct SettingsWindowSnapshot {
     pub window_number: isize,
     pub visible: bool,
     pub focused: bool,
@@ -138,7 +142,7 @@ unsafe fn cursor_and_work_area_on_main() -> (ScreenPoint, ScreenRect) {
     let screens: Option<Retained<NSArray<AnyObject>>> =
         unsafe { msg_send![class!(NSScreen), screens] };
     if let Some(screens) = screens {
-        for screen in screens.iter() {
+        for screen in &screens {
             // SAFETY: `frame` and `visibleFrame` are standard `NSScreen` properties.
             let frame: NSRect = unsafe { msg_send![&*screen, frame] };
             if point_in_rect(cursor, frame) {
@@ -187,6 +191,7 @@ fn is_primary_workbench_window(level: isize, style_mask: usize, can_become_key: 
 /// Must be called on the AppKit main thread.
 #[cfg(feature = "automation")]
 pub(super) unsafe fn find_main_window_on_main() -> Option<Retained<AnyObject>> {
+    // SAFETY: Caller guarantees main thread.
     unsafe { find_window_on_main(false) }
 }
 
@@ -199,13 +204,14 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
     // SAFETY: `-[NSApplication windows]` returns `NSArray<NSWindow>`.
     let windows: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![&*app, windows] };
     let windows = windows?;
-    for window in windows.iter() {
+    for window in &windows {
         // SAFETY: `level` is a standard `NSWindow` integer getter (`NSNormalWindowLevel == 0`).
         let level: isize = unsafe { msg_send![&*window, level] };
         // SAFETY: `styleMask` is a standard `NSWindow` bitmask getter.
         let style_mask: usize = unsafe { msg_send![&*window, styleMask] };
         // SAFETY: `canBecomeKeyWindow` is a standard `NSWindow` boolean getter.
         let can_become_key: Bool = unsafe { msg_send![&*window, canBecomeKeyWindow] };
+        // SAFETY: `title` is a standard `NSWindow` getter returning a non-null `NSString`.
         let title: Retained<NSString> = unsafe { msg_send![&*window, title] };
         let is_settings = title.to_string() == "Settings" && style_mask & (1 << 3) == 0;
         if is_primary_workbench_window(level, style_mask, can_become_key.as_bool())
@@ -222,36 +228,44 @@ unsafe fn find_window_on_main(settings: bool) -> Option<Retained<AnyObject>> {
 pub(crate) async fn settings_snapshot() -> Option<SettingsWindowSnapshot> {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        // SAFETY: Window lookup and all AppKit reads occur on the main queue.
-        let snapshot = unsafe {
-            find_window_on_main(true).map(|window| {
-                let frame: NSRect = msg_send![&*window, frame];
-                let content: NSRect = msg_send![&*window, contentRectForFrameRect: frame];
-                let visible: Bool = msg_send![&*window, isVisible];
-                let focused: Bool = msg_send![&*window, isKeyWindow];
-                let movable: Bool = msg_send![&*window, isMovable];
-                let window_number: isize = msg_send![&*window, windowNumber];
-                let enabled = |button: usize| {
-                    let control: Option<Retained<AnyObject>> =
-                        msg_send![&*window, standardWindowButton: button];
-                    control.is_some_and(|control| {
-                        let enabled: Bool = msg_send![&*control, isEnabled];
-                        enabled.as_bool()
-                    })
-                };
-                SettingsWindowSnapshot {
-                    window_number,
-                    visible: visible.as_bool(),
-                    focused: focused.as_bool(),
-                    bounds: nsrect_to_screen_rect(frame),
-                    content_bounds: nsrect_to_screen_rect(content),
-                    closable: enabled(0),
-                    minimizable: enabled(1),
-                    maximizable: enabled(2),
-                    movable: movable.as_bool(),
-                }
-            })
-        };
+        // Every AppKit read below runs on the main queue.
+        // SAFETY: Executing on `DispatchQueue::main()`.
+        let snapshot = unsafe { find_window_on_main(true) }.map(|window| {
+            // SAFETY: main queue; `frame` returns an `NSRect`.
+            let frame: NSRect = unsafe { msg_send![&*window, frame] };
+            // SAFETY: main queue; `contentRectForFrameRect:` takes and returns an `NSRect`.
+            let content: NSRect = unsafe { msg_send![&*window, contentRectForFrameRect: frame] };
+            // SAFETY: main queue; `isVisible` returns a `BOOL`.
+            let visible: Bool = unsafe { msg_send![&*window, isVisible] };
+            // SAFETY: main queue; `isKeyWindow` returns a `BOOL`.
+            let focused: Bool = unsafe { msg_send![&*window, isKeyWindow] };
+            // SAFETY: main queue; `isMovable` returns a `BOOL`.
+            let movable: Bool = unsafe { msg_send![&*window, isMovable] };
+            // SAFETY: main queue; `windowNumber` returns an `NSInteger`.
+            let window_number: isize = unsafe { msg_send![&*window, windowNumber] };
+            let enabled = |button: usize| {
+                // SAFETY: main queue; `standardWindowButton:` takes an `NSWindowButton` and
+                // returns a nullable `NSButton`.
+                let control: Option<Retained<AnyObject>> =
+                    unsafe { msg_send![&*window, standardWindowButton: button] };
+                control.is_some_and(|control| {
+                    // SAFETY: main queue; `isEnabled` returns a `BOOL`.
+                    let enabled: Bool = unsafe { msg_send![&*control, isEnabled] };
+                    enabled.as_bool()
+                })
+            };
+            SettingsWindowSnapshot {
+                window_number,
+                visible: visible.as_bool(),
+                focused: focused.as_bool(),
+                bounds: nsrect_to_screen_rect(frame),
+                content_bounds: nsrect_to_screen_rect(content),
+                closable: enabled(0),
+                minimizable: enabled(1),
+                maximizable: enabled(2),
+                movable: movable.as_bool(),
+            }
+        });
         let _ = tx.send(snapshot);
     });
     rx.await.unwrap_or(None)
@@ -269,21 +283,23 @@ unsafe fn apply_center_on_main(show: bool) -> Option<WindowPlacementSnapshot> {
     let window = unsafe { find_main_window_on_main() }?;
     let target = compute_centered_bounds(work_area);
     let ns_target = screen_rect_to_nsrect(target);
-    // SAFETY: `setFrame:display:` and `makeKeyAndOrderFront:` are standard main-thread `NSWindow` methods.
-    unsafe {
-        let _: () = msg_send![&*window, setFrame: ns_target, display: Bool::YES];
-        if show {
-            let _: () = msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
-        }
-        let actual: NSRect = msg_send![&*window, frame];
-        let visible: Bool = msg_send![&*window, isVisible];
-        Some(WindowPlacementSnapshot {
-            visible: visible.as_bool(),
-            bounds: Some(nsrect_to_screen_rect(actual)),
-            cursor,
-            work_area,
-        })
+    // SAFETY: main thread (caller); `setFrame:display:` takes an `NSRect` and a `BOOL`.
+    let _: () = unsafe { msg_send![&*window, setFrame: ns_target, display: Bool::YES] };
+    if show {
+        // SAFETY: main thread (caller); `makeKeyAndOrderFront:` accepts a nil sender.
+        let _: () =
+            unsafe { msg_send![&*window, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()] };
     }
+    // SAFETY: main thread (caller); `frame` returns an `NSRect`.
+    let actual: NSRect = unsafe { msg_send![&*window, frame] };
+    // SAFETY: main thread (caller); `isVisible` returns a `BOOL`.
+    let visible: Bool = unsafe { msg_send![&*window, isVisible] };
+    Some(WindowPlacementSnapshot {
+        visible: visible.as_bool(),
+        bounds: Some(nsrect_to_screen_rect(actual)),
+        cursor,
+        work_area,
+    })
 }
 
 /// Returns the live `NSWindow` frame, cursor location, and cursor-screen `workArea` (`DP-130`).
@@ -294,27 +310,27 @@ pub(crate) async fn placement_snapshot() -> WindowPlacementSnapshot {
         // SAFETY: Executing on `DispatchQueue::main()`.
         let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
         // SAFETY: Executing on `DispatchQueue::main()`.
-        let snap = unsafe {
-            match find_main_window_on_main() {
-                Some(window) => {
-                    let visible: Bool = msg_send![&*window, isVisible];
-                    let frame: NSRect = msg_send![&*window, frame];
-                    let is_visible =
-                        visible.as_bool() && !WINDOW_CLOSED_BY_USER.load(Ordering::Acquire);
-                    WindowPlacementSnapshot {
-                        visible: is_visible,
-                        bounds: is_visible.then(|| nsrect_to_screen_rect(frame)),
-                        cursor,
-                        work_area,
-                    }
-                }
-                None => WindowPlacementSnapshot {
-                    visible: false,
-                    bounds: None,
+        let snap = match unsafe { find_main_window_on_main() } {
+            Some(window) => {
+                // SAFETY: main queue; `isVisible` returns a `BOOL`.
+                let visible: Bool = unsafe { msg_send![&*window, isVisible] };
+                // SAFETY: main queue; `frame` returns an `NSRect`.
+                let frame: NSRect = unsafe { msg_send![&*window, frame] };
+                let is_visible =
+                    visible.as_bool() && !WINDOW_CLOSED_BY_USER.load(Ordering::Acquire);
+                WindowPlacementSnapshot {
+                    visible: is_visible,
+                    bounds: is_visible.then(|| nsrect_to_screen_rect(frame)),
                     cursor,
                     work_area,
-                },
+                }
             }
+            None => WindowPlacementSnapshot {
+                visible: false,
+                bounds: None,
+                cursor,
+                work_area,
+            },
         };
         let _ = tx.send(snap);
     });
@@ -341,10 +357,9 @@ pub(crate) async fn close_main_window() -> WindowPlacementSnapshot {
         // SAFETY: Executing on `DispatchQueue::main()`.
         let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
         // SAFETY: Executing on `DispatchQueue::main()`.
-        unsafe {
-            if let Some(window) = find_main_window_on_main() {
-                let _: () = msg_send![&*window, orderOut: std::ptr::null::<AnyObject>()];
-            }
+        if let Some(window) = unsafe { find_main_window_on_main() } {
+            // SAFETY: main queue; `orderOut:` accepts a nil sender.
+            let _: () = unsafe { msg_send![&*window, orderOut: std::ptr::null::<AnyObject>()] };
         }
         let _ = tx.send(WindowPlacementSnapshot {
             visible: false,
@@ -374,17 +389,16 @@ pub(crate) async fn activate_and_center_main_window() -> WindowPlacementSnapshot
     DispatchQueue::main().exec_async(move || {
         WINDOW_CLOSED_BY_USER.store(false, Ordering::Release);
         // SAFETY: Executing on `DispatchQueue::main()`.
-        let snap = unsafe {
-            if let Some(applied) = apply_center_on_main(true) {
-                applied
-            } else {
-                let (cursor, work_area) = cursor_and_work_area_on_main();
-                WindowPlacementSnapshot {
-                    visible: false,
-                    bounds: None,
-                    cursor,
-                    work_area,
-                }
+        let snap = if let Some(applied) = unsafe { apply_center_on_main(true) } {
+            applied
+        } else {
+            // SAFETY: Executing on `DispatchQueue::main()`.
+            let (cursor, work_area) = unsafe { cursor_and_work_area_on_main() };
+            WindowPlacementSnapshot {
+                visible: false,
+                bounds: None,
+                cursor,
+                work_area,
             }
         };
         let _ = tx.send(snap);

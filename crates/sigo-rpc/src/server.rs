@@ -133,7 +133,9 @@ impl RpcResponseWriter {
         if self.frames.stream.is_cancelled() {
             return Ok(());
         }
-        self.send_bytes(payload).await.map_err(internal_trailer)
+        self.send_bytes(payload)
+            .await
+            .map_err(|err| internal_trailer(&err))
     }
 
     /// Aborts the underlying mux stream with `RESET` (e.g. for oversized control-plane frames).
@@ -205,10 +207,10 @@ impl RpcRequestReader {
 }
 
 pub fn decode_request<M: Message + Default>(bytes: &[u8]) -> Result<M, Trailer> {
-    M::decode(bytes).map_err(invalid_request_trailer)
+    M::decode(bytes).map_err(|err| invalid_request_trailer(&err))
 }
 
-fn invalid_request_trailer(err: prost::DecodeError) -> Trailer {
+fn invalid_request_trailer(err: &prost::DecodeError) -> Trailer {
     Trailer::error(
         StatusCode::InvalidArgument,
         "",
@@ -245,11 +247,11 @@ pub(crate) fn rpc_error_to_trailer(err: RpcError) -> Trailer {
             message,
             details,
         },
-        other => internal_trailer(other),
+        other => internal_trailer(&other),
     }
 }
 
-pub(crate) fn internal_trailer(err: RpcError) -> Trailer {
+pub(crate) fn internal_trailer(err: &RpcError) -> Trailer {
     Trailer::error(StatusCode::Internal, "", err.to_string())
 }
 
@@ -293,7 +295,7 @@ impl ServerPushStream {
             trace_id: outgoing_trace_id(trace_id.into()),
         };
         let stream = session.open_stream(
-            StreamOptions::new(priority)
+            &StreamOptions::new(priority)
                 .with_compressible(compressible)
                 .with_metadata(encode_open_header(&header)),
         )?;

@@ -266,20 +266,17 @@ impl AccountClient {
             .load_session(new_origin.as_str())
             .ok()
             .flatten();
-        match restored {
-            Some(stored) => {
-                guard.bearer = Some(stored.bearer);
-                guard.lifecycle = AccountLifecycle::SignedIn {
-                    account: stored.account,
-                    service_origin: stored.service_origin,
-                    credential_source: stored.credential_source,
-                };
-            }
-            None => {
-                guard.bearer = None;
-                let linked_notice = guard.linked_notice.clone();
-                guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
-            }
+        if let Some(stored) = restored {
+            guard.bearer = Some(stored.bearer);
+            guard.lifecycle = AccountLifecycle::SignedIn {
+                account: stored.account,
+                service_origin: stored.service_origin,
+                credential_source: stored.credential_source,
+            };
+        } else {
+            guard.bearer = None;
+            let linked_notice = guard.linked_notice.clone();
+            guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
         }
         Ok(self.publish(&guard))
     }
@@ -323,22 +320,19 @@ impl AccountClient {
         let origin = self.service_origin();
         let loaded = self.keychain.load_session(origin.as_str())?;
         let mut guard = self.state.lock().await;
-        match loaded {
-            Some(stored) => {
-                guard.bearer = Some(stored.bearer);
-                guard.cached_jwt = None;
-                guard.lifecycle = AccountLifecycle::SignedIn {
-                    account: stored.account,
-                    service_origin: stored.service_origin,
-                    credential_source: stored.credential_source,
-                };
-            }
-            None => {
-                guard.bearer = None;
-                guard.cached_jwt = None;
-                let linked_notice = guard.linked_notice.clone();
-                guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
-            }
+        if let Some(stored) = loaded {
+            guard.bearer = Some(stored.bearer);
+            guard.cached_jwt = None;
+            guard.lifecycle = AccountLifecycle::SignedIn {
+                account: stored.account,
+                service_origin: stored.service_origin,
+                credential_source: stored.credential_source,
+            };
+        } else {
+            guard.bearer = None;
+            guard.cached_jwt = None;
+            let linked_notice = guard.linked_notice.clone();
+            guard.lifecycle = AccountLifecycle::SignedOut { linked_notice };
         }
         Ok(self.publish(&guard))
     }

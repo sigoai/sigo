@@ -263,6 +263,20 @@ export function formatGithubOutputs(plan) {
   ].join("\n");
 }
 
+/** Lints the test clippy pass allows; see the comment on that pass. */
+const TEST_PASS_ALLOWS = [
+  "unwrap_used",
+  "expect_used",
+  "panic",
+  "indexing_slicing",
+  "disallowed_methods",
+  "print_stdout",
+  "print_stderr",
+  "exit",
+].flatMap((lint) => ["-A", `clippy::${lint}`]);
+
+const AUTOMATION_CLIPPY = ["clippy", "--locked", "-p", "sigo-native", "--features", "automation"];
+
 function buildChecks({ scoped, scope, packages, ci }) {
   return [
     // Dependency graph, manifest, lock and source rules in seconds, before the heavy checks
@@ -295,16 +309,27 @@ function buildChecks({ scoped, scope, packages, ci }) {
         "--",
         "-D",
         "warnings",
-        ...[
-          "unwrap_used",
-          "expect_used",
-          "panic",
-          "indexing_slicing",
-          "disallowed_methods",
-          "print_stdout",
-          "print_stderr",
-          "exit",
-        ].flatMap((lint) => ["-A", `clippy::${lint}`]),
+        ...TEST_PASS_ALLOWS,
+      ],
+    },
+    // sigo-native's test-only `automation` feature (ADR-0087 section 7) is off in the passes above;
+    // lint it with both passes so the Desktop E2E build cannot rot (ADR-0096 section 5).
+    {
+      tool: "clippy",
+      crate: "sigo-native",
+      args: [...AUTOMATION_CLIPPY, "--lib", "--bins", "--", "-D", "warnings"],
+    },
+    {
+      tool: "clippy",
+      crate: "sigo-native",
+      args: [
+        ...AUTOMATION_CLIPPY,
+        "--tests",
+        "--examples",
+        "--",
+        "-D",
+        "warnings",
+        ...TEST_PASS_ALLOWS,
       ],
     },
     {

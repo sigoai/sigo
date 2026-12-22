@@ -37,6 +37,10 @@ pub struct WebhookRouteMigrationRecord {
 }
 
 /// Writes the HMAC secret into the migration bundle, which leaves this process only encrypted.
+#[expect(
+    clippy::ref_option,
+    reason = "serde `serialize_with` passes the field as `&Option<SecretString>`"
+)]
 fn serialize_exposed_secret<S: Serializer>(
     secret: &Option<SecretString>,
     serializer: S,

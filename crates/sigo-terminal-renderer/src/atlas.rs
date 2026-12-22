@@ -293,8 +293,8 @@ mod tests {
         }
     }
 
-    fn bitmap(width: u16, height: u16, color: bool) -> Option<Bitmap> {
-        Some(Bitmap {
+    fn bitmap(width: u16, height: u16, color: bool) -> Bitmap {
+        Bitmap {
             width,
             height,
             left: 1,
@@ -302,20 +302,20 @@ mod tests {
             color,
             foreground: None,
             data: vec![255; usize::from(width) * usize::from(height) * if color { 4 } else { 1 }],
-        })
+        }
     }
 
     #[test]
     fn mixed_glyph_keeps_its_width_and_uploads_adjacent_foreground_weights() {
         let mut atlas = Atlas::new(32, 32);
-        let mut mixed_bitmap = bitmap(2, 1, true).unwrap();
+        let mut mixed_bitmap = bitmap(2, 1, true);
         mixed_bitmap.foreground = Some(vec![17, 94]);
         let mixed = atlas
             .insert(sprite('a'), Some(mixed_bitmap))
             .unwrap()
             .unwrap();
         let next = atlas
-            .insert(sprite('b'), bitmap(1, 1, true))
+            .insert(sprite('b'), Some(bitmap(1, 1, true)))
             .unwrap()
             .unwrap();
         assert_eq!(mixed.slot.width, 2);
@@ -330,12 +330,14 @@ mod tests {
     fn remembers_glyphs_and_blank_ones_without_taking_space() {
         let mut atlas = Atlas::new(64, 64);
         assert_eq!(atlas.get(&sprite('a')), None);
-        let a = atlas.insert(sprite('a'), bitmap(8, 16, false)).unwrap();
+        let a = atlas
+            .insert(sprite('a'), Some(bitmap(8, 16, false)))
+            .unwrap();
         assert_eq!(atlas.get(&sprite('a')), Some(a));
         assert_eq!(atlas.insert(sprite(' '), None), Ok(None));
         assert_eq!(atlas.get(&sprite(' ')), Some(None));
         let b = atlas
-            .insert(sprite('b'), bitmap(8, 16, false))
+            .insert(sprite('b'), Some(bitmap(8, 16, false)))
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -356,11 +358,11 @@ mod tests {
     fn colour_glyphs_go_to_their_own_page() {
         let mut atlas = Atlas::new(32, 32);
         let mono = atlas
-            .insert(sprite('a'), bitmap(8, 16, false))
+            .insert(sprite('a'), Some(bitmap(8, 16, false)))
             .unwrap()
             .unwrap();
         let emoji = atlas
-            .insert(sprite('e'), bitmap(16, 16, true))
+            .insert(sprite('e'), Some(bitmap(16, 16, true)))
             .unwrap()
             .unwrap();
         assert!(!mono.color);
@@ -374,10 +376,12 @@ mod tests {
     #[test]
     fn grows_by_doubling_and_keeps_existing_slots() {
         let mut atlas = Atlas::new(16, 64);
-        let first = atlas.insert(sprite('a'), bitmap(16, 16, false)).unwrap();
+        let first = atlas
+            .insert(sprite('a'), Some(bitmap(16, 16, false)))
+            .unwrap();
         assert_eq!(atlas.page_size(false), 16);
         let second = atlas
-            .insert(sprite('b'), bitmap(16, 16, false))
+            .insert(sprite('b'), Some(bitmap(16, 16, false)))
             .unwrap()
             .unwrap();
         assert_eq!(atlas.page_size(false), 32);
@@ -390,20 +394,24 @@ mod tests {
     fn reports_full_at_the_size_limit_and_recovers_after_reset() {
         let mut atlas = Atlas::new(16, 32);
         for c in ['a', 'b', 'c', 'd'] {
-            assert!(atlas.insert(sprite(c), bitmap(16, 16, false)).is_ok());
+            assert!(atlas.insert(sprite(c), Some(bitmap(16, 16, false))).is_ok());
         }
         assert_eq!(
-            atlas.insert(sprite('z'), bitmap(16, 16, false)),
+            atlas.insert(sprite('z'), Some(bitmap(16, 16, false))),
             Err(AtlasFull)
         );
         // A bitmap larger than the whole page can never fit.
         assert_eq!(
-            atlas.insert(sprite('y'), bitmap(40, 8, false)),
+            atlas.insert(sprite('y'), Some(bitmap(40, 8, false))),
             Err(AtlasFull)
         );
         atlas.reset();
         assert_eq!(atlas.get(&sprite('a')), None, "回收后要重新光栅");
         assert_eq!(atlas.page_size(false), 32, "回收不缩页");
-        assert!(atlas.insert(sprite('z'), bitmap(16, 16, false)).is_ok());
+        assert!(
+            atlas
+                .insert(sprite('z'), Some(bitmap(16, 16, false)))
+                .is_ok()
+        );
     }
 }

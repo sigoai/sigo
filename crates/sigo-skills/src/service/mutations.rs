@@ -1,10 +1,21 @@
-use super::rpc::*;
-use super::*;
+use super::rpc::{binding_map_for, to_checkout_summary, validate_references};
+use super::{
+    CascadeRevocationPreview, CascadeRevocationResult, CommitSkillVersionInput,
+    DiscoverCheckoutSkillsRequest, DiscoverCheckoutSkillsResponse, ExecuteRevocationRequest,
+    ExecuteRevocationResponse, ExportSkillRequest, ExportSkillResponse, ForkOfficialSkillRequest,
+    ForkOfficialSkillResponse, GetSkillCatalogRequest, GetSkillCatalogResponse, ImportSkillRequest,
+    ImportSkillResponse, ListSkillVersionsRequest, ListSkillVersionsResponse, MAX_SKILL_FILE_BYTES,
+    PreviewRevocationRequest, PreviewRevocationResponse, SkillBundle, SkillCatalogSnapshot,
+    SkillError, SkillReferenceFile, SkillsServiceState, build_skill_catalog, find_official_skill,
+    format_skill_markdown, get_official_skill, is_official_skill_slug, is_valid_skill_slug,
+    normalize_skill_slug, parse_skill_markdown,
+};
+use crate::files::SkillFileStore;
 
 impl SkillsServiceState {
     pub fn fork_official_skill(
         &self,
-        req: ForkOfficialSkillRequest,
+        req: &ForkOfficialSkillRequest,
     ) -> Result<ForkOfficialSkillResponse, SkillError> {
         let official_slug = req.official_slug.trim();
         let Some(official) =
@@ -118,7 +129,7 @@ impl SkillsServiceState {
         let bundle = if let Some(ref dir_path) = req.directory_path
             && !dir_path.trim().is_empty()
         {
-            self.files.import_directory(dir_path.trim())?
+            SkillFileStore::import_directory(dir_path.trim())?
         } else if let Some(ref raw_md) = req.skill_markdown
             && !raw_md.is_empty()
         {
@@ -128,23 +139,20 @@ impl SkillsServiceState {
                 ));
             }
             let parsed = parse_skill_markdown(raw_md);
-            let candidate_slug = match req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty())
-            {
-                Some(s) => {
+            let candidate_slug =
+                if let Some(s) = req.slug.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
                     if !is_valid_skill_slug(s) {
                         return Err(SkillError::InvalidRequest("Invalid skill slug.".to_owned()));
                     }
                     s.to_owned()
-                }
-                None => {
+                } else {
                     let seed = req
                         .name
                         .as_deref()
                         .or(parsed.name.as_deref())
                         .unwrap_or("imported-skill");
                     normalize_skill_slug(seed)
-                }
-            };
+                };
             if candidate_slug.is_empty() {
                 return Err(SkillError::InvalidSkill(
                     "Could not derive a valid skill slug.".to_owned(),
@@ -250,10 +258,10 @@ impl SkillsServiceState {
             "import:manual".to_owned()
         };
 
-        let references = if !req.references.is_empty() {
-            req.references
-        } else {
+        let references = if req.references.is_empty() {
             bundle.references
+        } else {
+            req.references
         };
 
         let mut bindings = Vec::new();
@@ -297,7 +305,10 @@ impl SkillsServiceState {
         })
     }
 
-    pub fn export_skill(&self, req: ExportSkillRequest) -> Result<ExportSkillResponse, SkillError> {
+    pub fn export_skill(
+        &self,
+        req: &ExportSkillRequest,
+    ) -> Result<ExportSkillResponse, SkillError> {
         let slug_or_id = req.slug_or_id.trim();
         if slug_or_id.is_empty() || slug_or_id.len() > 128 {
             return Err(SkillError::InvalidRequest("Invalid slugOrId.".to_owned()));
@@ -331,7 +342,7 @@ impl SkillsServiceState {
             .map(str::trim)
             .filter(|s| !s.is_empty())
         {
-            Some(dir) => Some(self.files.export_directory(&bundle, dir)?),
+            Some(dir) => Some(SkillFileStore::export_directory(&bundle, dir)?),
             None => None,
         };
         Ok(ExportSkillResponse {
@@ -342,7 +353,7 @@ impl SkillsServiceState {
 
     pub fn preview_revocation(
         &self,
-        req: PreviewRevocationRequest,
+        req: &PreviewRevocationRequest,
     ) -> Result<PreviewRevocationResponse, SkillError> {
         let skill_id = req.skill_id.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
@@ -372,7 +383,7 @@ impl SkillsServiceState {
 
     pub fn execute_revocation(
         &self,
-        req: ExecuteRevocationRequest,
+        req: &ExecuteRevocationRequest,
     ) -> Result<ExecuteRevocationResponse, SkillError> {
         let skill_id = req.skill_id.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
@@ -418,7 +429,7 @@ impl SkillsServiceState {
 
     pub fn list_versions(
         &self,
-        req: ListSkillVersionsRequest,
+        req: &ListSkillVersionsRequest,
     ) -> Result<ListSkillVersionsResponse, SkillError> {
         let skill_id = req.skill_id.trim();
         if skill_id.is_empty() || skill_id.len() > 128 {
@@ -430,7 +441,7 @@ impl SkillsServiceState {
 
     pub fn discover_checkout_skills(
         &self,
-        req: DiscoverCheckoutSkillsRequest,
+        req: &DiscoverCheckoutSkillsRequest,
     ) -> Result<DiscoverCheckoutSkillsResponse, SkillError> {
         let checkout_root = req.checkout_root.trim();
         if checkout_root.is_empty() || checkout_root.len() > 4096 {
@@ -438,9 +449,7 @@ impl SkillsServiceState {
                 "Invalid checkoutRoot.".to_owned(),
             ));
         }
-        let skills = self
-            .files
-            .discover_checkout_skills(checkout_root)
+        let skills = SkillFileStore::discover_checkout_skills(checkout_root)
             .iter()
             .map(to_checkout_summary)
             .collect();
@@ -462,7 +471,7 @@ impl SkillsServiceState {
 
     pub fn get_catalog(
         &self,
-        req: GetSkillCatalogRequest,
+        req: &GetSkillCatalogRequest,
     ) -> Result<GetSkillCatalogResponse, SkillError> {
         let bot_id = req.bot_id.as_deref().filter(|s| !s.is_empty());
         let checkout_root = req.checkout_root.as_deref().filter(|s| !s.is_empty());

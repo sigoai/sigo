@@ -135,11 +135,11 @@ impl TerminalCorePort for DaemonTerminalCorePort {
         })
     }
 
-    fn subscribe_core_feed<'a>(
-        &'a self,
+    fn subscribe_core_feed(
+        &self,
         environment_id: String,
         shutdown: watch::Receiver<bool>,
-    ) -> PortFuture<'a, mpsc::UnboundedReceiver<CoreFeedEvent>> {
+    ) -> PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>> {
         let streams = self.streams.clone();
         let tasks = self.tasks.clone();
         Box::pin(async move {
@@ -191,7 +191,7 @@ struct DaemonCallerClassifier {
 }
 
 impl CallerClassifierPort for DaemonCallerClassifier {
-    fn classify<'a>(&'a self, peer: CallerPeer) -> PortFuture<'a, AgentContext> {
+    fn classify(&self, peer: CallerPeer) -> PortFuture<'_, AgentContext> {
         Box::pin(async move {
             let env_id = read_environment_snapshot(&self.state_dir)
                 .ok()

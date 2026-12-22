@@ -264,49 +264,48 @@ pub(crate) async fn prepare_peer(
     let source_name = sanitize_computer_label(&source_env.name);
 
     for attempt in 0..2 {
-        let (peer, was_cached) = match cache_get(tx, &scope).await {
-            Some(existing) => (existing, true),
-            None => {
-                let grant_provider = ServiceBootstrapGrantProvider::new(&client, &target.bearer);
-                let initiator_target = InitiatorTarget {
-                    environment_id: target_env.id.clone(),
-                    public_key: target_env.public_key.clone(),
-                    channel_key_certificate: target_env.channel_key_certificate.clone(),
-                    device_name: source_name.clone(),
-                    device_kind: "computer".to_owned(),
-                };
-                let connected = match connect_and_enroll(
-                    &WebsocketRelayCarrierOpener,
-                    &grant_provider,
-                    &relay_origin,
-                    &initiator_target,
-                    account_jwt.expose_secret(),
-                    DESKTOP_WORKBENCH_ORIGIN,
-                    Arc::clone(&identity_signer),
-                    timeout,
-                    config.clock.as_ref(),
-                )
-                .await
-                {
-                    Ok(InitiatorOutcome::Trusted { session, .. }) => {
-                        Arc::new(CachedRemotePeer::new(session, None))
-                    }
-                    Ok(InitiatorOutcome::PendingApproval {
-                        session,
-                        verification_code,
-                        expires_at_ms,
-                    }) => Arc::new(CachedRemotePeer::new(
-                        session,
-                        Some((verification_code, expires_at_ms)),
-                    )),
-                    Err(err) => return PrepareOutcome::Error(err.wire_code()),
-                };
-                if !cache_insert(tx, scope.clone(), Arc::clone(&connected)).await {
-                    connected.close("pool full");
-                    return PrepareOutcome::Error("failed");
+        let (peer, was_cached) = if let Some(existing) = cache_get(tx, &scope).await {
+            (existing, true)
+        } else {
+            let grant_provider = ServiceBootstrapGrantProvider::new(&client, &target.bearer);
+            let initiator_target = InitiatorTarget {
+                environment_id: target_env.id.clone(),
+                public_key: target_env.public_key.clone(),
+                channel_key_certificate: target_env.channel_key_certificate.clone(),
+                device_name: source_name.clone(),
+                device_kind: "computer".to_owned(),
+            };
+            let connected = match connect_and_enroll(
+                &WebsocketRelayCarrierOpener,
+                &grant_provider,
+                &relay_origin,
+                &initiator_target,
+                account_jwt.expose_secret(),
+                DESKTOP_WORKBENCH_ORIGIN,
+                Arc::clone(&identity_signer),
+                timeout,
+                config.clock.as_ref(),
+            )
+            .await
+            {
+                Ok(InitiatorOutcome::Trusted { session, .. }) => {
+                    Arc::new(CachedRemotePeer::new(session, None))
                 }
-                (connected, false)
+                Ok(InitiatorOutcome::PendingApproval {
+                    session,
+                    verification_code,
+                    expires_at_ms,
+                }) => Arc::new(CachedRemotePeer::new(
+                    session,
+                    Some((verification_code, expires_at_ms)),
+                )),
+                Err(err) => return PrepareOutcome::Error(err.wire_code()),
+            };
+            if !cache_insert(tx, scope.clone(), Arc::clone(&connected)).await {
+                connected.close("pool full");
+                return PrepareOutcome::Error("failed");
             }
+            (connected, false)
         };
 
         if let Some((code, _expires)) = peer.pending_snapshot() {

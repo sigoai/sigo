@@ -233,7 +233,7 @@ async fn tick(state: &ExplainerDeps) -> Result<bool, Box<dyn std::error::Error +
     }
     let revisions = ledger::revisions(&ledger::open(&state.state_dir)?, &scope)?;
     for (claim, version) in revisions {
-        if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
+        if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope) {
             return Ok(false);
         }
         let result = client
@@ -522,7 +522,7 @@ async fn advance_waiting_original(
     attempt: &Attempt,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if !state.allow_remote_writes
-        || !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
+        || current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope)
     {
         return Ok(());
     }
@@ -639,7 +639,7 @@ async fn deliver_to_original_terminal(
     bundle: &Path,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let device_id = sigo_types::id::DeviceId::try_from(device.to_owned()).ok();
-    if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
+    if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope)
         || !device_id
             .as_ref()
             .is_some_and(|id| state.access.is_trusted(id))
@@ -765,7 +765,7 @@ async fn launch_new_agent(
         )
         .map_err(Into::into);
     };
-    if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope)
+    if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope)
         || !state.access.is_trusted(&device_id)
     {
         return fail(
@@ -810,7 +810,7 @@ async fn reconcile(
     scope: &str,
     attempt: Attempt,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    if !current_link(&state.state_dir).is_some_and(|current| ledger::scope(&current) == scope) {
+    if current_link(&state.state_dir).is_none_or(|current| ledger::scope(&current) != scope) {
         return Ok(());
     }
     if attempt.phase == Phase::Reserved {
@@ -1141,15 +1141,13 @@ async fn check_repository(source: &Provenance) -> bool {
         return false;
     };
     output.status.success()
-        && std::str::from_utf8(&output.stdout)
-            .ok()
-            .is_some_and(|text| {
-                text.trim_end_matches('\n')
-                    .rsplit_once('\n')
-                    .is_some_and(|(root, commit)| {
-                        Path::new(root) == source.repo && commit == source.commit
-                    })
-            })
+        && std::str::from_utf8(&output.stdout).is_ok_and(|text| {
+            text.trim_end_matches('\n')
+                .rsplit_once('\n')
+                .is_some_and(|(root, commit)| {
+                    Path::new(root) == source.repo && commit == source.commit
+                })
+        })
 }
 
 /// Inserts `key` into a JSON object built with `json!({ .. })`; other values are left unchanged.

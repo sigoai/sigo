@@ -212,7 +212,7 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         .expect("connect core");
     let core_id = core_session.core_id().to_owned();
     let main_term = core_session
-        .terminal_list(Default::default())
+        .terminal_list(herdr_client::types::TerminalListParams::default())
         .await
         .unwrap()
         .terminals

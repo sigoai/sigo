@@ -69,11 +69,11 @@ pub trait TerminalCorePort: Send + Sync + 'static {
 
     fn find_core_session<'a>(&'a self, core_id: &'a str) -> PortFuture<'a, Option<CoreSessionRef>>;
 
-    fn subscribe_core_feed<'a>(
-        &'a self,
+    fn subscribe_core_feed(
+        &self,
         environment_id: String,
         shutdown: watch::Receiver<bool>,
-    ) -> PortFuture<'a, mpsc::UnboundedReceiver<CoreFeedEvent>>;
+    ) -> PortFuture<'_, mpsc::UnboundedReceiver<CoreFeedEvent>>;
 
     fn is_machine_target<'a>(
         &'a self,
@@ -107,7 +107,7 @@ pub trait CallerIdentityPort: Send + Sync + 'static {
 
 /// Narrow classifier port returning the fail-closed Agent context of a local caller.
 pub trait CallerClassifierPort: Send + Sync + 'static {
-    fn classify<'a>(&'a self, peer: CallerPeer) -> PortFuture<'a, AgentContext>;
+    fn classify(&self, peer: CallerPeer) -> PortFuture<'_, AgentContext>;
 }
 
 /// Narrow origin display-name port for Operation Approval cards.

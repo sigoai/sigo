@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    CachedHostFeedSnapshot, Clock, CoreEventNotification, CoreEventType, CoreSession, CoreTerminal,
+    DirectoryFreshness, Duration, EnvironmentDelta, EnvironmentProjectionHub,
+    EnvironmentSnapshotReason, EventsSubscribeParams, HashMap, HostProjectionState,
+    MachineTargetConnectionState, MachineView, MutexExt, ProjectedTerminal, SharedCoreFeedEvent,
+    SharedFeedOrigin, StreamEnvironmentResponse, SystemClock, TerminalListParams, TerminalStreams,
+    project_core_terminal, reconcile_host_machines, stream_environment_response, watch,
+};
 
 impl EnvironmentProjectionHub {
     pub(super) async fn watch_core(
@@ -173,7 +180,7 @@ impl EnvironmentProjectionHub {
                                 data.clone(),
                             )
                             .await;
-                        self.emit_feed_event(SharedCoreFeedEvent::Event {
+                        self.emit_feed_event(&SharedCoreFeedEvent::Event {
                             core_id: core_id.clone(),
                             session: session.clone(),
                             seq,
@@ -293,7 +300,7 @@ impl EnvironmentProjectionHub {
         let _ = self.inner.tx.send(StreamEnvironmentResponse {
             event: Some(stream_environment_response::Event::Snapshot(snapshot)),
         });
-        self.emit_feed_event(SharedCoreFeedEvent::Snapshot {
+        self.emit_feed_event(&SharedCoreFeedEvent::Snapshot {
             core_id: core_id.to_owned(),
             core_name: core_name_opt,
             session: session.clone(),

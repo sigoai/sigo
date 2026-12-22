@@ -281,9 +281,10 @@ impl ComputerRecord {
                     }
                     return;
                 }
-                let target_core = match dir.cores.iter_mut().find(|c| c.core_id == core_id) {
-                    Some(existing) => existing,
-                    None => {
+                let target_core =
+                    if let Some(existing) = dir.cores.iter_mut().find(|c| c.core_id == core_id) {
+                        existing
+                    } else {
                         dir.cores.push(ProjectedCoreDirectoryInfo {
                             core_id: core_id.clone(),
                             name: core_id.clone(),
@@ -296,8 +297,7 @@ impl ComputerRecord {
                             return;
                         };
                         last
-                    }
-                };
+                    };
                 target_core.freshness = freshness;
                 for removed_id in &removes {
                     target_core
@@ -2183,11 +2183,11 @@ mod bots_projection_tests {
         // Signed out: Bots, Workspaces, and Bot Inbox entries stay hidden.
         let out = proj.sidebar_bots();
         assert!(!out.signed_in);
-        assert!(out.active_bots.is_empty());
-        assert!(out.paused_bots.is_empty());
+        assert_eq!(out.active_bots, Vec::<SidebarBotItemSlice>::new());
+        assert_eq!(out.paused_bots, Vec::<SidebarBotItemSlice>::new());
         assert!(!out.has_workspaces_entry);
         assert!(!out.explainer_entry_visible);
-        assert!(proj.sidebar_inbox().entries.is_empty());
+        assert_eq!(proj.sidebar_inbox().entries, Vec::<InboxEntrySlice>::new());
 
         // Sign in (before SPA is ready): Bots and Workspaces appear immediately; Explainers stays hidden.
         proj.set_shell_flags("connected", true, false);

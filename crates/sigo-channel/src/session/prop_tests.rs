@@ -96,7 +96,7 @@ impl CarrierSender for GatedSender {
         64 * 1024
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             self.gate.acquire().await.unwrap().forget();
             self.audit.lock().unwrap().record(self.side, &frame);
@@ -112,7 +112,7 @@ struct GatedReceiver {
 }
 
 impl CarrierReceiver for GatedReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             let closed = || MuxError::SessionClosed("carrier closed".into());
             let frame = self.rx.recv().await.ok_or_else(closed)?;
@@ -426,7 +426,7 @@ impl Peer {
         }
     }
 
-    fn pick(&mut self, at: &Index) -> Option<&mut Endpoint> {
+    fn pick(&mut self, at: Index) -> Option<&mut Endpoint> {
         let count = self.endpoints.len();
         (count > 0).then(|| &mut self.endpoints[at.index(count)])
     }
@@ -434,29 +434,29 @@ impl Peer {
     async fn run(&mut self, op: Op) -> Result<(), TestCaseError> {
         match op {
             Op::Open(options) => {
-                let stream = self.session.open_stream(options).unwrap();
+                let stream = self.session.open_stream(&options).unwrap();
                 prop_assert_eq!(stream.id(), self.next_id);
                 self.next_id += 2;
                 self.endpoints.push(Endpoint::new(stream));
             }
             Op::Send(at, message, background) => {
-                if let Some(endpoint) = self.pick(&at) {
+                if let Some(endpoint) = self.pick(at) {
                     endpoint.send(&message, background).await?;
                 }
             }
             Op::Recv(at) => {
-                if let Some(endpoint) = self.pick(&at) {
+                if let Some(endpoint) = self.pick(at) {
                     endpoint.read(false);
                 }
             }
             Op::Close(at) => {
-                if let Some(endpoint) = self.pick(&at) {
+                if let Some(endpoint) = self.pick(at) {
                     endpoint.stream.close();
                     endpoint.closed = true;
                 }
             }
             Op::Reset(at) => {
-                if let Some(endpoint) = self.pick(&at) {
+                if let Some(endpoint) = self.pick(at) {
                     endpoint.stream.reset();
                     endpoint.reset = true;
                 }
@@ -674,8 +674,8 @@ fn hostile_frame(step: PeerStep, opened: &mut u32) -> Vec<u8> {
 }
 
 /// What the reader task does with one frame, without hiding a panic inside a task.
-fn receive(session: &MuxSession, frame: Vec<u8>) -> Result<(), MuxError> {
-    dispatch_incoming(&session.inner, frame).inspect_err(|error| session.inner.fail(error.clone()))
+fn receive(session: &MuxSession, frame: &[u8]) -> Result<(), MuxError> {
+    dispatch_incoming(&session.inner, frame).inspect_err(|error| session.inner.fail(error))
 }
 
 async fn run_hostile_peer(steps: Vec<PeerStep>) -> Result<(), TestCaseError> {
@@ -694,7 +694,7 @@ async fn run_hostile_peer(steps: Vec<PeerStep>) -> Result<(), TestCaseError> {
         match step {
             PeerStep::Local(op) => local.run(op).await?,
             step => {
-                if let Err(error) = receive(&local.session, hostile_frame(step, &mut opened)) {
+                if let Err(error) = receive(&local.session, &hostile_frame(step, &mut opened)) {
                     failure = Some(error);
                     break;
                 }
@@ -720,7 +720,7 @@ async fn run_hostile_peer(steps: Vec<PeerStep>) -> Result<(), TestCaseError> {
         prop_assert_eq!(
             local
                 .session
-                .open_stream(StreamOptions::new(StreamPriority::Bulk))
+                .open_stream(&StreamOptions::new(StreamPriority::Bulk))
                 .err(),
             Some(error)
         );
@@ -774,7 +774,7 @@ proptest! {
             for (limited, message) in &streams {
                 let options = StreamOptions::new(StreamPriority::Bulk)
                     .with_metadata(vec![1; usize::from(*limited)]);
-                let mut from = Endpoint::new(client.open_stream(options).unwrap());
+                let mut from = Endpoint::new(client.open_stream(&options).unwrap());
                 let mut to = Endpoint::new(server.accept_stream().await.unwrap());
                 to.read(true);
                 from.send(message, false).await?;
@@ -817,14 +817,14 @@ proptest! {
                 } else {
                     (&responder, &initiator)
                 };
-                let opened = from.open_stream(bulk()).unwrap();
+                let opened = from.open_stream(&bulk()).unwrap();
                 let accepted = to.accept_stream().await.unwrap();
                 prop_assert_eq!(opened.id(), accepted.id());
                 pairs.push((opened, accepted));
             }
             for session in [&initiator, &responder] {
                 prop_assert_eq!(
-                    session.open_stream(bulk()).err(),
+                    session.open_stream(&bulk()).err(),
                     Some(MuxError::StreamLimitExceeded)
                 );
             }
@@ -840,18 +840,18 @@ proptest! {
             }
             settle().await;
             for _ in 0..count {
-                let opened = initiator.open_stream(bulk()).unwrap();
+                let opened = initiator.open_stream(&bulk()).unwrap();
                 let accepted = responder.accept_stream().await.unwrap();
                 pairs.push((opened, accepted));
             }
             prop_assert_eq!(
-                initiator.open_stream(bulk()).err(),
+                initiator.open_stream(&bulk()).err(),
                 Some(MuxError::StreamLimitExceeded)
             );
             check_alive(&initiator)?;
             // A peer that ignores the limit loses the session.
             let open = encode_mux_frame(FRAME_OPEN, u32::MAX, &[4, 0]);
-            prop_assert_eq!(receive(&responder, open), Err(MuxError::InvalidPeerStreamId));
+            prop_assert_eq!(receive(&responder, &open), Err(MuxError::InvalidPeerStreamId));
             check_released(&responder)?;
             prop_assert_eq!(&audit.lock().unwrap().violations, &Vec::<String>::new());
             Ok(())
@@ -868,12 +868,12 @@ proptest! {
             let session =
                 MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
             let message = [&[DATA_START | DATA_END][..], &u32::try_from(len).unwrap().to_be_bytes(), &u32::try_from(len).unwrap().to_be_bytes(), &vec![7; len]].concat();
-            receive(&session, encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
-            receive(&session, encode_mux_frame(FRAME_DATA, 1, &message)).unwrap();
+            receive(&session, &encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
+            receive(&session, &encode_mux_frame(FRAME_DATA, 1, &message)).unwrap();
             let stream = session.accept_stream().await.unwrap();
             // The carrier is stalled, so every local RESET stays queued.
             for index in 1..=queued {
-                receive(&session, encode_mux_frame(FRAME_OPEN, index * 2 + 1, &[4, 0])).unwrap();
+                receive(&session, &encode_mux_frame(FRAME_OPEN, index * 2 + 1, &[4, 0])).unwrap();
                 session.accept_stream().await.unwrap().reset();
                 if session.inner.state.lock().unwrap().failure.is_some() {
                     break;
@@ -980,8 +980,8 @@ fn malformed_frames_fail_with_the_error_that_names_the_defect() {
             let ([_peer, carrier], _, _) = gated_pair(0, 64 * 1024);
             let session =
                 MuxSession::open_local(carrier, SessionRole::Responder, SessionOptions::default());
-            receive(&session, encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
-            receive(&session, frame).unwrap_err()
+            receive(&session, &encode_mux_frame(FRAME_OPEN, 1, &[4, 0])).unwrap();
+            receive(&session, &frame).unwrap_err()
         });
         assert_eq!(error, expected, "{name}");
     }

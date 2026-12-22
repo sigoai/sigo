@@ -72,9 +72,12 @@ pub(crate) fn present(
         }
         let stage = MARKERS.with(|markers| {
             markers.borrow().iter().rev().find_map(|marker| {
-                // SAFETY: NSH embeds native views in a layout slot. The slot and its stage
-                // parent are accessed only on the AppKit main queue.
-                let stage = unsafe { marker.view.superview()?.superview() }?;
+                // NSH embeds native views in a layout slot. The slot and its stage parent are
+                // accessed only on the AppKit main queue.
+                // SAFETY: `superview` is read on the main queue (see above).
+                let slot = unsafe { marker.view.superview() }?;
+                // SAFETY: `superview` is read on the main queue (see above).
+                let stage = unsafe { slot.superview() }?;
                 (stage.window().is_some() && !stage.isHiddenOrHasHiddenAncestor())
                     .then(|| (stage, Rc::clone(marker)))
             })

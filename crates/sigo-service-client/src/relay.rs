@@ -631,7 +631,7 @@ async fn read_text_frame(
                     .await
                     .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
             }
-            Message::Pong(_) => {}
+            Message::Pong(_) | Message::Frame(_) => {}
             Message::Close(close) => {
                 return Err(ServiceError::Protocol(format!(
                     "relay closed connection during handshake: {close:?}"
@@ -642,7 +642,6 @@ async fn read_text_frame(
                     "unexpected binary frame during relay handshake".to_owned(),
                 ));
             }
-            Message::Frame(_) => {}
         }
     }
     Err(ServiceError::Protocol(

@@ -586,12 +586,10 @@ impl ConnectorStore {
 
         let mut quarantined = 0usize;
         for row in rows {
-            match decrypt_secret_row(self.vault.as_ref(), &row) {
-                Ok(Some(_)) => {}
-                Ok(None) | Err(_) => {
-                    let _ = self.mark_reauth_required(&row.id, UNREADABLE_CREDENTIAL, now_ms);
-                    quarantined += 1;
-                }
+            if let Ok(Some(_)) = decrypt_secret_row(self.vault.as_ref(), &row) {
+            } else {
+                let _ = self.mark_reauth_required(&row.id, UNREADABLE_CREDENTIAL, now_ms);
+                quarantined += 1;
             }
         }
         Ok(quarantined)
@@ -740,7 +738,11 @@ impl ConnectorStore {
     }
 }
 mod rows;
-use rows::*;
+use rows::{
+    SecretRow, decrypt_secret_row, load_all_manifests, map_connection_row, map_grant_row,
+    query_connection_by_id, read_secret_columns, save_mcp_manifest_tx, upsert_connection_tx,
+    upsert_grant_tx,
+};
 
 #[cfg(test)]
 mod tests {

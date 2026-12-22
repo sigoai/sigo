@@ -18,6 +18,7 @@ use sigo_protocol::routines::v1::{
     RoutineTrigger, ScheduleTrigger, WebhookTrigger, routine_trigger::Trigger as TriggerOneof,
 };
 use sigo_store::{Migration, SchemaPlan, SqliteStore, StoreError};
+use sigo_types::patch::Patch;
 use sigo_types::secret::SecretString;
 
 use crate::condition::create_uninitialized_condition_state;
@@ -25,7 +26,12 @@ use crate::crypto::RoutineVault;
 
 mod rows;
 mod webhooks;
-use rows::*;
+use rows::{
+    attach_condition_state_if_needed, decrypt_webhook_row, encode_trigger_json,
+    invalidate_proposals_tx, map_delivery_row, map_output_row, map_raw_webhook_row,
+    map_routine_row, query_condition_state, query_routine_by_id, query_webhook_endpoint,
+    trigger_kind_str, upsert_webhook_tx,
+};
 
 /// Non-suppressed Routine output retained for Bot push alerts.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -273,7 +279,7 @@ pub(crate) struct UpdateRoutineParams {
     pub model_slot: Option<String>,
     pub enabled: Option<bool>,
     pub cooldown_ms: Option<i64>,
-    pub next_run_at: Option<Option<i64>>,
+    pub next_run_at: Patch<Option<i64>>,
     pub upsert_webhook: Option<UpsertWebhookEndpoint>,
     pub delete_webhook: bool,
     pub now_ms: i64,
@@ -295,8 +301,8 @@ pub(crate) struct RoutineStore {
 
 impl RoutineStore {
     /// Wraps an already-migrated `sqlite` (`bots.sqlite`) authored by the Runtime schema shell.
-    pub(crate) fn open(sqlite: SqliteStore, vault: RoutineVault) -> Result<Self, StoreError> {
-        Ok(Self { sqlite, vault })
+    pub(crate) fn open(sqlite: SqliteStore, vault: RoutineVault) -> Self {
+        Self { sqlite, vault }
     }
 
     pub(crate) fn vault(&self) -> &RoutineVault {
@@ -517,24 +523,21 @@ impl RoutineStore {
 
             let next_name = input.name.unwrap_or(current.name);
             let next_instructions = input.instructions.unwrap_or(current.instructions);
-            let (next_kind, next_trigger_json) = match encoded_trigger {
-                Some(pair) => pair,
-                None => {
-                    let cur_trig = current.trigger.as_ref().ok_or_else(|| {
-                        StoreError::Io(std::io::Error::other("stored routine missing trigger"))
-                    })?;
-                    (
-                        trigger_kind_str(cur_trig).to_owned(),
-                        encode_trigger_json(cur_trig)?,
-                    )
-                }
+            let (next_kind, next_trigger_json) = if let Some(pair) = encoded_trigger { pair } else {
+                let cur_trig = current.trigger.as_ref().ok_or_else(|| {
+                    StoreError::Io(std::io::Error::other("stored routine missing trigger"))
+                })?;
+                (
+                    trigger_kind_str(cur_trig).to_owned(),
+                    encode_trigger_json(cur_trig)?,
+                )
             };
             let next_model_slot = input.model_slot.unwrap_or(current.model_slot);
             let next_enabled = input.enabled.unwrap_or(current.enabled);
             let next_cooldown = input.cooldown_ms.unwrap_or(current.cooldown_ms);
             let next_run_at = match input.next_run_at {
-                Some(explicit) => explicit,
-                None => current.has_next_run_at.then_some(current.next_run_at),
+                Patch::Set(explicit) => explicit,
+                Patch::Keep => current.has_next_run_at.then_some(current.next_run_at),
             };
 
             let changed = tx.execute(

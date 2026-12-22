@@ -116,7 +116,10 @@ fn is_codex_rollout_path(path: &Path, sessions_dir: &Path) -> bool {
     }
     path.file_name()
         .and_then(|n| n.to_str())
-        .is_some_and(|name| name.starts_with("rollout-") && name.ends_with(".jsonl"))
+        .is_some_and(|name| name.starts_with("rollout-"))
+        && path
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("jsonl"))
 }
 
 #[derive(PartialEq, Eq, PartialOrd, Ord)]
@@ -323,10 +326,7 @@ impl ChatAdapter for CodexAdapter {
         })
     }
 
-    fn read<'a>(
-        &'a self,
-        request: ReadFeedRequest,
-    ) -> BoxFuture<'a, Result<OpenFeed, UnavailableReason>> {
+    fn read(&self, request: ReadFeedRequest) -> BoxFuture<'_, Result<OpenFeed, UnavailableReason>> {
         Box::pin(async move {
             let Ok(resolved) = request.resolved.metadata.downcast::<CodexResolved>() else {
                 return Err(UnavailableReason::UnreadableTranscript);
@@ -474,9 +474,8 @@ pub(crate) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Co
     let mut read_total = 0usize;
     while let Some(unread) = buf.get_mut(read_total..).filter(|rest| !rest.is_empty()) {
         match file.read(unread) {
-            Ok(0) => break,
+            Ok(0) | Err(_) => break,
             Ok(n) => read_total += n,
-            Err(_) => break,
         }
     }
     buf.truncate(read_total);

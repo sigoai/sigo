@@ -1,6 +1,19 @@
 //! Credential connection, replacement, probing, balance, and custom endpoint handlers.
 
-use super::*;
+use super::{
+    ConnectCredentialRequest, ConnectCredentialResponse, ConnectCustomEndpointRequest,
+    ConnectCustomEndpointResponse, DisconnectCredentialOutcome, DisconnectCredentialRequest,
+    DisconnectCredentialResponse, DiscoverCustomModelsRequest, DiscoverCustomModelsResponse,
+    GetCredentialBalanceRequest, GetCredentialBalanceResponse, ModelAccessServiceState,
+    ModelCredentialSummary, ModelSlotTarget, ModelStoreError, NormalizedModelError,
+    ProviderProbeFailure, RecheckCredentialRequest, RecheckCredentialResponse,
+    ReplaceCredentialRequest, ReplaceCredentialResponse, ReplaceCredentialSecretInput,
+    SaveCredentialInput, SecretString, Trailer, UnixMs, UpdateCredentialCheckInput,
+    credential_not_found_trailer, discover_custom_endpoint_models, fetch_credential_balance,
+    find_slot_model_id_for_credential, get_model_provider, internal_err, invalid_request,
+    is_listed_provider, is_valid_protocol, model_error_trailer, probe_custom_endpoint,
+    probe_model_provider, provider_already_connected_trailer, store_err, validate_slot_target,
+};
 
 impl ModelAccessServiceState {
     pub(super) async fn connect_credential(
@@ -80,7 +93,9 @@ impl ModelAccessServiceState {
                 Err(err) => return Err(store_err(err)),
             };
 
-            let (slots, readiness) = if !bot_id_owned.is_empty() {
+            let (slots, readiness) = if bot_id_owned.is_empty() {
+                (None, None)
+            } else {
                 let brain = ModelSlotTarget {
                     mode: "byok_api".to_owned(),
                     provider: provider_owned,
@@ -99,8 +114,6 @@ impl ModelAccessServiceState {
                     .map_err(store_err)?;
                 let r = state.readiness_of_sync(&bot_id_owned)?;
                 (Some(upserted), Some(r))
-            } else {
-                (None, None)
             };
 
             state.notify_readiness_changed();
@@ -206,7 +219,9 @@ impl ModelAccessServiceState {
                 })
                 .map_err(store_err)?;
 
-            let (slots, readiness) = if !bot_id_owned.is_empty() {
+            let (slots, readiness) = if bot_id_owned.is_empty() {
+                (None, None)
+            } else {
                 let brain = ModelSlotTarget {
                     mode: "custom_https".to_owned(),
                     provider: "custom".to_owned(),
@@ -225,8 +240,6 @@ impl ModelAccessServiceState {
                     .map_err(store_err)?;
                 let r = state.readiness_of_sync(&bot_id_owned)?;
                 (Some(upserted), Some(r))
-            } else {
-                (None, None)
             };
 
             state.notify_readiness_changed();

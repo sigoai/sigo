@@ -1,4 +1,9 @@
-use super::*;
+use super::{
+    ConditionSource, ConditionStateSnapshot, ConditionTrigger, Connection, Deserialize,
+    InboundDeliveryRecord, OptionalExtension, RoutineOutputRecord, RoutineSummary, RoutineTrigger,
+    RoutineVault, Row, ScheduleTrigger, Serialize, StoreError, TriggerOneof, UpsertWebhookEndpoint,
+    WebhookEndpointRecord, WebhookTrigger, create_uninitialized_condition_state, params,
+};
 
 /// JSON-serialized trigger representation stored in `routine_routines.trigger_json` (compatible with TS).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -53,10 +58,9 @@ pub(super) enum StoredConditionSource {
 
 pub(super) fn trigger_kind_str(trigger: &RoutineTrigger) -> &'static str {
     match trigger.trigger.as_ref() {
-        Some(TriggerOneof::Schedule(_)) => "schedule",
         Some(TriggerOneof::Condition(_)) => "condition",
         Some(TriggerOneof::Webhook(_)) => "webhook",
-        None => "schedule",
+        Some(TriggerOneof::Schedule(_)) | None => "schedule",
     }
 }
 

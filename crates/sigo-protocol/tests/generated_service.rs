@@ -50,7 +50,6 @@ struct Authorizer;
 
 impl Authorizer {
     fn check<const POLICY: char>(
-        &self,
         policy: &str,
         caller: &Caller,
         context: RpcContext,
@@ -78,42 +77,42 @@ impl RpcAuthorizer for Authorizer {
         "test"
     }
     fn authorize_public(&self, c: &Caller, x: RpcContext) -> Result<Self::PublicCtx, Trailer> {
-        self.check("public", c, x)
+        Self::check("public", c, x)
     }
     fn authorize_local_owner(
         &self,
         c: &Caller,
         x: RpcContext,
     ) -> Result<Self::LocalOwnerCtx, Trailer> {
-        self.check("owner", c, x)
+        Self::check("owner", c, x)
     }
     fn authorize_relay_device(
         &self,
         c: &Caller,
         x: RpcContext,
     ) -> Result<Self::RelayDeviceCtx, Trailer> {
-        self.check("device", c, x)
+        Self::check("device", c, x)
     }
     fn authorize_trusted_relay(
         &self,
         c: &Caller,
         x: RpcContext,
     ) -> Result<Self::TrustedRelayCtx, Trailer> {
-        self.check("trusted", c, x)
+        Self::check("trusted", c, x)
     }
     fn authorize_workbench(
         &self,
         c: &Caller,
         x: RpcContext,
     ) -> Result<Self::WorkbenchCtx, Trailer> {
-        self.check("workbench", c, x)
+        Self::check("workbench", c, x)
     }
     fn authorize_runtime_internal(
         &self,
         c: &Caller,
         x: RpcContext,
     ) -> Result<Self::RuntimeInternalCtx, Trailer> {
-        self.check("runtime", c, x)
+        Self::check("runtime", c, x)
     }
     fn authorize_remote_write(&self, caller: &Caller) -> Result<(), Trailer> {
         if caller.allowed.contains(&"write") {
@@ -131,11 +130,11 @@ struct Service {
 }
 
 impl Service {
-    fn reply(&self, name: &'static str, request: &Ping) -> Result<Pong, Trailer> {
+    fn reply(&self, name: &'static str, request: &Ping) -> Pong {
         self.log.lock().unwrap().push(name);
-        Ok(Pong {
+        Pong {
             text: format!("{name}:{}", request.text),
-        })
+        }
     }
     fn log(&self) -> Vec<&'static str> {
         self.log.lock().unwrap().clone()
@@ -145,30 +144,44 @@ impl Service {
 type Reply = Result<Pong, Trailer>;
 
 impl FixtureService<Authorizer> for Service {
-    async fn public(&self, _: Capability<'p'>, request: Ping) -> Reply {
-        self.reply("public", &request)
+    fn public(&self, _: Capability<'p'>, request: Ping) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("public", &request)))
     }
-    async fn owner(&self, _: Capability<'o'>, request: Ping) -> Reply {
-        self.reply("owner", &request)
+    fn owner(&self, _: Capability<'o'>, request: Ping) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("owner", &request)))
     }
-    async fn device(&self, _: Capability<'d'>, request: Ping) -> Reply {
-        self.reply("device", &request)
+    fn device(&self, _: Capability<'d'>, request: Ping) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("device", &request)))
     }
-    async fn trusted_device(&self, _: Capability<'t'>, request: Ping) -> Reply {
-        self.reply("trusted", &request)
+    fn trusted_device(
+        &self,
+        _: Capability<'t'>,
+        request: Ping,
+    ) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("trusted", &request)))
     }
-    async fn workbench(&self, caller: Capability<'w'>, request: Ping) -> Reply {
-        assert_eq!(caller.context.method, fixture_service::methods::WORKBENCH);
-        self.reply("workbench", &request)
+    fn workbench(
+        &self,
+        caller: Capability<'w'>,
+        request: Ping,
+    ) -> impl Future<Output = Reply> + Send {
+        std::future::ready({
+            assert_eq!(caller.context.method, fixture_service::methods::WORKBENCH);
+            Ok(self.reply("workbench", &request))
+        })
     }
-    async fn runtime(&self, _: Capability<'r'>, request: Ping) -> Reply {
-        self.reply("runtime", &request)
+    fn runtime(&self, _: Capability<'r'>, request: Ping) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("runtime", &request)))
     }
-    async fn remote_write(&self, _: Capability<'w'>, request: Ping) -> Reply {
-        self.reply("write", &request)
+    fn remote_write(
+        &self,
+        _: Capability<'w'>,
+        request: Ping,
+    ) -> impl Future<Output = Reply> + Send {
+        std::future::ready(Ok(self.reply("write", &request)))
     }
     async fn finishing(&self, _: Capability<'w'>, request: Ping) -> Reply {
-        let reply = self.reply("finishing", &request);
+        let reply = Ok(self.reply("finishing", &request));
         tokio::time::sleep(Duration::from_secs(1)).await;
         self.log.lock().unwrap().push("finished");
         reply
@@ -315,7 +328,7 @@ async fn a_rejection_does_not_wait_for_the_request() {
             .expect("the rejection must not depend on the request");
         assert!(!domain_code(outcome.unwrap_err()).is_empty(), "{path}");
     }
-    assert!(connection.service.log().is_empty());
+    assert_eq!(connection.service.log(), Vec::<&str>::new());
 }
 
 #[tokio::test]

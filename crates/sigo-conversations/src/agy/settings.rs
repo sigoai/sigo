@@ -258,7 +258,11 @@ fn select_newest_cli_log(open_files: &[PathBuf], log_dir: &Path) -> Option<PathB
         let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
-        if !(name.starts_with("cli-") && name.ends_with(".log")) {
+        if !(name.starts_with("cli-")
+            && path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("log")))
+        {
             continue;
         }
         let take = match &best {
@@ -447,30 +451,27 @@ pub(crate) fn resolve_agy_model_catalog(
     let now = Instant::now();
     let mut should_spawn = false;
     let cached = if let Ok(mut guard) = models_cache().lock() {
-        match guard.get_mut(&canonical) {
-            Some(entry) => {
-                if !entry.in_flight && now.duration_since(entry.fetched_at) >= MODELS_CACHE_TTL {
-                    entry.in_flight = true;
-                    should_spawn = true;
-                }
-                if !entry.models.is_empty() {
-                    Some(entry.models.clone())
-                } else {
-                    None
-                }
-            }
-            None => {
-                guard.insert(
-                    canonical.clone(),
-                    ModelsCacheEntry {
-                        fetched_at: now,
-                        models: Vec::new(),
-                        in_flight: true,
-                    },
-                );
+        if let Some(entry) = guard.get_mut(&canonical) {
+            if !entry.in_flight && now.duration_since(entry.fetched_at) >= MODELS_CACHE_TTL {
+                entry.in_flight = true;
                 should_spawn = true;
-                None
             }
+            if entry.models.is_empty() {
+                None
+            } else {
+                Some(entry.models.clone())
+            }
+        } else {
+            guard.insert(
+                canonical.clone(),
+                ModelsCacheEntry {
+                    fetched_at: now,
+                    models: Vec::new(),
+                    in_flight: true,
+                },
+            );
+            should_spawn = true;
+            None
         }
     } else {
         None
@@ -1088,7 +1089,10 @@ mod tests {
         assert_eq!(unlisted[0].label.as_deref(), Some("Gemini 3 Pro (High)"));
         assert_eq!(unlisted[1].value, "high");
 
-        assert!(build_agy_config_options(&AgyObservedSettings::default(), &catalog).is_empty());
+        assert_eq!(
+            build_agy_config_options(&AgyObservedSettings::default(), &catalog),
+            Vec::<ConfigOption>::new()
+        );
     }
 
     #[test]

@@ -255,7 +255,7 @@ impl CarrierSender for RelayCarrierSender {
         RELAY_V2_MAX_FRAME
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -275,7 +275,7 @@ struct RelayCarrierReceiver {
 }
 
 impl CarrierReceiver for RelayCarrierReceiver {
-    fn recv<'a>(&'a mut self) -> BoxFuture<'a, Result<Vec<u8>, MuxError>> {
+    fn recv(&mut self) -> BoxFuture<'_, Result<Vec<u8>, MuxError>> {
         Box::pin(async move {
             if let Some(reason) = self.closer.closed_reason() {
                 return Err(MuxError::SessionClosed(reason));
@@ -325,12 +325,12 @@ struct EnrollmentIntentPayload {
 
 const CHANNEL_ENROLLMENT_INTENT: &str = "access.enroll";
 
-fn decode_early_inbox_request(payload: &[u8]) -> Option<Option<InboxCursor>> {
-    let req = StreamInboxRequest::decode(payload).ok()?;
-    let cursor = req
+/// Decodes an early `StreamInbox` request and returns its usable resume cursor, if any.
+fn decode_early_inbox_request(payload: &[u8]) -> Result<Option<InboxCursor>, prost::DecodeError> {
+    let req = StreamInboxRequest::decode(payload)?;
+    Ok(req
         .resume_cursor
-        .filter(|cursor| !cursor.id.is_empty() && cursor.seq > 0);
-    Some(cursor)
+        .filter(|cursor| !cursor.id.is_empty() && cursor.seq > 0))
 }
 
 /// Terminates one Noise NK + mux Secure channel responder session over a Relay carrier.
@@ -444,7 +444,7 @@ pub(crate) async fn accept_relay_channel_with_token(
         if admission == PeerAdmission::Trusted {
             if let Some(early) = intent
                 && early.operation == inbox_service::methods::STREAM_INBOX
-                && let Some(cursor) = decode_early_inbox_request(&early.payload)
+                && let Ok(cursor) = decode_early_inbox_request(&early.payload)
             {
                 *reply_early_inbox.lock_unpoisoned() = Some(cursor);
             }
@@ -505,13 +505,12 @@ pub(crate) async fn accept_relay_channel_with_token(
     let initial_watch = if peer_device.admission == PeerAdmission::Trusted {
         let watch = rpc_state.access.watch_device(&device_id);
         let enrollment = rpc_state.access.device_enrollment(&device_id);
-        match (watch.is_revoked(), enrollment) {
-            (false, Some(added_at)) => Some((watch, added_at)),
-            _ => {
-                session_token.cancel();
-                session.close("device revoked");
-                return;
-            }
+        if let (false, Some(added_at)) = (watch.is_revoked(), enrollment) {
+            Some((watch, added_at))
+        } else {
+            session_token.cancel();
+            session.close("device revoked");
+            return;
         }
     } else {
         None
@@ -805,7 +804,7 @@ mod tests {
         HelloRequest, HelloResponse, PingRequest, PingResponse, StatusRequest, StatusResponse,
         environment_service,
     };
-    use sigo_rpc::RpcClient;
+    use sigo_rpc::{RpcCallOptions, RpcClient};
     use sigo_types::error::codes;
     use uuid::Uuid;
 
@@ -916,7 +915,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(Arc::clone(&rpc_state)),
+            DaemonRouter::new(&rpc_state),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -945,7 +944,7 @@ mod tests {
             .unary(
                 environment_service::methods::PING,
                 &PingRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -953,7 +952,7 @@ mod tests {
         // 1b. Legacy JSON `/api/channel/ping` metadata is rejected (reset).
         let legacy_ping = client_session
             .open_stream(
-                StreamOptions::new(StreamPriority::Control)
+                &StreamOptions::new(StreamPriority::Control)
                     .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
             )
             .unwrap();
@@ -970,7 +969,7 @@ mod tests {
                     app_version: "0.1.0".to_owned(),
                     features: vec!["diagnostics".to_owned()],
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -981,7 +980,7 @@ mod tests {
             .unary::<StatusRequest, StatusResponse>(
                 environment_service::methods::STATUS,
                 &StatusRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1092,7 +1091,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(Arc::clone(&rpc_state)),
+            DaemonRouter::new(&rpc_state),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx.clone(),
@@ -1118,7 +1117,7 @@ mod tests {
             .unary(
                 device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1133,7 +1132,7 @@ mod tests {
             >(
                 owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1249,7 +1248,7 @@ mod tests {
         };
         let server_task = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(Arc::clone(&rpc_state)),
+            DaemonRouter::new(&rpc_state),
             owner_peer,
             disc_rx,
         ));
@@ -1259,7 +1258,7 @@ mod tests {
             .unary(
                 owner_access_service::methods::LIST_OWNER_DEVICES,
                 &sigo_protocol::access::v1::ListOwnerDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1271,7 +1270,7 @@ mod tests {
                 &sigo_protocol::access::v1::SetOwnerPolicyRequest {
                     policy: "approve".to_owned(),
                 },
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap();
@@ -1284,7 +1283,7 @@ mod tests {
             >(
                 device_access_service::methods::LIST_DEVICES,
                 &sigo_protocol::access::v1::ListDevicesRequest {},
-                Default::default(),
+                RpcCallOptions::default(),
             )
             .await
             .unwrap_err();
@@ -1305,7 +1304,7 @@ mod tests {
 
     #[test]
     fn decodes_early_inbox_request_from_protobuf_and_rejects_json() {
-        assert_eq!(decode_early_inbox_request(&[]), Some(None));
+        assert_eq!(decode_early_inbox_request(&[]), Ok(None));
         let with_cursor = StreamInboxRequest {
             resume_cursor: Some(InboxCursor {
                 id: "gen-1".to_owned(),
@@ -1316,7 +1315,7 @@ mod tests {
         .encode_to_vec();
         assert_eq!(
             decode_early_inbox_request(&with_cursor),
-            Some(Some(InboxCursor {
+            Ok(Some(InboxCursor {
                 id: "gen-1".to_owned(),
                 seq: 7
             }))
@@ -1329,7 +1328,7 @@ mod tests {
             enable_resume: true,
         }
         .encode_to_vec();
-        assert_eq!(decode_early_inbox_request(&empty_id), Some(None));
+        assert_eq!(decode_early_inbox_request(&empty_id), Ok(None));
         let zero_seq = StreamInboxRequest {
             resume_cursor: Some(InboxCursor {
                 id: "gen-1".to_owned(),
@@ -1338,12 +1337,11 @@ mod tests {
             enable_resume: true,
         }
         .encode_to_vec();
-        assert_eq!(decode_early_inbox_request(&zero_seq), Some(None));
+        assert_eq!(decode_early_inbox_request(&zero_seq), Ok(None));
         // Legacy JSON payload is rejected.
-        assert_eq!(decode_early_inbox_request(br#"{}"#), None);
-        assert_eq!(
-            decode_early_inbox_request(br#"{"cursor":{"generation":"gen-1","seq":7}}"#),
-            None
+        assert!(decode_early_inbox_request(br"{}").is_err());
+        assert!(
+            decode_early_inbox_request(br#"{"cursor":{"generation":"gen-1","seq":7}}"#).is_err()
         );
     }
 
@@ -1437,7 +1435,7 @@ mod tests {
         let (disc_tx, disc_rx) = watch::channel(false);
         let responder_task = tokio::spawn(accept_relay_channel(
             server_carrier,
-            DaemonRouter::new(Arc::clone(&rpc_state)),
+            DaemonRouter::new(&rpc_state),
             env_id.clone(),
             Arc::clone(&identity),
             disc_rx,
@@ -1482,7 +1480,7 @@ mod tests {
         let (u_disc_tx, u_disc_rx) = watch::channel(false);
         let u_responder = tokio::spawn(accept_relay_channel(
             u_server_carrier,
-            DaemonRouter::new(Arc::clone(&rpc_state)),
+            DaemonRouter::new(&rpc_state),
             env_id.clone(),
             Arc::clone(&identity),
             u_disc_rx,

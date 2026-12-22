@@ -102,7 +102,7 @@ impl<K: KeychainBackend> PlatformKeychainPort<K> {
         }
     }
 
-    fn map_err(err: KeychainError) -> AccountError {
+    fn map_err(err: &KeychainError) -> AccountError {
         AccountError::Keychain(err.to_string())
     }
 }
@@ -116,7 +116,7 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
         let Some(raw) = self
             .backend
             .get(&self.service_name, &key)
-            .map_err(Self::map_err)?
+            .map_err(|err| Self::map_err(&err))?
         else {
             return Ok(None);
         };
@@ -140,14 +140,14 @@ impl<K: KeychainBackend> KeychainPort for PlatformKeychainPort<K> {
             .map_err(|err| AccountError::Keychain(format!("failed to serialize session: {err}")))?;
         self.backend
             .set(&self.service_name, &key, &encoded)
-            .map_err(Self::map_err)
+            .map_err(|err| Self::map_err(&err))
     }
 
     fn clear_session(&self, service_origin: &str) -> Result<bool, AccountError> {
         let key = desktop_keychain_account_key(service_origin);
         self.backend
             .delete(&self.service_name, &key)
-            .map_err(Self::map_err)
+            .map_err(|err| Self::map_err(&err))
     }
 }
 

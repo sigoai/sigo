@@ -129,7 +129,6 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                     "Invalid WakeSource.",
                 )
             })?;
-        self.activity.record_wake(source);
         if matches!(
             source,
             RuntimeWakeSource::Schedule | RuntimeWakeSource::ConditionCheck
@@ -167,14 +166,16 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
         })
     }
 
-    async fn drain(
+    fn drain(
         &self,
         _caller: RuntimeInternalCtx,
         _request: DrainRequest,
-    ) -> Result<DrainResponse, Trailer> {
-        self.state_publisher.publish_now();
-        self.drain_tx.send_replace(true);
-        Ok(DrainResponse { drained: true })
+    ) -> impl Future<Output = Result<DrainResponse, Trailer>> + Send {
+        std::future::ready({
+            self.state_publisher.publish_now();
+            self.drain_tx.send_replace(true);
+            Ok(DrainResponse { drained: true })
+        })
     }
 
     async fn webhook_deliver(
@@ -207,7 +208,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
     ) -> Result<PrepareLivePreviewResponse, Trailer> {
         let bots = Arc::clone(&self.bots);
         let _lease = self.activity.acquire_lease();
-        tokio::task::spawn_blocking(move || bots.prepare_live_preview(request))
+        tokio::task::spawn_blocking(move || bots.prepare_live_preview(&request))
             .await
             .map_err(|err| Trailer::error(StatusCode::Internal, "", err.to_string()))?
     }
@@ -240,9 +241,7 @@ impl RuntimeInternalService<RuntimeAuthorizer> for RuntimeInternalRpc {
                     .as_ref()
                     .is_none_or(|prev| prev.revision != snapshot.revision);
                 if should_send {
-                    let update = self
-                        .state_publisher
-                        .delta_from(previous.as_ref(), &snapshot);
+                    let update = RuntimeStatePublisher::delta_from(previous.as_ref(), &snapshot);
                     if responses.send(&update).await.is_err() {
                         break;
                     }

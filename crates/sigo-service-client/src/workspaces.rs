@@ -1064,7 +1064,7 @@ impl WorkspaceSyncStream {
                         .await
                         .map_err(|err| ServiceError::WebSocket(err.to_string()))?;
                 }
-                Message::Pong(_) => {}
+                Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => {}
                 Message::Close(frame) => {
                     if let Some(frame) = frame {
                         let raw_code: u16 = frame.code.into();
@@ -1080,7 +1080,6 @@ impl WorkspaceSyncStream {
                     }
                     return Ok(None);
                 }
-                Message::Binary(_) | Message::Frame(_) => {}
             }
         }
         Ok(None)

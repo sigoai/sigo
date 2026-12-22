@@ -1,4 +1,11 @@
-use super::*;
+use super::{
+    AutomationError, ConditionSource, ConditionTrigger, CreateRoutineRequest,
+    DEFAULT_CONDITION_POLL_INTERVAL_MS, DEFAULT_ROUTINE_COOLDOWN_MS, DeleteRoutineRequest,
+    InsertRoutineProposal, MAX_ROUTINE_COOLDOWN_MS, MAX_ROUTINE_INSTRUCTIONS_CHARS,
+    MAX_ROUTINE_NAME_CHARS, RoutineSummary, RoutineTrigger, RoutineTriggerInput,
+    RoutinesServiceState, ScheduleTrigger, TriggerInputOneof, TriggerOneof, UpdateRoutineRequest,
+    WebhookTriggerInput, codes, format_trigger_summary, short_hex_12, validate_schedule_trigger,
+};
 
 impl RoutinesServiceState {
     pub fn propose_create_from_tool<F>(
@@ -561,10 +568,10 @@ fn parse_tool_trigger_input(
                 hmac_secret,
                 url_origin,
             };
-            let summary = if !hmac_header.is_empty() {
-                format!("Webhook ({hmac_header})")
-            } else {
+            let summary = if hmac_header.is_empty() {
                 "Inbound webhook".to_owned()
+            } else {
+                format!("Webhook ({hmac_header})")
             };
             Ok((
                 "webhook",
@@ -750,9 +757,8 @@ fn build_update_routine_request_from_json(
 
 pub fn routine_trigger_kind(routine: &RoutineSummary) -> &'static str {
     match routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()) {
-        Some(TriggerOneof::Schedule(_)) => "schedule",
         Some(TriggerOneof::Condition(_)) => "condition",
         Some(TriggerOneof::Webhook(_)) => "webhook",
-        None => "schedule",
+        Some(TriggerOneof::Schedule(_)) | None => "schedule",
     }
 }

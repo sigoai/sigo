@@ -581,10 +581,10 @@ impl ConversationAccessPort for ConversationsPort {
 }
 
 impl CallerContextPort for ConversationsPort {
-    fn native_caller_input<'a>(
-        &'a self,
+    fn native_caller_input(
+        &self,
         peer: Arc<dyn Any + Send + Sync>,
-    ) -> PortFuture<'a, NativeCallerInput> {
+    ) -> PortFuture<'_, NativeCallerInput> {
         Box::pin(async move {
             let Some(peer) = peer.downcast_ref::<PeerCredentials>() else {
                 return NativeCallerInput::default();

@@ -164,7 +164,7 @@ impl NotificationsManager {
                 transport,
                 inbox: Arc::clone(&inbox),
                 access,
-                terminals: Arc::clone(&terminals),
+                terminals,
                 baseline: Mutex::new(BaselineState::default()),
                 bot_source: Mutex::new(None),
                 wake: Notify::new(),
@@ -190,9 +190,11 @@ impl NotificationsManager {
         // Clear Desktop handoff when a Trusted device opens/observes the handed-off terminal.
         {
             let hook_inbox = inbox;
-            terminals.set_on_device_observe(Arc::new(move |core_id, terminal_id| {
-                hook_inbox.handoff_opened(core_id, terminal_id);
-            }));
+            mgr.inner
+                .terminals
+                .set_on_device_observe(Arc::new(move |core_id, terminal_id| {
+                    hook_inbox.handoff_opened(core_id, terminal_id);
+                }));
         }
 
         mgr

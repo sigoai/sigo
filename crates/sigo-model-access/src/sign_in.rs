@@ -212,7 +212,7 @@ where
                             break;
                         }
                     }
-                    Some(Ok(_)) => continue,
+                    Some(Ok(_)) => {}
                     Some(Err(_)) | None => break,
                 }
             }

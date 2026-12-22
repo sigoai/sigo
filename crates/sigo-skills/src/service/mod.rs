@@ -73,7 +73,7 @@ pub struct SkillsServiceState {
 
 impl SkillsServiceState {
     pub fn open(config: Config) -> Result<Self, SkillError> {
-        let store = SkillStore::open(config.sqlite)?;
+        let store = SkillStore::open(config.sqlite);
         let files = SkillFileStore::new(config.state_dir.join("skills"));
         let state = Self {
             store,
@@ -248,4 +248,4 @@ mod rpc;
 mod tools;
 
 pub use rpc::SkillsRpc;
-use rpc::*;
+use rpc::to_stored_summary;

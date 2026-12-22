@@ -278,7 +278,7 @@ impl TaskCoordinator {
         let supervisor = RunSupervisor::new_with_lifecycle(
             state_dir,
             run_supervisor_token.clone(),
-            tracker.clone(),
+            &tracker,
             events_tx,
         );
         let coordinator = Arc::new(Self {

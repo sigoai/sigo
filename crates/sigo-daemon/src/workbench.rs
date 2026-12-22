@@ -281,10 +281,10 @@ fn summarize_terminals(terminals: &[Terminal]) -> SummarizedTerminals {
             .or_else(|| (!term.title.is_empty()).then_some(term.title.as_str()))
             .unwrap_or(term.address.as_str())
             .to_owned();
-        let display_title = if !term.title.is_empty() {
-            term.title.clone()
-        } else {
+        let display_title = if term.title.is_empty() {
             display_name.clone()
+        } else {
+            term.title.clone()
         };
         let state = match term.state {
             TerminalState::Live => "live",

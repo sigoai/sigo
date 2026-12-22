@@ -3,6 +3,7 @@
 //! (via `PeerEnvironmentService`, ADR-0063, ADR-0072).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -250,23 +251,22 @@ fn append_projected_computer(
 
         let mut unplaced_panes = Vec::new();
         for term in &target.terminals {
-            let selector = match placement.get(&term.terminal_id) {
-                Some(sel) => sel.clone(),
-                None => {
-                    unplaced_panes.push(ReferencePane {
-                        id: term.terminal_id.clone(),
-                        name: Some(term.name.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    });
-                    reference_selector(&ReferenceLocation {
-                        computer_id: computer_id.clone(),
-                        target_id: Some(target.id.clone()),
-                        space_id: Some(unplaced_id.clone()),
-                        tab_id: Some("terminals".to_owned()),
-                        pane_id: Some(term.terminal_id.clone()),
-                        terminal_address: Some(term.terminal_id.clone()),
-                    })
-                }
+            let selector = if let Some(sel) = placement.get(&term.terminal_id) {
+                sel.clone()
+            } else {
+                unplaced_panes.push(ReferencePane {
+                    id: term.terminal_id.clone(),
+                    name: Some(term.name.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                });
+                reference_selector(&ReferenceLocation {
+                    computer_id: computer_id.clone(),
+                    target_id: Some(target.id.clone()),
+                    space_id: Some(unplaced_id.clone()),
+                    tab_id: Some("terminals".to_owned()),
+                    pane_id: Some(term.terminal_id.clone()),
+                    terminal_address: Some(term.terminal_id.clone()),
+                })
             };
             projected.terminal_rows.push(TerminalRow {
                 computer_id: computer_id.clone(),
@@ -393,10 +393,10 @@ fn resolve_workbench_reference(
             let lines: Vec<String> = candidates
                 .iter()
                 .map(|c| {
-                    if !c.label.is_empty() {
-                        format!("  {} ({})", c.selector, c.label)
-                    } else {
+                    if c.label.is_empty() {
                         format!("  {}", c.selector)
+                    } else {
+                        format!("  {} ({})", c.selector, c.label)
                     }
                 })
                 .collect();
@@ -436,7 +436,7 @@ fn encode_computer_selector(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if matches!(byte, b'%' | b':' | b'/') {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         } else {
             out.push(byte as char);
         }
@@ -460,13 +460,14 @@ pub(crate) async fn read_workbench_catalog(
     };
     let raw_ref = computer_filter.or(selector);
     let parsed_parts = match (grammar, raw_ref) {
-        (Some(g), Some(r)) => match parse_reference(r, g) {
-            Some(parts) => Some(parts),
-            None => {
+        (Some(g), Some(r)) => {
+            if let Some(parts) = parse_reference(r, g) {
+                Some(parts)
+            } else {
                 validate_selector_syntax(Some(r), g, command)?;
                 None
             }
-        },
+        }
         _ => None,
     };
     let computer_part = parsed_parts.and_then(|p| p.computer);
@@ -614,32 +615,32 @@ pub(crate) async fn read_workbench_catalog(
 
         let remote_res: Result<EnvironmentCatalog, CliError> = match (&account_data, &comp.entry) {
             (Some(acct), Some(entry)) => {
-                if !entry.computer.online {
-                    Err(CliError::new(
-                        ErrorCode::ComputerOffline,
-                        "The selected Computer is offline.",
-                        "sigo computer list",
-                    ))
-                } else {
+                if entry.computer.online {
                     match get_remote_workbench_catalog(state_dir, acct, entry, CATALOG_TIMEOUT)
                         .await
                     {
                         Ok(mut snap) => {
-                            if snap.environment_id != comp.id {
+                            if snap.environment_id == comp.id {
+                                if !comp.name.is_empty() {
+                                    snap.name.clone_from(&comp.name);
+                                }
+                                Ok(snap)
+                            } else {
                                 Err(CliError::new(
                                     ErrorCode::Failed,
                                     "Unexpected Computer catalog reply.",
                                     "sigo terminal list",
                                 ))
-                            } else {
-                                if !comp.name.is_empty() {
-                                    snap.name.clone_from(&comp.name);
-                                }
-                                Ok(snap)
                             }
                         }
                         Err(err) => Err(err.into_cli_error()),
                     }
+                } else {
+                    Err(CliError::new(
+                        ErrorCode::ComputerOffline,
+                        "The selected Computer is offline.",
+                        "sigo computer list",
+                    ))
                 }
             }
             _ => Err(CliError::new(
@@ -698,9 +699,9 @@ pub(crate) async fn read_workbench_catalog(
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo terminal list";
-    if let Some(ref c) = computer
+    if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
     {
         return output.failure(&err);
@@ -717,11 +718,7 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
     };
 
     let multi = match rt.block_on(read_workbench_catalog(
-        &state_dir,
-        computer.as_deref(),
-        None,
-        None,
-        command,
+        &state_dir, computer, None, None, command,
     )) {
         Ok(m) => m,
         Err(err) => return output.failure(&err),
@@ -773,12 +770,22 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
 
 /// Runs `sigo terminal view [reference] [--open]`.
 pub fn run_terminal_view(
-    reference: Option<String>,
+    reference: Option<&str>,
     open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
+    enum ViewOutcome {
+        Desktop {
+            url: String,
+        },
+        Screen {
+            terminal: Box<TerminalRow>,
+            text: String,
+        },
+    }
+
     let command = "sigo terminal view";
-    if let Err(err) = validate_selector_syntax(reference.as_deref(), ResourceKind::Pane, command) {
+    if let Err(err) = validate_selector_syntax(reference, ResourceKind::Pane, command) {
         return output.failure(&err);
     }
 
@@ -792,32 +799,18 @@ pub fn run_terminal_view(
         Err(err) => return output.failure(&err),
     };
 
-    enum ViewOutcome {
-        Desktop {
-            url: String,
-        },
-        Screen {
-            terminal: Box<TerminalRow>,
-            text: String,
-        },
-    }
-
     let result = rt.block_on(async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
-            reference.as_deref(),
+            reference,
             Some(ResourceKind::Pane),
             command,
         )
         .await?;
 
-        let loc = resolve_workbench_reference(
-            &multi.projected,
-            ResourceKind::Pane,
-            reference.as_deref(),
-            command,
-        )?;
+        let loc =
+            resolve_workbench_reference(&multi.projected, ResourceKind::Pane, reference, command)?;
         let Some(target_id) = loc.target_id.as_deref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -920,9 +913,9 @@ pub fn run_terminal_view(
 }
 
 /// Runs `sigo space list [--computer <c>]`.
-pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo space list";
-    if let Some(ref c) = computer
+    if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
     {
         return output.failure(&err);
@@ -940,7 +933,7 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
 
     let multi = match rt.block_on(read_workbench_catalog(
         &state_dir,
-        computer.as_deref(),
+        computer,
         None,
         Some(ResourceKind::Space),
         command,
@@ -989,12 +982,12 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
 
 /// Runs `sigo space open [reference] [--print]`.
 pub fn run_space_open(
-    reference: Option<String>,
+    reference: Option<&str>,
     print: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo space open";
-    if let Err(err) = validate_selector_syntax(reference.as_deref(), ResourceKind::Space, command) {
+    if let Err(err) = validate_selector_syntax(reference, ResourceKind::Space, command) {
         return output.failure(&err);
     }
 
@@ -1012,18 +1005,14 @@ pub fn run_space_open(
         let multi = read_workbench_catalog(
             &state_dir,
             None,
-            reference.as_deref(),
+            reference,
             Some(ResourceKind::Space),
             command,
         )
         .await?;
 
-        let loc = resolve_workbench_reference(
-            &multi.projected,
-            ResourceKind::Space,
-            reference.as_deref(),
-            command,
-        )?;
+        let loc =
+            resolve_workbench_reference(&multi.projected, ResourceKind::Space, reference, command)?;
         let Some(target_id) = loc.target_id.as_deref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,

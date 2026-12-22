@@ -70,7 +70,7 @@ impl std::fmt::Debug for CloudHostConfig {
             .field("heartbeat_interval", &self.heartbeat_interval)
             .field("idle_hibernate_after", &self.idle_hibernate_after)
             .field("service_origin_override", &self.service_origin_override)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 
@@ -727,7 +727,10 @@ mod tests {
 
         // ZERO Runtime wakeups occurred and supervision stayed completely healthy!
         assert_eq!(runtime.active_pid(), None);
-        assert!(supervision.snapshot().is_empty());
+        assert_eq!(
+            supervision.snapshot(),
+            Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+        );
 
         // Subsequent hibernate call is idempotent (no duplicate HTTP request).
         assert!(reporter.report_hibernate_now().await);

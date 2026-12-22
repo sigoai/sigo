@@ -327,7 +327,7 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
-            session.set_font_all(font);
+            session.set_font_all(&font);
         }
         self.sync_store_snapshot()
     }
@@ -342,7 +342,7 @@ impl WorkbenchManager {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone()
         {
-            session.set_font_all(font);
+            session.set_font_all(&font);
         }
         self.sync_store_snapshot()
     }
@@ -1400,7 +1400,7 @@ impl WorkbenchManager {
         {
             Ok(client) => return Ok(client),
             Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
-                return Err(self.record_local_mismatch(err));
+                return Err(self.record_local_mismatch(&err));
             }
             Err(
                 err @ (EnvironmentClientError::SocketMissing
@@ -1420,7 +1420,7 @@ impl WorkbenchManager {
                 {
                     Ok(client) => return Ok(client),
                     Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
-                        return Err(self.record_local_mismatch(err));
+                        return Err(self.record_local_mismatch(&err));
                     }
                     Err(EnvironmentClientError::SocketMissing) => refused = false,
                     Err(EnvironmentClientError::SocketRefused) => {}
@@ -1453,7 +1453,7 @@ impl WorkbenchManager {
             match EnvironmentClient::connect_local(state_dir.to_path_buf(), options.clone()).await {
                 Ok(client) => return Ok(client),
                 Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
-                    return Err(self.record_local_mismatch(err));
+                    return Err(self.record_local_mismatch(&err));
                 }
                 Err(err) => {
                     if Instant::now() >= deadline {
@@ -1467,7 +1467,7 @@ impl WorkbenchManager {
         }
     }
 
-    fn record_local_mismatch(&self, err: EnvironmentClientError) -> ShellError {
+    fn record_local_mismatch(&self, err: &EnvironmentClientError) -> ShellError {
         if let EnvironmentClientError::LocalProtocolMismatch {
             update_desktop,
             daemon_version,
@@ -1610,19 +1610,18 @@ impl WorkbenchManager {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            match existing {
-                Some(s) => s,
-                None => {
-                    let created = TerminalSession::connect(&env)
-                        .await
-                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                    *self
-                        .inner
-                        .session
-                        .write()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
-                    created
-                }
+            if let Some(s) = existing {
+                s
+            } else {
+                let created = TerminalSession::connect(&env)
+                    .await
+                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                *self
+                    .inner
+                    .session
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(created.clone());
+                created
             }
         };
 

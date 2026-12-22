@@ -228,6 +228,10 @@ mod platform {
 
     // Mirrors `struct proc_fileinfo` and `struct vnode_fdinfowithpath` from `<sys/proc_info.h>`.
     #[repr(C)]
+    #[expect(
+        clippy::struct_field_names,
+        reason = "field names mirror `struct proc_fileinfo` in <sys/proc_info.h> so the layout can be checked against the header"
+    )]
     struct ProcFileInfo {
         fi_openflags: u32,
         fi_status: u32,

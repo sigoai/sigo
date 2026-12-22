@@ -54,7 +54,7 @@ fn is_private_dir(meta: &Metadata) -> bool {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        (meta.permissions().mode() & 0o077) == 0
+        meta.permissions().mode().trailing_zeros() >= 6
     }
     #[cfg(not(unix))]
     {
@@ -237,11 +237,12 @@ fn skip_json_space(bytes: &[u8]) -> &[u8] {
 }
 
 fn raw_json_may_match_ascii_title_prefix(data: &[u8], prefix_lower: &[u8]) -> bool {
+    const NEEDLE: &[u8] = b"\"title\"";
+
     // Fall back to full JSON parsing if any escape sequence exists (such as \uXXXX).
     if data.contains(&b'\\') {
         return true;
     }
-    const NEEDLE: &[u8] = b"\"title\"";
     let mut offset = 0;
     while offset + NEEDLE.len() < data.len() {
         let Some(pos) = find_subslice(data.get(offset..).unwrap_or_default(), NEEDLE) else {

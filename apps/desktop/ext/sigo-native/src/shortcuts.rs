@@ -391,8 +391,8 @@ impl ShortcutsController {
     }
 
     /// Validates and persists keyboard preferences JSON with `0600` permissions on Unix.
-    pub fn save_preferences(&self, raw_json: String) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_preferences_json(&raw_json)?;
+    pub fn save_preferences(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let normalized = validate_preferences_json(raw_json)?;
         let path = self.preferences_path();
         write_private_file(&path, &normalized)?;
         Ok(self.commit(|inner| {
@@ -402,15 +402,12 @@ impl ShortcutsController {
 
     /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
     pub fn reset_all_preferences(&self) -> Result<ShortcutsSnapshot, ShortcutError> {
-        self.save_preferences(String::from(DEFAULT_PREFERENCES_JSON))
+        self.save_preferences(DEFAULT_PREFERENCES_JSON)
     }
 
     /// Persists `@sigo/commands` palette memory JSON (`0600`).
-    pub fn save_palette_memory(
-        &self,
-        raw_json: String,
-    ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(&raw_json, "palette memory")?;
+    pub fn save_palette_memory(&self, raw_json: &str) -> Result<ShortcutsSnapshot, ShortcutError> {
+        let normalized = validate_json_object(raw_json, "palette memory")?;
         let path = self
             .inner
             .read()
@@ -426,9 +423,9 @@ impl ShortcutsController {
     /// Persists `@sigo/commands` favorites JSON (`0600`).
     pub fn save_palette_favorites(
         &self,
-        raw_json: String,
+        raw_json: &str,
     ) -> Result<ShortcutsSnapshot, ShortcutError> {
-        let normalized = validate_json_object(&raw_json, "palette favorites")?;
+        let normalized = validate_json_object(raw_json, "palette favorites")?;
         let path = self
             .inner
             .read()
@@ -569,16 +566,16 @@ impl ShortcutsController {
     }
 
     /// Opens the native Command palette with an optional initial scope (`""`, `"commands"`, `"spaces"`).
-    pub fn open_palette(&self, scope: String, restore_pane_id: String) -> ShortcutsSnapshot {
+    pub fn open_palette(&self, scope: &str, restore_pane_id: String) -> ShortcutsSnapshot {
         self.commit(|inner| {
             inner.snapshot.palette_open = true;
-            inner.snapshot.palette_initial_scope = scope.clone();
+            inner.snapshot.palette_initial_scope = scope.to_owned();
             inner.snapshot.palette_query.clear();
             inner.snapshot.palette_actions_open = false;
             inner.snapshot.palette_scope_stack = if scope.is_empty() {
                 Vec::new()
             } else {
-                vec![scope.clone()]
+                vec![scope.to_owned()]
             };
             inner.snapshot.palette_quick_switch_phase = if scope == "spaces" {
                 String::from("held")
@@ -715,10 +712,10 @@ impl ShortcutsController {
     ) -> Result<MenuInvokeResult, ShortcutError> {
         let current = self.snapshot();
         let live_layout = layout.snapshot();
-        let current_space_id = if !live_layout.active_space_id.is_empty() {
-            live_layout.active_space_id.clone()
-        } else {
+        let current_space_id = if live_layout.active_space_id.is_empty() {
             current.menu_target_space_id.clone()
+        } else {
+            live_layout.active_space_id.clone()
         };
 
         // Stale menu handle guard: reject if generation OR target Space moved on (`DP-108`, `DP-110`, `DP-111`).
@@ -1345,17 +1342,17 @@ impl ShortcutsController {
         let layout_snap = layout.snapshot();
         match action {
             "command-palette" => {
-                let _ = self.open_palette(String::new(), layout_snap.focused_pane_id);
+                let _ = self.open_palette("", layout_snap.focused_pane_id);
                 Ok(true)
             }
             "search-commands" => {
-                let _ = self.open_palette(String::from("commands"), layout_snap.focused_pane_id);
+                let _ = self.open_palette("commands", layout_snap.focused_pane_id);
                 Ok(true)
             }
             "search-spaces" => {
                 let ordered = self.ordered_spaces(layout);
                 let first = ordered.first().cloned().unwrap_or_default();
-                let _ = self.open_palette(String::from("spaces"), layout_snap.focused_pane_id);
+                let _ = self.open_palette("spaces", layout_snap.focused_pane_id);
                 let _ = self.commit(|inner| {
                     inner.snapshot.palette_selected_id = first;
                 });
@@ -1757,9 +1754,9 @@ fn find_matching_binding(
             return None;
         }
         let scope_ok = match binding.scope.as_str() {
-            "application" => true,
             "workbench" => focus != "terminal",
             "terminal" => focus == "terminal",
+            // "application" and unknown scopes.
             _ => true,
         };
         if !scope_ok {
@@ -1786,10 +1783,10 @@ fn encode_and_send_terminal_key(
     if event.meta {
         mods = mods.union(KeyMods::SUPER);
     }
-    let code_str = if !event.code.is_empty() {
-        event.code.as_str()
-    } else {
+    let code_str = if event.code.is_empty() {
         event.key.as_str()
+    } else {
+        event.code.as_str()
     };
     let (key, unshifted) = key_from_dom_code_or_key(code_str, &event.key);
     let action = if event.repeat {
@@ -2033,7 +2030,7 @@ mod tests {
 
         let ignored = controller.set_new_terminal_dialog_state(true, "");
         assert!(!ignored.new_terminal_dialog_open);
-        assert!(ignored.new_terminal_target_space_id.is_empty());
+        assert_eq!(ignored.new_terminal_target_space_id, "");
 
         let opened = controller.set_new_terminal_dialog_state(true, "sp-1");
         assert!(opened.new_terminal_dialog_open);
@@ -2041,7 +2038,7 @@ mod tests {
 
         let closed = controller.close_new_terminal_dialog();
         assert!(!closed.new_terminal_dialog_open);
-        assert!(closed.new_terminal_target_space_id.is_empty());
+        assert_eq!(closed.new_terminal_target_space_id, "");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2050,7 +2047,7 @@ mod tests {
         let dir = temp_dir("persist");
         let controller = ShortcutsController::new(dir.clone());
         let custom = r#"{"version":3,"host":"desktop","platform":"macos","autoCopy":true,"bindings":[{"action":"toggle-sidebar","scope":"terminal","kind":"bind","trigger":{"kind":"physical","code":"KeyY","modifiers":["Control","Shift"]}}]}"#;
-        let saved = controller.save_preferences(custom.to_owned()).unwrap();
+        let saved = controller.save_preferences(custom).unwrap();
         assert!(saved.preferences_json.contains("\"autoCopy\":true"));
 
         #[cfg(unix)]
@@ -2235,7 +2232,7 @@ mod tests {
             last_action: String::new(),
             last_executable: false,
         });
-        assert!(controller.snapshot().diagnostic_last_chord.is_empty());
+        assert_eq!(controller.snapshot().diagnostic_last_chord, "");
 
         let zoomed = rt
             .block_on(controller.dispatch_key_event(

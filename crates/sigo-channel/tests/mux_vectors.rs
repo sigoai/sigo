@@ -140,7 +140,7 @@ impl CarrierSender for TapSender {
         self.inner.max_frame_size()
     }
 
-    fn send<'a>(&'a mut self, frame: Vec<u8>) -> BoxFuture<'a, Result<(), MuxError>> {
+    fn send(&mut self, frame: Vec<u8>) -> BoxFuture<'_, Result<(), MuxError>> {
         self.recorded.lock().unwrap().push(frame.clone());
         self.inner.send(frame)
     }
@@ -217,7 +217,7 @@ async fn replays_all_mux_golden_scenarios() {
                     let opts = StreamOptions::new(parse_priority(priority))
                         .with_compressible(*compressible)
                         .with_metadata(hex::decode(metadata).unwrap());
-                    let opened = sess.open_stream(opts).unwrap();
+                    let opened = sess.open_stream(&opts).unwrap();
                     assert_eq!(opened.id(), *stream);
                     map.insert(opened.id(), Arc::new(opened));
                 }
@@ -365,7 +365,7 @@ async fn replays_all_mux_golden_scenarios() {
                 MuxSession::open_local(raw_s, SessionRole::Responder, SessionOptions::default());
             let inline_hex = |wf: &WireFrame| match wf {
                 WireFrame::Inline { frame } => hex::decode(frame).unwrap(),
-                _ => panic!("expected inline"),
+                WireFrame::Hashed { .. } => panic!("expected inline"),
             };
             raw_c
                 .sender
@@ -490,7 +490,7 @@ async fn terminal_stream_classes_prohibit_compression() {
         StreamPriority::BackgroundTerminal,
     ] {
         let err = init
-            .open_stream(StreamOptions::new(priority).with_compressible(true))
+            .open_stream(&StreamOptions::new(priority).with_compressible(true))
             .err()
             .expect("compressible terminal stream must be rejected");
         assert_eq!(err, MuxError::InvalidOpen);
@@ -537,7 +537,7 @@ async fn local_unix_socket_runs_plaintext_mux_without_noise() {
 
     let s = client_session
         .open_stream(
-            StreamOptions::new(StreamPriority::Control).with_metadata(b"unix-rpc".to_vec()),
+            &StreamOptions::new(StreamPriority::Control).with_metadata(b"unix-rpc".to_vec()),
         )
         .unwrap();
     s.send(b"ping-over-unix".to_vec()).await.unwrap();
@@ -566,7 +566,7 @@ async fn heartbeat_15s_interval_and_30s_dead_timeout() {
             Box::pin(async move {
                 counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let s = sess.open_stream(
-                    StreamOptions::new(StreamPriority::Control)
+                    &StreamOptions::new(StreamPriority::Control)
                         .with_metadata(br#"{"path":"/api/channel/ping"}"#.to_vec()),
                 )?;
                 s.send(b"{}".to_vec()).await?;
@@ -640,7 +640,7 @@ async fn noise_session_rekeys_after_one_hour_and_continues_working() {
     resp.authenticated().await.unwrap();
 
     let s = init
-        .open_stream(StreamOptions::new(StreamPriority::Control))
+        .open_stream(&StreamOptions::new(StreamPriority::Control))
         .unwrap();
     s.send(b"before-1h".to_vec()).await.unwrap();
     let r = resp.accept_stream().await.unwrap();
@@ -660,7 +660,7 @@ async fn dropped_recv_clears_reader_and_drains_cleanly_without_leaking_buffers()
     let resp = MuxSession::open_local(host, SessionRole::Responder, SessionOptions::default());
 
     let client_stream = init
-        .open_stream(StreamOptions::new(StreamPriority::Control))
+        .open_stream(&StreamOptions::new(StreamPriority::Control))
         .unwrap();
     let server_stream = resp.accept_stream().await.unwrap();
 

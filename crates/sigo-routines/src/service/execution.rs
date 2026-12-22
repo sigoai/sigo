@@ -1,4 +1,13 @@
-use super::*;
+use super::{
+    Arc, BotId, CheckConditionsRequest, IntoDomainError, RoutineOutputRecord, RoutineSummary,
+    RoutineTrigger, RoutineTriggerInput, RoutinesServiceState, RunRoutineNowResponse, SecretString,
+    Trailer, TriggerInputOneof, TriggerOneof, UnixMs, UpsertWebhookEndpoint, Uuid, WebhookTrigger,
+    build_masked_webhook_url, build_webhook_ingress_url, compute_next_schedule_at,
+    format_rfc3339_millis, format_trigger_summary, generate_webhook_crypto_material, internal_err,
+    invalid_request, short_hex_12, validate_and_normalize_condition, validate_schedule_trigger,
+    validate_webhook_input,
+};
+use sigo_types::patch::Patch;
 
 impl RoutinesServiceState {
     /// Executes one scheduled wake pass: due schedules, due condition checks, and queued webhook
@@ -40,7 +49,7 @@ impl RoutinesServiceState {
                         format!("rtn_sched_{}_{}", routine.id, scheduled_for),
                         false,
                         now_ms,
-                        Some(next_at),
+                        Patch::Set(next_at),
                         None,
                     )
                     .await;
@@ -74,11 +83,11 @@ impl RoutinesServiceState {
         operation_id: String,
         tainted: bool,
         now_ms: i64,
-        next_run_at_after: Option<Option<i64>>,
+        next_run_at_after: Patch<Option<i64>>,
         delivery_id: Option<String>,
     ) -> Result<RunRoutineNowResponse, Trailer> {
         if !self.is_bot_active(&routine.bot_id).await? {
-            if let Some(next_at) = next_run_at_after {
+            if let Patch::Set(next_at) = next_run_at_after {
                 let store = self.store.clone();
                 let rid = routine.id.clone();
                 tokio::task::spawn_blocking(move || store.set_next_run_at(&rid, next_at, now_ms))
@@ -115,10 +124,9 @@ impl RoutinesServiceState {
         let notified_at = push_suppressed_reason.is_none().then_some(now_ms);
 
         let trigger_kind = match routine.trigger.as_ref().and_then(|t| t.trigger.as_ref()) {
-            Some(TriggerOneof::Schedule(_)) => "schedule",
             Some(TriggerOneof::Condition(_)) => "condition",
             Some(TriggerOneof::Webhook(_)) => "webhook",
-            None => "schedule",
+            Some(TriggerOneof::Schedule(_)) | None => "schedule",
         };
 
         let turn_id = format!("turn_{}", short_hex_12());
@@ -225,10 +233,10 @@ impl RoutinesServiceState {
             Some(TriggerInputOneof::Webhook(wh)) => {
                 validate_webhook_input(&wh)?;
                 let route_id = Uuid::new_v4().to_string();
-                let url_origin = if !wh.url_origin.is_empty() {
-                    wh.url_origin.clone()
-                } else {
+                let url_origin = if wh.url_origin.is_empty() {
                     self.relay.default_hooks_origin()
+                } else {
+                    wh.url_origin.clone()
                 };
                 let crypto = generate_webhook_crypto_material()
                     .map_err(|err| Trailer::from(err.into_domain_error()))?;
@@ -342,15 +350,15 @@ impl RoutinesServiceState {
                     self.relay.default_hooks_origin()
                 };
 
-                let hmac_secret = if !wh.hmac_secret.is_empty() {
-                    Some(SecretString::new(wh.hmac_secret.clone()))
-                } else {
+                let hmac_secret = if wh.hmac_secret.is_empty() {
                     prev.as_ref().and_then(|p| p.hmac_secret.clone())
-                };
-                let hmac_header = if !wh.hmac_header.trim().is_empty() {
-                    Some(wh.hmac_header.trim().to_owned())
                 } else {
+                    Some(SecretString::new(wh.hmac_secret.clone()))
+                };
+                let hmac_header = if wh.hmac_header.trim().is_empty() {
                     prev.as_ref().and_then(|p| p.hmac_header.clone())
+                } else {
+                    Some(wh.hmac_header.trim().to_owned())
                 };
 
                 if let Some(prev) = prev.filter(|_| !rotate_token) {

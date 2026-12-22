@@ -1,4 +1,18 @@
-use super::*;
+use super::{
+    Arc, BTreeMap, Config, CoreError, CreateTerminalPlacement, EnterWorktreeRequest,
+    EnterWorktreeResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
+    HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet,
+    LayoutEditOutcome, LayoutIntent, LayoutManager, MAX_BRANCH_LEN, Mutex, StartedTerminal,
+    StatusCode, TerminalRunParams, TerminalStreams, Trailer, VersionedSnapshot,
+    WorktreeBranchPlanKind, WorktreeCatalogCheckout, WorktreeCatalogKind, WorktreeLocation,
+    WorktreeManager, WorktreeSource, WorktreeSpaceRef, branch_intent_to_proto,
+    build_enter_response, codes, compute_branch_intent, deterministic_worktree_intent_id,
+    edit_layout_document, enter_worktree_request, find_spaces_for_checkouts, git_location,
+    invalid_req, layout_has_space, layout_ids, login_shell, path_basename, read_git_catalog,
+    read_layout_doc, reclaim_terminal, recover_worktree_terminal,
+    resolve_or_create_branch_checkout, space_places, validate_id, validate_path,
+    verify_git_checkout,
+};
 
 impl WorktreeManager {
     pub fn new(config: Config, streams: TerminalStreams, layout: LayoutManager) -> Self {
@@ -456,15 +470,15 @@ impl WorktreeManager {
                         version: res.version,
                         value: Some(after_doc),
                     };
-                    self.layout.notify(&req.core_id, committed.clone()).await;
+                    self.layout.notify(&req.core_id, committed.clone());
                     self.uncertain_launches.lock().await.remove(&launch_key);
                     return build_enter_response(ids.space_id, verified_path, &committed);
                 }
+                // A conflict retries the loop with a fresh snapshot.
                 Err(err) if err.is_conflict() => {
                     if !adopted {
                         reclaim_terminal(&session, &address).await;
                     }
-                    continue;
                 }
                 Err(err) if err.is_write_outcome_unknown() => {
                     return Err(Trailer::error(

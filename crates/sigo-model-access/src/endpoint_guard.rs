@@ -100,6 +100,10 @@ fn endpoint_error(code: &str, message: impl Into<String>) -> NormalizedModelErro
     }
 }
 
+#[expect(
+    clippy::case_sensitive_file_extension_comparisons,
+    reason = "DNS suffixes of an ASCII-lowercased hostname, not file extensions"
+)]
 fn is_blocked_hostname(hostname: &str, allow_loopback: bool) -> bool {
     let lower = hostname.trim_end_matches('.').to_ascii_lowercase();
     if lower == "localhost" || lower.ends_with(".localhost") {

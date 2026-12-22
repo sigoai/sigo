@@ -647,7 +647,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
         let metadata = encode_open_header(&header);
         let stream = session
             .open_stream(
-                StreamOptions::new(mux_priority)
+                &StreamOptions::new(mux_priority)
                     .with_compressible(false)
                     .with_metadata(metadata),
             )
@@ -719,7 +719,7 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
             );
         let stream = session
             .open_stream(
-                StreamOptions::new(mux_priority)
+                &StreamOptions::new(mux_priority)
                     .with_compressible(allow_compress)
                     .with_metadata(open_header),
             )
@@ -1046,12 +1046,12 @@ mod tests {
     }
 
     impl EnvironmentService<TestAuth> for FakeRemoteDaemon {
-        async fn hello(
+        fn hello(
             &self,
             _caller: TestCap,
             _request: HelloRequest,
-        ) -> Result<HelloResponse, Trailer> {
-            Ok(HelloResponse {
+        ) -> impl Future<Output = Result<HelloResponse, Trailer>> + Send {
+            std::future::ready(Ok(HelloResponse {
                 protocol_version: 1,
                 app_version: "0.1.0".to_owned(),
                 features: vec!["diagnostics".to_owned()],
@@ -1065,85 +1065,85 @@ mod tests {
                     host: "cli".to_owned(),
                 }),
                 degraded: vec![],
-            })
+            }))
         }
 
-        async fn ping(
+        fn ping(
             &self,
             _caller: TestCap,
             _request: PingRequest,
-        ) -> Result<PingResponse, Trailer> {
-            Ok(PingResponse {})
+        ) -> impl Future<Output = Result<PingResponse, Trailer>> + Send {
+            std::future::ready(Ok(PingResponse {}))
         }
 
-        async fn status(
+        fn status(
             &self,
             _caller: TestCap,
             _request: StatusRequest,
-        ) -> Result<StatusResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<StatusResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
                 "owner only",
-            ))
+            )))
         }
 
-        async fn diagnostics(
+        fn diagnostics(
             &self,
             _caller: TestCap,
             _request: DiagnosticsRequest,
-        ) -> Result<DiagnosticsResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<DiagnosticsResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
                 "owner only",
-            ))
+            )))
         }
 
-        async fn prepare_restart(
+        fn prepare_restart(
             &self,
             _caller: TestCap,
             _request: PrepareRestartRequest,
-        ) -> Result<PrepareRestartResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<PrepareRestartResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
                 "owner only",
-            ))
+            )))
         }
 
-        async fn mutate_environment(
+        fn mutate_environment(
             &self,
             _caller: TestCap,
             _request: MutateEnvironmentRequest,
-        ) -> Result<MutateEnvironmentResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<MutateEnvironmentResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
                 "owner only",
-            ))
+            )))
         }
 
-        async fn refresh_link(
+        fn refresh_link(
             &self,
             _caller: TestCap,
             _request: RefreshLinkRequest,
-        ) -> Result<RefreshLinkResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<RefreshLinkResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::PermissionDenied,
                 codes::OWNER_ONLY,
                 "owner only",
-            ))
+            )))
         }
     }
 
     impl WorkbenchService<TestAuth> for FakeRemoteDaemon {
-        async fn get_catalog(
+        fn get_catalog(
             &self,
             _caller: TestCap,
             _request: GetCatalogRequest,
-        ) -> Result<GetCatalogResponse, Trailer> {
-            Ok(GetCatalogResponse {
+        ) -> impl Future<Output = Result<GetCatalogResponse, Trailer>> + Send {
+            std::future::ready(Ok(GetCatalogResponse {
                 catalog: Some(ProtoCatalog {
                     environment_id: self.env_id.clone(),
                     name: "vps-tokyo".to_owned(),
@@ -1161,135 +1161,144 @@ mod tests {
                         }],
                     }],
                 }),
-            })
+            }))
         }
 
-        async fn read_screen(
+        fn read_screen(
             &self,
             _caller: TestCap,
             _request: ReadScreenRequest,
-        ) -> Result<ReadScreenResponse, Trailer> {
-            Ok(ReadScreenResponse {
+        ) -> impl Future<Output = Result<ReadScreenResponse, Trailer>> + Send {
+            std::future::ready(Ok(ReadScreenResponse {
                 text: String::new(),
-            })
+            }))
         }
     }
 
     impl DeviceAccessService<TestAuth> for FakeRemoteDaemon {
-        async fn redeem_grant(
+        fn redeem_grant(
             &self,
             _caller: TestCap,
             _request: RedeemGrantRequest,
-        ) -> Result<RedeemGrantResponse, Trailer> {
-            Ok(RedeemGrantResponse {
+        ) -> impl Future<Output = Result<RedeemGrantResponse, Trailer>> + Send {
+            std::future::ready(Ok(RedeemGrantResponse {
                 outcome: RedeemGrantOutcome::Pending as i32,
                 pending_expires_at_ms: 88_000,
-            })
+            }))
         }
 
-        async fn redeem_add_device_code(
+        fn redeem_add_device_code(
             &self,
             _caller: TestCap,
             _request: RedeemAddDeviceCodeRequest,
-        ) -> Result<RedeemAddDeviceCodeResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<RedeemAddDeviceCodeResponse, Trailer>> + Send {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn get_approval_status(
+        fn get_approval_status(
             &self,
             _caller: TestCap,
             _request: GetApprovalStatusRequest,
-        ) -> Result<GetApprovalStatusResponse, Trailer> {
-            let st = *self.approval_state.lock().unwrap();
-            Ok(GetApprovalStatusResponse {
-                state: st as i32,
-                expires_at_ms: 88_000,
-                ..Default::default()
+        ) -> impl Future<Output = Result<GetApprovalStatusResponse, Trailer>> + Send {
+            std::future::ready({
+                let st = *self.approval_state.lock().unwrap();
+                Ok(GetApprovalStatusResponse {
+                    state: st as i32,
+                    expires_at_ms: 88_000,
+                    ..Default::default()
+                })
             })
         }
 
-        async fn list_devices(
+        fn list_devices(
             &self,
             _caller: TestCap,
             _request: ListDevicesRequest,
-        ) -> Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer> {
-            Ok(sigo_protocol::access::v1::ListDevicesResponse::default())
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ListDevicesResponse, Trailer>> + Send
+        {
+            std::future::ready(Ok(sigo_protocol::access::v1::ListDevicesResponse::default()))
         }
 
-        async fn set_policy(
+        fn set_policy(
             &self,
             _caller: TestCap,
             _request: sigo_protocol::access::v1::SetPolicyRequest,
-        ) -> Result<sigo_protocol::access::v1::SetPolicyResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::SetPolicyResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn approve_device(
+        fn approve_device(
             &self,
             _caller: TestCap,
             _request: ApproveDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::ApproveDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ApproveDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn deny_device(
+        fn deny_device(
             &self,
             _caller: TestCap,
             _request: DenyDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::DenyDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::DenyDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn confirm_device(
+        fn confirm_device(
             &self,
             _caller: TestCap,
             _request: sigo_protocol::access::v1::ConfirmDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::ConfirmDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::ConfirmDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn revoke_device(
+        fn revoke_device(
             &self,
             _caller: TestCap,
             _request: sigo_protocol::access::v1::RevokeDeviceRequest,
-        ) -> Result<sigo_protocol::access::v1::RevokeDeviceResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::RevokeDeviceResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
 
-        async fn logout(
+        fn logout(
             &self,
             _caller: TestCap,
             _request: sigo_protocol::access::v1::LogoutRequest,
-        ) -> Result<sigo_protocol::access::v1::LogoutResponse, Trailer> {
-            Err(Trailer::error(
+        ) -> impl Future<Output = Result<sigo_protocol::access::v1::LogoutResponse, Trailer>> + Send
+        {
+            std::future::ready(Err(Trailer::error(
                 StatusCode::Unimplemented,
                 codes::FAILED,
                 "unused",
-            ))
+            )))
         }
     }
 

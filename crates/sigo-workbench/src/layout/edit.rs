@@ -1,4 +1,24 @@
-use super::*;
+use super::{
+    Arc, AtomicUsize, BTreeMap, CLOSE_TIMEOUT, CloseMode, Config, CoreError, CoreErrorKind,
+    CoreLayoutFeed, CoreSession, CreateBinding, CreateProgress, CreateTerminalPlacement,
+    DocInvalidationReason, Duration, EditLayoutRequest, EditLayoutResponse, FeedSubscription,
+    HERDR_APP_DOC_NAME, HERDR_SEEN_LABEL, HERDR_SPACE_LABEL, HERDR_TAB_LABEL, HashMap, HashSet,
+    LayoutEditOutcome, LayoutEditSettled, LayoutIntent, LayoutManager, LayoutRestored,
+    LayoutTopicCursor, LayoutTopicReplay, MAX_TOPIC_REPLAY_KEYS, MachineState, MutexExt, Ordering,
+    PLACE_ATTEMPTS, ParsedAgentPreset, ParsedCreateTerminal, ParsedIntent, ParsedRestoreClosed,
+    ParsedTerminalLaunch, Path, ReadLayoutRequest, ReadLayoutResponse, RestoreClosed,
+    RestoreOutcome, SCRATCH_LABEL, StartedTerminal, StatusCode, StdMutex, TERMINAL_NAME_LABEL,
+    TerminalListParams, TerminalState, TerminalStreams, Trailer, Uuid, Value, VersionedSnapshot,
+    WATCH_MACHINE_REFRESH, WATCH_RETRY_MAX, WATCH_RETRY_MIN, already_placed, broadcast,
+    closing_terminals, codes, conflict_response, created_terminal_position, edit_layout_document,
+    edit_layout_response, home_dir, invalid_req, is_existing_dir, layout_ids,
+    layout_shows_terminal, login_shell, map_layout_core_error, nothing_runs_in, parse_proto_intent,
+    read_layout_doc, read_remote_terminal_cwd, read_terminal_cwd, reclaim_terminal,
+    rejected_response, release_closed_terminals, remote_is_existing_dir, resolve_placement_target,
+    restore_closed, route_terminal_address, run_session_terminal, select_machine_by_id,
+    settled_response, space_places, strip_machine_address, terminal_created_response, validate_id,
+    watch, write_layout_doc,
+};
 
 // Assigned at launch so terminal.list can identify a specific dispatch after reply loss.
 const CREATE_LAUNCH_LABEL: &str = "sigo.create-launch";
@@ -41,14 +61,14 @@ impl LayoutManager {
     }
 
     /// Push a freshly committed snapshot into any active watch feed for `core_id`.
-    pub async fn notify(&self, core_id: &str, snapshot: VersionedSnapshot) {
+    pub fn notify(&self, core_id: &str, snapshot: VersionedSnapshot) {
         let feed = self.feeds.lock_unpoisoned().get(core_id).cloned();
         if let Some(feed) = feed {
             feed.publish(snapshot);
         }
     }
 
-    pub(super) async fn subscribe_core(
+    pub(super) fn subscribe_core(
         &self,
         core_id: &str,
         fresh: VersionedSnapshot,
@@ -131,20 +151,16 @@ impl LayoutManager {
                 if *stop_rx.borrow() {
                     return;
                 }
-                match self.read_core_layout_snapshot(&feed.core_id).await {
-                    Ok(snapshot) => {
-                        retry_delay = WATCH_RETRY_MIN;
-                        feed.publish(snapshot);
-                        break;
-                    }
-                    Err(_) => {
-                        let wait = retry_delay;
-                        retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
-                        tokio::select! {
-                            _ = stop_rx.wait_for(|&v| v) => return,
-                            () = tokio::time::sleep(wait) => {}
-                        }
-                    }
+                if let Ok(snapshot) = self.read_core_layout_snapshot(&feed.core_id).await {
+                    retry_delay = WATCH_RETRY_MIN;
+                    feed.publish(snapshot);
+                    break;
+                }
+                let wait = retry_delay;
+                retry_delay = (retry_delay * 2).min(WATCH_RETRY_MAX);
+                tokio::select! {
+                    _ = stop_rx.wait_for(|&v| v) => return,
+                    () = tokio::time::sleep(wait) => {}
                 }
             }
         }
@@ -213,7 +229,7 @@ impl LayoutManager {
 
         let snapshot = read_layout_doc(&session, on.as_deref())
             .await
-            .map_err(map_layout_core_error)?;
+            .map_err(|err| map_layout_core_error(&err))?;
         let cwds = self.config.agent_projection.terminal_cwds(&req.core_id);
         let places = space_places(snapshot.value.as_ref(), &cwds);
         let (repositories_json, pending_repositories) = if on.is_some() {
@@ -332,14 +348,14 @@ impl LayoutManager {
                 };
                 let before = read_layout_doc(&session, on)
                     .await
-                    .map_err(map_layout_core_error)?;
+                    .map_err(|err| map_layout_core_error(&err))?;
                 if before.version != req.version {
                     return conflict_response(&before);
                 }
-                if !before
+                if before
                     .value
                     .as_ref()
-                    .is_some_and(|doc| closing_terminals(doc, &intent) == [terminal.as_str()])
+                    .is_none_or(|doc| closing_terminals(doc, &intent) != [terminal.as_str()])
                 {
                     return settled_response(&before, true, None, None, None);
                 }
@@ -357,7 +373,7 @@ impl LayoutManager {
                     Err(CoreError::Rpc(err)) if err.is_not_found() => {
                         return settled_response(&before, true, None, None, None);
                     }
-                    Err(err) => return Err(map_layout_core_error(err)),
+                    Err(err) => return Err(map_layout_core_error(&err)),
                 }
                 self.apply_standard_edit(&req.core_id, &session, on, before, intent, None)
                     .await
@@ -395,7 +411,7 @@ impl LayoutManager {
     ) -> Result<EditLayoutResponse, Trailer> {
         let before = read_layout_doc(session, on)
             .await
-            .map_err(map_layout_core_error)?;
+            .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
             return conflict_response(&before);
         }
@@ -441,7 +457,7 @@ impl LayoutManager {
     ) -> Result<EditLayoutResponse, Trailer> {
         let before = read_layout_doc(session, on)
             .await
-            .map_err(map_layout_core_error)?;
+            .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
             return conflict_response(&before);
         }
@@ -454,7 +470,7 @@ impl LayoutManager {
             {
                 Ok(terminal) => terminal.state == TerminalState::Live,
                 Err(CoreError::Rpc(ref rpc_err)) if rpc_err.is_not_found() => false,
-                Err(err) => return Err(map_layout_core_error(err)),
+                Err(err) => return Err(map_layout_core_error(&err)),
             };
             if !live {
                 exited.insert(address.clone());
@@ -520,10 +536,10 @@ impl LayoutManager {
             Err(err) if err.is_conflict() => {
                 let latest = read_layout_doc(session, on)
                     .await
-                    .map_err(map_layout_core_error)?;
+                    .map_err(|err| map_layout_core_error(&err))?;
                 return conflict_response(&latest);
             }
-            Err(err) => return Err(map_layout_core_error(err)),
+            Err(err) => return Err(map_layout_core_error(&err)),
         };
         let snapshot = VersionedSnapshot {
             version,
@@ -541,7 +557,7 @@ impl LayoutManager {
             )
             .await;
         }
-        self.notify(core_id, snapshot.clone()).await;
+        self.notify(core_id, snapshot.clone());
         settled(
             &snapshot,
             false,
@@ -567,7 +583,7 @@ impl LayoutManager {
     ) -> Result<EditLayoutResponse, Trailer> {
         let before = read_layout_doc(session, on)
             .await
-            .map_err(map_layout_core_error)?;
+            .map_err(|err| map_layout_core_error(&err))?;
         if before.version != expected_version {
             return conflict_response(&before);
         }
@@ -635,10 +651,10 @@ impl LayoutManager {
                 Err(err) if err.is_conflict() => {
                     let latest = read_layout_doc(session, on)
                         .await
-                        .map_err(map_layout_core_error)?;
+                        .map_err(|err| map_layout_core_error(&err))?;
                     return conflict_response(&latest);
                 }
-                Err(err) => return Err(map_layout_core_error(err)),
+                Err(err) => return Err(map_layout_core_error(&err)),
             };
 
         let snapshot = VersionedSnapshot {
@@ -669,7 +685,7 @@ impl LayoutManager {
         }
 
         if !obsolete {
-            self.notify(core_id, snapshot.clone()).await;
+            self.notify(core_id, snapshot.clone());
         }
 
         Ok(EditLayoutResponse {
@@ -848,7 +864,7 @@ impl LayoutManager {
                 let Ok(snapshot) = read_layout_doc(&session, on.as_deref()).await else {
                     continue;
                 };
-                self.notify(core_id, snapshot.clone()).await;
+                self.notify(core_id, snapshot.clone());
                 if let Some(position) = snapshot.value.as_ref().and_then(|doc| {
                     created_terminal_position(doc, intent_id, Some(&binding.address))
                 }) && binding.exists(&session, on.as_deref()).await
@@ -883,7 +899,7 @@ impl LayoutManager {
     ) -> Result<EditLayoutResponse, Trailer> {
         let initial = read_layout_doc(session, on)
             .await
-            .map_err(map_layout_core_error)?;
+            .map_err(|err| map_layout_core_error(&err))?;
         if let Some(position) = initial
             .value
             .as_ref()
@@ -1107,7 +1123,7 @@ impl LayoutManager {
                 };
                 (binding, launch_cwd, true)
             }
-            Err(err) => return Err(map_layout_core_error(err)),
+            Err(err) => return Err(map_layout_core_error(&err)),
         };
         // After a lost reply, route the first placement through the current permanent core.
         let recovered_route = if recovered {
@@ -1151,12 +1167,11 @@ impl LayoutManager {
 
         let reclaim = || self.reclaim_unplaced_create(core_id, &binding);
         let mut current = if recovered {
-            match read_layout_doc(session, on).await {
-                Ok(snapshot) => snapshot,
-                Err(_) => {
-                    reclaim().await;
-                    return Err(launch_outcome_unknown());
-                }
+            if let Ok(snapshot) = read_layout_doc(session, on).await {
+                snapshot
+            } else {
+                reclaim().await;
+                return Err(launch_outcome_unknown());
             }
         } else {
             initial
@@ -1219,7 +1234,7 @@ impl LayoutManager {
                         version: res.version,
                         value: Some(after_doc),
                     };
-                    self.notify(core_id, snapshot.clone()).await;
+                    self.notify(core_id, snapshot.clone());
                     return terminal_created_response(&snapshot, position, &req.id);
                 }
                 Err(err) if err.is_conflict() => {
@@ -1227,14 +1242,14 @@ impl LayoutManager {
                         Ok(snap) => snap,
                         Err(read_err) => {
                             reclaim().await;
-                            return Err(map_layout_core_error(read_err));
+                            return Err(map_layout_core_error(&read_err));
                         }
                     };
                     if let Some(ref latest_doc) = latest.value {
                         if let Some(position) =
                             created_terminal_position(latest_doc, &req.id, Some(&address))
                         {
-                            self.notify(core_id, latest.clone()).await;
+                            self.notify(core_id, latest.clone());
                             return terminal_created_response(&latest, position, &req.id);
                         }
                         if layout_shows_terminal(latest_doc, &address) {
@@ -1260,7 +1275,7 @@ impl LayoutManager {
                 }
                 Err(err) => {
                     reclaim().await;
-                    return Err(map_layout_core_error(err));
+                    return Err(map_layout_core_error(&err));
                 }
             }
         }

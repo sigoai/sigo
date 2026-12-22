@@ -231,15 +231,15 @@ pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) ->
         "guardrail" => match answer.get("decision").and_then(Value::as_str) {
             Some("approve") => {
                 let approve_keys = json_string_array(payload.get("approveKeys"));
-                if !approve_keys.is_empty() {
-                    Some(RunAnswer {
-                        keys: Some(approve_keys),
-                        text: None,
-                    })
-                } else {
+                if approve_keys.is_empty() {
                     Some(RunAnswer {
                         keys: None,
                         text: Some("y".to_owned()),
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: Some(approve_keys),
+                        text: None,
                     })
                 }
             }
@@ -251,18 +251,18 @@ pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) ->
                     .filter(|s| !s.is_empty())
                     .map(ToOwned::to_owned);
                 let decline_keys = json_string_array(payload.get("declineKeys"));
-                if !decline_keys.is_empty() {
-                    Some(RunAnswer {
-                        keys: Some(decline_keys),
-                        text: note,
-                    })
-                } else {
+                if decline_keys.is_empty() {
                     Some(RunAnswer {
                         keys: None,
                         text: Some(match note {
                             Some(n) => format!("n\n{n}"),
                             None => "n".to_owned(),
                         }),
+                    })
+                } else {
+                    Some(RunAnswer {
+                        keys: Some(decline_keys),
+                        text: note,
                     })
                 }
             }

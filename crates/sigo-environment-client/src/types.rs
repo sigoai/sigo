@@ -126,11 +126,11 @@ impl CarrierStreamPriority {
     #[must_use]
     pub const fn from_wire(raw: u32) -> Self {
         match raw {
-            0 => Self::Control,
             1 => Self::InteractiveTerminal,
             2 => Self::Metadata,
             3 => Self::BackgroundTerminal,
             4 => Self::Bulk,
+            // `0` and unknown discriminants.
             _ => Self::Control,
         }
     }

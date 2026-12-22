@@ -669,7 +669,7 @@ impl CoreSession {
             remainder,
             BTreeMap::new(),
             2,
-            options,
+            &options,
         ))
     }
 
@@ -678,7 +678,7 @@ impl CoreSession {
     #[cfg(unix)]
     pub fn adopt_handoff(
         handoff: CoreConnectionHandoff,
-        options: CoreSessionOptions,
+        options: &CoreSessionOptions,
     ) -> Result<Self, CoreError> {
         let (session, _) = Self::adopt_handoff_with_channels(handoff, Vec::new(), options)?;
         Ok(session)
@@ -693,7 +693,7 @@ impl CoreSession {
     pub fn adopt_handoff_with_channels(
         handoff: CoreConnectionHandoff,
         specs: Vec<AdoptedAttachSpec>,
-        options: CoreSessionOptions,
+        options: &CoreSessionOptions,
     ) -> Result<(Self, Vec<CoreTerminalChannel>), CoreError> {
         handoff.stream.set_nonblocking(true).map_err(|err| {
             CoreError::session(CoreSessionError::new(
@@ -793,7 +793,7 @@ impl CoreSession {
         initial_inbound: Vec<u8>,
         initial_credit: BTreeMap<u32, u32>,
         next_rpc_id: u64,
-        options: CoreSessionOptions,
+        options: &CoreSessionOptions,
     ) -> Self {
         Self::spawn_from_stream_with_channels(
             path,
@@ -821,7 +821,7 @@ impl CoreSession {
         next_rpc_id: u64,
         initial_attach: HashMap<u32, AttachChannelState>,
         return_initial_credit: bool,
-        options: CoreSessionOptions,
+        options: &CoreSessionOptions,
     ) -> Self {
         let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
         let (close_tx, close_rx) = watch::channel(None);
@@ -1718,7 +1718,7 @@ impl DriverState {
         }
 
         if self.event_channels.contains_key(&frame.channel) {
-            self.handle_event_frame(frame);
+            self.handle_event_frame(&frame);
             return Ok(());
         }
 
@@ -1812,7 +1812,7 @@ impl DriverState {
         Ok(())
     }
 
-    fn handle_event_frame(&mut self, frame: CoreFrame) {
+    fn handle_event_frame(&mut self, frame: &CoreFrame) {
         let ch = frame.channel;
         match frame.kind {
             FrameKind::Data => {
@@ -2239,7 +2239,7 @@ async fn run_driver(
                                     Ok(n) => {
                                         state.outbound_buf.drain(..n);
                                     }
-                                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => continue,
+                                    Err(err) if err.kind() == io::ErrorKind::WouldBlock => {}
                                     Err(_) => break,
                                 },
                                 Err(_) => break,

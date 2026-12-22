@@ -283,7 +283,7 @@ fn terminal_records_golden_vectors_rev7() {
     );
 
     let records = doc["records"].as_array().expect("records array");
-    assert!(!records.is_empty());
+    assert!(!records.is_empty(), "golden vectors list no records");
 
     let mut downstream_expected = Vec::new();
     for entry in records {

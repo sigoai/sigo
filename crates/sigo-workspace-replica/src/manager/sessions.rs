@@ -92,9 +92,7 @@ impl WorkspaceReplicaManager {
                         }
                         return;
                     }
-                    () = idle_reset.notified() => {
-                        continue;
-                    }
+                    () = idle_reset.notified() => {}
                     _ = idle_cancel.wait_for(|&v| v) => return,
                     _ = shutdown_idle.wait_for(|&v| v) => return,
                 }

@@ -1540,14 +1540,16 @@ impl LayoutController {
                     .connected_core()
                     .map(|core| core.env.snapshot().environment_id);
                 let result = client
-                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |_id| {
+                    .create_split_with_preview(pane_id.as_deref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
                         {
                             registration = Some(pending_input::SplitRegistration::new(
                                 &self.inner.pending_input,
-                                _id,
+                                id,
                             ));
                         }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = id;
                     })
                     .await;
                 #[cfg(target_os = "macos")]
@@ -1588,14 +1590,16 @@ impl LayoutController {
                     .connected_core()
                     .map(|core| core.env.snapshot().environment_id);
                 let result = client
-                    .split_existing_terminal((sp, tb, pn), terminal, direction, title, |_id| {
+                    .split_existing_terminal((sp, tb, pn), terminal, direction, title, |id| {
                         #[cfg(target_os = "macos")]
                         {
                             registration = Some(pending_input::SplitRegistration::new(
                                 &self.inner.pending_input,
-                                _id,
+                                id,
                             ));
                         }
+                        #[cfg(not(target_os = "macos"))]
+                        let _ = id;
                     })
                     .await;
                 #[cfg(target_os = "macos")]
@@ -2141,11 +2145,7 @@ impl LayoutController {
                 picker.mode = normalize_worktree_mode(mode.as_deref());
                 picker.loading = false;
                 picker.query.clear();
-                if catalog.kind != WorktreeCatalogKindInfo::Repository {
-                    picker.error = String::from("Current Space is not a Git repository.");
-                    picker.source = None;
-                    picker.all_entries.clear();
-                } else {
+                if catalog.kind == WorktreeCatalogKindInfo::Repository {
                     picker.error.clear();
                     picker.source = catalog.source;
                     picker.all_entries = catalog
@@ -2160,6 +2160,10 @@ impl LayoutController {
                             space_name: c.space.map(|s| s.name).unwrap_or_default(),
                         })
                         .collect();
+                } else {
+                    picker.error = String::from("Current Space is not a Git repository.");
+                    picker.source = None;
+                    picker.all_entries.clear();
                 }
                 drop(picker);
                 Ok(self.publish_from_view(&client.snapshot()))
@@ -2217,18 +2221,17 @@ impl LayoutController {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.source.clone()
                 };
-                let source = match source {
-                    Some(src) => src,
-                    None => {
-                        let catalog = connected
-                            .env
-                            .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                            .await
-                            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                        catalog.source.ok_or_else(|| {
-                            ShellError::Workbench("Current Space is not a Git repository.".into())
-                        })?
-                    }
+                let source = if let Some(src) = source {
+                    src
+                } else {
+                    let catalog = connected
+                        .env
+                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+                        .await
+                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    catalog.source.ok_or_else(|| {
+                        ShellError::Workbench("Current Space is not a Git repository.".into())
+                    })?
                 };
                 let entered = connected
                     .env
@@ -2281,18 +2284,17 @@ impl LayoutController {
                         .unwrap_or_else(std::sync::PoisonError::into_inner);
                     picker.source.clone()
                 };
-                let source = match source {
-                    Some(src) => src,
-                    None => {
-                        let catalog = connected
-                            .env
-                            .get_worktree_catalog(&connected.core_id, &space_id, None, None)
-                            .await
-                            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                        catalog.source.ok_or_else(|| {
-                            ShellError::Workbench("Current Space is not a Git repository.".into())
-                        })?
-                    }
+                let source = if let Some(src) = source {
+                    src
+                } else {
+                    let catalog = connected
+                        .env
+                        .get_worktree_catalog(&connected.core_id, &space_id, None, None)
+                        .await
+                        .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    catalog.source.ok_or_else(|| {
+                        ShellError::Workbench("Current Space is not a Git repository.".into())
+                    })?
                 };
                 let target_path = compute_worktree_branch_path(&source.checkout, &trimmed);
                 let choice = EnterWorktreeChoice::Branch {
@@ -2805,7 +2807,11 @@ impl LayoutController {
                         && address.core_id == view.core_id
                         && address.terminal_id == *terminal_id
                 });
-            if !already_mounted {
+            if already_mounted {
+                self.inner
+                    .workbench
+                    .set_pane_visibility_if_present(pane_id, visible);
+            } else {
                 self.inner.workbench.unmount_pane_if_present(pane_id);
                 self.inner
                     .workbench
@@ -2826,10 +2832,6 @@ impl LayoutController {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner)
                     .insert(pane_id.clone(), terminal_id.clone());
-            } else {
-                self.inner
-                    .workbench
-                    .set_pane_visibility_if_present(pane_id, visible);
             }
         }
 
@@ -2983,10 +2985,10 @@ impl LayoutController {
                                     .filter(|t| !t.trim().is_empty())
                             })
                             .unwrap_or_else(|| {
-                                if !tid.is_empty() {
-                                    tid.clone()
-                                } else {
+                                if tid.is_empty() {
                                     p.id.clone()
+                                } else {
+                                    tid.clone()
                                 }
                             });
                         let agent_state = agent_states

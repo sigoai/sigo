@@ -257,7 +257,7 @@ fn x10_urxvt_utf8_and_sgr_pixels_vectors_match_herdr_core_zero_diff() {
         ),
         vec![0x1b, 0x5b, 0x4d, 32, 34, 35]
     );
-    assert!(
+    assert_eq!(
         enc.encode(
             &at_cell(
                 1,
@@ -267,8 +267,8 @@ fn x10_urxvt_utf8_and_sgr_pixels_vectors_match_herdr_core_zero_diff() {
                 KeyMods::NONE
             ),
             &x10_tracking
-        )
-        .is_empty()
+        ),
+        Vec::<u8>::new()
     );
 
     // URXVT (DEC 1015): CSI <32+btn>;<col+1>;<row+1> M.
@@ -321,7 +321,7 @@ fn tracking_modes_motion_and_cell_deduplication_match_spec() {
         cols: 80,
         rows: 24,
     };
-    assert!(
+    assert_eq!(
         enc.encode(
             &at_cell(
                 1,
@@ -331,8 +331,8 @@ fn tracking_modes_motion_and_cell_deduplication_match_spec() {
                 KeyMods::NONE
             ),
             &none
-        )
-        .is_empty()
+        ),
+        Vec::<u8>::new()
     );
 
     // Normal mode drops motion.
@@ -340,12 +340,12 @@ fn tracking_modes_motion_and_cell_deduplication_match_spec() {
         tracking: MouseTracking::Normal,
         ..none
     };
-    assert!(
+    assert_eq!(
         enc.encode(
             &at_cell(1, 1, MouseAction::Motion, None, KeyMods::NONE),
             &normal
-        )
-        .is_empty()
+        ),
+        Vec::<u8>::new()
     );
 
     // Button-event mode (DEC 1002): reports drag with button (+32), ignores hover without button.
@@ -353,12 +353,12 @@ fn tracking_modes_motion_and_cell_deduplication_match_spec() {
         tracking: MouseTracking::Button,
         ..none
     };
-    assert!(
+    assert_eq!(
         enc.encode(
             &at_cell(5, 2, MouseAction::Motion, None, KeyMods::NONE),
             &button
-        )
-        .is_empty()
+        ),
+        Vec::<u8>::new()
     );
     assert_eq!(
         enc.encode(
@@ -400,7 +400,7 @@ fn tracking_modes_motion_and_cell_deduplication_match_spec() {
     assert_eq!(enc.encode(&tracked, &button), b"\x1b[<32;4;5M");
     let mut same_cell = tracked;
     same_cell.x += 2.0;
-    assert!(enc.encode(&same_cell, &button).is_empty());
+    assert_eq!(enc.encode(&same_cell, &button), Vec::<u8>::new());
     let next_cell = MouseInput {
         track_last_cell: true,
         ..at_cell(

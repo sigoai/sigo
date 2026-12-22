@@ -1,4 +1,8 @@
-use super::*;
+use super::{
+    AgentPresetAvailability, Command, CoreSession, Duration, GetAgentAvailabilityResponse,
+    HOST_RUNTIME_DISCOVERY_COMMAND, HashMap, PROBE_MARKER, PROBE_TIMEOUT, Stdio, login_shell,
+    target_login_argv,
+};
 
 // ---------------------------------------------------------------------------
 // Agent availability (ADR-0057)

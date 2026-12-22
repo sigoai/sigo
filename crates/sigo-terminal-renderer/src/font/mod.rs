@@ -219,6 +219,10 @@ impl FontStack {
     }
 
     /// Pixel font size (CSS font size * DPR). Clear the atlas when changed.
+    #[expect(
+        clippy::float_cmp,
+        reason = "exact change detection: any different size invalidates the shaped cache"
+    )]
     pub fn set_size(&mut self, size: f32) {
         if size != self.size && size.is_finite() && size > 0.0 {
             self.size = size;

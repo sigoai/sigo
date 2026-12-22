@@ -156,7 +156,7 @@ impl AccessManager {
 
     /// Enrollment timestamp for a trusted device row (`None` if no row exists).
     pub fn device_enrollment(&self, device_id: &DeviceId) -> Option<Option<UnixMs>> {
-        self.store.device_enrollment(device_id)
+        self.store.device_enrollment(device_id).map(|stamp| stamp.0)
     }
 
     /// Issues a fresh single-use Add-device code for this Environment.
@@ -325,9 +325,8 @@ impl AccessManager {
                     expires_at_ms: request.expires_at.0,
                 }
             }
-            Ok(GrantRedemptionOutcome::Replayed) => ChannelGrantResult::InvalidGrant,
+            Ok(GrantRedemptionOutcome::Replayed) | Err(_) => ChannelGrantResult::InvalidGrant,
             Ok(GrantRedemptionOutcome::Revoked) => ChannelGrantResult::DeviceRevoked,
-            Err(_) => ChannelGrantResult::InvalidGrant,
         }
     }
 

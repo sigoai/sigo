@@ -57,7 +57,10 @@ fn wait_for(events: &Receiver<FsEvent>, path: &Path, change: FsChange) -> Vec<Pa
                 others.push(changed);
             }
             Ok(FsEvent::Overflow) => {}
-            Err(error) => panic!("no {change:?} of {path:?}: {error}; saw {others:?}"),
+            Err(error) => panic!(
+                "no {change:?} of {}: {error}; saw {others:?}",
+                path.display()
+            ),
         }
     }
 }
@@ -137,5 +140,5 @@ fn fake_delivers_events_until_the_watch_is_dropped() {
 
     drop(watch);
     assert!(!fake.emit(&root, FsEvent::Overflow));
-    assert!(fake.active_scopes().is_empty());
+    assert_eq!(fake.active_scopes(), Vec::<WatchScope>::new());
 }

@@ -359,7 +359,7 @@ impl Daemon {
             live_streams: Arc::clone(&live_streams),
         };
         Self {
-            router: DaemonRouter::new_with(state, probe),
+            router: DaemonRouter::new_with(&state, probe),
             passed,
             live_streams,
             state_dir,
@@ -611,79 +611,84 @@ async fn migrated_core_stream_workbench_terminal_and_agent_services_reject_befor
 
 struct StubRuntimeInternal;
 
+/// `RuntimeInternalCtx` has no values, so no request reaches these handlers.
+fn no_runtime_caller<T>(caller: &super::RuntimeInternalCtx) -> T {
+    match *caller {}
+}
+
 impl RuntimeInternalService<DaemonAuthorizer> for StubRuntimeInternal {
-    async fn wake(
+    fn wake(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: WakeRequest,
-    ) -> Result<WakeResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<WakeResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn idle_check(
+    fn idle_check(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: IdleCheckRequest,
-    ) -> Result<IdleCheckResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<IdleCheckResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn drain(
+    fn drain(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: DrainRequest,
-    ) -> Result<DrainResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<DrainResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn webhook_deliver(
+    fn webhook_deliver(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: WebhookDeliverRequest,
-    ) -> Result<WebhookDeliverResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<WebhookDeliverResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn relay_sync(
+    fn relay_sync(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: RelaySyncRequest,
-    ) -> Result<RelaySyncResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<RelaySyncResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn prepare_live_preview(
+    fn prepare_live_preview(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: PrepareLivePreviewRequest,
-    ) -> Result<PrepareLivePreviewResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<PrepareLivePreviewResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn flush_snapshots(
+    fn flush_snapshots(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: FlushSnapshotsRequest,
-    ) -> Result<FlushSnapshotsResponse, Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<FlushSnapshotsResponse, Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn bot_events(
+    fn bot_events(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: BotEventsRequest,
         _responses: ResponseSink<BotEventsResponse>,
-    ) -> Result<(), Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<(), Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 
-    async fn watch_runtime_state(
+    fn watch_runtime_state(
         &self,
         caller: super::RuntimeInternalCtx,
         _request: WatchRuntimeStateRequest,
         _responses: ResponseSink<WatchRuntimeStateResponse>,
-    ) -> Result<(), Trailer> {
-        match caller {}
+    ) -> impl Future<Output = Result<(), Trailer>> + Send {
+        std::future::ready(no_runtime_caller(&caller))
     }
 }
 
@@ -969,7 +974,7 @@ async fn runtime_internal_service_is_never_mounted_and_unconditionally_rejected_
     let state = make_rpc_wiring(&state_dir, &environment_id);
     let mounted = Daemon {
         router: DaemonRouter::new_with(
-            state,
+            &state,
             RuntimeInternalServiceServer::new(StubRuntimeInternal),
         ),
         passed: Capabilities::default(),
@@ -999,7 +1004,7 @@ fn open_raw_stream(session: &MuxSession, method: &str) -> MuxStream {
     });
     session
         .open_stream(
-            StreamOptions::new(StreamPriority::InteractiveTerminal)
+            &StreamOptions::new(StreamPriority::InteractiveTerminal)
                 .with_compressible(false)
                 .with_metadata(metadata),
         )
@@ -1014,7 +1019,9 @@ async fn read_raw_rejection(stream: &MuxStream) -> (StatusCode, String) {
         .expect("rejection trailer frame");
     match decode_response_frame(&raw).unwrap() {
         ResponseFrame::Trailer(trailer) => (trailer.status_code(), trailer.domain_code),
-        other => panic!("expected rejection trailer frame, got {other:?}"),
+        other @ ResponseFrame::Message(_) => {
+            panic!("expected rejection trailer frame, got {other:?}")
+        }
     }
 }
 
@@ -1094,19 +1101,6 @@ async fn raw_binary_streams_enforce_the_same_declarative_policies_and_error_code
 
 #[tokio::test]
 async fn revoking_a_device_cancels_all_its_active_streams_without_affecting_other_callers() {
-    let daemon = Daemon::start(true);
-    let (dev_a_rpc, dev_a_session, dev_a_id) = daemon.connect_device_session(true).await;
-    let (dev_b_rpc, dev_b_session, _dev_b_id) = daemon.connect_device_session(true).await;
-    let (owner_rpc, owner_session) = daemon.connect_local_session(Caller::UnixOwner);
-
-    struct ActiveStreams {
-        server_stream: sigo_rpc::RpcCallStream,
-        client_stream: sigo_rpc::RpcCallStream,
-        bidi_stream: sigo_rpc::RpcCallStream,
-        raw_records: MuxStream,
-        raw_target_records: Option<MuxStream>,
-    }
-
     async fn open_active_streams(
         rpc: &RpcClient,
         session: &MuxSession,
@@ -1164,6 +1158,19 @@ async fn revoking_a_device_cancels_all_its_active_streams_without_affecting_othe
             raw_target_records,
         }
     }
+
+    struct ActiveStreams {
+        server_stream: sigo_rpc::RpcCallStream,
+        client_stream: sigo_rpc::RpcCallStream,
+        bidi_stream: sigo_rpc::RpcCallStream,
+        raw_records: MuxStream,
+        raw_target_records: Option<MuxStream>,
+    }
+
+    let daemon = Daemon::start(true);
+    let (dev_a_rpc, dev_a_session, dev_a_id) = daemon.connect_device_session(true).await;
+    let (dev_b_rpc, dev_b_session, _dev_b_id) = daemon.connect_device_session(true).await;
+    let (owner_rpc, owner_session) = daemon.connect_local_session(Caller::UnixOwner);
 
     let mut a = open_active_streams(&dev_a_rpc, &dev_a_session, true).await;
     let mut b = open_active_streams(&dev_b_rpc, &dev_b_session, true).await;
@@ -1467,7 +1474,7 @@ async fn every_public_proto_method_is_served_by_singleton_router_and_internal_ru
     let (client, _session) = daemon.connect(Caller::UntrustedDevice).await;
 
     let methods = sigo_protocol::descriptor::DescriptorRegistry::load().methods();
-    assert!(!methods.is_empty());
+    assert_ne!(methods, []);
     for method in methods {
         let mut call_stream = client
             .open_call(&method.full_path, RpcCallOptions::default())
@@ -1528,7 +1535,7 @@ async fn explainer_publication_consent_rejects_stale_relay_session_after_account
         crate::explainer_outbox::ExplainerOutbox::start(&state_dir, None, stop_rx.clone()).unwrap();
     let _ = state.explainer_outbox.set(outbox);
     Arc::get_mut(&mut state).unwrap().allow_remote_writes = true;
-    let router = DaemonRouter::new(Arc::clone(&state));
+    let router = DaemonRouter::new(&state);
 
     let identity = Arc::new(EnvironmentSigner::generate().unwrap());
     let keys = load_or_rotate_channel_keys(&state_dir, &env_id, &identity).unwrap();

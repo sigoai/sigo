@@ -242,7 +242,10 @@ async fn handoff_fallback_atomic_socket_swap_and_invalid_core_fd() {
         .expect("get_workbench_catalog after skipped core adoption")
         .catalog
         .expect("catalog payload");
-    assert!(catalog.targets.is_empty());
+    assert_eq!(
+        catalog.targets,
+        Vec::<sigo_protocol::terminals::v1::CatalogTarget>::new()
+    );
 
     client.close();
     daemon.stop().await;

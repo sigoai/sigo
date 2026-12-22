@@ -125,17 +125,7 @@ pub(crate) async fn execute_reply_remote_agent(
     let _ = config;
     match prepare(pool, target).await {
         PrepareOutcome::Ready(ready) => {
-            if !ready.status.allow_remote_writes {
-                ReplyRemoteAgentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    status: String::new(),
-                    agent: None,
-                    agent_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            } else {
+            if ready.status.allow_remote_writes {
                 let target_req = ReplyTargetAgentRequest {
                     request: Some(agent_req),
                     input_kind,
@@ -188,6 +178,16 @@ pub(crate) async fn execute_reply_remote_agent(
                         }
                     }
                 }
+            } else {
+                ReplyRemoteAgentResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
+                    status: String::new(),
+                    agent: None,
+                    agent_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
+                }
             }
         }
         PrepareOutcome::Pending {
@@ -224,16 +224,7 @@ pub(crate) async fn execute_stop_remote_agent(
     let _ = config;
     match prepare(pool, target).await {
         PrepareOutcome::Ready(ready) => {
-            if !ready.status.allow_remote_writes {
-                StopRemoteAgentResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    stopped: false,
-                    agent_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            } else {
+            if ready.status.allow_remote_writes {
                 let opts = RpcCallOptions {
                     deadline_ms: 20_000,
                     ..Default::default()
@@ -278,6 +269,15 @@ pub(crate) async fn execute_stop_remote_agent(
                         }
                     }
                 }
+            } else {
+                StopRemoteAgentResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
+                    stopped: false,
+                    agent_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
+                }
             }
         }
         PrepareOutcome::Pending {
@@ -313,16 +313,7 @@ pub(crate) async fn execute_send_remote_terminal_input(
     let _ = config;
     match prepare(pool, target).await {
         PrepareOutcome::Ready(ready) => {
-            if !ready.status.allow_remote_writes {
-                SendRemoteTerminalInputResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    accepted: false,
-                    terminal_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            } else {
+            if ready.status.allow_remote_writes {
                 let target_req = SendTargetTerminalInputRequest {
                     reference: Some(reference),
                     data,
@@ -371,6 +362,15 @@ pub(crate) async fn execute_send_remote_terminal_input(
                         }
                     }
                 }
+            } else {
+                SendRemoteTerminalInputResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
+                    accepted: false,
+                    terminal_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
+                }
             }
         }
         PrepareOutcome::Pending {
@@ -407,21 +407,7 @@ pub(crate) async fn execute_exec_remote_terminal_program(
     let _ = config;
     match prepare(pool, target).await {
         PrepareOutcome::Ready(ready) => {
-            if !ready.status.allow_remote_writes {
-                ExecRemoteTerminalProgramResponse {
-                    outcome: PeerEnvironmentOutcome::Error as i32,
-                    stdout: Vec::new(),
-                    stderr: Vec::new(),
-                    has_exit_code: false,
-                    exit_code: 0,
-                    timed_out: false,
-                    truncated: false,
-                    terminal_error_code: String::new(),
-                    verification_code: String::new(),
-                    pending_expires_at_ms: 0,
-                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
-                }
-            } else {
+            if ready.status.allow_remote_writes {
                 let timeout_secs = if timeout_seconds == 0 {
                     10
                 } else {
@@ -492,6 +478,20 @@ pub(crate) async fn execute_exec_remote_terminal_program(
                             }
                         }
                     }
+                }
+            } else {
+                ExecRemoteTerminalProgramResponse {
+                    outcome: PeerEnvironmentOutcome::Error as i32,
+                    stdout: Vec::new(),
+                    stderr: Vec::new(),
+                    has_exit_code: false,
+                    exit_code: 0,
+                    timed_out: false,
+                    truncated: false,
+                    terminal_error_code: String::new(),
+                    verification_code: String::new(),
+                    pending_expires_at_ms: 0,
+                    error_code: codes::REMOTE_WRITE_DISABLED.to_owned(),
                 }
             }
         }

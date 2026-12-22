@@ -79,7 +79,7 @@ impl TerminalStreams {
             let opts = handoff_session_options(core.framed);
 
             let Ok((session, channels)) =
-                CoreSession::adopt_handoff_with_channels(handoff, specs, opts)
+                CoreSession::adopt_handoff_with_channels(handoff, specs, &opts)
             else {
                 continue;
             };
@@ -127,7 +127,7 @@ impl TerminalStreams {
                     grids.grid.cols,
                     grids.grid.rows,
                 );
-                self.schedule_detach_grace(Arc::clone(&shared));
+                self.schedule_detach_grace(&shared);
                 self.inner
                     .streams
                     .lock()

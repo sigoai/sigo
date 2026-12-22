@@ -26,7 +26,7 @@ const INTERACTIVE_BYTES: u64 = 4 * 1024;
     reason = "parameter struct waits for a second use"
 )]
 pub(crate) fn spawn_mount_forwarder(
-    tasks: TaskTracker,
+    tasks: &TaskTracker,
     mount_id: u32,
     fwd_stream: Arc<SharedTerminalStream>,
     fwd_tx: ChannelOutboundTx,

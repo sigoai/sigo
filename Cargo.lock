@@ -3703,6 +3703,7 @@ dependencies = [
  "sigo-environment-client",
  "sigo-layout-client",
  "sigo-service-client",
+ "sigo-types",
  "thiserror",
  "tokio",
  "tokio-util",

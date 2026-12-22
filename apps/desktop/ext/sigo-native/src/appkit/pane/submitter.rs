@@ -176,7 +176,7 @@ impl GpuContext {
         )]
         let handle = std::thread::Builder::new()
             .name(String::from("sigo-gpu-submitter"))
-            .spawn(move || submit_loop(submit_queue, submit_rx, &queue_submission))
+            .spawn(move || submit_loop(&submit_queue, &submit_rx, &queue_submission))
             .map_err(|err| PaneRenderError::ThreadSpawn(err.to_string()))?;
 
         Ok(Self {
@@ -215,7 +215,7 @@ impl GpuContext {
     }
 }
 
-fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>, submission: &Mutex<()>) {
+fn submit_loop(queue: &wgpu::Queue, rx: &Receiver<SubmitterMessage>, submission: &Mutex<()>) {
     // Submitter handles focused immediate frames as well as unfocused batches, so run at
     // USER_INTERACTIVE QoS to guarantee zero scheduling delay on the echo path.
     set_current_thread_qos(true);
@@ -240,7 +240,7 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>, submission: &
                         }
                     }
                     Ok(SubmitterMessage::Shutdown) => {
-                        flush_batch(&queue, batch, submission);
+                        flush_batch(queue, batch, submission);
                         return;
                     }
                     Err(mpsc::TryRecvError::Empty) => {
@@ -257,7 +257,7 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>, submission: &
                                 }
                             }
                             Ok(SubmitterMessage::Shutdown) => {
-                                flush_batch(&queue, batch, submission);
+                                flush_batch(queue, batch, submission);
                                 return;
                             }
                             Err(_) => break,
@@ -268,7 +268,7 @@ fn submit_loop(queue: wgpu::Queue, rx: Receiver<SubmitterMessage>, submission: &
             }
         }
 
-        flush_batch(&queue, batch, submission);
+        flush_batch(queue, batch, submission);
     }
 }
 

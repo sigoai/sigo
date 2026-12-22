@@ -112,7 +112,7 @@ impl NativeExplainerClient {
         self.client
             .native_explainer_command(&self.signer, &self.environment_id, &input)
             .await
-            .map_err(service_error)
+            .map_err(|err| service_error(&err))
     }
 }
 
@@ -194,7 +194,7 @@ async fn execute(
         .version
         .is_some_and(|requested| requested != version)
     {
-        return Err(service_error(ServiceError::Status {
+        return Err(service_error(&ServiceError::Status {
             status: 409,
             code: Some("VERSION_CONFLICT".into()),
             message: None,
@@ -324,7 +324,7 @@ fn check_caller_context(context: &AgentContext) -> Result<(), Trailer> {
     }
 }
 
-fn service_error(error: ServiceError) -> Trailer {
+fn service_error(error: &ServiceError) -> Trailer {
     match error {
         ServiceError::Status { status: 404, .. } => Trailer::error(
             StatusCode::NotFound,

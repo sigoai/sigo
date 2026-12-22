@@ -45,7 +45,7 @@ pub fn current_user() -> io::Result<Option<UserRecord>> {
                 record.as_mut_ptr(),
                 buffer.as_mut_ptr(),
                 buffer.len(),
-                &mut found,
+                &raw mut found,
             )
         };
         match status {
@@ -53,15 +53,14 @@ pub fn current_user() -> io::Result<Option<UserRecord>> {
             0 => {
                 // SAFETY: a zero status with a non-null `found` means that `record` is initialized.
                 let record = unsafe { record.assume_init() };
-                // SAFETY: the fields of an initialized record are null or NUL-terminated strings
-                // in `buffer`, which is neither modified nor dropped before they are copied.
-                let (name, home_dir, shell) = unsafe {
-                    (
-                        copy_c_string(record.pw_name),
-                        copy_c_string(record.pw_dir),
-                        copy_c_string(record.pw_shell),
-                    )
-                };
+                // The fields of an initialized record are null or NUL-terminated strings in
+                // `buffer`, which is neither modified nor dropped before they are copied.
+                // SAFETY: `pw_name` is null or a NUL-terminated string in `buffer` (see above).
+                let name = unsafe { copy_c_string(record.pw_name) };
+                // SAFETY: `pw_dir` is null or a NUL-terminated string in `buffer` (see above).
+                let home_dir = unsafe { copy_c_string(record.pw_dir) };
+                // SAFETY: `pw_shell` is null or a NUL-terminated string in `buffer` (see above).
+                let shell = unsafe { copy_c_string(record.pw_shell) };
                 return Ok(Some(UserRecord {
                     name,
                     home_dir: home_dir.into(),

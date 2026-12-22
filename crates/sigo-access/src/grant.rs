@@ -132,12 +132,12 @@ pub fn verification_code(
     for (slot, &byte) in prefix.iter_mut().zip(digest.iter()) {
         *slot = byte;
     }
-    format_verification_code(&prefix)
+    format_verification_code(prefix)
 }
 
-fn format_verification_code(prefix: &[u8; 5]) -> String {
+fn format_verification_code(prefix: [u8; 5]) -> String {
     let mut bits: u64 = 0;
-    for &byte in prefix {
+    for byte in prefix {
         bits = (bits << 8) | u64::from(byte);
     }
     let mut code = String::with_capacity(9);
@@ -372,10 +372,10 @@ mod tests {
     #[test]
     fn verification_code_maps_five_bit_groups_in_order() {
         assert_eq!(
-            format_verification_code(&[0x00, 0x44, 0x32, 0x14, 0xc7]),
+            format_verification_code([0x00, 0x44, 0x32, 0x14, 0xc7]),
             "2345-6789"
         );
-        assert_eq!(format_verification_code(&[0xff; 5]), "ZZZZ-ZZZZ");
+        assert_eq!(format_verification_code([0xff; 5]), "ZZZZ-ZZZZ");
     }
 
     #[test]

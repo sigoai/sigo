@@ -60,8 +60,7 @@ impl std::fmt::Display for CodecError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::UnknownMessage => write!(f, "unknown protobuf message descriptor"),
-            Self::InvalidInput(msg) => write!(f, "{msg}"),
-            Self::MalformedWire(msg) => write!(f, "{msg}"),
+            Self::InvalidInput(msg) | Self::MalformedWire(msg) => write!(f, "{msg}"),
         }
     }
 }
@@ -835,13 +834,14 @@ impl DescriptorRegistry {
 
     fn default_scalar_json(&self, field: &FieldEntry) -> Value {
         match field.field_type {
-            FieldType::Double | FieldType::Float => Value::Number(Number::from(0)),
-            FieldType::Int64
+            FieldType::Double
+            | FieldType::Float
+            | FieldType::Int64
             | FieldType::Uint64
             | FieldType::Sint64
             | FieldType::Fixed64
-            | FieldType::Sfixed64 => Value::Number(Number::from(0)),
-            FieldType::Int32
+            | FieldType::Sfixed64
+            | FieldType::Int32
             | FieldType::Uint32
             | FieldType::Sint32
             | FieldType::Fixed32
@@ -849,8 +849,7 @@ impl DescriptorRegistry {
             FieldType::Bool => Value::Bool(false),
             FieldType::String | FieldType::Bytes => Value::String(String::new()),
             FieldType::Enum => self.enum_number_to_json(&field.type_name, 0),
-            FieldType::Message => Value::Null,
-            FieldType::Group => Value::Null,
+            FieldType::Message | FieldType::Group => Value::Null,
         }
     }
 }
@@ -960,6 +959,21 @@ fn snake_to_camel(s: &str) -> String {
 /// 3. Otherwise safe-by-default: only read-only naming conventions are read-only; all others
 ///    require `--yes`.
 fn classify_mutating(method_name: &str, idempotency_level: Option<i32>) -> bool {
+    const READ_PREFIXES: &[&str] = &[
+        "Get",
+        "List",
+        "Read",
+        "Wait",
+        "Watch",
+        "Search",
+        "Diff",
+        "Describe",
+        "Subscribe",
+        "Stream",
+        "Query",
+        "Check",
+    ];
+
     if let Some(level) = idempotency_level {
         if level == IdempotencyLevel::NoSideEffects as i32 {
             return false;
@@ -976,20 +990,6 @@ fn classify_mutating(method_name: &str, idempotency_level: Option<i32>) -> bool 
         return false;
     }
 
-    const READ_PREFIXES: &[&str] = &[
-        "Get",
-        "List",
-        "Read",
-        "Wait",
-        "Watch",
-        "Search",
-        "Diff",
-        "Describe",
-        "Subscribe",
-        "Stream",
-        "Query",
-        "Check",
-    ];
     for prefix in READ_PREFIXES {
         if let Some(rest) = method_name.strip_prefix(prefix)
             && (rest.is_empty() || rest.chars().next().is_some_and(|c| c.is_ascii_uppercase()))
@@ -1555,7 +1555,7 @@ mod tests {
     #[test]
     fn embedded_descriptor_omits_source_info_external_imports_and_internal_runtime() {
         let fds = FileDescriptorSet::decode(FILE_DESCRIPTOR_SET_BYTES).unwrap();
-        assert!(!fds.file.is_empty());
+        assert_ne!(fds.file, Vec::<prost_types::FileDescriptorProto>::new());
         for file in &fds.file {
             assert!(
                 file.source_code_info.is_none(),

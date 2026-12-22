@@ -196,7 +196,7 @@ pub fn run_list(output: &mut OutputWriter<'_>) -> ExitCode {
 }
 
 pub fn run_view(
-    computer: Option<String>,
+    computer: Option<&str>,
     open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -204,51 +204,51 @@ pub fn run_view(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(computer.as_deref(), open_desktop, output)) {
+    match rt.block_on(view_async(computer, open_desktop, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
-pub fn run_connect(computer: String, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_connect(computer: &str, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(connect_async(&computer, output)) {
+    match rt.block_on(connect_async(computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
-pub fn run_update_remote(computer: String, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_update_remote(computer: &str, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(update_remote_async(&computer, output)) {
+    match rt.block_on(update_remote_async(computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
 pub fn run_rename(
-    computer_or_name: String,
-    name: Option<String>,
+    computer_or_name: &str,
+    name: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(rename_async(&computer_or_name, name.as_deref(), output)) {
+    match rt.block_on(rename_async(computer_or_name, name, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
 }
 
 pub fn run_computer_unlink(
-    computer: Option<String>,
+    computer: Option<&str>,
     yes: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -256,7 +256,7 @@ pub fn run_computer_unlink(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(computer_unlink_async(computer.as_deref(), yes, output)) {
+    match rt.block_on(computer_unlink_async(computer, yes, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -289,12 +289,12 @@ pub fn run_unlink(yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     }
 }
 
-pub fn run_device_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_device_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(device_list_async(computer.as_deref(), output)) {
+    match rt.block_on(device_list_async(computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -302,14 +302,14 @@ pub fn run_device_list(computer: Option<String>, output: &mut OutputWriter<'_>) 
 
 pub fn run_device_change(
     action: &str,
-    computer: Option<String>,
+    computer: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(device_change_async(action, computer.as_deref())) {
+    match rt.block_on(device_change_async(action, computer)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -391,7 +391,7 @@ fn convert_environment(env: AccountEnvironment, local_id: Option<&str>) -> Catal
 
 fn write_catalog_completion_cache(
     state_dir: &Path,
-    scope: &Option<CompletionScope>,
+    scope: Option<&CompletionScope>,
     entries: &[CatalogEntry],
 ) {
     let Some(scope) = scope else {
@@ -452,7 +452,7 @@ pub(crate) async fn load_computer_catalog(state_dir: &Path) -> Result<ComputerCa
         .map(|env| convert_environment(env, local_id.as_deref()))
         .collect();
 
-    write_catalog_completion_cache(state_dir, &completion_scope, &entries);
+    write_catalog_completion_cache(state_dir, completion_scope.as_ref(), &entries);
 
     Ok(ComputerCatalog {
         service: resolved.service,
@@ -547,12 +547,11 @@ pub(crate) fn select_computer<'a>(
             3
         } else if entry.computer.name.to_lowercase() == lower {
             2
-        } else if entry.computer.id.to_lowercase().starts_with(&lower)
-            || entry.computer.name.to_lowercase().starts_with(&lower)
-        {
-            1
         } else {
-            0
+            u8::from(
+                entry.computer.id.to_lowercase().starts_with(&lower)
+                    || entry.computer.name.to_lowercase().starts_with(&lower),
+            )
         };
         if rank > best_rank {
             best_rank = rank;
@@ -566,35 +565,34 @@ pub(crate) fn select_computer<'a>(
     if let &[only] = best.as_slice() {
         return Ok(only);
     }
-    match best.len() {
-        0 => Err(CliError::new(
+    if best.is_empty() {
+        Err(CliError::new(
             ErrorCode::Usage,
             format!("No Computer matches {}.", serde_json::json!(value)),
             next,
-        )),
-        _ => {
-            best.sort_by(|a, b| a.computer.id.cmp(&b.computer.id));
-            let list = best
-                .iter()
-                .map(|entry| {
-                    let label = sanitize_computer_name(&entry.computer.name);
-                    if label.is_empty() {
-                        format!("  {}", entry.computer.id)
-                    } else {
-                        format!("  {} ({label})", entry.computer.id)
-                    }
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            Err(CliError::new(
-                ErrorCode::Usage,
-                format!(
-                    "Reference {} is ambiguous. Matching candidates:\n{list}",
-                    serde_json::json!(raw)
-                ),
-                format!("Use a more specific reference. {next}"),
-            ))
-        }
+        ))
+    } else {
+        best.sort_by(|a, b| a.computer.id.cmp(&b.computer.id));
+        let list = best
+            .iter()
+            .map(|entry| {
+                let label = sanitize_computer_name(&entry.computer.name);
+                if label.is_empty() {
+                    format!("  {}", entry.computer.id)
+                } else {
+                    format!("  {} ({label})", entry.computer.id)
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        Err(CliError::new(
+            ErrorCode::Usage,
+            format!(
+                "Reference {} is ambiguous. Matching candidates:\n{list}",
+                serde_json::json!(raw)
+            ),
+            format!("Use a more specific reference. {next}"),
+        ))
     }
 }
 
@@ -980,7 +978,11 @@ async fn rename_async(
             entry.computer.name.clone_from(&validated_name);
         }
     }
-    write_catalog_completion_cache(&state_dir, &catalog.completion_scope, &catalog.entries);
+    write_catalog_completion_cache(
+        &state_dir,
+        catalog.completion_scope.as_ref(),
+        &catalog.entries,
+    );
 
     let text = format!(
         "Renamed {} to {validated_name}. Run sigo computer list to see your Computers.",
@@ -1026,7 +1028,11 @@ async fn computer_unlink_async(
 
     // Remove unlinked Computer from completion cache immediately.
     catalog.entries.retain(|e| e.computer.id != selected_id);
-    write_catalog_completion_cache(&state_dir, &catalog.completion_scope, &catalog.entries);
+    write_catalog_completion_cache(
+        &state_dir,
+        catalog.completion_scope.as_ref(),
+        &catalog.entries,
+    );
 
     let text = format!(
         "Unlinked {selected_name} from your account. Run sigo computer list to see your Computers."
@@ -1103,10 +1109,9 @@ where
             .await
         {
             Ok(DeviceTokenPoll::Token(token)) => break token,
-            Ok(DeviceTokenPoll::AuthorizationPending) => continue,
+            Ok(DeviceTokenPoll::AuthorizationPending) => {}
             Ok(DeviceTokenPoll::SlowDown) => {
                 interval_ms = interval_ms.saturating_add(5_000);
-                continue;
             }
             Ok(DeviceTokenPoll::RateLimited {
                 retry_after_ms: requested,
@@ -1116,7 +1121,6 @@ where
                 } else {
                     interval_ms = interval_ms.saturating_add(5_000);
                 }
-                continue;
             }
             Ok(DeviceTokenPoll::AccessDenied) => return Ok(DeviceSessionOutcome::Denied),
             Ok(DeviceTokenPoll::ExpiredToken) => return Ok(DeviceSessionOutcome::Expired),
@@ -1403,7 +1407,7 @@ async fn register_environment_link(
                     .into_iter()
                     .map(|env| convert_environment(env, Some(&environment_id)))
                     .collect();
-                write_catalog_completion_cache(state_dir, &Some(scope), &entries);
+                write_catalog_completion_cache(state_dir, Some(&scope), &entries);
             }
 
             Ok((account.clone(), environment_id))
@@ -1477,6 +1481,12 @@ async fn finish_computer_link_output(
 }
 
 async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), CliError> {
+    enum LocalUnlinkStep {
+        Unlinked,
+        WrongAccount,
+        LinkChanged,
+    }
+
     let state_dir = cli_state_dir();
     let link = read_local_account_link(&state_dir);
     let Some(link) = link.filter(|l| l.unlinked_at.is_none()) else {
@@ -1568,12 +1578,6 @@ async fn unlink_async(yes: bool, output: &mut OutputWriter<'_>) -> Result<(), Cl
             "sigo status",
         ));
     };
-
-    enum LocalUnlinkStep {
-        Unlinked,
-        WrongAccount,
-        LinkChanged,
-    }
 
     let step = with_device_session(&service, " to unlink this computer", output, |bearer| {
         let state_dir = state_dir.clone();
@@ -1679,7 +1683,9 @@ async fn device_list_async(
     let is_remote = if let Some(ref_str) = computer_ref {
         let catalog = load_computer_catalog(&state_dir).await?;
         let selected = select_computer(&catalog, Some(ref_str), "sigo device list")?;
-        if !selected.computer.local {
+        if selected.computer.local {
+            false
+        } else {
             if catalog.link.is_none() {
                 return Err(CliError::new(
                     ErrorCode::AccountMismatch,
@@ -1688,8 +1694,6 @@ async fn device_list_async(
                 ));
             }
             true
-        } else {
-            false
         }
     } else {
         false

@@ -206,7 +206,10 @@ async fn cloud_host_reports_periodic_heartbeat_next_wake_and_shutdown_hibernate_
         "expected shutdown hibernate with nextWakeAt={wake_at}, got {recorded:?}"
     );
     assert_eq!(runtime.active_pid(), None);
-    assert!(supervision.snapshot().is_empty());
+    assert_eq!(
+        supervision.snapshot(),
+        Vec::<sigo_protocol::environment::v1::DegradedCapability>::new()
+    );
 
     let _ = fs::remove_dir_all(&state);
 }
