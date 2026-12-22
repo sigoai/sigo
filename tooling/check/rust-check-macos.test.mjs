@@ -138,6 +138,9 @@ test("the macOS job runs both clippy passes and nextest on the macOS-specific cr
   assert.deepEqual(commands, [
     `cargo clippy --locked ${scope} --lib --bins -- -D warnings`,
     `cargo clippy --locked ${scope} --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit`,
+    // sigo-native is macOS-specific, so its automation feature is linted here too.
+    "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
+    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     `cargo nextest run --locked ${scope} --no-tests=pass --profile ci`,
   ]);
 });

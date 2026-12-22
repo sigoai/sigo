@@ -90,6 +90,8 @@ test("a full run executes the whole checklist in order", () => {
     "cargo fmt --all --check",
     "cargo clippy --locked --workspace --lib --bins -- -D warnings",
     "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
+    "cargo clippy --locked -p sigo-native --features automation --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
     "cargo nextest run --locked --workspace",
     "cargo test --doc --locked --workspace",
     'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --workspace',
@@ -180,6 +182,17 @@ test("-p scopes every crate-level check and skips the workspace-level ones", () 
     "cargo test --doc --locked -p sigo -p sigo-daemon",
     "RUSTDOCFLAGS=-D warnings cargo doc --no-deps --locked -p sigo -p sigo-daemon",
   ]);
+});
+
+test("a scoped run that includes sigo-native also lints its automation feature", () => {
+  const { status, output, commands } = rustCheck({ args: ["-p", "sigo-native"] });
+  assert.equal(status, 0, output);
+  assert.ok(
+    commands.includes(
+      "cargo clippy --locked -p sigo-native --features automation --lib --bins -- -D warnings",
+    ),
+    commands.join("\n"),
+  );
 });
 
 test("a scoped run falls back to scoped cargo test without cargo-nextest", () => {
