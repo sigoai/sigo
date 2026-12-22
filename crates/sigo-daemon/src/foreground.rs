@@ -255,7 +255,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                 daemon.supervision.register_probe(move || probe(&probe_state_dir));
                 if json_mode {
                     let diag = daemon.probe_core().await;
-                    let report = format_core_report_json(&daemon.core_config, &diag);
+                    let report = format_core_report_json(&daemon.core_config, diag);
                     let record = ForegroundReadyRecord {
                         record_type: "daemon_ready",
                         socket: daemon.socket_path.to_string_lossy().into_owned(),
@@ -269,7 +269,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
                     ));
 
                     let diag = daemon.probe_core().await;
-                    let core_line = describe_core_human(&daemon.core_config, &diag);
+                    let core_line = describe_core_human(&daemon.core_config, diag);
                     if managed {
                         output.progress(&core_line);
                     } else {

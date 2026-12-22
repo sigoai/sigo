@@ -74,6 +74,4 @@ impl RuntimeActivityTracker {
     pub(crate) fn next_wake_at_ms(&self) -> Option<i64> {
         *self.next_wake_at_ms.lock_unpoisoned()
     }
-
-    pub(crate) fn record_wake(&self, _source: RuntimeWakeSource) {}
 }

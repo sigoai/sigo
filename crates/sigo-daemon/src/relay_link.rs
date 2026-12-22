@@ -391,7 +391,6 @@ async fn run_linked_relay_loop(
                 );
                 // Reconnect immediately (0 ms delay) after wake or network change!
                 backoff = timing.initial_reconnect_delay;
-                continue;
             }
             HoldOutcome::Disconnected {
                 was_connected,

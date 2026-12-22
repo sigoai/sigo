@@ -759,7 +759,7 @@ impl RuntimeSupervisorActor {
                 };
                 let opts = incoming.options();
                 let upstream = match active.session.open_stream(
-                    StreamOptions::new(opts.priority)
+                    &StreamOptions::new(opts.priority)
                         .with_compressible(opts.compressible)
                         .with_metadata(encode_open_header(&header)),
                 ) {

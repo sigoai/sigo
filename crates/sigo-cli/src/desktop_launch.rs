@@ -3,6 +3,7 @@
 //! `sigo computer view --open`; ADR-0087 §1 & §6).
 
 use serde::Serialize;
+use std::fmt::Write as _;
 use url::form_urlencoded;
 
 use crate::codes::ErrorCode;
@@ -25,7 +26,7 @@ pub(crate) fn encode_uri_segment(segment: &str) -> String {
         if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
             out.push(char::from(byte));
         } else {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         }
     }
     out

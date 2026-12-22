@@ -20,7 +20,7 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 
 pub(crate) fn run(
     action: NativeExplainerAction,
-    reference: Option<String>,
+    reference: Option<&str>,
     version: Option<u32>,
     workspace_id: Option<String>,
     confirmed: bool,
@@ -42,7 +42,6 @@ pub(crate) fn run(
                 None
             };
             let id = reference
-                .as_deref()
                 .map(|reference| explainer_id(reference, web.as_ref(), account.service.as_str()))
                 .transpose()?;
             let client = LocalDaemonClient::connect(&state_dir, TIMEOUT)

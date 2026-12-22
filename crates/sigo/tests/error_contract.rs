@@ -362,11 +362,13 @@ struct Fixture {
     origin: String,
     token: Option<String>,
     /// Keeps the instance lock, so the CLI believes a Host daemon runs.
-    _holder: Option<sigo_store::AcquireOutcome>,
+    holder: Option<sigo_store::AcquireOutcome>,
 }
 
 impl Drop for Fixture {
     fn drop(&mut self) {
+        // Release the instance lock before its directory goes away.
+        drop(self.holder.take());
         let _ = fs::remove_dir_all(&self.root);
     }
 }
@@ -382,12 +384,12 @@ impl Fixture {
             state,
             origin: "http://127.0.0.1:9".to_owned(),
             token: None,
-            _holder: None,
+            holder: None,
         }
     }
 
     fn held(mut self) -> Self {
-        self._holder = Some(sigo_store::InstanceLock::acquire(&self.state, "desktop").unwrap());
+        self.holder = Some(sigo_store::InstanceLock::acquire(&self.state, "desktop").unwrap());
         self
     }
 

@@ -362,20 +362,8 @@ impl CoreHealthMachine {
                             self.escalate_from_grace(since, cause, now, jitter_seed, &mut actions);
                         }
                     }
-                    CoreHealthPhase::Reconnecting { since, attempt, .. } => {
-                        let since = *since;
-                        let next_attempt = attempt.saturating_add(1).max(1);
-                        self.consecutive_failures = next_attempt;
-                        self.schedule_or_warn(
-                            since,
-                            next_attempt,
-                            cause,
-                            now,
-                            jitter_seed,
-                            &mut actions,
-                        );
-                    }
-                    CoreHealthPhase::Warning { since, attempt, .. } => {
+                    CoreHealthPhase::Reconnecting { since, attempt, .. }
+                    | CoreHealthPhase::Warning { since, attempt, .. } => {
                         let since = *since;
                         let next_attempt = attempt.saturating_add(1).max(1);
                         self.consecutive_failures = next_attempt;

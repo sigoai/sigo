@@ -155,7 +155,7 @@ pub(crate) enum ListenerStartMode {
 
 pub(crate) fn start_local_rpc_listener_with_token(
     router: Arc<DaemonRouter>,
-    subsystem_token: CancellationToken,
+    subsystem_token: &CancellationToken,
     parent_tracker: &TaskTracker,
     mode: ListenerStartMode,
 ) -> Result<LocalRpcListener, SocketPermissionError> {

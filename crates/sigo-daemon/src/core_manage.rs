@@ -220,7 +220,10 @@ fn is_candidate_socket(path: &Path) -> bool {
     let Some(name) = path.file_name().and_then(|n| n.to_str()) else {
         return false;
     };
-    if !name.ends_with(".sock") || name.contains(".holder.") {
+    let is_sock = path
+        .extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("sock"));
+    if !is_sock || name.contains(".holder.") {
         return false;
     }
     let Ok(meta) = fs::symlink_metadata(path) else {
@@ -294,7 +297,7 @@ impl CoreLog {
         }
     }
 
-    pub fn record(&self, input: CoreLogRecord) {
+    pub fn record(&self, input: &CoreLogRecord) {
         let code = sanitize_code(&input.code);
         let detail = format_safe_detail(&input.sockets);
         let mut guard = self.inner.lock_unpoisoned();
@@ -392,7 +395,7 @@ impl CoreLog {
         } else {
             "failed"
         };
-        self.record(CoreLogRecord {
+        self.record(&CoreLogRecord {
             kind: "unreachable",
             scope: "local_core",
             stage: resolved_stage,
@@ -406,7 +409,7 @@ impl CoreLog {
     }
 
     pub fn record_selected(&self, socket: &str) {
-        self.record(CoreLogRecord {
+        self.record(&CoreLogRecord {
             kind: "selected",
             scope: "local_core",
             stage: "select",
@@ -601,7 +604,7 @@ impl CoreManager {
     }
 
     /// Saves a new core selection and bumps the selection generation so live sessions switch.
-    pub async fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
+    pub fn select_core(&self, socket: &str) -> Result<SelectCoreResponse, SelectCoreError> {
         let validated =
             validate_core_socket_path(socket).map_err(SelectCoreError::InvalidRequest)?;
         let source = self.resolve_source();
@@ -659,7 +662,7 @@ impl CoreManager {
                     revision: rev,
                 });
                 if !active_sockets.is_empty() {
-                    self.inner.log.record(CoreLogRecord {
+                    self.inner.log.record(&CoreLogRecord {
                         kind: "degraded",
                         scope: "local_core",
                         stage: "heartbeat",
@@ -689,7 +692,7 @@ impl CoreManager {
                         state: CorePowerState::Idle as i32,
                     };
                 }
-                self.inner.log.record(CoreLogRecord {
+                self.inner.log.record(&CoreLogRecord {
                     kind: "degraded",
                     scope: "local_core",
                     stage: "heartbeat",
@@ -887,20 +890,20 @@ impl CoreManagement {
 }
 
 impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
-    async fn get_local_environment(
+    fn get_local_environment(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetLocalEnvironmentRequest,
-    ) -> Result<GetLocalEnvironmentResponse, Trailer> {
-        Ok(self.state.streams.account_linker().local_environment())
+    ) -> impl Future<Output = Result<GetLocalEnvironmentResponse, Trailer>> + Send {
+        std::future::ready(Ok(self.state.streams.account_linker().local_environment()))
     }
 
-    async fn get_account_link_status(
+    fn get_account_link_status(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetAccountLinkStatusRequest,
-    ) -> Result<GetAccountLinkStatusResponse, Trailer> {
-        Ok(self.state.streams.account_linker().status())
+    ) -> impl Future<Output = Result<GetAccountLinkStatusResponse, Trailer>> + Send {
+        std::future::ready(Ok(self.state.streams.account_linker().status()))
     }
 
     async fn link_account(
@@ -928,25 +931,26 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
         Ok(self.state.streams.core_manager().get_core_state().await)
     }
 
-    async fn select_core(
+    fn select_core(
         &self,
         _caller: LocalOwnerCtx,
         request: SelectCoreRequest,
-    ) -> Result<SelectCoreResponse, Trailer> {
-        self.state
-            .streams
-            .core_manager()
-            .select_core(&request.socket)
-            .await
-            .map_err(|err| Trailer::from(DomainError::from(err)))
+    ) -> impl Future<Output = Result<SelectCoreResponse, Trailer>> + Send {
+        std::future::ready(
+            self.state
+                .streams
+                .core_manager()
+                .select_core(&request.socket)
+                .map_err(|err| Trailer::from(DomainError::from(err))),
+        )
     }
 
-    async fn get_core_log(
+    fn get_core_log(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetCoreLogRequest,
-    ) -> Result<GetCoreLogResponse, Trailer> {
-        Ok(self.state.streams.core_manager().get_core_log())
+    ) -> impl Future<Output = Result<GetCoreLogResponse, Trailer>> + Send {
+        std::future::ready(Ok(self.state.streams.core_manager().get_core_log()))
     }
 
     async fn report_core_power(
@@ -980,17 +984,17 @@ impl CoreManagementService<DaemonAuthorizer> for CoreManagement {
             .await)
     }
 
-    async fn get_host_daemon_status(
+    fn get_host_daemon_status(
         &self,
         _caller: LocalOwnerCtx,
         _request: GetHostDaemonStatusRequest,
-    ) -> Result<GetHostDaemonStatusResponse, Trailer> {
-        Ok(GetHostDaemonStatusResponse {
+    ) -> impl Future<Output = Result<GetHostDaemonStatusResponse, Trailer>> + Send {
+        std::future::ready(Ok(GetHostDaemonStatusResponse {
             host: self.state.host.clone(),
             pid: self.state.pid,
             started_at_ms: self.state.started_at_ms,
             app_version: self.state.app_version.clone(),
-        })
+        }))
     }
 }
 
@@ -1024,7 +1028,7 @@ mod tests {
         assert_eq!(log.entries()[0].outcome.as_deref(), Some("ok"));
 
         // Sensitive strings in socket or code are redacted.
-        log.record(CoreLogRecord {
+        log.record(&CoreLogRecord {
             kind: "unreachable",
             scope: "local_core",
             stage: "connect",
@@ -1048,7 +1052,7 @@ mod tests {
 
         // Ring buffer caps at MAX_LOG_ENTRIES.
         for i in 0..(MAX_LOG_ENTRIES + 25) {
-            log.record(CoreLogRecord {
+            log.record(&CoreLogRecord {
                 kind: "reconnecting",
                 scope: "local_core",
                 stage: "connect",
@@ -1135,12 +1139,11 @@ mod tests {
         // Explicit source returns Explicit outcome without overwriting disk.
         let sel = explicit_mgr
             .select_core(&sock_path.to_string_lossy())
-            .await
             .unwrap();
         assert_eq!(sel.outcome, CoreSelectOutcome::Explicit as i32);
 
         // Relative path returns InvalidRequest.
-        let err = explicit_mgr.select_core("relative.sock").await.unwrap_err();
+        let err = explicit_mgr.select_core("relative.sock").unwrap_err();
         assert!(matches!(err, SelectCoreError::InvalidRequest(_)));
 
         // Suspend pauses without counting failure; resume probes immediately.
@@ -1281,7 +1284,7 @@ mod tests {
             claude_home: sigo_conversations::resolve_claude_home(),
             explainer_outbox: Arc::new(std::sync::OnceLock::new()),
         });
-        let router = crate::rpc_router::DaemonRouter::new(state);
+        let router = crate::rpc_router::DaemonRouter::new(&state);
 
         let all_methods: &[(&str, Vec<u8>)] = &[
             (

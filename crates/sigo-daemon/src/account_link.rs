@@ -314,7 +314,7 @@ impl AccountLinker {
                     return;
                 }
                 match client.poll_device_token(device_code.expose_secret()).await {
-                    Ok(DeviceTokenPoll::AuthorizationPending) => continue,
+                    Ok(DeviceTokenPoll::AuthorizationPending) => {}
                     Ok(DeviceTokenPoll::SlowDown) => {
                         interval_secs = interval_secs.saturating_add(5).min(30);
                     }

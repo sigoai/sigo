@@ -76,7 +76,7 @@ impl<Res: Message> ResponseSink<Res> {
         self.responses
             .send_bytes(&response.encode_to_vec())
             .await
-            .map_err(internal_trailer)
+            .map_err(|err| internal_trailer(&err))
     }
 
     /// Aborts the call with mux `RESET` instead of a trailer.

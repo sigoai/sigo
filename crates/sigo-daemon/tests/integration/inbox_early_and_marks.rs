@@ -402,7 +402,7 @@ for line in sys.stdin:
     );
 
     // Unused import check guard for TerminalRef
-    let _ref_check: Option<TerminalRef> = done_entry.reference;
+    let _: Option<TerminalRef> = done_entry.reference;
 
     early_session.close("test done");
     daemon.stop().await;
@@ -412,6 +412,41 @@ for line in sys.stdin:
 
 #[tokio::test]
 async fn bidirectional_herdr_labels_sync_and_finished_terminal_pin_ignored_against_real_core() {
+    async fn wait_entry<F>(
+        client: &RpcClient,
+        address: &str,
+        pred: F,
+    ) -> sigo_protocol::terminals::v1::InboxEntry
+    where
+        F: Fn(&sigo_protocol::terminals::v1::InboxEntry) -> bool,
+    {
+        for _ in 0..60 {
+            let resp: GetInboxResponse = client
+                .unary(
+                    inbox_methods::GET_INBOX,
+                    &GetInboxRequest {},
+                    RpcCallOptions::default(),
+                )
+                .await
+                .expect("GetInbox");
+            if let Some(entry) = resp
+                .inbox
+                .and_then(|i| {
+                    i.entries.into_iter().find(|e| {
+                        e.reference
+                            .as_ref()
+                            .is_some_and(|r| r.terminal_id == address)
+                    })
+                })
+                .filter(|e| pred(e))
+            {
+                return entry;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        panic!("timed out waiting for expected InboxEntry state for {address}");
+    }
+
     let Some(hc) = resolve_hc() else {
         eprintln!("skipping real-hc bidirectional label test: hc not found");
         return;
@@ -518,40 +553,6 @@ for line in sys.stdin:
             .expect("missing initial snapshot");
 
     // Helper: poll GetInbox until predicate matches our probe entry.
-    async fn wait_entry<F>(
-        client: &RpcClient,
-        address: &str,
-        pred: F,
-    ) -> sigo_protocol::terminals::v1::InboxEntry
-    where
-        F: Fn(&sigo_protocol::terminals::v1::InboxEntry) -> bool,
-    {
-        for _ in 0..60 {
-            let resp: GetInboxResponse = client
-                .unary(
-                    inbox_methods::GET_INBOX,
-                    &GetInboxRequest {},
-                    RpcCallOptions::default(),
-                )
-                .await
-                .expect("GetInbox");
-            if let Some(entry) = resp
-                .inbox
-                .and_then(|i| {
-                    i.entries.into_iter().find(|e| {
-                        e.reference
-                            .as_ref()
-                            .is_some_and(|r| r.terminal_id == address)
-                    })
-                })
-                .filter(|e| pred(e))
-            {
-                return entry;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-        panic!("timed out waiting for expected InboxEntry state for {address}");
-    }
 
     // 1. External Herdr App sets `herdr.pinned=1` via `hc label` -> Sigo stream & GetInbox see pinned immediately.
     run_hc(

@@ -702,12 +702,12 @@ pub fn dispatch(
     let cmd = Cli::command().color(color);
     let matches = match cmd.try_get_matches_from(args) {
         Ok(matches) => matches,
-        Err(err) => return handle_clap_error(err, output),
+        Err(err) => return handle_clap_error(&err, output),
     };
 
     let parsed = match <Cli as clap::FromArgMatches>::from_arg_matches(&matches) {
         Ok(cli) => cli,
-        Err(err) => return handle_clap_error(err, output),
+        Err(err) => return handle_clap_error(&err, output),
     };
 
     match parsed.command.unwrap_or(Command::Overview) {
@@ -723,51 +723,73 @@ pub fn dispatch(
             ComputerCommand::View {
                 computer: target,
                 open,
-            } => computer::run_view(target, open, output),
+            } => computer::run_view(target.as_deref(), open, output),
             ComputerCommand::Rename {
                 computer_or_name,
                 name,
-            } => computer::run_rename(computer_or_name, name, output),
+            } => computer::run_rename(&computer_or_name, name.as_deref(), output),
             ComputerCommand::Unlink {
                 computer: target,
                 yes,
-            } => computer::run_computer_unlink(target, yes, output),
+            } => computer::run_computer_unlink(target.as_deref(), yes, output),
             ComputerCommand::Link {
                 token,
                 token_stdin,
                 device_code,
             } => computer::run_link(token, token_stdin, device_code, output),
-            ComputerCommand::Connect { computer } => computer::run_connect(computer, output),
-            ComputerCommand::Update { computer } => computer::run_update_remote(computer, output),
+            ComputerCommand::Connect { computer } => computer::run_connect(&computer, output),
+            ComputerCommand::Update { computer } => computer::run_update_remote(&computer, output),
         },
         Command::Unlink { yes } => computer::run_unlink(yes, output),
         Command::Device { command } => match command {
-            DeviceCommand::List { computer: target } => device::run_device_list(target, output),
+            DeviceCommand::List { computer: target } => {
+                device::run_device_list(target.as_deref(), output)
+            }
             DeviceCommand::Approve {
                 device: target,
                 yes,
                 computer: comp,
-            } => device::run_device_change("approve", target, yes, comp, output),
+            } => device::run_device_change(
+                "approve",
+                target.as_deref(),
+                yes,
+                comp.as_deref(),
+                output,
+            ),
             DeviceCommand::Revoke {
                 device: target,
                 yes,
                 computer: comp,
-            } => device::run_device_change("revoke", target, yes, comp, output),
+            } => {
+                device::run_device_change("revoke", target.as_deref(), yes, comp.as_deref(), output)
+            }
             DeviceCommand::Confirm {
                 device: target,
                 yes,
                 computer: comp,
-            } => device::run_device_change("confirm", target, yes, comp, output),
+            } => device::run_device_change(
+                "confirm",
+                target.as_deref(),
+                yes,
+                comp.as_deref(),
+                output,
+            ),
             DeviceCommand::Deny {
                 device: target,
                 yes,
                 computer: comp,
-            } => device::run_device_change("deny", target, yes, comp, output),
+            } => device::run_device_change("deny", target.as_deref(), yes, comp.as_deref(), output),
             DeviceCommand::Restore {
                 device: target,
                 yes,
                 computer: comp,
-            } => device::run_device_change("restore", target, yes, comp, output),
+            } => device::run_device_change(
+                "restore",
+                target.as_deref(),
+                yes,
+                comp.as_deref(),
+                output,
+            ),
             DeviceCommand::Approval { policy, yes } => {
                 device::run_device_approval(&policy, yes, output)
             }
@@ -787,34 +809,40 @@ pub fn dispatch(
             ExitCode::Success
         }
         Command::Terminal { command } => match command {
-            TerminalCommand::List { computer } => workbench::run_terminal_list(computer, output),
-            TerminalCommand::Attach { reference } => terminal_attach::run_attach(reference, output),
+            TerminalCommand::List { computer } => {
+                workbench::run_terminal_list(computer.as_deref(), output)
+            }
+            TerminalCommand::Attach { reference } => {
+                terminal_attach::run_attach(reference.as_deref(), output)
+            }
             TerminalCommand::View { reference, open } => {
-                workbench::run_terminal_view(reference, open, output)
+                workbench::run_terminal_view(reference.as_deref(), open, output)
             }
             TerminalCommand::Send { reference, text } => {
-                terminal::run_send(reference, text, output)
+                terminal::run_send(&reference, text, output)
             }
-            TerminalCommand::Exec { args } => terminal::run_exec(args, output),
+            TerminalCommand::Exec { args } => terminal::run_exec(&args, output),
         },
         Command::Space { command } => match command {
-            SpaceCommand::List { computer } => workbench::run_space_list(computer, output),
+            SpaceCommand::List { computer } => {
+                workbench::run_space_list(computer.as_deref(), output)
+            }
             SpaceCommand::Open { reference, print } => {
-                workbench::run_space_open(reference, print, output)
+                workbench::run_space_open(reference.as_deref(), print, output)
             }
         },
-        Command::Api { procedure, yes } => api::run_api(procedure, yes, output),
+        Command::Api { procedure, yes } => api::run_api(&procedure, yes, output),
         Command::Workspace { command } => match command {
             WorkspaceCommand::List => workspace::run_list(output),
             WorkspaceCommand::Use {
                 workspace_arg,
                 workspace,
-            } => workspace::run_use(workspace_arg, workspace, output),
+            } => workspace::run_use(workspace_arg.as_deref(), workspace.as_deref(), output),
             WorkspaceCommand::View {
                 workspace_arg,
                 workspace,
                 web,
-            } => workspace::run_view(workspace_arg, workspace, web, output),
+            } => workspace::run_view(workspace_arg.as_deref(), workspace.as_deref(), web, output),
         },
         Command::Task { command } => match command {
             TaskCommand::List {
@@ -837,7 +865,7 @@ pub fn dispatch(
                 task: selector,
                 workspace,
                 web,
-            } => task::run_view(selector, workspace, web, output),
+            } => task::run_view(selector.as_deref(), workspace.as_deref(), web, output),
             TaskCommand::Create {
                 title,
                 workspace,
@@ -884,21 +912,21 @@ pub fn dispatch(
                 task: selector,
                 workspace,
                 no_wait,
-            } => task::run_done(selector, workspace, no_wait, output),
+            } => task::run_done(selector, workspace.as_deref(), no_wait, output),
             TaskCommand::Comment {
                 task: selector,
                 text,
                 workspace,
                 no_wait,
-            } => task::run_comment(selector, text, workspace, no_wait, output),
+            } => task::run_comment(selector, text, workspace.as_deref(), no_wait, output),
         },
         Command::Document { command } => match command {
-            DocumentCommand::List { workspace } => document::run_list(workspace, output),
+            DocumentCommand::List { workspace } => document::run_list(workspace.as_deref(), output),
             DocumentCommand::View {
                 document: selector,
                 workspace,
                 web,
-            } => document::run_view(selector, workspace, web, output),
+            } => document::run_view(selector.as_deref(), workspace.as_deref(), web, output),
             DocumentCommand::Create {
                 title,
                 workspace,
@@ -918,7 +946,7 @@ pub fn dispatch(
                 workspace,
                 stdin,
             } => document::run_edit(
-                selector,
+                &selector,
                 document::DocumentEditOptions { workspace, stdin },
                 output,
             ),
@@ -934,7 +962,7 @@ pub fn dispatch(
             ),
             ExplainerCommand::View { reference, version } => crate::explainer_access::run(
                 sigo_protocol::conversations::v1::NativeExplainerAction::View,
-                Some(reference),
+                Some(&reference),
                 version,
                 None,
                 false,
@@ -950,7 +978,7 @@ pub fn dispatch(
                 } else {
                     sigo_protocol::conversations::v1::NativeExplainerAction::Share
                 },
-                Some(reference),
+                Some(&reference),
                 None,
                 workspace,
                 false,
@@ -958,7 +986,7 @@ pub fn dispatch(
             ),
             ExplainerCommand::Delete { reference, yes } => crate::explainer_access::run(
                 sigo_protocol::conversations::v1::NativeExplainerAction::Delete,
-                Some(reference),
+                Some(&reference),
                 None,
                 None,
                 yes,
@@ -990,12 +1018,12 @@ pub fn dispatch(
             ),
         },
         Command::Project { command } => match command {
-            ProjectCommand::List { workspace } => project::run_list(workspace, output),
+            ProjectCommand::List { workspace } => project::run_list(workspace.as_deref(), output),
             ProjectCommand::View {
                 project: selector,
                 workspace,
                 web,
-            } => project::run_view(selector, workspace, web, output),
+            } => project::run_view(selector.as_deref(), workspace.as_deref(), web, output),
             ProjectCommand::Create {
                 name,
                 workspace,
@@ -1035,7 +1063,7 @@ pub fn dispatch(
                 target_date,
                 repository,
             } => project::run_edit(
-                selector,
+                &selector,
                 project::ProjectEditOptions {
                     fields: project::ProjectFieldOptions {
                         workspace,
@@ -1057,40 +1085,53 @@ pub fn dispatch(
                 workspace,
                 no_wait,
                 yes,
-            } => project::run_delete(selector, workspace, no_wait, yes, output),
+            } => project::run_delete(&selector, workspace.as_deref(), no_wait, yes, output),
             ProjectCommand::Restore {
                 project: selector,
                 workspace,
                 no_wait,
-            } => project::run_restore(selector, workspace, no_wait, output),
+            } => project::run_restore(&selector, workspace.as_deref(), no_wait, output),
         },
         Command::Agent { command } => match command {
-            AgentCommand::List { computer } => agent::run_list(computer, output),
+            AgentCommand::List { computer } => agent::run_list(computer.as_deref(), output),
             AgentCommand::View {
                 agent: selector,
                 computer,
                 open,
-            } => agent::run_view(selector, computer, open, output),
+            } => agent::run_view(selector.as_deref(), computer.as_deref(), open, output),
             AgentCommand::Reply {
                 agent: selector,
                 text_arg,
                 computer,
                 text,
                 key,
-            } => agent::run_reply(selector, text_arg, computer, text, key, output),
+            } => agent::run_reply(
+                selector.as_deref(),
+                text_arg,
+                computer.as_deref(),
+                text,
+                key,
+                output,
+            ),
             AgentCommand::Stop {
                 agent: selector,
                 computer,
                 yes,
-            } => agent::run_stop(selector, computer, yes, output),
+            } => agent::run_stop(selector.as_deref(), computer.as_deref(), yes, output),
             AgentCommand::Wait {
                 agent: selector,
                 computer,
                 until,
                 timeout,
-            } => agent::run_wait(selector, computer, until, timeout, output),
+            } => agent::run_wait(
+                selector.as_deref(),
+                computer.as_deref(),
+                &until,
+                &timeout,
+                output,
+            ),
         },
-        Command::Inbox { computer } => inbox::run_inbox(computer, output),
+        Command::Inbox { computer } => inbox::run_inbox(computer.as_deref(), output),
         Command::Status => status::run_status(output),
         Command::Doctor { offline } => doctor::run_doctor(offline, output),
         Command::Overview => {
@@ -1120,7 +1161,7 @@ pub fn dispatch(
     }
 }
 
-fn handle_clap_error(err: clap::Error, output: &mut OutputWriter<'_>) -> ExitCode {
+fn handle_clap_error(err: &clap::Error, output: &mut OutputWriter<'_>) -> ExitCode {
     match err.kind() {
         ErrorKind::DisplayHelp | ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand => {
             let rendered = err.render().to_string();

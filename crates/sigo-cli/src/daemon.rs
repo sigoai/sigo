@@ -1,5 +1,6 @@
 //! CLI `sigo daemon <install|uninstall|start|stop|restart|status|logs>` and `sigo open`.
 
+use std::fmt::Write as _;
 use std::path::Path;
 
 use serde::Serialize;
@@ -103,10 +104,11 @@ pub fn run_service_action(action: DaemonServiceAction, output: &mut OutputWriter
             let mut human = status.state.human_message().to_owned();
             if action == DaemonServiceAction::Install {
                 if !removed_legacy.is_empty() {
-                    human.push_str(&format!(
+                    let _ = write!(
+                        human,
                         "\nRemoved legacy Host daemon service(s): {}.",
                         removed_legacy.join(", ")
-                    ));
+                    );
                     human.push_str(
                         "\nNext: link this Computer again with `sigo computer link` and approve Trusted devices with `sigo device approve`.",
                     );

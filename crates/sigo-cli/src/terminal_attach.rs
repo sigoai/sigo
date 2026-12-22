@@ -9,6 +9,7 @@
 //! - Input queue bounded to 16 KiB and 10 s; NEVER silently replays unacknowledged input.
 
 use std::collections::VecDeque;
+use std::fmt::Write as _;
 use std::io::IsTerminal;
 use std::path::Path;
 use std::sync::Arc;
@@ -220,7 +221,7 @@ fn encode_computer_part(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if matches!(byte, b'%' | b':' | b'/') {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         } else {
             out.push(byte as char);
         }
@@ -607,7 +608,7 @@ async fn prepare_attach_target(
 }
 
 /// Runs `sigo terminal attach [reference] [--json]`.
-pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_attach(reference: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     if !std::io::stdin().is_terminal() {
         return output.failure(&CliError::new(
             ErrorCode::Usage,
@@ -631,15 +632,12 @@ pub fn run_attach(reference: Option<String>, output: &mut OutputWriter<'_>) -> E
 
     #[cfg(unix)]
     {
-        let (target, target_ref) = match rt.block_on(prepare_attach_target(
-            &state_dir,
-            reference.as_deref(),
-            output,
-        )) {
-            Ok(PreparedAttach::Ready { target, reference }) => (target, reference),
-            Ok(PreparedAttach::Cancelled) => return ExitCode::Success,
-            Err(err) => return output.failure(&err),
-        };
+        let (target, target_ref) =
+            match rt.block_on(prepare_attach_target(&state_dir, reference, output)) {
+                Ok(PreparedAttach::Ready { target, reference }) => (target, reference),
+                Ok(PreparedAttach::Cancelled) => return ExitCode::Success,
+                Err(err) => return output.failure(&err),
+            };
 
         let raw_guard = match RawTerminalGuard::enter(std::io::stdin(), RawMode::Full) {
             Ok(g) => g,
@@ -1300,7 +1298,6 @@ async fn run_single_connection(
                                 cur.offset = cur.offset.saturating_add(data.len() as u64);
                             }
                         }
-                        DownstreamRecord::Size { .. } => {}
                         DownstreamRecord::Control {
                             mount_id,
                             epoch,

@@ -373,7 +373,7 @@ impl SessionState {
         })
     }
 
-    fn finish_all(&mut self, err: MuxError) {
+    fn finish_all(&mut self, err: &MuxError) {
         if self.failure.is_some() {
             return;
         }
@@ -401,13 +401,13 @@ struct SessionInner {
 }
 
 impl SessionInner {
-    fn fail(&self, err: MuxError) {
+    fn fail(&self, err: &MuxError) {
         let should_notify = {
             let mut state = self.state.lock_unpoisoned();
             if state.failure.is_some() {
                 false
             } else {
-                state.finish_all(err.clone());
+                state.finish_all(err);
                 true
             }
         };
@@ -612,7 +612,7 @@ impl MuxSession {
                     () = tokio::time::sleep(auth_timeout) => {
                         let not_auth = !auth_inner.state.lock_unpoisoned().authenticated;
                         if not_auth {
-                            auth_inner.fail(MuxError::AuthenticationTimeout);
+                            auth_inner.fail(&MuxError::AuthenticationTimeout);
                         }
                     }
                     _ = rx.wait_for(Option::is_some) => {}
@@ -641,7 +641,7 @@ impl MuxSession {
 
                 // Check outbound rekey before sending application record.
                 if let Err(err) = transport_tx.rotate_if_due(&mut *carrier_tx).await {
-                    writer_inner.fail(err);
+                    writer_inner.fail(&err);
                     break;
                 }
 
@@ -649,14 +649,14 @@ impl MuxSession {
                     ScheduledWork::AuthAck => {
                         if let Err(err) = transport_tx.send(&mut *carrier_tx, vec![AUTH_ACK]).await
                         {
-                            writer_inner.fail(err);
+                            writer_inner.fail(&err);
                             break;
                         }
                         writer_inner.mark_authenticated();
                     }
                     ScheduledWork::Control(frame) | ScheduledWork::Open(frame) => {
                         if let Err(err) = transport_tx.send(&mut *carrier_tx, frame).await {
-                            writer_inner.fail(err);
+                            writer_inner.fail(&err);
                             break;
                         }
                     }
@@ -667,7 +667,7 @@ impl MuxSession {
                         sent_close,
                     } => {
                         if let Err(err) = transport_tx.send(&mut *carrier_tx, frame).await {
-                            writer_inner.fail(err);
+                            writer_inner.fail(&err);
                             break;
                         }
                         let mut state = writer_inner.state.lock_unpoisoned();
@@ -704,14 +704,14 @@ impl MuxSession {
             loop {
                 match transport_rx.next(&mut *carrier_rx).await {
                     Ok(frame) => {
-                        let res = dispatch_incoming(&reader_inner, frame);
+                        let res = dispatch_incoming(&reader_inner, &frame);
                         if let Err(err) = res {
-                            reader_inner.fail(err);
+                            reader_inner.fail(&err);
                             break;
                         }
                     }
                     Err(err) => {
-                        reader_inner.fail(err);
+                        reader_inner.fail(&err);
                         break;
                     }
                 }
@@ -742,7 +742,7 @@ impl MuxSession {
                                 state.last_inbound.elapsed()
                             };
                             if idle >= keepalive.dead_timeout {
-                                ka_inner.fail(MuxError::HeartbeatTimeout);
+                                ka_inner.fail(&MuxError::HeartbeatTimeout);
                                 break;
                             }
                             if let Some(probe) = &keepalive.probe {
@@ -758,7 +758,7 @@ impl MuxSession {
                                             .last_inbound
                                             .elapsed();
                                         if elapsed >= keepalive.dead_timeout {
-                                            probe_inner.fail(MuxError::HeartbeatTimeout);
+                                            probe_inner.fail(&MuxError::HeartbeatTimeout);
                                         }
                                     }
                                 });
@@ -817,7 +817,7 @@ impl MuxSession {
     }
 
     /// Opens a new mux stream with the next local stream ID (odd for initiator, even for responder).
-    pub fn open_stream(&self, options: StreamOptions) -> Result<MuxStream, MuxError> {
+    pub fn open_stream(&self, options: &StreamOptions) -> Result<MuxStream, MuxError> {
         let stream = {
             let mut state = self.inner.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
@@ -826,7 +826,7 @@ impl MuxSession {
             if state.streams.len() >= MAX_STREAMS || state.next_id > u64::from(u32::MAX) {
                 return Err(MuxError::StreamLimitExceeded);
             }
-            let payload = encode_open(&options, state.frame_size)?;
+            let payload = encode_open(options, state.frame_size)?;
             let normalized = decode_open(&payload)?;
             let id = u32::try_from(state.next_id).map_err(|_| MuxError::StreamLimitExceeded)?;
             state.next_id += 2;
@@ -870,18 +870,18 @@ impl MuxSession {
 
     /// Closes the session and aborts all active streams.
     pub fn close(&self, reason: impl Into<String>) {
-        self.inner.fail(MuxError::SessionClosed(reason.into()));
+        self.inner.fail(&MuxError::SessionClosed(reason.into()));
     }
 }
 
-fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: Vec<u8>) -> Result<(), MuxError> {
+fn dispatch_incoming(inner: &Arc<SessionInner>, bytes: &[u8]) -> Result<(), MuxError> {
     let mut wake_writer = false;
     let res = {
         let mut state = inner.state.lock_unpoisoned();
         state.last_inbound = Instant::now();
 
         if state.pending_auth {
-            if bytes.as_slice() != [AUTH_ACK] {
+            if bytes != [AUTH_ACK] {
                 return Err(MuxError::ExpectedAuthAck);
             }
             state.pending_auth = false;
@@ -1259,6 +1259,23 @@ impl MuxStream {
 
     /// Reads the next complete message from the peer, returning `Ok(None)` on clean peer `CLOSE`.
     pub async fn recv(&self) -> Result<Option<Vec<u8>>, MuxError> {
+        struct ReaderGuard<'a> {
+            session: &'a Arc<SessionInner>,
+            id: u32,
+            armed: bool,
+        }
+
+        impl Drop for ReaderGuard<'_> {
+            fn drop(&mut self) {
+                if self.armed {
+                    let mut state = self.session.state.lock_unpoisoned();
+                    if let Some(stream) = state.streams.get_mut(&self.id) {
+                        stream.reader = None;
+                    }
+                }
+            }
+        }
+
         let pending_rx = {
             let mut state = self.session.state.lock_unpoisoned();
             if let Some(err) = &state.failure {
@@ -1288,7 +1305,7 @@ impl MuxStream {
                 drop(state);
                 if let Err(err) = queued {
                     // Without this credit the peer could never send on the stream again.
-                    self.session.fail(err.clone());
+                    self.session.fail(&err);
                     return Err(err);
                 }
                 self.session.write_notify.notify_one();
@@ -1301,23 +1318,6 @@ impl MuxStream {
             stream.reader = Some(tx);
             rx
         };
-
-        struct ReaderGuard<'a> {
-            session: &'a Arc<SessionInner>,
-            id: u32,
-            armed: bool,
-        }
-
-        impl Drop for ReaderGuard<'_> {
-            fn drop(&mut self) {
-                if self.armed {
-                    let mut state = self.session.state.lock_unpoisoned();
-                    if let Some(stream) = state.streams.get_mut(&self.id) {
-                        stream.reader = None;
-                    }
-                }
-            }
-        }
 
         let mut guard = ReaderGuard {
             session: &self.session,
@@ -1382,7 +1382,7 @@ impl MuxStream {
             overflow
         };
         if let Some(err) = overflow_err {
-            self.session.fail(err);
+            self.session.fail(&err);
         } else if wake {
             self.session.write_notify.notify_one();
         }

@@ -522,7 +522,7 @@ pub fn format_agent_table(agents: &[AgentRow]) -> String {
 
 /// Shared implementation for `sigo agent list` (`inbox_only = false`) and `sigo inbox` (`inbox_only = true`).
 pub fn run_agent_list_impl(
-    computer_filter: Option<String>,
+    computer_filter: Option<&str>,
     inbox_only: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -536,12 +536,7 @@ pub fn run_agent_list_impl(
     } else {
         "sigo agent list"
     };
-    let loaded = match rt.block_on(load_agents(
-        &state_dir,
-        computer_filter.as_deref(),
-        None,
-        command,
-    )) {
+    let loaded = match rt.block_on(load_agents(&state_dir, computer_filter, None, command)) {
         Ok(loaded) => loaded,
         Err(err) => return output.failure(&err),
     };
@@ -589,37 +584,31 @@ pub fn run_agent_list_impl(
 }
 
 /// Runs `sigo agent list [--computer <c>]`.
-pub fn run_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     run_agent_list_impl(computer, false, output)
 }
 
 /// Runs `sigo agent view [agent] [--computer <c>] [--open]`.
 pub fn run_view(
-    agent: Option<String>,
-    computer: Option<String>,
+    agent: Option<&str>,
+    computer: Option<&str>,
     open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
+    enum ViewOutcome {
+        Desktop { url: String },
+        Agent(Box<AgentRow>),
+    }
+
     let state_dir = cli_state_dir();
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
 
-    enum ViewOutcome {
-        Desktop { url: String },
-        Agent(Box<AgentRow>),
-    }
-
     let res = rt.block_on(async {
-        let loaded = load_agents(
-            &state_dir,
-            computer.as_deref(),
-            agent.as_deref(),
-            "sigo agent view",
-        )
-        .await?;
-        let (selected, _) = choose_agent(&loaded, agent.as_deref(), "sigo agent view")?;
+        let loaded = load_agents(&state_dir, computer, agent, "sigo agent view").await?;
+        let (selected, _) = choose_agent(&loaded, agent, "sigo agent view")?;
         if open_desktop {
             let url = desktop_terminal_uri(
                 selected.entry.reference.environment_id.as_str(),
@@ -672,9 +661,9 @@ pub fn run_view(
 
 /// Runs `sigo agent reply [agent] [text] [--text <text>] [--key <key>] [--computer <c>]`.
 pub fn run_reply(
-    agent: Option<String>,
+    agent: Option<&str>,
     text_arg: Option<String>,
-    computer: Option<String>,
+    computer: Option<&str>,
     text_flag: Option<String>,
     key_flag: Option<String>,
     output: &mut OutputWriter<'_>,
@@ -719,9 +708,8 @@ pub fn run_reply(
     };
 
     let res = rt.block_on(async {
-        let loaded =
-            load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await?;
-        let (selected, _) = choose_agent(&loaded, agent.as_deref(), command)?;
+        let loaded = load_agents(&state_dir, computer, agent, command).await?;
+        let (selected, _) = choose_agent(&loaded, agent, command)?;
         let Some(request) = selected.entry.request.clone() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -846,8 +834,8 @@ fn confirm_change(yes: bool, message: &str, command: &str) -> Result<(), CliErro
 
 /// Runs `sigo agent stop [agent] [--yes] [--computer <c>]`.
 pub fn run_stop(
-    agent: Option<String>,
-    computer: Option<String>,
+    agent: Option<&str>,
+    computer: Option<&str>,
     yes: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -859,9 +847,8 @@ pub fn run_stop(
     };
 
     let res = rt.block_on(async {
-        let loaded =
-            load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await?;
-        let (selected, _) = choose_agent(&loaded, agent.as_deref(), command)?;
+        let loaded = load_agents(&state_dir, computer, agent, command).await?;
+        let (selected, _) = choose_agent(&loaded, agent, command)?;
         confirm_change(
             yes,
             &format!(
@@ -946,10 +933,10 @@ pub fn run_stop(
 
 /// Runs `sigo agent wait [agent] --until done [--timeout <secs>] [--computer <c>]`.
 pub fn run_wait(
-    agent: Option<String>,
-    computer: Option<String>,
-    until: String,
-    timeout: String,
+    agent: Option<&str>,
+    computer: Option<&str>,
+    until: &str,
+    timeout: &str,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo agent wait";
@@ -981,12 +968,11 @@ pub fn run_wait(
     };
 
     rt.block_on(async {
-        let loaded =
-            match load_agents(&state_dir, computer.as_deref(), agent.as_deref(), command).await {
-                Ok(loaded) => loaded,
-                Err(err) => return output.failure(&err),
-            };
-        let (selected, _) = match choose_agent(&loaded, agent.as_deref(), command) {
+        let loaded = match load_agents(&state_dir, computer, agent, command).await {
+            Ok(loaded) => loaded,
+            Err(err) => return output.failure(&err),
+        };
+        let (selected, _) = match choose_agent(&loaded, agent, command) {
             Ok(pair) => pair,
             Err(err) => return output.failure(&err),
         };

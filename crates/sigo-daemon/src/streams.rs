@@ -271,7 +271,7 @@ impl DaemonTerminalApprovalPort {
 }
 
 fn peer_from_port(
-    peer: Arc<dyn std::any::Any + Send + Sync>,
+    peer: &(dyn std::any::Any + Send + Sync),
 ) -> Option<crate::peer::PeerCredentials> {
     peer.downcast_ref::<crate::peer::PeerCredentials>().cloned()
 }
@@ -298,7 +298,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
     {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer) else {
+            let Some(peer) = peer_from_port(peer.as_ref()) else {
                 return Err(unavailable_peer_trailer());
             };
             let target_label = request.reference.as_ref().map_or_else(
@@ -345,7 +345,7 @@ impl sigo_terminal_streams::TerminalApprovalPort for DaemonTerminalApprovalPort 
     > {
         let approvals = self.approvals.clone();
         Box::pin(async move {
-            let Some(peer) = peer_from_port(peer) else {
+            let Some(peer) = peer_from_port(peer.as_ref()) else {
                 return Err(unavailable_peer_trailer());
             };
             let target_label = request.reference.as_ref().map_or_else(

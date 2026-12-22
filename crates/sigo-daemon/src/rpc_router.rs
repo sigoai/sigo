@@ -136,13 +136,13 @@ pub(crate) struct DaemonRouter {
 
 impl DaemonRouter {
     #[cfg(test)]
-    pub(crate) fn new(wiring: Arc<DaemonWiring>) -> Arc<Self> {
+    pub(crate) fn new(wiring: &Arc<DaemonWiring>) -> Arc<Self> {
         Self::with_tasks(wiring, TaskTracker::new(), CancellationToken::new())
     }
 
     /// Builds a router whose PeerEnvironment pool runs inside the daemon task tracker.
     pub(crate) fn with_tasks(
-        wiring: Arc<DaemonWiring>,
+        wiring: &Arc<DaemonWiring>,
         tasks: TaskTracker,
         shutdown: CancellationToken,
     ) -> Arc<Self> {
@@ -160,7 +160,7 @@ impl DaemonRouter {
         });
         let (pool, peer_environment, peer_environment_target) =
             new_peer_environment(&peer_deps, tasks, shutdown);
-        let services = Self::services(&wiring, &peer_environment, &peer_environment_target);
+        let services = Self::services(wiring, &peer_environment, &peer_environment_target);
         let host = Arc::new(wiring.host_runtime());
         Arc::new(Self {
             host,
@@ -173,7 +173,7 @@ impl DaemonRouter {
     /// A router that also serves `service`.
     #[cfg(test)]
     pub(crate) fn new_with(
-        wiring: Arc<DaemonWiring>,
+        wiring: &Arc<DaemonWiring>,
         service: impl sigo_rpc::ServiceDispatcher<DaemonAuthorizer>,
     ) -> Arc<Self> {
         let peer_deps = Arc::new(PeerEnvironmentDeps {
@@ -190,7 +190,7 @@ impl DaemonRouter {
         });
         let (pool, peer_environment, peer_environment_target) =
             new_peer_environment(&peer_deps, TaskTracker::new(), CancellationToken::new());
-        let services = Self::services(&wiring, &peer_environment, &peer_environment_target)
+        let services = Self::services(wiring, &peer_environment, &peer_environment_target)
             .with_service(service);
         let host = Arc::new(wiring.host_runtime());
         Arc::new(Self {

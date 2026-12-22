@@ -1,6 +1,7 @@
 //! `sigo update` (`--bootstrap`, `--install-command`, `--bin-dir`), command shim installation,
 //! and hidden internal migration-rehearsal / cutover entrypoints (ADR-0062, ADR-0068, ADR-0072).
 
+use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -652,7 +653,7 @@ pub fn run_update(
                 "sigo computer update --help",
             ));
         }
-        return crate::computer::run_update_remote(target_computer, output);
+        return crate::computer::run_update_remote(&target_computer, output);
     }
     if bin_dir.is_some() && !install_command {
         return output.failure(&CliError::new(
@@ -792,10 +793,11 @@ pub fn run_update(
         None => base_message,
     };
     if !removed_legacy.is_empty() {
-        human.push_str(&format!(
+        let _ = write!(
+            human,
             "\nRemoved legacy Host daemon service(s): {}.",
             removed_legacy.join(", ")
-        ));
+        );
         human.push_str(
             "\nNext: link this Computer again with `sigo computer link` and approve Trusted devices with `sigo device approve`.",
         );

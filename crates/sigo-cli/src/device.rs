@@ -231,12 +231,12 @@ async fn query_owner_devices(state_dir: &Path) -> ListOwnerDevicesResponse {
     offline_owner_devices(state_dir)
 }
 
-pub fn run_device_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_device_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(device_list_async(computer.as_deref(), output)) {
+    match rt.block_on(device_list_async(computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -477,22 +477,16 @@ async fn device_approval_async(
 
 pub fn run_device_change(
     action: &str,
-    target: Option<String>,
+    target: Option<&str>,
     yes: bool,
-    computer: Option<String>,
+    computer: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_current_thread_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(device_change_async(
-        action,
-        target.as_deref(),
-        yes,
-        computer.as_deref(),
-        output,
-    )) {
+    match rt.block_on(device_change_async(action, target, yes, computer, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }

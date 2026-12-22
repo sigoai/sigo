@@ -66,18 +66,18 @@ where
     A: RpcAuthorizer,
     A::TrustedRelayCtx: TrustedRelayCall,
 {
-    async fn get_remote_status(
+    fn get_remote_status(
         &self,
         _caller: A::TrustedRelayCtx,
         _request: GetRemoteStatusRequest,
-    ) -> Result<GetRemoteStatusResponse, Trailer> {
-        Ok(GetRemoteStatusResponse {
+    ) -> impl Future<Output = Result<GetRemoteStatusResponse, Trailer>> + Send {
+        std::future::ready(Ok(GetRemoteStatusResponse {
             protocol_version: SUPPORTED_PROTOCOL_VERSIONS.first().copied().unwrap_or(1),
             app_version: self.config.app_version.clone(),
             features: self.config.features.clone(),
             environment_id: self.identity.local_environment_id(),
             allow_remote_writes: self.config.allow_remote_writes,
-        })
+        }))
     }
 
     async fn get_remote_workbench_catalog(

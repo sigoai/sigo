@@ -834,7 +834,7 @@ async fn write_rpc_disconnect_reports_outcome_unknown_and_handoff_preserves_stat
 
     let adopted = CoreSession::adopt_handoff(
         reconstructed,
-        CoreSessionOptions {
+        &CoreSessionOptions {
             idle_heartbeat: None,
             ..Default::default()
         },

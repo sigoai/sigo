@@ -791,6 +791,22 @@ async fn read_workspace_http(
             number,
             task_id,
         } => {
+            #[derive(serde::Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct LiveTaskContext {
+                task: TaskRow,
+                status: Option<TaskStatusRow>,
+                #[serde(default)]
+                comments: Vec<TaskComment>,
+                #[serde(default)]
+                project: Option<TaskProjectContext>,
+                #[serde(default = "default_untrusted")]
+                content_trust: String,
+            }
+            fn default_untrusted() -> String {
+                "untrusted".to_owned()
+            }
+
             let workspace = find_live_workspace(workspaces, &workspace_id)?;
             let payload = match (task_id, number) {
                 (Some(id), _) => json!({ "taskId": id }),
@@ -820,21 +836,6 @@ async fn read_workspace_http(
                     "No Task matches that reference.",
                     "sigo task list",
                 ));
-            }
-            #[derive(serde::Deserialize)]
-            #[serde(rename_all = "camelCase")]
-            struct LiveTaskContext {
-                task: TaskRow,
-                status: Option<TaskStatusRow>,
-                #[serde(default)]
-                comments: Vec<TaskComment>,
-                #[serde(default)]
-                project: Option<TaskProjectContext>,
-                #[serde(default = "default_untrusted")]
-                content_trust: String,
-            }
-            fn default_untrusted() -> String {
-                "untrusted".to_owned()
             }
             let mut detail: LiveTaskContext =
                 serde_json::from_value(output.result).map_err(|_| {
@@ -1386,7 +1387,7 @@ pub fn choose_reference(
     let mut buf = [0u8; 1];
     loop {
         match stdin.read(&mut buf) {
-            Ok(0) => {
+            Ok(0) | Err(_) => {
                 return Err(CliError::new(
                     ErrorCode::Failed,
                     "Selection canceled.",
@@ -1466,13 +1467,6 @@ pub fn choose_reference(
                 }
                 _ => {}
             },
-            Err(_) => {
-                return Err(CliError::new(
-                    ErrorCode::Failed,
-                    "Selection canceled.",
-                    next,
-                ));
-            }
         }
     }
 }
@@ -1555,19 +1549,15 @@ async fn list_async(output: &mut OutputWriter<'_>) -> Result<(), CliError> {
 }
 
 pub fn run_use(
-    workspace_arg: Option<String>,
-    workspace_flag: Option<String>,
+    workspace_arg: Option<&str>,
+    workspace_flag: Option<&str>,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(use_async(
-        workspace_arg.as_deref(),
-        workspace_flag.as_deref(),
-        output,
-    )) {
+    match rt.block_on(use_async(workspace_arg, workspace_flag, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -1610,8 +1600,8 @@ async fn use_async(
 }
 
 pub fn run_view(
-    workspace_arg: Option<String>,
-    workspace_flag: Option<String>,
+    workspace_arg: Option<&str>,
+    workspace_flag: Option<&str>,
     web: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -1619,12 +1609,7 @@ pub fn run_view(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(
-        workspace_arg.as_deref(),
-        workspace_flag.as_deref(),
-        web,
-        output,
-    )) {
+    match rt.block_on(view_async(workspace_arg, workspace_flag, web, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }

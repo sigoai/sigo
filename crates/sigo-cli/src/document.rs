@@ -247,7 +247,7 @@ fn prompt_conflict_choice(conflict: &DocumentBlockConflict) -> Result<ConflictCh
     let mut buf = [0u8; 1];
     loop {
         match stdin.read(&mut buf) {
-            Ok(0) => return Err(document_conflict_error()),
+            Ok(0) | Err(_) => return Err(document_conflict_error()),
             Ok(_) => match buf[0] {
                 b'\r' | b'\n' => {
                     let _ = write!(stderr, "\r\n");
@@ -284,19 +284,18 @@ fn prompt_conflict_choice(conflict: &DocumentBlockConflict) -> Result<ConflictCh
                 }
                 _ => {}
             },
-            Err(_) => return Err(document_conflict_error()),
         }
     }
 }
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(workspace: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_list(workspace: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(list_async(workspace.as_deref(), output)) {
+    match rt.block_on(list_async(workspace, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -346,8 +345,8 @@ async fn list_async(
 }
 
 pub fn run_view(
-    document: Option<String>,
-    workspace: Option<String>,
+    document: Option<&str>,
+    workspace: Option<&str>,
     web: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -355,12 +354,7 @@ pub fn run_view(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(
-        document.as_deref(),
-        workspace.as_deref(),
-        web,
-        output,
-    )) {
+    match rt.block_on(view_async(document, workspace, web, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -657,7 +651,7 @@ async fn create_with_parent_id(
 }
 
 pub fn run_edit(
-    document: String,
+    document: &str,
     opts: DocumentEditOptions,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -665,7 +659,7 @@ pub fn run_edit(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(edit_async(&document, opts, output)) {
+    match rt.block_on(edit_async(document, opts, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }

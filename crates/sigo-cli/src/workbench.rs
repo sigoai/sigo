@@ -3,6 +3,7 @@
 //! (via `PeerEnvironmentService`, ADR-0063, ADR-0072).
 
 use std::collections::{HashMap, HashSet};
+use std::fmt::Write as _;
 use std::path::Path;
 use std::time::Duration;
 
@@ -435,7 +436,7 @@ fn encode_computer_selector(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for byte in value.bytes() {
         if matches!(byte, b'%' | b':' | b'/') {
-            out.push_str(&format!("%{byte:02X}"));
+            let _ = write!(out, "%{byte:02X}");
         } else {
             out.push(byte as char);
         }
@@ -698,9 +699,9 @@ pub(crate) async fn read_workbench_catalog(
 }
 
 /// Runs `sigo terminal list [--computer <c>]`.
-pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_terminal_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo terminal list";
-    if let Some(ref c) = computer
+    if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
     {
         return output.failure(&err);
@@ -717,11 +718,7 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
     };
 
     let multi = match rt.block_on(read_workbench_catalog(
-        &state_dir,
-        computer.as_deref(),
-        None,
-        None,
-        command,
+        &state_dir, computer, None, None, command,
     )) {
         Ok(m) => m,
         Err(err) => return output.failure(&err),
@@ -773,12 +770,22 @@ pub fn run_terminal_list(computer: Option<String>, output: &mut OutputWriter<'_>
 
 /// Runs `sigo terminal view [reference] [--open]`.
 pub fn run_terminal_view(
-    reference: Option<String>,
+    reference: Option<&str>,
     open_desktop: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
+    enum ViewOutcome {
+        Desktop {
+            url: String,
+        },
+        Screen {
+            terminal: Box<TerminalRow>,
+            text: String,
+        },
+    }
+
     let command = "sigo terminal view";
-    if let Err(err) = validate_selector_syntax(reference.as_deref(), ResourceKind::Pane, command) {
+    if let Err(err) = validate_selector_syntax(reference, ResourceKind::Pane, command) {
         return output.failure(&err);
     }
 
@@ -792,32 +799,18 @@ pub fn run_terminal_view(
         Err(err) => return output.failure(&err),
     };
 
-    enum ViewOutcome {
-        Desktop {
-            url: String,
-        },
-        Screen {
-            terminal: Box<TerminalRow>,
-            text: String,
-        },
-    }
-
     let result = rt.block_on(async {
         let multi = read_workbench_catalog(
             &state_dir,
             None,
-            reference.as_deref(),
+            reference,
             Some(ResourceKind::Pane),
             command,
         )
         .await?;
 
-        let loc = resolve_workbench_reference(
-            &multi.projected,
-            ResourceKind::Pane,
-            reference.as_deref(),
-            command,
-        )?;
+        let loc =
+            resolve_workbench_reference(&multi.projected, ResourceKind::Pane, reference, command)?;
         let Some(target_id) = loc.target_id.as_deref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,
@@ -920,9 +913,9 @@ pub fn run_terminal_view(
 }
 
 /// Runs `sigo space list [--computer <c>]`.
-pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_space_list(computer: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let command = "sigo space list";
-    if let Some(ref c) = computer
+    if let Some(c) = computer
         && let Err(err) = validate_selector_syntax(Some(c), ResourceKind::Computer, command)
     {
         return output.failure(&err);
@@ -940,7 +933,7 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
 
     let multi = match rt.block_on(read_workbench_catalog(
         &state_dir,
-        computer.as_deref(),
+        computer,
         None,
         Some(ResourceKind::Space),
         command,
@@ -989,12 +982,12 @@ pub fn run_space_list(computer: Option<String>, output: &mut OutputWriter<'_>) -
 
 /// Runs `sigo space open [reference] [--print]`.
 pub fn run_space_open(
-    reference: Option<String>,
+    reference: Option<&str>,
     print: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
     let command = "sigo space open";
-    if let Err(err) = validate_selector_syntax(reference.as_deref(), ResourceKind::Space, command) {
+    if let Err(err) = validate_selector_syntax(reference, ResourceKind::Space, command) {
         return output.failure(&err);
     }
 
@@ -1012,18 +1005,14 @@ pub fn run_space_open(
         let multi = read_workbench_catalog(
             &state_dir,
             None,
-            reference.as_deref(),
+            reference,
             Some(ResourceKind::Space),
             command,
         )
         .await?;
 
-        let loc = resolve_workbench_reference(
-            &multi.projected,
-            ResourceKind::Space,
-            reference.as_deref(),
-            command,
-        )?;
+        let loc =
+            resolve_workbench_reference(&multi.projected, ResourceKind::Space, reference, command)?;
         let Some(target_id) = loc.target_id.as_deref() else {
             return Err(CliError::new(
                 ErrorCode::Failed,

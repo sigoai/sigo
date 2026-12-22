@@ -1144,7 +1144,7 @@ impl LocalDaemonClient {
         let stream = self
             .session
             .open_stream(
-                StreamOptions::new(StreamPriority::InteractiveTerminal)
+                &StreamOptions::new(StreamPriority::InteractiveTerminal)
                     .with_compressible(false)
                     .with_metadata(encode_open_header(&header)),
             )
@@ -1202,7 +1202,7 @@ impl LocalDaemonClient {
         };
         self.session
             .open_stream(
-                StreamOptions::new(priority)
+                &StreamOptions::new(priority)
                     .with_compressible(false)
                     .with_metadata(encode_open_header(&header)),
             )
@@ -1210,7 +1210,7 @@ impl LocalDaemonClient {
     }
 
     /// Opens a raw policy-approved mux stream on the local Host daemon Unix socket session.
-    pub fn open_raw_stream(&self, options: StreamOptions) -> Result<MuxStream, LocalClientError> {
+    pub fn open_raw_stream(&self, options: &StreamOptions) -> Result<MuxStream, LocalClientError> {
         self.session
             .open_stream(options)
             .map_err(|err| LocalClientError::Rpc(err.to_string()))

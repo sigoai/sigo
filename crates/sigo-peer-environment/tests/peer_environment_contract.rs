@@ -473,7 +473,7 @@ async fn initiator_write_rpcs_enforce_local_allow_remote_writes_gate() {
         environment_id: "env-local".to_owned(),
         public_key: None,
     });
-    let pool = PeerEnvironmentPool::start(config.clone(), Arc::clone(&identity));
+    let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
     let rpc = PeerEnvironmentRpc::new(
         config,
         pool.clone(),
@@ -996,7 +996,7 @@ async fn approval_gate_receives_injected_peer_identity_and_facts() {
         environment_id: "env-local".to_owned(),
         public_key: None,
     });
-    let pool = PeerEnvironmentPool::start(config.clone(), Arc::clone(&identity));
+    let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
     let approval = Arc::new(RecordingApprovalGate {
         observed: Mutex::new(None),
     });
@@ -1072,7 +1072,7 @@ async fn attach_stream_rejects_missing_target_with_error_reply() {
         environment_id: "env-local".to_owned(),
         public_key: None,
     });
-    let pool = PeerEnvironmentPool::start(config.clone(), Arc::clone(&identity));
+    let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
     let rpc = PeerEnvironmentRpc::new(
         config,
         pool.clone(),
@@ -1101,7 +1101,7 @@ async fn attach_stream_rejects_missing_target_with_error_reply() {
     };
     let stream = client_session
         .open_stream(
-            StreamOptions::new(StreamPriority::InteractiveTerminal)
+            &StreamOptions::new(StreamPriority::InteractiveTerminal)
                 .with_compressible(false)
                 .with_metadata(encode_open_header(&header)),
         )
@@ -1139,7 +1139,7 @@ async fn pool_close_is_idempotent_and_following_prepare_fails_closed() {
         environment_id: "env-local".to_owned(),
         public_key: None,
     });
-    let pool = PeerEnvironmentPool::start(config.clone(), Arc::clone(&identity));
+    let pool = PeerEnvironmentPool::start(&config, Arc::clone(&identity));
     pool.close().await;
     pool.close().await;
 

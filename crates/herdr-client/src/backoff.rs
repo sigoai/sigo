@@ -100,14 +100,8 @@ mod tests {
             backoff.delay_with_sample(2, 1.0),
             Duration::from_millis(4_000)
         );
-        assert_eq!(
-            backoff.delay_with_sample(5, 1.0),
-            Duration::from_millis(30_000)
-        );
-        assert_eq!(
-            backoff.delay_with_sample(20, 1.0),
-            Duration::from_millis(30_000)
-        );
+        assert_eq!(backoff.delay_with_sample(5, 1.0), Duration::from_secs(30));
+        assert_eq!(backoff.delay_with_sample(20, 1.0), Duration::from_secs(30));
 
         // sample = 0.0 gives lower bound (capped * 0.75)
         assert_eq!(

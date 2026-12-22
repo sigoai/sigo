@@ -40,10 +40,10 @@ impl Default for RpcCallOptions {
 }
 
 pub(crate) fn decode_response<M: Message + Default>(bytes: &[u8]) -> Result<M, RpcError> {
-    M::decode(bytes).map_err(invalid_response)
+    M::decode(bytes).map_err(|err| invalid_response(&err))
 }
 
-fn invalid_response(err: prost::DecodeError) -> RpcError {
+fn invalid_response(err: &prost::DecodeError) -> RpcError {
     RpcError::Protocol(format!("failed to decode response protobuf: {err}"))
 }
 
@@ -242,7 +242,7 @@ impl RpcClient {
         };
         let metadata = encode_open_header(&header);
         let stream = self.session.open_stream(
-            StreamOptions::new(options.priority)
+            &StreamOptions::new(options.priority)
                 .with_compressible(options.compressible)
                 .with_metadata(metadata),
         )?;

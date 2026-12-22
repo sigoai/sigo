@@ -295,13 +295,14 @@ fn graft(root: &mut Value, closed_root: &Value, pane_id: &str) -> bool {
             .collect();
         let slot = before.iter().position(|id| *id == node_id(child));
         let (left, right) = before.split_at(slot.unwrap_or(before.len()));
-        let position = |id: &Option<&str>| siblings.iter().position(|node| node_id(node) == *id);
+        let position = |id: Option<&str>| siblings.iter().position(|node| node_id(node) == id);
         let index = left
             .iter()
             .rev()
+            .copied()
             .find_map(position)
             .map(|index| index + 1)
-            .or_else(|| right.iter().find_map(position))
+            .or_else(|| right.iter().copied().find_map(position))
             .unwrap_or(siblings.len());
         siblings.insert(index, restored);
         return true;

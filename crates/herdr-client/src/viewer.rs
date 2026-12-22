@@ -223,11 +223,7 @@ impl TerminalViewer {
         frame: Option<Result<AttachFrame, CoreError>>,
     ) -> Option<Result<ViewerEvent, CoreError>> {
         match frame? {
-            Ok(AttachFrame::Resize(grid)) => {
-                self.has_grid = true;
-                Some(Ok(ViewerEvent::Resize(grid)))
-            }
-            Ok(AttachFrame::SizeControl { grid, .. }) => {
+            Ok(AttachFrame::Resize(grid) | AttachFrame::SizeControl { grid, .. }) => {
                 self.has_grid = true;
                 Some(Ok(ViewerEvent::Resize(grid)))
             }

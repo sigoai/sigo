@@ -127,7 +127,6 @@ impl RuntimeStatePublisher {
 
     /// Returns the latest delta turning `previous` into the current snapshot.
     pub(crate) fn delta_from(
-        &self,
         previous: Option<&RuntimeStateSnapshot>,
         next: &RuntimeStateSnapshot,
     ) -> sigo_protocol::runtime::v1::WatchRuntimeStateResponse {

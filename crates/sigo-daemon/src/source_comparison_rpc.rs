@@ -46,9 +46,11 @@ fn is_sensitive_file_path(relative_path: &str) -> bool {
         || base == ".netrc"
         || base.starts_with(".env")
         || base.starts_with("id_")
-        || base.ends_with(".pem")
-        || base.ends_with(".key")
-        || base.ends_with(".p12")
+        || std::path::Path::new(base).extension().is_some_and(|ext| {
+            ["pem", "key", "p12"]
+                .iter()
+                .any(|sensitive| ext.eq_ignore_ascii_case(sensitive))
+        })
 }
 
 fn terminal_effective_cwd(term: &herdr_client::types::Terminal) -> Option<String> {
@@ -691,7 +693,7 @@ mod tests {
         let state = crate::test_support::make_test_wiring(&state_dir);
         assert!(!state.allow_remote_writes);
 
-        let router = DaemonRouter::new(Arc::clone(&state));
+        let router = DaemonRouter::new(&state);
 
         // 1. An untrusted/pending Relay device must get session_required (Unauthenticated),
         //    never probing allow_remote_writes (PermissionDenied).

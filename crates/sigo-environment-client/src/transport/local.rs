@@ -471,7 +471,7 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
             .with_compressible(allow_compress)
             .with_metadata(open_header);
         let stream =
-            self.with_rpc(|client| client.open_raw_stream(options).map_err(map_local_error))?;
+            self.with_rpc(|client| client.open_raw_stream(&options).map_err(map_local_error))?;
         Ok(Box::new(LocalCarrierStream { stream }))
     }
 

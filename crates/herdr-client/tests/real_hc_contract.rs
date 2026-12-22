@@ -308,15 +308,13 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
     let mut captured = Vec::new();
     let resize_deadline = tokio::time::Instant::now() + Duration::from_secs(4);
     while tokio::time::Instant::now() < resize_deadline {
-        match tokio::time::timeout(Duration::from_millis(400), viewer.next_event()).await {
-            Ok(Some(Ok(ViewerEvent::Data(chunk)))) => {
-                captured.extend_from_slice(&chunk);
-                if String::from_utf8_lossy(&captured).contains("33 111") {
-                    break;
-                }
+        if let Ok(Some(Ok(ViewerEvent::Data(chunk)))) =
+            tokio::time::timeout(Duration::from_millis(400), viewer.next_event()).await
+        {
+            captured.extend_from_slice(&chunk);
+            if String::from_utf8_lossy(&captured).contains("33 111") {
+                break;
             }
-            Ok(Some(Ok(ViewerEvent::Resize(_)))) => {}
-            _ => {}
         }
     }
     let output_text = String::from_utf8_lossy(&captured);
@@ -450,7 +448,7 @@ async fn real_hc_contract_list_attach_resize_events_doc_cas_and_handoff() {
     let handoff = session.export_handoff().await.expect("export handoff");
     let adopted = CoreSession::adopt_handoff(
         handoff,
-        CoreSessionOptions {
+        &CoreSessionOptions {
             idle_heartbeat: None,
             ..Default::default()
         },

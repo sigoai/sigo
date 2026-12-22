@@ -89,6 +89,8 @@ pub(crate) async fn handle_attach_stream(
     ctx: RpcContext,
     handshake_timeout: Duration,
 ) {
+    type PendingAttachTake = Arc<StdMutex<Option<(u32, oneshot::Sender<bool>)>>>;
+
     let init_bytes = tokio::select! {
         biased;
         () = ctx.cancelled() => {
@@ -191,7 +193,6 @@ pub(crate) async fn handle_attach_stream(
     let remote_arc = Arc::new(remote_stream);
     let admitted = Arc::new(AtomicBool::new(false));
     let closed = Arc::new(AtomicBool::new(false));
-    type PendingAttachTake = Arc<StdMutex<Option<(u32, oneshot::Sender<bool>)>>>;
     let pending_take: PendingAttachTake = Arc::new(StdMutex::new(None));
 
     let tasks = config.tasks.clone();

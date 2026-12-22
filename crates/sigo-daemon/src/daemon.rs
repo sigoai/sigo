@@ -674,17 +674,13 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
         explainer_outbox,
     });
     let daemon_token = CancellationToken::new();
-    let router = DaemonRouter::with_tasks(
-        Arc::clone(&rpc_state),
-        tracker.clone(),
-        daemon_token.child_token(),
-    );
+    let router = DaemonRouter::with_tasks(&rpc_state, tracker.clone(), daemon_token.child_token());
     let unix_listener_token = daemon_token.child_token();
     let relay_token = daemon_token.child_token();
 
     let rpc_listener = match start_local_rpc_listener_with_token(
         Arc::clone(&router),
-        unix_listener_token,
+        &unix_listener_token,
         &tracker,
         listener_mode,
     ) {

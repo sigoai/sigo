@@ -11,7 +11,7 @@ use crate::migrations::{SchemaPlan, rehearse_and_apply};
 use crate::permissions::{enforce_private_file_mode, ensure_private_dir};
 
 /// Configuration for a single WAL-backed `SqliteStore`.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 pub struct StoreConfig {
     /// SQLite `PRAGMA cache_size` for the dedicated writer connection (negative = KiB).
     pub writer_cache_size_kib: i32,

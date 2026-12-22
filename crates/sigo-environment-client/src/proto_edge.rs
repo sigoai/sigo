@@ -341,8 +341,8 @@ fn map_agent_state(raw: i32) -> &'static str {
         Ok(AgentState::NeedsYou) => "Needs you",
         Ok(AgentState::InProgress) => "In progress",
         Ok(AgentState::Done) => "Done",
-        Ok(AgentState::Idle) => "Idle",
         Ok(AgentState::Error) => "Error",
+        // `Idle` and states this build does not know.
         _ => "Idle",
     }
 }
@@ -352,7 +352,7 @@ fn map_inbox_group(raw: i32) -> &'static str {
         Ok(InboxGroup::NeedsYou) => "Needs you",
         Ok(InboxGroup::Done) => "Done",
         Ok(InboxGroup::InProgress) => "In progress",
-        Ok(InboxGroup::Idle) => "Idle",
+        // `Idle` and groups this build does not know.
         _ => "Idle",
     }
 }

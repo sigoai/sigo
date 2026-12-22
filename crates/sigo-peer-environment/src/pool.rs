@@ -23,7 +23,7 @@ pub struct PeerEnvironmentPool {
 
 impl PeerEnvironmentPool {
     /// Starts the actor inside `config.tasks` and returns its handle.
-    pub fn start(config: Config, identity: Arc<dyn PeerIdentityPort>) -> Self {
+    pub fn start(config: &Config, identity: Arc<dyn PeerIdentityPort>) -> Self {
         let (tx, rx) = mpsc::channel(64);
         let actor = Actor::new(config.clone(), identity, tx.clone(), rx);
         config.tasks.spawn(actor.run());

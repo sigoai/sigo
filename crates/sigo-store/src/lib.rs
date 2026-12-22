@@ -97,9 +97,6 @@ mod tests {
 
     #[test]
     fn migration_rehearsal_protects_live_db_when_migration_fails() {
-        let dir = temp_dir("sigo-store-mig");
-        let db_path = dir.join("state.sqlite");
-
         const MIG_V1: Migration = Migration {
             version: 1,
             name: "create_kv",
@@ -111,17 +108,6 @@ mod tests {
             migrations: &[MIG_V1],
         };
 
-        {
-            let store =
-                SqliteStore::open(&db_path, Some(&V1_PLAN), StoreConfig::default()).unwrap();
-            let val: String = store
-                .read(|c| Ok(c.query_row("SELECT v FROM kv WHERE k = 'seed'", [], |r| r.get(0))?))
-                .unwrap();
-            assert_eq!(val, "ok");
-            store.close();
-        }
-
-        // Now attempt a broken v2 migration: rehearsal on a copy must fail and leave v1 intact!
         const BROKEN_V2_PLAN: SchemaPlan = SchemaPlan {
             namespace: "core",
             migrations: &[
@@ -135,6 +121,20 @@ mod tests {
             ],
         };
 
+        let dir = temp_dir("sigo-store-mig");
+        let db_path = dir.join("state.sqlite");
+
+        {
+            let store =
+                SqliteStore::open(&db_path, Some(&V1_PLAN), StoreConfig::default()).unwrap();
+            let val: String = store
+                .read(|c| Ok(c.query_row("SELECT v FROM kv WHERE k = 'seed'", [], |r| r.get(0))?))
+                .unwrap();
+            assert_eq!(val, "ok");
+            store.close();
+        }
+
+        // Now attempt a broken v2 migration: rehearsal on a copy must fail and leave v1 intact!
         let err = SqliteStore::open(&db_path, Some(&BROKEN_V2_PLAN), StoreConfig::default())
             .err()
             .expect("broken migration must fail");

@@ -310,9 +310,9 @@ fn confirm_change(yes: bool, message: &str, command: &str) -> Result<(), CliErro
 fn operation_name(mutation_type: &str) -> &'static str {
     match mutation_type {
         CREATE_PROJECT_MUTATION => "create",
-        UPDATE_PROJECT_MUTATION => "edit",
         DELETE_PROJECT_MUTATION => "delete",
         RESTORE_PROJECT_MUTATION => "restore",
+        // `UPDATE_PROJECT_MUTATION` and any other edit.
         _ => "edit",
     }
 }
@@ -419,12 +419,12 @@ async fn write_project(
 
 // ---- Public CLI command entrypoints ----
 
-pub fn run_list(workspace: Option<String>, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_list(workspace: Option<&str>, output: &mut OutputWriter<'_>) -> ExitCode {
     let rt = match build_runtime() {
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(list_async(workspace.as_deref(), output)) {
+    match rt.block_on(list_async(workspace, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -482,8 +482,8 @@ async fn list_async(
 }
 
 pub fn run_view(
-    project: Option<String>,
-    workspace: Option<String>,
+    project: Option<&str>,
+    workspace: Option<&str>,
     web: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -491,12 +491,7 @@ pub fn run_view(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(view_async(
-        project.as_deref(),
-        workspace.as_deref(),
-        web,
-        output,
-    )) {
+    match rt.block_on(view_async(project, workspace, web, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -624,7 +619,7 @@ async fn create_async(
 }
 
 pub fn run_edit(
-    project: String,
+    project: &str,
     opts: ProjectEditOptions,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -632,7 +627,7 @@ pub fn run_edit(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(edit_async(&project, opts, output)) {
+    match rt.block_on(edit_async(project, opts, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -691,8 +686,8 @@ async fn edit_async(
 }
 
 pub fn run_delete(
-    project: String,
-    workspace: Option<String>,
+    project: &str,
+    workspace: Option<&str>,
     no_wait: bool,
     yes: bool,
     output: &mut OutputWriter<'_>,
@@ -701,13 +696,7 @@ pub fn run_delete(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(delete_async(
-        &project,
-        workspace.as_deref(),
-        no_wait,
-        yes,
-        output,
-    )) {
+    match rt.block_on(delete_async(project, workspace, no_wait, yes, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }
@@ -755,8 +744,8 @@ async fn delete_async(
 }
 
 pub fn run_restore(
-    project: String,
-    workspace: Option<String>,
+    project: &str,
+    workspace: Option<&str>,
     no_wait: bool,
     output: &mut OutputWriter<'_>,
 ) -> ExitCode {
@@ -764,12 +753,7 @@ pub fn run_restore(
         Ok(rt) => rt,
         Err(err) => return output.failure(&err),
     };
-    match rt.block_on(restore_async(
-        &project,
-        workspace.as_deref(),
-        no_wait,
-        output,
-    )) {
+    match rt.block_on(restore_async(project, workspace, no_wait, output)) {
         Ok(()) => ExitCode::Success,
         Err(err) => output.failure(&err),
     }

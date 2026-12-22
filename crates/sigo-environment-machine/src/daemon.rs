@@ -221,7 +221,7 @@ pub fn project_tray_status(
 }
 
 /// Inputs driving [`ManagedDaemonMachine`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DaemonEvent {
     /// Initial probe found an already-serving daemon (e.g. external CLI or OS service).
     ExistingHolderDetected { holder: DaemonHolder },

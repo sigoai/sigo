@@ -316,7 +316,7 @@ mod tests {
         let (_disconnect_tx, disconnect_rx) = tokio::sync::watch::channel(false);
         let dispatch = tokio::spawn(serve_mux_session(
             server_session,
-            DaemonRouter::new(rpc_state),
+            DaemonRouter::new(&rpc_state),
             foreign_peer,
             disconnect_rx,
         ));

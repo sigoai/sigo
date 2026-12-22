@@ -1156,7 +1156,6 @@ async fn write_outcome(stream: &mut TcpStream, outcome: &PreviewOutcome) -> std:
 
 fn status_reason(status: u16) -> &'static str {
     match status {
-        200 => "OK",
         204 => "No Content",
         301 => "Moved Permanently",
         302 => "Found",
@@ -1169,6 +1168,7 @@ fn status_reason(status: u16) -> &'static str {
         500 => "Internal Server Error",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
+        // `200` and codes this broker never sends.
         _ => "OK",
     }
 }

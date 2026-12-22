@@ -283,8 +283,8 @@ mod tests {
     fn sample_terminal(
         address: &str,
         parent: Option<&str>,
-        state: TerminalState,
-        labels: BTreeMap<String, String>,
+        state: &TerminalState,
+        labels: &BTreeMap<String, String>,
     ) -> Terminal {
         serde_json::from_value(serde_json::json!({
             "address": address,
@@ -304,19 +304,19 @@ mod tests {
             sample_terminal(
                 "t1",
                 None,
-                TerminalState::Unknown("done".to_owned()),
-                BTreeMap::from([(BOT_OWNED_TERMINAL_LABEL.to_owned(), "bot-1".to_owned())]),
+                &TerminalState::Unknown("done".to_owned()),
+                &BTreeMap::from([(BOT_OWNED_TERMINAL_LABEL.to_owned(), "bot-1".to_owned())]),
             ),
-            sample_terminal("t2", Some("t1"), TerminalState::Live, BTreeMap::new()),
-            sample_terminal("t3", Some("t2"), TerminalState::Live, BTreeMap::new()),
-            sample_terminal("t4", None, TerminalState::Live, BTreeMap::new()),
+            sample_terminal("t2", Some("t1"), &TerminalState::Live, &BTreeMap::new()),
+            sample_terminal("t3", Some("t2"), &TerminalState::Live, &BTreeMap::new()),
+            sample_terminal("t4", None, &TerminalState::Live, &BTreeMap::new()),
             sample_terminal(
                 "t5",
                 Some("t4"),
-                TerminalState::Live,
-                BTreeMap::from([("sigo.bot_task".to_owned(), "task-1".to_owned())]),
+                &TerminalState::Live,
+                &BTreeMap::from([("sigo.bot_task".to_owned(), "task-1".to_owned())]),
             ),
-            sample_terminal("t6", Some("t5"), TerminalState::Live, BTreeMap::new()),
+            sample_terminal("t6", Some("t5"), &TerminalState::Live, &BTreeMap::new()),
         ];
 
         assert!(is_bot_lineage("t1", &terminals));

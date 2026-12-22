@@ -102,18 +102,13 @@ fn read_stdin_json(mut reader: impl Read, is_tty: bool) -> Result<Value, CliErro
     })
 }
 
-fn confirm_mutating(
-    yes: bool,
-    procedure: &str,
-    stdin_is_tty: bool,
-    stderr_is_tty: bool,
-    json: bool,
-) -> Result<(), CliError> {
+/// `can_prompt` is true only for human output on an interactive stdin and stderr.
+fn confirm_mutating(yes: bool, procedure: &str, can_prompt: bool) -> Result<(), CliError> {
     if yes {
         return Ok(());
     }
     let next = format!("sigo api {procedure} --yes");
-    if json || !stdin_is_tty || !stderr_is_tty {
+    if !can_prompt {
         return Err(CliError::new(
             ErrorCode::Usage,
             "Pass --yes to run a mutating procedure non-interactively.",
@@ -373,16 +368,6 @@ fn validate_terminal_write_input(input: Value) -> Result<ApiTerminalWriteInput, 
 }
 
 fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -> ExitCode {
-    let parsed = match validate_terminal_write_input(input_json) {
-        Ok(p) => p,
-        Err(err) => return output.failure(&err),
-    };
-    let state_dir = cli_state_dir();
-    let rt = match build_current_thread_runtime() {
-        Ok(rt) => rt,
-        Err(err) => return output.failure(&err),
-    };
-
     enum Outcome {
         Sent,
         Executed {
@@ -393,6 +378,16 @@ fn run_scoped_terminal_write(input_json: Value, output: &mut OutputWriter<'_>) -
             truncated: bool,
         },
     }
+
+    let parsed = match validate_terminal_write_input(input_json) {
+        Ok(p) => p,
+        Err(err) => return output.failure(&err),
+    };
+    let state_dir = cli_state_dir();
+    let rt = match build_current_thread_runtime() {
+        Ok(rt) => rt,
+        Err(err) => return output.failure(&err),
+    };
 
     let result = rt.block_on(async {
         let (remote_target, operation) = match parsed {
@@ -602,9 +597,7 @@ fn run_scoped_agent_command(
         && let Err(err) = confirm_mutating(
             yes,
             "agentCommand",
-            stdin_is_tty,
-            stderr_is_tty,
-            output.is_json(),
+            stdin_is_tty && stderr_is_tty && !output.is_json(),
         )
     {
         return output.failure(&err);
@@ -972,7 +965,7 @@ enum ApiOwnerDeviceInput {
 }
 
 fn owner_devices_state_json(
-    policy: String,
+    policy: &str,
     devices: Vec<TrustedDevice>,
     approvals: Vec<PendingApproval>,
     revoked: Vec<RevokedDevice>,
@@ -1057,9 +1050,7 @@ fn run_scoped_owner_device(
         && let Err(err) = confirm_mutating(
             yes,
             "ownerDevice",
-            stdin_is_tty,
-            stderr_is_tty,
-            output.is_json(),
+            stdin_is_tty && stderr_is_tty && !output.is_json(),
         )
     {
         return output.failure(&err);
@@ -1082,7 +1073,7 @@ fn run_scoped_owner_device(
                 .map(|s| {
                     json!({
                         "kind": "state",
-                        "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                        "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                     })
                 }),
             ApiOwnerDeviceInput::Policy { policy } => {
@@ -1090,7 +1081,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1121,7 +1112,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1132,7 +1123,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1146,7 +1137,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1160,7 +1151,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1174,7 +1165,7 @@ fn run_scoped_owner_device(
                     Ok(_) => client.list_owner_devices(UNARY_CALL_TIMEOUT).await.map(|s| {
                         json!({
                             "kind": "applied",
-                            "state": owner_devices_state_json(s.policy, s.devices, s.approvals, s.revoked),
+                            "state": owner_devices_state_json(&s.policy, s.devices, s.approvals, s.revoked),
                         })
                     }),
                     Err(err) => Err(err),
@@ -1198,7 +1189,7 @@ fn run_scoped_owner_device(
 }
 
 /// Runs `sigo api <procedure> [--yes]`.
-pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
+pub fn run_api(procedure: &str, yes: bool, output: &mut OutputWriter<'_>) -> ExitCode {
     let stdin_is_tty = io::stdin().is_terminal();
     let stderr_is_tty = io::stderr().is_terminal();
 
@@ -1222,7 +1213,7 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
 
     // 2. Look up procedure dynamically in the embedded FileDescriptorSet.
     let registry = DescriptorRegistry::load();
-    let method = match registry.resolve_method(&procedure) {
+    let method = match registry.resolve_method(procedure) {
         Ok(method) => method,
         Err(ResolveMethodError::Unknown) => {
             return output.failure(&CliError::new(
@@ -1264,10 +1255,8 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
     if method.is_mutating
         && let Err(err) = confirm_mutating(
             yes,
-            &procedure,
-            stdin_is_tty,
-            stderr_is_tty,
-            output.is_json(),
+            procedure,
+            stdin_is_tty && stderr_is_tty && !output.is_json(),
         )
     {
         return output.failure(&err);
@@ -1314,7 +1303,7 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
                 };
                 output.record(&ApiResultRecord {
                     record_type: "api_result",
-                    procedure: &procedure,
+                    procedure,
                     result: &decoded,
                 });
             }
@@ -1345,7 +1334,7 @@ pub fn run_api(procedure: String, yes: bool, output: &mut OutputWriter<'_>) -> E
 
             output.record(&ApiResultRecord {
                 record_type: "api_result",
-                procedure: &procedure,
+                procedure,
                 result: &decoded,
             });
             Ok(())

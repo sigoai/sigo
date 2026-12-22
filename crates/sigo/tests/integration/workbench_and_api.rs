@@ -152,7 +152,7 @@ fn start_isolated_hc(hc: &Path, dir: &Path) -> (HcServerGuard, PathBuf) {
     )
 }
 
-fn hc_rpc(socket: &Path, method: &str, params: Value) -> Value {
+fn hc_rpc(socket: &Path, method: &str, params: &Value) -> Value {
     #[cfg(unix)]
     {
         use std::os::unix::net::UnixStream;
@@ -326,7 +326,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let local_addr = hc_rpc(
         &local_sock,
         "terminal.run",
-        json!({
+        &json!({
             "argv": ["python3", "-c", py_script("ABCD")],
             "cwd": nested.to_str().unwrap(),
             "name": "local-width",
@@ -341,7 +341,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let machine_addr = hc_rpc(
         &machine_sock,
         "terminal.run",
-        json!({
+        &json!({
             "argv": ["python3", "-c", py_script("界界")],
             "name": "machine-width",
             "no_parent": true,
@@ -366,7 +366,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     hc_rpc(
         &local_sock,
         "doc.set",
-        json!({
+        &json!({
             "name": "herdr.layout",
             "version": 0,
             "value": { "spaces": [space_doc("decoy", "t99"), space_doc("chosen", &local_addr)] }
@@ -375,7 +375,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     hc_rpc(
         &machine_sock,
         "doc.set",
-        json!({
+        &json!({
             "name": "herdr.layout",
             "version": 0,
             "value": { "spaces": [space_doc("remote-space", &machine_addr)] }
@@ -465,7 +465,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let expected_remote = hc_rpc(
         &machine_sock,
         "terminal.read",
-        json!({ "terminal": &machine_addr, "lines": 0 }),
+        &json!({ "terminal": &machine_addr, "lines": 0 }),
     )["text"]
         .as_str()
         .unwrap()
@@ -483,7 +483,7 @@ fn real_hc_workbench_commands_remote_machine_and_descriptor_api() {
     let expected_local = hc_rpc(
         &local_sock,
         "terminal.read",
-        json!({ "terminal": &local_addr, "lines": 0 }),
+        &json!({ "terminal": &local_addr, "lines": 0 }),
     )["text"]
         .as_str()
         .unwrap()

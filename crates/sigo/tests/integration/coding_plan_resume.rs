@@ -256,6 +256,18 @@ fn parse_cards(resp: &GetBotResponse) -> Vec<Value> {
 /// conversation history.
 #[tokio::test]
 async fn sigkill_resumes_coding_plan_sessions_across_claude_codex_and_antigravity() {
+    struct PlanCase {
+        name: &'static str,
+        cli_kind: &'static str,
+        adapter: &'static str,
+        model_id: &'static str,
+        trace_prefix: &'static str,
+        expected_sid: &'static str,
+        expected_resume_arg: &'static str,
+        expected_reply1: &'static str,
+        expected_reply2: &'static str,
+    }
+
     let root = temp_dir("sigo-coding-plan-resume");
     let state_dir = root.join("state");
     let trace_dir = root.join("trace");
@@ -344,18 +356,6 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
         detected.detected_clis
     );
     client.close();
-
-    struct PlanCase {
-        name: &'static str,
-        cli_kind: &'static str,
-        adapter: &'static str,
-        model_id: &'static str,
-        trace_prefix: &'static str,
-        expected_sid: &'static str,
-        expected_resume_arg: &'static str,
-        expected_reply1: &'static str,
-        expected_reply2: &'static str,
-    }
 
     let cases = [
         PlanCase {
@@ -582,6 +582,29 @@ echo '{{"event":"result","result":{{"conversation_id":"agy_conv_999","status":"S
 /// 4. Provider returning a session-not-found error on `--resume` purges cursor and auto-retries in seed mode.
 #[tokio::test]
 async fn cursor_invalidates_on_model_switch_soul_edit_compaction_and_session_error() {
+    async fn set_claude_model(c: &LocalDaemonClient, bid: &str, model: &str) {
+        let _: UpdateSlotsResponse = c
+            .rpc()
+            .unary(
+                model_access_service::methods::UPDATE_SLOTS,
+                &UpdateSlotsRequest {
+                    bot_id: bid.to_owned(),
+                    brain: Some(ModelSlotTarget {
+                        mode: "subscription_cli".to_owned(),
+                        provider: "claude-agent-sdk".to_owned(),
+                        model_id: model.to_owned(),
+                        credential_id: String::new(),
+                        cli_kind: "claude-code".to_owned(),
+                        effort: String::new(),
+                    }),
+                    routine_cheap: None,
+                },
+                RpcCallOptions::default(),
+            )
+            .await
+            .unwrap();
+    }
+
     let root = temp_dir("sigo-cursor-invalidation");
     let state_dir = root.join("state");
     let trace_dir = root.join("trace");
@@ -642,29 +665,6 @@ echo '{{"type":"result","session_id":"sess_'"$n"'","result":"Reply #'"$n"'"}}'
         .await
         .unwrap();
     let bot_id = created.bot.unwrap().id;
-
-    async fn set_claude_model(c: &LocalDaemonClient, bid: &str, model: &str) {
-        let _: UpdateSlotsResponse = c
-            .rpc()
-            .unary(
-                model_access_service::methods::UPDATE_SLOTS,
-                &UpdateSlotsRequest {
-                    bot_id: bid.to_owned(),
-                    brain: Some(ModelSlotTarget {
-                        mode: "subscription_cli".to_owned(),
-                        provider: "claude-agent-sdk".to_owned(),
-                        model_id: model.to_owned(),
-                        credential_id: String::new(),
-                        cli_kind: "claude-code".to_owned(),
-                        effort: String::new(),
-                    }),
-                    routine_cheap: None,
-                },
-                RpcCallOptions::default(),
-            )
-            .await
-            .unwrap();
-    }
 
     // Turn 1: seed with claude-sonnet-4-5 -> saves sess_1.
     set_claude_model(&client, &bot_id, "claude-sonnet-4-5").await;

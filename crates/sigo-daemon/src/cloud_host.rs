@@ -70,7 +70,7 @@ impl std::fmt::Debug for CloudHostConfig {
             .field("heartbeat_interval", &self.heartbeat_interval)
             .field("idle_hibernate_after", &self.idle_hibernate_after)
             .field("service_origin_override", &self.service_origin_override)
-            .finish()
+            .finish_non_exhaustive()
     }
 }
 

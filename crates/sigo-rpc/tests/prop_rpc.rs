@@ -110,15 +110,11 @@ fn expected_results(script: &[Sent]) -> Vec<Result<Option<Vec<u8>>, StatusCode>>
     let mut saw_trailer = false;
     for sent in script {
         match sent {
-            Sent::Message(_) if saw_trailer => {
+            Sent::Message(_) | Sent::Trailer(_) if saw_trailer => {
                 results.push(Err(StatusCode::Internal));
                 return results;
             }
             Sent::Message(bytes) => results.push(Ok(Some(bytes.clone()))),
-            Sent::Trailer(_) if saw_trailer => {
-                results.push(Err(StatusCode::Internal));
-                return results;
-            }
             Sent::Trailer(StatusCode::Ok) => saw_trailer = true,
             Sent::Trailer(status) => {
                 results.push(Err(*status));
@@ -363,7 +359,7 @@ proptest! {
                     });
                     let stream = client_session
                         .open_stream(
-                            StreamOptions::new(StreamPriority::InteractiveTerminal)
+                            &StreamOptions::new(StreamPriority::InteractiveTerminal)
                                 .with_metadata(meta),
                         )
                         .unwrap();
