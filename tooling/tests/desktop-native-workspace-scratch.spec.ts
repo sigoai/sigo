@@ -17,6 +17,7 @@ import {
   workspaceSchema,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
 import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { cleanUp, evidenceDir, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -427,7 +428,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       env: {
         SIGO_HOST_DAEMON_BIN: compiledSigo(),
         SIGO_MANAGE_HOST_DAEMON: "1",
-        SIGO_WEB_DEV_ORIGIN: site.webOrigin,
+        ...desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
@@ -435,7 +436,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready;
+          return st.host.kind === "ready";
         },
         { timeout: 25_000 },
       )
@@ -452,7 +453,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       .poll(
         async () => {
           const st = await session!.client.webviewState();
-          return st.mounted && st.ready && st.accountId === signedIn.accountId;
+          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
         },
         { timeout: 25_000 },
       )
