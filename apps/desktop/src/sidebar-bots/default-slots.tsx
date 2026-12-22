@@ -35,7 +35,7 @@ export function createDefaultSidebarBotsSlots(options: {
         slice={options.slice}
         activeRoute={options.activeWebRoute}
         onOpenBot={(bot) => openWebRoute(`bot:${bot.botId}`, bot.route, bot.name)}
-        onNewBot={() => openWebRoute("bot:new", "/?bots=new", "New Bot")}
+        onNewBot={() => openWebRoute("bot:new", options.slice().newBotRoute, "New Bot")}
         onHideBot={(botId) => {
           try {
             SigoProjection.hideBotFromSidebar(botId);

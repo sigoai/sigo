@@ -589,6 +589,8 @@ pub struct SidebarBotsSlice {
     pub active_bots: Vec<SidebarBotItemSlice>,
     pub paused_bots: Vec<SidebarBotItemSlice>,
     pub hidden_bot_ids: Vec<String>,
+    /// Web surface route that opens New Bot on this computer.
+    pub new_bot_route: String,
     pub has_workspaces_entry: bool,
     pub workspaces: Vec<SidebarWorkspaceItemSlice>,
     pub explainer_entry_visible: bool,

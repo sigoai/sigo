@@ -644,14 +644,14 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
     session = await launchDesktop(coreSocket, sigoBin!);
     const { client } = session;
-    const shown = async (label: string) =>
+    const labelOf = async (testId: string) =>
       z
-        .object({ shown: z.boolean() })
-        .parse(await client.call("test.window.showsElement", { label })).shown;
-    const clicked = async (label: string) =>
+        .object({ label: z.string().nullable() })
+        .parse(await client.call("test.window.elementLabel", { testId })).label;
+    const clicked = async (testId: string) =>
       z
         .object({ clicked: z.boolean() })
-        .parse(await client.call("test.window.clickElement", { label })).clicked;
+        .parse(await client.call("test.window.clickElement", { testId })).clicked;
 
     // Chat opens over a mounted terminal, as a user switches to it.
     await expect
@@ -668,15 +668,17 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     // The stand-in reports it is working and ignores the stop key.
     core("keys", claude, "w", "enter");
 
-    await expect.poll(() => clicked("Stop turn"), { timeout: 25_000 }).toBe(true);
-    const notice = "Stop didn't take effect: the agent is still working.";
-    await expect.poll(() => shown(notice), { timeout: 15_000 }).toBe(true);
+    await expect.poll(() => clicked("chat-composer-stop"), { timeout: 25_000 }).toBe(true);
+    await expect
+      .poll(() => labelOf("chat-notice"), { timeout: 15_000 })
+      .toBe("Stop didn't take effect: the agent is still working.");
+    expect(await labelOf("chat-notice-action")).toBe("Open in terminal");
     const snap = chatSnapshotSchema.parse(
       await client.call("chat.snapshot", { paneId: "pane-claude" }),
     );
     expect(snap.rows.length).toBeGreaterThan(0);
 
-    expect(await clicked("Open in terminal")).toBe(true);
+    expect(await clicked("chat-notice-action")).toBe(true);
     await expect
       .poll(async () => (await client.paneMetrics("pane-claude")).visible, { timeout: 10_000 })
       .toBe(true);

@@ -79,6 +79,8 @@ const CAPABILITIES: &[&str] = &[
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
+    #[cfg(target_os = "macos")]
+    "test.window.elementLabel",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -1578,18 +1580,20 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
-        "test.window.clickElement" | "test.window.showsElement" => {
-            let Some(label) = params.get("label").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "expected accessibility label", None);
+        "test.window.clickElement" => {
+            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
             };
-            let label = label.to_owned();
-            if method == "test.window.clickElement" {
-                let clicked = crate::appkit::pane::automation::click_element(label).await;
-                RpcResponse::ok(id, json!({ "clicked": clicked }))
-            } else {
-                let shown = crate::appkit::pane::automation::shows_element(label).await;
-                RpcResponse::ok(id, json!({ "shown": shown }))
-            }
+            let clicked = crate::appkit::pane::automation::click_element(test_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.elementLabel" => {
+            let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let label = crate::appkit::pane::automation::element_label(test_id.to_owned()).await;
+            RpcResponse::ok(id, json!({ "label": label }))
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {
