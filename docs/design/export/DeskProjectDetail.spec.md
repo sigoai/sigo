@@ -3,7 +3,7 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:a328ae0a53c494a1`
+- Source hash: `sha256:4671ef1214200334`
 - Page title: Desktop · Workspace · Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -111,7 +111,7 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-lift`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-green`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-float`, `--surface-ground`, `--tile-1`
+`--accent`, `--accent-dim`, `--elevation-lift`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-green`, `--line`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--tile-1`
 
 ## Structure
 

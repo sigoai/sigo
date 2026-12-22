@@ -19,7 +19,7 @@ body { margin: 0 }
 .xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
 .xs-btn.ghost { background: transparent; color: var(--fg-muted) }
 .xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
 .xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
 .xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
 .xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
@@ -70,7 +70,7 @@ body { margin: 0 }
 .xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
 .xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
 /* Mentions: the chip follows the Document chip (neutral fill). Hovering shows the page itself. */
-.ek-card { position: absolute; inset: 52px 8px 8px 276px; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest) }
+.ek-card { position: absolute; inset: 8px 8px 8px 264px; box-sizing: border-box; padding-top: 44px; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line) }
 .ek-bar { height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 20px; color: var(--fg-muted) }
 .ek-doc { width: 680px; margin: 36px auto 0; font-size: 15px; line-height: 25px }
 .ek-doc h1 { margin: 0 0 18px; font-size: 30px; line-height: 38px; font-weight: 650; letter-spacing: -.02em } .ek-doc h2 { margin: 28px 0 8px; font-size: 19px; line-height: 26px; font-weight: 600 } .ek-doc p, .ek-doc ul { margin: 0 0 12px } .ek-doc ul { padding-left: 22px }

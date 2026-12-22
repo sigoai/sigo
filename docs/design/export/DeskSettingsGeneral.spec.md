@@ -3,8 +3,8 @@
 # Desktop · General settings (DeskSettingsGeneral)
 
 - Source: [DeskSettingsGeneral.dc.html](../DeskSettingsGeneral.dc.html)
-- Source hash: `sha256:00795d11b6196d3f`
-- Page title: Sigo general settings
+- Source hash: `sha256:f85e7c625a33910e`
+- Page title: Desktop · General settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,13 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `view` | enum | default / updateReady / attention / degraded / removeConfirm | "default" |
+| `view` | enum | default / advanced / updateReady / notificationsOff / attention / degraded / removeConfirm | "default" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | view=default / updateReady / attention / degraded / removeConfirm | desktop | partial | 1 |
+| view=advanced / notificationsOff | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/design/export/DeskSettingsGeneral/`, 2×, not committed):
 
@@ -38,16 +39,20 @@ State screenshots (run `pnpm design:render DeskSettingsGeneral` into `docs/desig
 | view=degraded | light | `DeskSettingsGeneral/view-degraded.light.png` |
 | view=removeConfirm | dark | `DeskSettingsGeneral/view-removeConfirm.dark.png` |
 | view=removeConfirm | light | `DeskSettingsGeneral/view-removeConfirm.light.png` |
+| view=advanced | dark | `DeskSettingsGeneral/view-advanced.dark.png` |
+| view=advanced | light | `DeskSettingsGeneral/view-advanced.light.png` |
+| view=notificationsOff | dark | `DeskSettingsGeneral/view-notificationsOff.dark.png` |
+| view=notificationsOff | light | `DeskSettingsGeneral/view-notificationsOff.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, computer-notice={{degraded}})
 - **DeskSettingsNav** (theme={{theme}}, page=general, computer-notice={{degraded}})
-- **DeskComputerService** (theme={{theme}}, state=degraded)
+- **DeskComputerService** (theme={{theme}}, state={{service}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-panel`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -64,47 +69,46 @@ Only semantic elements, control flow (if / each) and component references are ke
   - header
     - h1 “General”
   - main
-    - if `{{degraded}}`
-      - component **DeskComputerService**
-    - if `{{plainService}}`
-      - section
-        - h2 “This computer”
-        - div role=“status”
-          - “{{serviceLabel}}”
-          - “{{serviceBody}}”
-          - button type=“button” “{{serviceAction}}”
-        - label “Start at login”
-        - “Starts in the background when you log in, with no window”
-        - button role=“switch” aria-checked=“true” type=“button”
+    - component **DeskComputerService**
     - section
-      - h2 “Updates”
+      - h2 “Notify me when an agent”
+      - if `{{canNotify}}`
+        - label “Needs you”
+        - button role=“switch” aria-checked=“true” type=“button”
+        - label “Finishes”
+        - button role=“switch” aria-checked=“true” type=“button”
+      - if `{{noNotify}}`
+        - “Notifications are off in macOS”
+        - button type=“button” “Open System Settings”
+    - section
       - if `{{upToDate}}`
         - “Sigo 0.2.0”
-        - “Up to date”
         - button type=“button” “Check for updates”
       - if `{{updateReady}}`
         - “Sigo 0.3.0 is ready”
-        - “You have 0.2.0. Your terminals keep running”
+        - “Your terminals keep running”
         - button type=“button” “Release notes”
-        - button type=“button” “Restart to update”
-      - label “Download updates automatically”
-      - button role=“switch” aria-checked=“true” type=“button”
-    - section
-      - h2 “Advanced”
-      - “Local core”
-      - “{{coreBody}}”
-      - if `{{coreOk}}`
-        - button type=“button” “Change…”
-      - if `{{coreDown}}`
-        - button type=“button” “Choose core…”
-        - button type=“button” “Find again”
-      - “Remove Sigo from this computer”
-      - “Stops it running in the background and disconnects your other devices”
-      - button type=“button” “Remove…”
+        - button type=“button” “Restart”
+      - button aria-expanded=“{{advancedOpen}}” type=“button”
+        - “Advanced”
+        - svg
+      - if `{{advanced}}`
+        - label “Download updates automatically”
+        - button role=“switch” aria-checked=“true” type=“button”
+        - if `{{coreOk}}`
+          - “Local core”
+          - button type=“button” “Change…”
+        - if `{{coreDown}}`
+          - “Local core”
+          - “Not responding”
+          - button type=“button” “Choose…”
+          - button type=“button” “Find again”
+        - “Remove Sigo from this computer”
+        - button type=“button” “Remove…”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Remove Sigo from this computer?”
-      - p “Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.”
+      - p “It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.”
       - button type=“button” “Cancel”
       - button type=“button” “Remove Sigo”
 
@@ -118,38 +122,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Minimize”
 - “Zoom”
 - “General”
-- “This computer”
-- “Start at login”
-- “Starts in the background when you log in, with no window”
-- “Updates”
+- “Notify me when an agent”
+- “Needs you”
+- “Finishes”
+- “Notifications are off in macOS”
+- “Open System Settings”
 - “Sigo 0.2.0”
-- “Up to date”
 - “Check for updates”
 - “Sigo 0.3.0 is ready”
-- “You have 0.2.0. Your terminals keep running”
+- “Your terminals keep running”
 - “Release notes”
-- “Restart to update”
-- “Download updates automatically”
+- “Restart”
 - “Advanced”
+- “Download updates automatically”
 - “Local core”
 - “Change…”
-- “Choose core…”
+- “Not responding”
+- “Choose…”
 - “Find again”
 - “Remove Sigo from this computer”
-- “Stops it running in the background and disconnects your other devices”
 - “Remove…”
 - “Remove Sigo from this computer?”
-- “Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.”
+- “It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.”
 - “Cancel”
 - “Remove Sigo”
 
 ### Script (default data and state-switched copy)
 
-- “Can't go online”
-- “Online”
-- “Your other devices can't reach it. Go online to try again”
-- “Your other devices can reach it, even after you quit Sigo”
-- “Go online”
-- “Go offline”
-- “Not responding · start it or choose another core”
-- “Connected · 14 terminals”
+The script has no copy.

@@ -3,10 +3,10 @@
 # Desktop · This computer (DeskComputerService)
 
 - Source: [DeskComputerService.dc.html](../DeskComputerService.dc.html)
-- Source hash: `sha256:a0d171a37ff5d72f`
-- Page title: Desktop · This computer
+- Source hash: `sha256:81fe361e027bec87`
+- Page title: This computer
 - Group: Desktop / Web
-- Preview size: 615 × 340
+- Preview size: 540 × 320
 - Theme: dark / light
 
 ## State table
@@ -55,41 +55,37 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-faint`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--status-attention`, `--status-done`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- section
-  - h2 “This computer”
-  - div role=“status”
-    - “{{label}}”
-    - “{{description}}”
-    - if `{{hasAction}}`
+- section aria-label=“This computer”
+  - if `{{problem}}`
+    - div role=“status”
+      - “{{problem}}”
+      - if `{{why}}` “{{why}}”
+      - if `{{hasCopy}}`
+        - button type=“button” “Copy details”
       - button type=“button” “{{action}}”
-  - if `{{hasFailure}}`
-    - “Sigo 0.4.0 failed to start 4 times”
-    - “Could not open the database. Another process is using it.”
-    - code “database_locked”
-    - “Last failure”
-    - “Dec 17, 2026, 2:02 PM”
-    - button type=“button” “Copy details”
   - if `{{isDegraded}}`
-    - div role=“list” aria-label=“Features that need attention”
+    - div role=“status”
+      - p “Two things need attention. The rest keeps working”
       - each `{{modules}}` as `m`
-        - div role=“listitem” aria-label=“{{m.name}}”
-          - “{{m.name}}”
-          - “{{m.message}}”
-          - code “{{m.code}}”
-          - if `{{m.command}}`
-            - “Run”
-            - code “{{m.command}}”
-          - if `{{m.step}}` “{{m.step}}”
-          - if `{{m.command}}`
-            - button type=“button” “Copy command”
+        - “{{m.name}}”
+        - “{{m.message}}”
+        - “{{m.code}}”
+        - if `{{m.command}}`
+          - button type=“button”
+            - “Copy”
+            - “{{m.command}}”
+        - if `{{m.link}}`
+          - button type=“button” “{{m.link}}”
+  - label “Available to your other devices”
+  - “{{reachSub}}”
+  - button role=“switch” aria-checked=“{{reachOn}}” type=“button”
   - label “Start at login”
-  - “Starts in the background when you log in, with no window”
   - button role=“switch” aria-checked=“{{loginOn}}” type=“button”
 
 ## Copy
@@ -97,47 +93,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Template
 
 - “This computer”
-- “Sigo 0.4.0 failed to start 4 times”
-- “Could not open the database. Another process is using it.”
-- “database_locked”
-- “Last failure”
-- “Dec 17, 2026, 2:02 PM”
 - “Copy details”
-- “Features that need attention”
-- “Run”
-- “Copy command”
+- “Two things need attention. The rest keeps working”
+- “Copy”
+- “Available to your other devices”
 - “Start at login”
-- “Starts in the background when you log in, with no window”
 
 ### Script (default data and state-switched copy)
 
-- “Online”
-- “Your other devices can reach it, even after you quit Sigo”
-- “Go offline”
-- “Online, with problems”
-- “Some features need attention. Everything else keeps working”
-- “Offline”
-- “Your other devices can't reach it until you go online”
+- “Your other devices can't reach this computer”
 - “Go online”
-- “Going online”
-- “Your other devices can connect once it's ready”
-- “Updating”
-- “Bringing it up to date with this Desktop”
-- “Can't go online”
-- “Your other devices can't reach it. Go online to try again”
-- “Can't start”
-- “Sigo couldn't start on this computer. Go online to try again”
-- “Desktop needs an update”
-- “This computer runs Sigo 0.5.0, which needs a newer Desktop”
-- “Update Desktop”
-- “Needs an update”
-- “This computer runs Sigo 0.1.0, which is too old for this Desktop”
-- “Update this computer”
-- “Removed”
-- “It no longer runs in the background. Go online to set it up again”
+- “Sigo couldn't start on this computer”
+- “Another process is using the database. Failed 4 times, last at 2:02 PM”
+- “Try again”
+- “Update Sigo to reach this computer”
+- “It runs 0.5.0, newer than this app”
+- “Update”
+- “This computer needs an update”
+- “It runs 0.1.0, too old for this app”
 - “Bots”
 - “file is not a database”
 - “sigo doctor”
-- “Connected service”
-- “Connector 'Linear' (linear) credential could not be decrypted and needs re-authorization.”
-- “Reconnect Linear in Connected services (sigo open)”
+- “Linear”
+- “Sign in again to keep using it”
+- “Reconnect”
+- “Going online…”
+- “Updating…”
+- “Even after you quit Sigo”

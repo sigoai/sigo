@@ -9,7 +9,7 @@ date: 2026-12-20
 
 > [Decision 0160](./0160-macos-settings-window.md) supersedes the modal presentation and sidebar order for the independent macOS Settings window. The native implementation remains applicable.
 
-> [Decision 0167](./0167-settings-window-on-s2.md) moves This computer and Updates back into General and adds Notifications.
+> [Decision 0167](./0167-settings-window-on-s2.md) replaces the section list: General, Appearance, Keyboard, Models, and Account.
 
 > 2026-12-20. Extends [Decision 0039](./0039-settings-dialog.md), [Decision 0069](./0069-workspaces-entry-in-sidebar-footer.md), [Decision 0100](./0100-personal-access-tokens-settings-section.md), [Decision 0143](./0143-settings-forms-clarity.md), and [Decision 0152](./0152-this-computer-explains-itself.md). Implements [ADR-0087](../../adr/0087-native-desktop-workbench-on-nsh.md) sections 5 and 6 (`SIGO-1101` / `SIGO-1114`).
 

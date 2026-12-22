@@ -736,18 +736,6 @@
     },
     {
       "board": "DeskAddProvider",
-      "file": "platform-desktop__step-connected__error-invalidKey.dark.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddProvider",
-      "file": "platform-desktop__step-connected__error-invalidKey.light.png",
-      "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
-      "status": "over-threshold"
-    },
-    {
-      "board": "DeskAddProvider",
       "file": "platform-desktop__step-custom__error-invalidKey.dark.png",
       "fixture": "desktop-native:apps/desktop/src/settings/DeskAddProvider.fixture.tsx",
       "status": "over-threshold"

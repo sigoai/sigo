@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0008 Agent status color semantics
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop sidebar and Home): the spinner is `fg-subtle` there, so red is the only color. Blue stays for in progress everywhere else.
+
 ## Context
 
 Agent status is the most important information in the interface.

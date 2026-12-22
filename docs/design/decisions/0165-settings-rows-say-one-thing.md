@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0165 Settings pages lead with what needs you: one thing on the right of a row, state only when something is wrong, problems say who they affect, and tinted blocks keep their content on the column edges
 
+> Partly superseded by [0167](./0167-settings-window-on-s2.md) (2026-12-22): row lines, headings, boxed buttons and segmented controls. Saying one thing per row, and state only when something is wrong, stay.
+
 > 2026-12-20. After [Decision 0164](./0164-settings-open-list-and-plain-copy.md) landed on the boards, the owner said the other Settings tabs still did not say clearly what each setting is or does ("表达设置不够直观"), and later that Usage and the model setup still needed work. Two rounds of variants followed: a second pass over every tab, then A / B options for Plan and usage, Models, Personal access tokens, and Account and devices. The owner took the recommended set. When reviewing it, the owner caught that the new-device notice in Devices did not line up with the rows below it; the alignment rule at the end of this record comes from that. Revises parts of 0164 and [Decision 0143](./0143-settings-forms-clarity.md).
 
 ## Background

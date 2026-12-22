@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0166 Every sidebar level has its own right-click menu, and every menu uses one row: 28px, 13px regular text, a 14px muted icon, a quiet note on the right
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): worktrees are not rows any more, so their menu is behind the branch in the title menu, and a computer menu starts with New Space. The menu row itself stays.
+
 > 2026-12-20. After [Decision 0163](./0163-calmer-sidebar-spaces.md) made computers parent rows over their Spaces, the owner asked for right-click on both levels, with a different menu for each, and said the menus that already exist (the Space menu, the Inbox ⋯ menu) should share one font size and weight. Drawn on the `DeskSidebarMenus` board; DeskShell's Inbox row menu and tab "+" menu follow it. The owner accepted it the same day and chose to apply the row to every menu in the app (context menus, dropdowns, selects), not only the sidebar's; icons and the menu contents stay as proposed.
 
 ## Background

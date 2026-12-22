@@ -3,7 +3,7 @@
 # Desktop · Choose what stays active (DeskDowngrade)
 
 - Source: [DeskDowngrade.dc.html](../DeskDowngrade.dc.html)
-- Source hash: `sha256:883d05bdcc3de621`
+- Source hash: `sha256:ef44c33c039a39a7`
 - Page title: Desktop · Choose what stays active
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -45,7 +45,7 @@ State screenshots (run `pnpm design:render DeskDowngrade` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

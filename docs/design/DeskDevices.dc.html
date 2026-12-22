@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo · Account and devices</title>
+<title>Desktop · Devices</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,364 +13,168 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
-   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
-.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
-.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
-.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
-.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
-.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
-.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
-.settings-corner button:first-child{background:var(--danger)}
-.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
-.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
-.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
-.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
-.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
-.settings-scroll{flex:1;min-height:0;overflow:hidden}
-.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
-.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
-.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
-.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .warn{color:var(--status-attention)}
+.set-kit .bad{color:var(--danger)}
+.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{opacity:.45}
+.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
+.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+.set-dialog p{color:var(--fg-muted)}
+.set-mono{font-family:var(--font-mono);font-size:12px}
 </style>
 </helmet>
-<div class="{{themeClass}} settings-scene {{sceneKind}}">
-  <div class="settings-workbench" aria-hidden="true">
-    <dc-import name="DeskShell" theme="{{theme}}" bots="{{shellBots}}" hint-size="100%,900px"></dc-import>
+<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Revoke are behind the dots and ask first (0103, 0143) -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-scrim settings-behind" aria-hidden="true"></div></sc-if>
-  <section class="settings-window" role="dialog" aria-modal="{{modal}}" aria-label="Settings" style="height: {{windowHeight}}px">
-    <aside class="settings-sidebar">
-      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}">
-        <div class="settings-corner" role="group" aria-label="Window controls">
-          <button type="button" aria-label="Close Settings"></button>
-          <button type="button" aria-label="Minimize" disabled></button>
-          <button type="button" aria-label="Zoom" disabled></button>
-        </div>
-      </sc-if>
-      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="settings-corner"><h2>Settings</h2></div></sc-if>
-      <div class="settings-nav">
-        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="account" signed-in="{{signedIn}}" platform="{{platform}}" hint-size="100%,100%"></dc-import>
-      </div>
+  <section class="set-window set-kit" role="dialog" aria-modal="{{modal}}" aria-label="Settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><div class="set-corner">Settings</div></sc-if>
+      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="account" platform="{{platform}}" hint-size="100%,100%"></dc-import></div>
     </aside>
-    <div class="settings-content">
-      <header class="settings-head">
-        <h1>Account and devices</h1>
-        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="settings-close" aria-label="Close settings"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
+    <div class="set-main">
+      <header class="set-head">
+        <button type="button" class="set-back" aria-label="Back to Account"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+        <h1>Devices</h1>
+        <a class="set-btn" href="DeskAddPhone.dc.html"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Add phone</a>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
-      <main class="settings-scroll">
-          <!-- Settings open list (decisions 0143, 0164): sections of heading, optional one-line description, rows of at least 52px with a hairline above each. Device and computer icons are drawn bare, without tiles (decision 0134) -->
-          <div class="settings-page">
-      <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
-      <section style="{{section}}">
-        <div style="{{head}}"><h2 style="{{label}}">Account</h2></div>
-        <div style="{{group}}">
-        <div style="{{rowFirst}} min-height: 64px; gap: 12px">
-          <span aria-hidden="true" style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); display: grid; place-items: center; font-size: 15px; font-weight: 600">Z</span>
-          <span style="{{text}}">
-            <span style="font-size: 15px; line-height: 20px; font-weight: 600">zio-314</span>
-            <span style="{{sub}}">GitHub · official server · end-to-end encrypted</span>
-          </span>
-          <button type="button" style="{{btn}}">Sign out</button>
-        </div>
-        </div>
-      </section>
-      <!-- Link outcome (decision 0103): names the linked account when known; a key change points at the stale record below -->
-      <sc-if value="{{showLinkAlert}}" hint-placeholder-val="{{ false }}">
-        <div role="alert" style="{{group}}">
-          <div style="{{rowFirst}}">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; align-self: flex-start; margin-top: 2px; color: var(--danger)"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 4.8v3.6M8 11v.1"></path></svg>
-            <span style="flex: 1; font-size: 13px; line-height: 18px; color: var(--fg)">{{linkAlert}}</span>
-          </div>
-        </div>
-      </sc-if>
-      </sc-if>
-
-      <!-- Signed out (decision 0080): the only sign-in entry in the app. Placeholder avatar, then one Account section whose first row holds the page's single primary action; the provider (GitHub or Google) is chosen on the login page in the system browser. Computers and devices need an account, so they are not drawn -->
-      <sc-if value="{{signedOut}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Not signed in" style="display: flex; flex-direction: column; align-items: center; gap: 10px; padding: 20px 0 0">
-        <span aria-hidden="true" style="width: 56px; height: 56px; border-radius: var(--radius-capsule); background: var(--fill-strong); display: grid; place-items: center">
-          <svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.2" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="5.5" r="2.6"></circle><path d="M2.8 13.6c.9-2.2 2.8-3.4 5.2-3.4s4.3 1.2 5.2 3.4"></path></svg>
-        </span>
-        <h2 style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Not signed in</h2>
-      </section>
-      <section style="{{section}}">
-        <div style="{{head}}"><h2 style="{{label}}">Account</h2></div>
-        <div style="{{group}}">
-          <div style="{{rowFirst}}">
-            <span style="{{text}}">
-              <span style="{{stateTitleStyle}}">{{stateTitle}}</span>
-              <span style="{{sub}}">{{stateBody}}</span>
-              <sc-if value="{{cliLinked}}" hint-placeholder-val="{{ false }}"><span style="{{sub}} color: var(--fg-muted)">Already linked to zio-314 with <code style="font-family: var(--font-mono); color: var(--fg)">sigo computer link</code>. Sign in to manage it here</span></sc-if>
-            </span>
-            <!-- While the server form is open, Continue is the one primary action and Sign in steps back to secondary -->
-            <sc-if value="{{showSignIn}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{signInBtn}}">{{signInLabel}}</button></sc-if>
-            <sc-if value="{{signingIn}}" hint-placeholder-val="{{ false }}">
-              <button type="button" style="{{btnQuiet}}">Cancel</button>
-              <button type="button" style="{{btn}}">Open browser again</button>
-            </sc-if>
-          </div>
-          <div style="{{rowSep}}">
-            <span style="{{text}}">
-              <span style="{{title}}">Server</span>
-              <span style="{{sub}}">Official · Sigo runs your account and relay</span>
-            </span>
-            <sc-if value="{{showSelfHostLink}}" hint-placeholder-val="{{ true }}"><button type="button" style="{{btnQuiet}}">Use self-hosted server</button></sc-if>
-          </div>
-          <sc-if value="{{selfHost}}" hint-placeholder-val="{{ false }}">
-            <!-- Expands inside the page, never a second dialog (decision 0039). Label above, 30px capsule field with the focus ring, helper below -->
-            <div style="{{rowSep}} flex-direction: column; align-items: stretch; gap: 12px; padding: 12px 0">
-              <label style="{{field}}">
-                <span style="{{fieldLabel}}">Server address</span>
-                <span style="{{inputFocus}} font-family: var(--font-mono); font-size: 12px; color: var(--fg-subtle)">https://sigo.example.com</span>
-                <span style="{{helper}}">Starts with https:// and has no path</span>
-              </label>
-              <div style="display: flex; justify-content: flex-end; gap: 8px">
-                <button type="button" style="{{btnQuiet}}">Use the official server</button>
-                <button type="button" style="{{btnPrimary}}">Continue</button>
-              </div>
-            </div>
-          </sc-if>
-        </div>
-      </section>
-      </sc-if>
-
-      <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
-      <section style="{{section}}">
-        <div style="{{head}}">
-          <h2 style="{{label}}">Devices that can access this computer</h2>
-          <a href="DeskAddPhone.dc.html" aria-haspopup="dialog" style="{{btnPrimary}}">
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-            Add phone…
-          </a>
-        </div>
-
-        <div style="{{group}}">
-          <!-- The new-connection notice is a question for you, not a device: a callout above the list (fill-faint, radius-card). Its fill bleeds 14px past the column so its icon, text and buttons sit on the rows' lines (0159) -->
-          <sc-if value="{{showNewBanner}}" hint-placeholder-val="{{ true }}">
-            <div role="status" style="display: flex; align-items: center; gap: 16px; margin: 0 -14px 8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none; align-self: flex-start; margin-top: 2px; color: var(--accent)"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg>
-              <span style="{{text}}">
-                <span style="{{title}} font-weight: 600">Pixel 8 just connected through your account</span>
-                <span style="{{sub}}">If it wasn't you, revoke it now. It loses access right away</span>
-              </span>
-              <button type="button" style="{{btnQuiet}}">That's me</button>
-              <!-- Urgent path (owner decision 2026-12-15): Not me, revoke acts at once without a confirmation; Restore under Revoked undoes it -->
-              <button type="button" style="{{btn}}">Not me, revoke</button>
-            </div>
-          </sc-if>
-          <sc-if value="{{showRequest}}" hint-placeholder-val="{{ false }}">
-            <div role="status" style="display: flex; align-items: center; gap: 16px; margin: 0 -14px 8px; padding: 12px 14px; border-radius: var(--radius-card); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none; color: var(--status-attention)"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg>
-              <span style="{{text}}">
-                <span style="{{title}} font-weight: 600">Pixel 8 requests access</span>
-                <span style="{{sub}}">Check the code on the phone: <span style="font-family: var(--font-mono); color: var(--fg); letter-spacing: .04em">K7QM-2XFD</span> · expires in 9 min</span>
-              </span>
-              <button type="button" style="{{btn}}">Deny</button>
-              <button type="button" style="{{btnPrimary}}">Approve</button>
-            </div>
-          </sc-if>
+      <main class="set-page">
+        <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
+          <div class="set-note" role="status"><span class="set-text">Pixel 8 wants to connect<span class="set-sub">Its screen should show <span class="set-mono">K7QM-2XFD</span></span></span><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
+        </sc-if>
+        <section class="set-group" aria-labelledby="computers-label">
+          <h2 class="set-label" id="computers-label">Computers<span>3 of 3</span></h2>
+          <sc-for list="{{computers}}" as="d" hint-placeholder-count="3">
+            <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><sc-if value="{{d.more}}" hint-placeholder-val="{{ true }}">
+              <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></span>
+            </sc-if></div>
+          </sc-for>
+        </section>
+        <section class="set-group" aria-labelledby="devices-label">
+          <h2 class="set-label" id="devices-label">Phones and browsers</h2>
           <sc-for list="{{devices}}" as="d" hint-placeholder-count="3">
-            <div style="{{d.rowStyle}}">
-              <sc-if value="{{d.isPhone}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg></sc-if>
-              <sc-if value="{{d.isBrowser}}" hint-placeholder-val="{{ false }}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="8" cy="8" r="6"></circle><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"></path></svg></sc-if>
-              <span style="{{text}}">
-                <span style="{{title}}">{{d.name}}</span>
-                <span style="{{sub}} display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden"><span style="{{d.dotStyle}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{d.line}}</span></span>
-              </span>
-              <!-- The ordinary Revoke confirms first (decision 0143, removal=revokeDevice): the device loses access at once -->
-              <button type="button" aria-label="Revoke {{d.name}}" aria-haspopup="dialog" style="{{quietAction}}">Revoke…</button>
-            </div>
+            <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{d.menu}}" hint-placeholder-val="{{ true }}">
+              <div class="set-menu" role="menu" aria-label="{{d.name}}" style="right: -9px; top: 30px; min-width: 208px"><p>Added with a QR code, Nov 2</p><button type="button" role="menuitem">Revoke…</button></div>
+            </sc-if></span></div>
           </sc-for>
-        </div>
-        <!-- A setting, not a device: its own group under the list, set apart by space, so the Switch does not read as one more row of devices -->
-        <div style="{{group}} margin-top: 14px">
-          <div style="{{rowFirst}}">
-            <span style="{{text}}">
-              <label for="approval" style="{{title}}">Ask before a new device connects</label>
-              <span style="{{sub}}">{{approvalSub}}</span>
-            </span>
-            <button id="approval" type="button" role="switch" aria-checked="{{approvalOn}}" style="{{trackStyle}}"><span style="{{thumbStyle}}"></span></button>
-          </div>
-        </div>
-      </section>
-
-      <section style="{{section}}">
-        <div style="{{head}}">
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-            <h2 style="{{label}}">My computers</h2>
-            <span style="{{sub}}">{{machineCount}} of 3 · phones and browsers don't use a slot</span>
-          </span>
-        </div>
-        <div style="{{group}}">
-          <sc-for list="{{machines}}" as="m" hint-placeholder-count="3">
-            <div style="{{m.rowStyle}}">
-              <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><rect x="1.8" y="2.8" width="12.4" height="8.4" rx="1.4"></rect><path d="M5.5 13.6h5M8 11.2v2.4"></path></svg>
-              <span style="{{text}}">
-                <span style="display: flex; align-items: center; gap: 8px">
-                  <span style="{{title}}">{{m.name}}</span>
-                  <sc-if value="{{m.isSelf}}" hint-placeholder-val="{{ false }}"><span style="height: 18px; display: flex; align-items: center; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted); font-size: 11px; font-weight: 500">This computer</span></sc-if>
-                </span>
-                <span style="{{sub}} display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden"><span style="{{m.dotStyle}}"></span><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{m.line}}</span></span>
-              </span>
-              <!-- Offline computers other than this one can be removed to free a slot; removing confirms (decision 0103) -->
-              <sc-if value="{{m.canRemove}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Remove {{m.name}}" aria-haspopup="dialog" style="{{quietAction}}">Remove…</button></sc-if>
-            </div>
-          </sc-for>
-        </div>
-        <p style="{{note}}">Add a computer by signing in on it. Without a screen, run <code style="font-family: var(--font-mono); color: var(--fg-muted)">sigo computer link --device-code</code></p>
-      </section>
-      </sc-if>
-          </div>
+          <sc-if value="{{hasRevoked}}" hint-placeholder-val="{{ true }}">
+            <a class="set-row go" href="#"><span class="set-text">Revoked</span><span class="set-value">1</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
+          </sc-if>
+        </section>
+        <section class="set-group">
+          <div class="set-row"><span class="set-text"><label for="approval">Ask before a new device connects</label></span><button type="button" id="approval" class="set-sw" role="switch" aria-checked="{{approvalOn}}"></button></div>
+        </section>
       </main>
     </div>
-
-  <!-- Revoke device: opened by the ordinary Revoke on a device row (here iPhone 17 Pro), never by Not me, revoke; destructive, so it confirms like Remove computer; Restore under Revoked brings it back (decision 0143) -->
-  <sc-if value="{{revokingDevice}}" hint-placeholder-val="{{ false }}">
-    <div class="settings-scrim" aria-hidden="true"></div>
-    <div role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body" style="{{dialogNarrow}}">
-      <h2 id="revoke-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Revoke iPhone 17 Pro?</h2>
-      <p id="revoke-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">It disconnects now and can't open this computer again unless you restore it under Revoked.</p>
-      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-        <button type="button" style="{{ghostBtn}}">Cancel</button>
-        <button type="button" style="{{dangerBtn}}">Revoke device</button>
+    <sc-if value="{{revoking}}" hint-placeholder-val="{{ true }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body">
+        <h2 id="revoke-title">Revoke iPhone 17 Pro?</h2>
+        <p id="revoke-body">It disconnects now and can't open this computer until you restore it from Revoked.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Revoke</button></div>
       </div>
-    </div>
-  </sc-if>
-
-  <!-- Remove computer: alert dialog stacked inside Settings, same pattern as token revoke (decisions 0100, 0103) -->
-  <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
-    <div class="settings-scrim" aria-hidden="true"></div>
-    <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="{{dialogNarrow}}">
-      <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove home-mini?</h2>
-      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">It leaves My computers and frees a slot. To add it back, sign in on that computer again.</p>
-      <sc-if value="{{removeError}}" hint-placeholder-val="{{ false }}">
-        <p role="alert" style="margin: 0; display: flex; gap: 8px; font-size: 12px; line-height: 18px; color: var(--danger)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 2px"><circle cx="8" cy="8" r="6.2"></circle><path d="M8 4.8v3.6M8 11v.1"></path></svg>
-          <span>{{removeError}}</span>
-        </p>
-      </sc-if>
-      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-        <button type="button" style="{{ghostBtn}}">Cancel</button>
-        <button type="button" style="{{dangerBtn}}">{{removeLabel}}</button>
+    </sc-if>
+    <sc-if value="{{removing}}" hint-placeholder-val="{{ true }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
+        <h2 id="remove-title">Remove home-mini?</h2>
+        <p id="remove-body">To add it back, sign in on that computer again.</p>
+        <sc-if value="{{removeError}}" hint-placeholder-val="{{ true }}">
+          <p role="alert" class="set-help bad">{{removeError}}</p>
+        </sc-if>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger" aria-disabled="{{busy}}">{{removeLabel}}</button></div>
       </div>
-    </div>
-  </sc-if>
+    </sc-if>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"account":{"editor":"enum","options":["signedIn","signedOut","signingIn","failed","cliLinked"],"default":"signedIn"},"selfHost":{"editor":"boolean","default":false},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"link":{"editor":"enum","options":["linked","environmentTaken","keyChanged"],"default":"linked"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const isWeb = this.props.platform === 'web';
-    const approval = this.props.requireApproval ?? false;
-    // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
-    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
-    // A row's second line is 12/16 fg-muted and only says what the title does not
-    const section = 'display: flex; flex-direction: column; gap: 10px;';
-    const head = 'display: flex; align-items: center; gap: 12px; min-height: 20px;';
-    const label = 'flex: 1; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
-    const desc = 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const group = 'display: flex; flex-direction: column;';
-    const rowAt = () => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
-    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
-    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
-    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
-    const note = 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
-    const field = 'display: flex; flex-direction: column; gap: 6px;';
-    const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
-    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const input = 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; color: var(--fg);';
-    // Focus: a 2px line-focus ring that follows the control's shape
-    const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
-    // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
-    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
-    const btn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
-    const ghostBtn = btn;
-    const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
-    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
-    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
-    // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
-    const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
-    const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
-    const dot = (c, hollow) => 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); box-sizing: border-box;' + (hollow ? ' border: 1.5px solid ' + c + ';' : ' background: ' + c + ';');
-        // Link outcome (decision 0103): keyChanged leaves an offline record with this computer's ID that is not "This computer"
-    const link = this.props.link ?? 'linked';
-    const keyChanged = link === 'keyChanged';
-    const machines = [
-      keyChanged
-        ? { name: 'MacBook Pro', isSelf: false, meta: 'Linked Nov 2', line: 'Offline · linked Nov 2', status: 'Offline', dotStyle: dot('var(--fg-subtle)', true), rowStyle: rowAt(true), canRemove: true, keep: false }
-        : { name: 'MacBook Pro', isSelf: true, meta: '2 cores · 14 terminals', line: 'Online · 14 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(true), canRemove: false, keep: true },
-      { name: 'vps-tokyo', isSelf: false, meta: 'CLI sign-in · 1 core · 3 terminals', line: 'Online · 3 terminals', status: 'Online', dotStyle: dot('var(--status-done)'), rowStyle: rowAt(false), canRemove: false, keep: true },
-      { name: 'home-mini', isSelf: false, meta: 'Last online Nov 21', line: 'Offline for 3 days', status: 'Offline for 3 days', dotStyle: dot('var(--fg-subtle)', true), rowStyle: rowAt(false), canRemove: true, keep: false }
-    ];
-    const linkAlerts = {
-      environmentTaken: 'This computer is linked to ada-lab. Sign in as ada-lab, or remove it from that account\u2019s My computers, then sign in again.',
-      keyChanged: 'Your account still has an old record of this computer. Remove it from My computers below, and this computer links again.'
-    };
-    // Remove flow (decision 0103): confirm, in flight, then the three failures the API can return
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
     const removal = this.props.removal ?? 'none';
-    const removeErrors = {
-      failed: "Couldn't remove the computer. Check your network, then try again.",
-      linkChanged: 'home-mini signed in again since this list loaded. Close this, check My computers, then try again.',
-      pending: 'Sigo is still disconnecting home-mini. Try again in a moment.'
-    };
-        const dialog = 'position: absolute; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
-    const dev = (kind, name, meta, activity, c, line) => ({
-      name, meta, activity, line, dotStyle: dot(c),
-      isPhone: kind === 'phone', isBrowser: kind === 'browser', rowStyle: rowAt(false)
-    });
+    const approval = this.props.requireApproval === true || this.props.requireApproval === 'true';
+    const icons = { mac: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', web: 'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20' };
+    const it = (icon, name, state = '', more = true) => ({ icon: icons[icon], name, state, more, menu: false });
+    const computers = [it('mac', 'MacBook Pro', 'This computer', false), it('mac', 'vps-tokyo', '', false), it('mac', 'home-mini', 'Offline for 3 days')];
     const devices = [
-      dev('phone', 'iPhone 17 Pro', 'QR code added · Nov 2', 'Observing dev:web', 'var(--status-done)', 'Observing dev:web · added with a QR code Nov 2'),
-      dev('phone', 'Pixel 8', 'Account sign-in · just now', 'Online', 'var(--status-done)', 'Online · signed in just now'),
-      dev('browser', 'Chrome · work computer', 'Account sign-in · Oct 28', '3 days ago', 'var(--fg-subtle)', 'Last seen 3 days ago · signed in Oct 28')
+      { ...it('phone', 'iPhone 17 Pro', 'Observing dev:web'), menu: removal === 'menu' },
+      ...(approval ? [] : [it('phone', 'Pixel 8')]),
+      it('web', 'Chrome on work computer', '3 days ago')
     ];
-    if (approval) devices.splice(1, 1);
-    // When a notice bar sits at the top of the card, the first device row must be separated from it; the notice bar draws no top line itself
-    // Account states (decision 0080): signedIn is the full page; the other four are the signed-out page in each phase of signing in
-    const account = this.props.account ?? 'signedIn';
-    const signedIn = account === 'signedIn';
-    const stateTitles = { signedOut: 'Get started', cliLinked: 'Get started', signingIn: 'Finish signing in in your browser', failed: "Sign-in didn't finish" };
-    const stateBodies = {
-      signedOut: 'Use Bots and reach your computers from any device. Terminals here work without an account',
-      cliLinked: 'Use Bots and reach your computers from any device. Terminals here work without an account',
-      signingIn: "Sigo opened your browser. Come back here when you're done",
-      failed: "The browser didn't return to Sigo. Check your connection, then try again"
-    };
+    const removeError = {
+      failed: "Couldn't remove it. Check your network, then try again",
+      linkChanged: 'home-mini signed in again just now. Close this and check the list',
+      pending: 'Sigo is still disconnecting home-mini. Try again in a moment'
+    }[removal] ?? '';
     return {
-      account, signedIn, signedOut: !signedIn, shellBots: signedIn ? 'populated' : 'signedOut',
-      signingIn: account === 'signingIn', cliLinked: account === 'cliLinked',
-      showSignIn: account !== 'signingIn', signInLabel: account === 'failed' ? 'Try again' : 'Sign in',
-      showSelfHostLink: !(this.props.selfHost ?? false) && account !== 'signingIn',
-      selfHost: (this.props.selfHost ?? false) && account !== 'signingIn',
-      stateTitle: stateTitles[account] ?? '', stateBody: stateBodies[account] ?? '',
-      stateTitleStyle: title + (account === 'failed' ? ' color: var(--danger);' : ''),
-      rowFirst: rowAt(true),
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '', windowHeight: signedIn ? 860 : 620,
-      platform: this.props.platform ?? 'desktop',
-      machines, devices, machineCount: machines.length,
-      showLinkAlert: link !== 'linked', linkAlert: linkAlerts[link] ?? '',
-      removing: removal !== 'none' && removal !== 'revokeDevice', revokingDevice: removal === 'revokeDevice' && signedIn, removeError: removeErrors[removal] ?? '',
-      removeLabel: removal === 'removing' ? 'Removing\u2026' : 'Remove computer',
-      dialogNarrow: dialog,
-      ghostBtn, dangerBtn: dangerBtn + (removal === 'removing' ? ' opacity: .6;' : ''),
-      section, head, label, group, text, title, sub, note, field, fieldLabel, helper, inputFocus,
-      rowSep: rowAt(false),
-      btn, btnQuiet: quietBtn, btnPrimary: primaryBtn,
-      signInBtn: (this.props.selfHost ?? false) ? btn : primaryBtn,
-      showNewBanner: !approval,
-      showRequest: approval,
-      approvalOn: approval ? 'true' : 'false',
-      // The second line says what the current setting does
-      approvalSub: approval ? 'A new device shows a code. It connects after you approve it here' : 'Off: any device signed in to your account connects right away',
-      quietAction: 'height: 26px; flex: none; margin-right: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap;',
-      // Switch: fill-switch-* tokens (off = gray track, on = indigo, white thumb)
-      trackStyle: 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (approval ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';',
-      thumbStyle: 'position: absolute; top: 2px; ' + (approval ? 'right' : 'left') + ': 2px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      computers, devices, hasRevoked: true, request: approval, approvalOn: String(approval),
+      removing: !['none', 'menu', 'revokeDevice'].includes(removal), revoking: removal === 'revokeDevice', removeError, removeLabel: removal === 'removing' ? 'Removing…' : 'Remove', busy: String(removal === 'removing')
     };
   }
 }

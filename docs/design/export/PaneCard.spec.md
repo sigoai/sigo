@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:bbf3cb8c9e0e7339`
+- Source hash: `sha256:72c50c0af677c670`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -19,14 +19,23 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `status` | enum | attention / active / idle / exited | "attention" |
 | `focused` | boolean | true / false | true |
 | `solo` | data | — | — |
+| `place` | data | — | — |
+| `viewer` | data | — | — |
+| `siblings` | data | — | — |
+| `tucked` | data | — | — |
+| `canZoom` | data | — | — |
+| `files` | data | — | — |
+| `branch` | data | — | — |
+| `lead` | data | — | — |
+| `tail` | data | — | — |
 | `view` | enum | terminal / chat / summary / changes | "terminal" |
 | `chatAvailable` | boolean | true / false | true |
-| `requestMode` | enum | options / terminal | "options" |
+| `requestMode` | enum | options / question / terminal | "options" |
+| `chat` | data | — | — |
 | `title` | data | — | — |
 | `meta` | data | — | — |
 | `agent` | enum | claude / codex / agy / shell | "claude" |
 | `lines` | data | — | — |
-| `footer` | data | — | — |
 | `note` | data | — | — |
 | `ptySize` | data | — | — |
 | `notice` | data | — | — |
@@ -34,7 +43,6 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `exit` | data | — | — |
 | `offline` | data | — | — |
 | `summary` | data | — | — |
-| `footerMore` | data | — | — |
 | `diffStat` | data | — | — |
 | `changes` | data | — | — |
 | `changesState` | data | — | — |
@@ -59,6 +67,7 @@ Manifest records (`docs/design/manifest.json`):
 | status=attention / active / idle / exited, focused=true / false, view=summary | desktop | not-started | 0 |
 | view=changes | desktop | not-started | 0 |
 | drag=none / grip / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
+| requestMode=question | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 
@@ -170,63 +179,66 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 | drag=dropSwap | light | `PaneCard/drag-dropSwap.light.png` |
 | drag=dropOuter | dark | `PaneCard/drag-dropOuter.dark.png` |
 | drag=dropOuter | light | `PaneCard/drag-dropOuter.light.png` |
+| requestMode=question | dark | `PaneCard/requestMode-question.dark.png` |
+| requestMode=question | light | `PaneCard/requestMode-question.light.png` |
 
 ## Shared components
 
-- **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, on-terminal={{toTerminal}})
+- **ChatThread** (bare={{ true }}, theme={{theme}}, request-mode={{requestMode}}, plan={{chat.plan}}, next={{chat.next}}, on-terminal={{toTerminal}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-pane-solo`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tooltip`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-segment`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--status-attention`, `--status-done`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--surface-terminal`, `--surface-tooltip`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - section aria-label=“{{ariaLabel}}”
-  - span role=“img” aria-label=“{{agentName}}” title=“{{agentName}}”
-    - if `{{isColorAgent}}`
-      - img
-    - if `{{isShellAgent}}`
-      - svg
-  - button aria-pressed=“{{pressed}}” type=“button” title=“{{titleHint}}”
+  - button aria-pressed=“{{pressed}}” aria-expanded=“{{menuExpanded}}” type=“button” title=“{{titleHint}}”
+    - span role=“img” aria-label=“{{agentName}}”
+      - if `{{isColorAgent}}`
+        - img
+      - if `{{isShellAgent}}`
+        - svg
     - “{{title}}”
-    - “{{meta}}”
-    - if `{{hasDiffStat}}`
-      - “+{{diffAdded}}”
-      - “−{{diffRemoved}}”
+    - if `{{place}}`
+      - “{{place}}”
+      - svg
   - if `{{isRenaming}}`
     - span role=“textbox” aria-label=“{{renameLabel}}”
       - “{{renameText}}”
       - if `{{hasRenameCaret}}`
-    - “{{meta}}”
-  - if `{{isAttention}}`
-  - if `{{isActive}}`
-    - svg
-  - if `{{isExited}}`
-    - svg
-  - if `{{hasViewSwitch}}`
-    - div role=“tablist” aria-label=“View”
-      - each `{{viewTabs}}` as `vt`
-        - button role=“tab” aria-selected=“{{vt.selected}}” type=“button” “{{vt.label}}”
+  - if `{{hasNeedsDot}}`
+    - span role=“img” aria-label=“Needs you”
   - if `{{hasNote}}` “{{note}}”
-  - if `{{hasGrip}}`
-    - span role=“img” aria-label=“Drag to move pane”
+  - each `{{tucked}}` as `tk`
+    - button type=“button” title=“Show beside” “{{tk}}”
+  - each `{{tools}}` as `to`
+    - button aria-label=“{{to.label}}” aria-pressed=“{{to.pressed}}” type=“button” title=“{{to.label}}”
       - svg
-  - button aria-label=“Pane menu” aria-expanded=“{{menuExpanded}}” type=“button”
-    - svg
   - if `{{hasMenu}}`
-    - div role=“menu” aria-label=“Pane menu”
+    - div role=“menu” aria-label=“{{title}}”
       - each `{{menuItems}}` as `mi`
         - if `{{mi.divider}}`
           - div role=“separator”
         - if `{{mi.isItem}}`
-          - button role=“menuitem” type=“button”
+          - button role=“{{mi.role}}” aria-checked=“{{mi.checked}}” type=“button”
+            - if `{{mi.img}}`
+              - img
+            - if `{{mi.shell}}`
+              - svg
             - “{{mi.label}}”
             - if `{{mi.hasId}}`
               - “{{mi.idMachine}}”
               - “{{mi.idTail}}”
-            - kbd “{{mi.kbd}}”
+            - if `{{mi.diff}}`
+              - “+{{mi.diff.added}}”
+              - “−{{mi.diff.removed}}”
+            - if `{{mi.kbd}}`
+              - kbd “{{mi.kbd}}”
+            - if `{{mi.end}}`
+              - svg
   - if `{{hasTransfer}}`
     - div role=“status”
       - svg
@@ -243,9 +255,7 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “{{noticeTitle}}”
       - each `{{noticeSegs}}` as `n` “{{n.t}}”
   - if `{{isSummary}}`
-    - p
-      - if `{{isAttention}}` “?”
-      - “{{sumText}}”
+    - p “{{sumText}}”
     - “{{sumElapsed}}”
     - “·”
     - svg
@@ -305,11 +315,6 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - “{{drop.title}}”
         - “{{drop.detail}}”
-    - if `{{hasFooter}}`
-      - “{{footer}}”
-      - if `{{hasFooterMore}}`
-        - “{{footerMore}}”
-        - button type=“button” “Next”
   - if `{{hasExit}}`
     - “{{exit}}”
     - button type=“button” “Rerun”
@@ -342,14 +347,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Template
 
-- “Uncommitted changes relative to HEAD”
+- “Needs you”
+- “Show beside”
+- “+{{mi.diff.added}}”
+- “−{{mi.diff.removed}}”
+- “·”
 - “+{{diffAdded}}”
 - “−{{diffRemoved}}”
-- “View”
-- “Drag to move pane”
-- “Pane menu”
-- “?”
-- “·”
 - “Retry”
 - “Changed files”
 - “{{fileCount}} files · relative to HEAD”
@@ -359,7 +363,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unified diff”
 - “Command positions”
 - “Release to send file”
-- “Next”
 - “Rerun”
 - “Close pane”
 
@@ -391,24 +394,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your last keypress”
 - “was not delivered.”
 - “SIGO-13 wrap-up”
-- “View”
-- “Terminal · Chat · Changes”
-- “Chat view”
-- “Normal · Detailed”
+- “M20 6 9 17l-5-5”
+- “m9 6 6 6-6 6”
+- “Rename”
 - “Split right”
 - “⌘D”
 - “Split down”
 - “⇧⌘D”
-- “Zoom pane”
-- “Resize pane”
-- “Font size”
-- “Rename pane”
-- “Copy terminal ID”
+- “Changes”
 - “Insert file…”
 - “⌘⇧O”
-- “Close pane (keep running)”
+- “Copy terminal ID”
+- “More”
+- “Close and keep running”
 - “⌘W”
 - “End terminal”
+- “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
+- “Only this one ⇧⌘↵”
+- “M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6”
+- “Show chat”
+- “M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z”
+- “Show terminal”
+- “M12 19h8M4 17l6-6-6-6”
+- “Files”
+- “M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5v14”
 - “Cancel”
 - “Choose again…”
 - “Close”
@@ -433,5 +442,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “, interrupted”
 - “, computer offline”
 - “Double-click to rename”
-- “Terminal”
-- “Chat”
+- “Rename pane”
+- “px 0”

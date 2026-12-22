@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:c522df9046c28e82`
+- Source hash: `sha256:f857ccd1425647ba`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3000
@@ -218,7 +218,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Secondary text and captions.”
 - “Dividers inside cards (bottom edge of the card header).”
 - “Control strokes and keycaps.”
-- “Brand and interaction: links, primary buttons, selected controls.”
+- “Brand and interaction: links, text actions, selected controls, focus.”
 - “Needs you: status icons and the “Waiting for reply” bar.”
 - “Stroke for needs-you cards; focused cards get it too.”
 - “In progress. The active hue only ever means this.”

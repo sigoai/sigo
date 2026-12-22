@@ -20,8 +20,8 @@ const RENDER_ORIGIN = "https://design-render.invalid";
 const FONT_PATH = "/fonts/";
 
 /**
- * Chromium switches that remove run-to-run and host variance: raster every tile before a frame is drawn (DeskQueue used to
- * capture one tile unrasterized), no LCD / subpixel text, no hinting (Linux hints by default, macOS does not), sRGB output.
+ * Chromium switches that remove run-to-run and host variance: raster every tile before a frame is drawn (some boards used to
+ * be captured with one tile unrasterized), no LCD / subpixel text, no hinting (Linux hints by default, macOS does not), sRGB output.
  */
 export const DETERMINISTIC_ARGS = [
   "--run-all-compositor-stages-before-draw",

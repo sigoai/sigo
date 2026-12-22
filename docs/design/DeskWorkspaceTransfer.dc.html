@@ -138,14 +138,14 @@ class Component extends DCLogic {
         { caption: 'Mei · their plan is too small', title: 'Payments doesn’t fit your plan', body: 'You already own 1 Workspace, and Free owns 1. Upgrade first, or decline.', primary: 'Upgrade to accept', secondary: 'Decline', primaryKind: 'primary', role: 'dialog' },
         { caption: 'You · Mei accepted', title: 'Mei is now the Owner of Payments', body: 'Payments runs on Mei’s plan. You’re a Member and keep your access.', primary: 'OK', primaryKind: 'secondary', role: 'status' }
       ].map((m) => Object.assign({}, m, { hasSecondary: !!m.secondary,
-        primaryStyle: (m.primaryKind === 'primary' ? 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600; background: var(--accent); color: var(--fg-on-accent);' : 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);') })),
+        primaryStyle: (m.primaryKind === 'primary' ? 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);' : 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);') })),
       smallSecondary: 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-strong); color: var(--fg);',
       people, impact,
       avatar: 'width: 28px; height: 28px; flex: none; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--fill-strong); color: var(--fg);',
       dialog: 'box-sizing: border-box; display: flex; flex-direction: column; gap: 14px; padding: 20px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);',
       captionStyle: state === 'all' || state === 'followUps' ? 'padding-left: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg);' : 'display: none;',
       secondaryBtn: capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);',
-      primaryBtn: capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);'
+      primaryBtn: capsule + ' font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);'
     };
   }
 }

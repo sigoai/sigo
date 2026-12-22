@@ -3,7 +3,7 @@
 # Web · Public Explainer (WebExplainerPublic)
 
 - Source: [WebExplainerPublic.dc.html](../WebExplainerPublic.dc.html)
-- Source hash: `sha256:033aca5d45c964d9`
+- Source hash: `sha256:8e0751928ed06130`
 - Page title: Web - Public Explainer page
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render WebExplainerPublic` into `docs/design
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-subtle`, `--fill-regular`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-card`, `--surface-popover`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-card`, `--surface-popover`
 
 ## Structure
 

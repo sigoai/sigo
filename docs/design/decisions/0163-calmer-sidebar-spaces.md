@@ -7,6 +7,8 @@ date: 2026-12-20
 
 # 0163 Sidebar: one weight per row state, headers that read as levels, quiet extras, and Spaces drawn as folders under computer parent rows
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): worktree rows and the Inbox section are gone, and only the branch in use is open. Computers stay parent rows and Spaces stay folders.
+
 > 2026-12-20, decided by the owner after comparing the current sidebar with P1 (fixes within 0149) and P2 (P1 plus a calmer Spaces section) on MainCards and DeskShell `bots=localOffline`, in light palette [0162](./0162-lighter-neutral-light-palette.md) and dark. The owner picked P2. The same day the owner found the computer-to-folder level still unclear; of Q1 (indent only), Q2 (computer parent row) and Q3 (Q2 plus tree lines), checked against long names in the fixed 264px sidebar, the owner took Q2 with a 12px indent. Revises parts of [Decision 0149](./0149-calmer-even-workbench-sidebar.md), [Decision 0055](./0055-desktop-macos-native-style.md) (Space tiles) and [Decision 0009](./0009-unread-bold-no-dot.md) (unread weight). Keeps the Bots / Spaces / Inbox structure of [Decision 0010](./0010-sidebar-inbox-spaces.md), the trailing status dot of [Decision 0062](./0062-inbox-agent-icon-and-trailing-status.md), 0149's type sizes, row rhythm and elbow guide. Web and Desktop.
 
 ## Background

@@ -25,15 +25,15 @@ class Component extends DCLogic {
     // Undo close (decision 0153): every close that keeps programs running shows one notice for 8 seconds; closes in a row update it.
     // Undo reopens the latest close and can be pressed again; an exact restore shows no message.
     // offer: the zsh pane just closed; several: more closes in a row share the notice
-    // fallback: the original position is gone, so the pane opened in a new tab of its Space
-    // partial: a tab came back without the terminals that had ended
+    // fallback: the original position is gone, so the pane opened on its own in its Space
+    // partial: a split came back without the terminals that had ended
     // failed: the program ended in the meantime; the layout stays and the next undo reopens the close before it
     const undo = this.props.undo ?? 'offer';
     const toasts = {
       offer: { text: 'Closed "zsh", still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      several: { text: 'Closed 2 panes and 1 tab, still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      fallback: { text: 'Reopened "zsh" in a new tab', detail: 'Its original place in the layout is gone.', action: '', kbd: '' },
-      partial: { text: 'Reopened tab "main"', detail: '1 ended terminal was left out.', action: '', kbd: '' },
+      several: { text: 'Closed 3 terminals, still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      fallback: { text: 'Reopened "zsh" on its own', detail: 'Its place in the split is gone.', action: '', kbd: '' },
+      partial: { text: 'Reopened 2 terminals', detail: '1 ended terminal was left out.', action: '', kbd: '' },
       failed: { text: 'Could not reopen "zsh"', detail: 'Its program has ended.', action: '', kbd: '' }
     };
     const panes = [
@@ -46,8 +46,8 @@ class Component extends DCLogic {
     ];
     return {
       theme: this.props.theme ?? 'dark',
-      // After close, two cells sit side by side; in fallback, the same tab layout was changed to a single cell, so the restored zsh goes in a new tab
-      panes: undo === 'fallback' ? [{ ...panes[1], id: 'zsh', title: 'zsh', meta: 'sigo-13 · new tab', status: 'idle', lines: [
+      // After close, two cells sit side by side; in fallback, the split was changed to a single cell, so the restored zsh opens on its own
+      panes: undo === 'fallback' ? [{ ...panes[1], id: 'zsh', title: 'zsh', meta: 'sigo-13', status: 'idle', lines: [
         [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) '], ['', 'cursor']]
       ], span: false }] : panes,
       toast: toasts[undo]

@@ -240,7 +240,7 @@ class Component extends DCLogic {
     // The row each state acts on
     const target = is('editing', 'name-taken', 'color', 'menu', 'delete') ? 'Staging' : is('delete-role') ? 'In review' : is('menu-blocked') ? 'Accepted' : adding ? 'QA on device' : '';
     const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; flex: none;';
-    const primaryBtn = capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;';
+    const primaryBtn = capsule + ' background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600;';
     const ghostBtn = capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;';
     const iconButton = (size, open) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';';
     const rowBase = 'height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; border-radius: var(--radius-row);';

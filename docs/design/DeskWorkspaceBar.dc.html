@@ -16,8 +16,8 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="position: relative; width: 100%; height: 100%; pointer-events: none; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased">
-  <!-- Top bar on the window ground (decision 0076): same 52px row and tab track as the workbench bar in DeskShell; Workspace switcher, Tasks / Projects / Documents / Designs tabs (decision 0123), members, Invite and the primary button for the selected tab. Shared by DeskTaskList, DeskTaskDetail, DeskWorkspaceDocuments, DeskProjectList and DeskProjectDetail; the host board draws the window ground and the card below it -->
-  <header style="pointer-events: auto; position: absolute; top: 0; right: 8px; left: 276px; height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 2px 0 0">
+  <!-- Title row of the card (decisions 0076, 0168): 44px, level with the window controls; Workspace switcher, Tasks / Projects / Documents / Designs tabs (decision 0123), members, Invite and the primary button for the selected tab. Shared by DeskTaskList, DeskTaskDetail, DeskWorkspaceDocuments, DeskProjectList and DeskProjectDetail; the host board draws the window ground and the card, whose content starts under this row -->
+  <header style="pointer-events: auto; position: absolute; top: 8px; right: 8px; left: 264px; height: 44px; display: flex; align-items: center; gap: 6px; padding: 0 10px 0 14px">
     <!-- Workspace switcher (decisions 0069 / 0076): opens a menu of every Workspace plus All Workspaces, Recently deleted (Owners only), New Workspace and Workspace settings -->
     <button type="button" aria-haspopup="menu" aria-expanded="{{switcherExpanded}}" aria-label="{{switcherLabel}}" style="{{switcherBtn}}">
       <span aria-hidden="true" style="{{workspaceTile}}">{{workspaceInitial}}</span>
@@ -30,7 +30,7 @@ body{margin:0}
         Only you
       </span>
     </sc-if>
-    <div role="tablist" aria-label="{{workspaceName}} tabs" style="min-width: 0; height: 34px; box-sizing: border-box; padding: 3px; display: flex; align-items: center; gap: 2px; overflow: hidden; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+    <div role="tablist" aria-label="{{workspaceName}} tabs" style="min-width: 0; height: 32px; box-sizing: border-box; padding: 0 1px; display: flex; align-items: center; gap: 2px; overflow: hidden">
       <sc-for list="{{tabs}}" as="t" hint-placeholder-count="4">
         <button type="button" role="tab" aria-selected="{{t.selected}}" style="{{t.style}}">{{t.name}}</button>
       </sc-for>
@@ -120,7 +120,7 @@ body{margin:0}
 
   <!-- Members menu (ADR-0033): Workspace members with their Workspace role, then Invite people and Workspace settings; only Owners change roles -->
   <sc-if value="{{membersOpen}}" hint-placeholder-val="{{ false }}">
-    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; right: 190px; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
+    <div role="menu" aria-label="Workspace members" style="pointer-events: auto; position: absolute; top: 48px; right: 200px; width: 264px; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay); color: var(--fg-on-popover)">
       <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{membersHeading}}</div>
       <sc-for list="{{members}}" as="m" hint-placeholder-count="3">
         <div role="menuitem" style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px">
@@ -193,14 +193,14 @@ class Component extends DCLogic {
       workspaceInitial: workspace.name.charAt(0),
       workspaceTile: 'width: 20px; height: 20px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; font-size: 11px; font-weight: 700; background: var(--tile-' + workspace.tone + '); color: var(--fg-on-tile-' + workspace.tone + ');',
       tabs: tabs.map((k) => ({ name: k.charAt(0).toUpperCase() + k.slice(1), selected: String(k === tab),
-        style: 'height: 28px; display: flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12.5px; white-space: nowrap; color: ' + (k === tab ? 'var(--fg); font-weight: 600; background: var(--fill-segment-on);' : 'var(--fg-muted); font-weight: 400; background: transparent; box-shadow: none;') })),
+        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border: 0; border-radius: var(--radius-row); font: inherit; white-space: nowrap; ' + (k === tab ? 'color: var(--fg); font-weight: 500; background: var(--fill-selected);' : 'color: var(--fg-muted); font-weight: 400; background: transparent;') })),
       showPrimary, showInvite: !guest, isOffline, isPending, primaryLabel: tab === 'tasks' ? 'New Task' : tab === 'projects' ? 'New Project' : tab === 'documents' ? 'New Document' : 'New Design',
       members, membersOpen, membersExpanded: String(membersOpen), membersLabel: 'Members: ' + members.length, membersHeading: members.length + (members.length === 1 ? ' member' : ' members'),
       stackBtn: 'height: 30px; display: inline-flex; align-items: center; padding: 0 6px 0 4px; border: 0; border-radius: var(--radius-capsule); background: ' + (membersOpen ? 'var(--fill-selected)' : 'transparent') + '; font: inherit;',
       ghostBtn: capsule + ' padding: 0 12px 0 10px; background: var(--fill-regular); color: var(--fg); font-weight: 500;',
       menuItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left;',
       menuIco: 'width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: var(--fg-muted);',
-      primaryBtn: capsule + ' padding: 0 14px 0 12px; background: var(--accent); color: var(--fg-on-accent); font-weight: 600;'
+      primaryBtn: capsule + ' padding: 0 14px 0 12px; background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600;'
     };
   }
 }

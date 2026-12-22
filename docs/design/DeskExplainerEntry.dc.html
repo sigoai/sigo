@@ -19,7 +19,7 @@ body { margin: 0 }
 .xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
 .xs-btn.ghost { background: transparent; color: var(--fg-muted) }
 .xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--accent); color: var(--fg-on-accent); font-weight: 600 }
+.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
 .xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
 .xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
 .xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
@@ -69,7 +69,7 @@ body { margin: 0 }
 .xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
 .xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
 .xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-/* Requests use the ready card's place and behavior: they wait in the terminal corner and in Inbox, and never take focus. */
+/* Requests use the ready card's place and behavior: they wait in the terminal corner and on Home, and never take focus. */
 .en-card { position: absolute; z-index: 6; right: 512px; bottom: 24px; width: 340px; box-sizing: border-box; padding: 8px 8px 14px; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
 .en-copy { padding: 12px 8px 0 } .en-copy h2 { margin: 6px 0 4px; font-size: 14px; line-height: 20px; font-weight: 600 } .en-copy p { margin: 0; color: var(--fg-muted) }
 </style>
@@ -94,14 +94,14 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'first-publish';
     const card = {
-      'first-publish': { title: 'Keep Explainers on Sigo?', text: 'Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.', no: 'Keep on this Mac', yes: 'Keep on Sigo', trail: 'Confirm' },
-      'share-request': { title: 'Claude wants to share this with Payments', text: 'Its 5 people could read v5 and comment. Your follow-ups stay private.', no: 'Decline', yes: 'Share', trail: 'Share' },
-      'public-request': { title: 'Claude wants to make v5 public', text: 'You see exactly what readers get before anything goes out.', no: 'Decline', yes: 'Review…', trail: 'Public' },
-      'delete-request': { title: 'Claude wants to delete this Explainer', text: 'You can restore it for 30 days.', no: 'Decline', yes: 'Delete', trail: 'Delete' }
+      'first-publish': { title: 'Keep Explainers on Sigo?', text: 'Explainers are stored on Sigo so you can open them on any device. They are not end-to-end encrypted.', no: 'Keep on this Mac', yes: 'Keep on Sigo' },
+      'share-request': { title: 'Claude wants to share this with Payments', text: 'Its 5 people could read v5 and comment. Your follow-ups stay private.', no: 'Decline', yes: 'Share' },
+      'public-request': { title: 'Claude wants to make v5 public', text: 'You see exactly what readers get before anything goes out.', no: 'Decline', yes: 'Review…' },
+      'delete-request': { title: 'Claude wants to delete this Explainer', text: 'You can restore it for 30 days.', no: 'Decline', yes: 'Delete' }
     }[view] ?? null;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', search: view === 'search', card, yesClass: 'xs-btn ' + (view === 'delete-request' ? 'danger' : 'primary'), noCard: false, publishLine: view === 'first-publish' ? 'Waiting for you to confirm the first Explainer from this Mac' : '',
-      inbox: card ? { publicRequest: { title: 'How a terminal reaches your phone', detail: card.title, selected: false, trail: card.trail } } : {}
+      inbox: card ? { waiting: 1 } : {}
     };
   }
 }

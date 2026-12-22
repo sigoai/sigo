@@ -235,6 +235,10 @@ _Avoid_: Usage, quota, rate limit, credits, AI usage
 The cross-computer list of agents grouped in priority order: `Pinned`, `Needs you` (including `Error`), `Done`, `In progress`, `Idle`, and `Snoozed` (collapsed by default at the end of `Inbox`). Agents with panes appear as top-level rows with sub-agents nested beneath their parent; ordinary terminals live in `Spaces`. Tasks from every Workspace I belong to also appear as rows, placed per person and labeled with their Workspace key: a review request naming me, a delegation request for my Bot, or a failed attempt on my Task goes to `Needs you`, my active Tasks to `In progress`, and my newly accepted Tasks to `Done` ([Design Decision 0067](./docs/design/decisions/0067-delivery-and-review.md), [ADR-0033](./docs/adr/0033-personal-accounts-and-boards.md)).
 _Avoid_: Pending items (as the name of the Inbox view or notification channel)
 
+**Home**:
+The first page of the desktop app: what waits for me as one stack of cards, a message field to hand something off, and my computers with what runs on them. `Inbox` stays the name of that list on mobile ([Design Decision 0169](./docs/design/decisions/0169-one-main-line-and-home.md)).
+_Avoid_: Dashboard, Start page, Bot home (that is the panel of one Bot)
+
 **Done**:
 An agent that finished its current turn and has not yet been viewed by the user. Viewing that turn on any client moves the agent to `Idle`.
 _Avoid_: Completed
@@ -575,7 +579,7 @@ An individual agent session executing work for a Task - a terminal and its agent
 _Avoid_: Worker, execution record
 
 **Decision card**:
-A structured prompt in a bot conversation (also surfaced in `Inbox` and queue mode) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
+A structured prompt in a bot conversation (also surfaced on `Home` and in `Inbox`) requiring an explicit human decision in one of four variants: `Question`, `Guardrail`, `Delivery`, or `Error` ([Design Decision 0050](./docs/design/decisions/0050-bot-chat-and-cards.md)). Answering on any trusted device settles the card everywhere; invalidated premises mark it `Expired`.
 _Avoid_: Approval, proposal, request card (reserved for terminal `Request`)
 
 **Settings card**:

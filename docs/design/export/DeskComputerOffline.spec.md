@@ -3,7 +3,7 @@
 # Desktop · Startup recovery (DeskComputerOffline)
 
 - Source: [DeskComputerOffline.dc.html](../DeskComputerOffline.dc.html)
-- Source hash: `sha256:d07600df96077029`
+- Source hash: `sha256:ce98949ecf7be551`
 - Page title: Desktop · Startup recovery
 - Group: Desktop / Web
 - Preview size: 1280 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | offline / attention / startFailed / updateDesktop / updateComputer | "startFailed" |
+| `state` | enum | offline / attention / startFailed / updateDesktop / updateComputer | "offline" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -41,11 +41,11 @@ State screenshots (run `pnpm design:render DeskComputerOffline` into `docs/desig
 
 ## Shared components
 
-- **DeskComputerService** (theme={{theme}}, state={{state}})
+Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fill-faint`, `--font-sans`, `--line`, `--line-control`, `--radius-capsule`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -53,23 +53,33 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - div role=“region” aria-label=“Sigo main window”
   - header
-    - “Sigo”
     - button type=“button” “Settings”
   - main
-    - h1 “Workbench unavailable”
-    - p “{{recoveryDetail}}”
-    - component **DeskComputerService**
+    - h1 “{{title}}”
+    - p “{{why}}”
+    - button type=“button” “{{action}}”
+    - if `{{hasCopy}}`
+      - button type=“button” “Copy details”
 
 ## Copy
 
 ### Template
 
 - “Sigo main window”
-- “Sigo”
 - “Settings”
-- “Workbench unavailable”
+- “Copy details”
 
 ### Script (default data and state-switched copy)
 
-- “It opens as soon as Desktop can connect to this computer”
-- “It opens as soon as this computer is online”
+- “This computer is offline”
+- “Your terminals are here once it is back”
+- “Go online”
+- “Sigo can't reach this computer”
+- “Try again”
+- “Sigo couldn't start on this computer”
+- “Another process is using the database. Failed 4 times, last at 2:02 PM”
+- “Update Sigo to continue”
+- “This computer runs 0.5.0, newer than this app”
+- “Update”
+- “This computer needs an update”
+- “It runs 0.1.0, too old for this app”

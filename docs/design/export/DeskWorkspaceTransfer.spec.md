@@ -3,7 +3,7 @@
 # Desktop · Transfer a Workspace (DeskWorkspaceTransfer)
 
 - Source: [DeskWorkspaceTransfer.dc.html](../DeskWorkspaceTransfer.dc.html)
-- Source hash: `sha256:26833436b1b7f08a`
+- Source hash: `sha256:71866ca8265526d1`
 - Page title: Desktop · Transfer a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -53,7 +53,7 @@ State screenshots (run `pnpm design:render DeskWorkspaceTransfer` into `docs/des
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-ground`
+`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

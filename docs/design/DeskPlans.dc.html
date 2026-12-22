@@ -125,7 +125,7 @@ class Component extends DCLogic {
         badgeStyle: isCurrent || highlight ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; ' + (isCurrent ? 'background: var(--fill-strong); color: var(--fg-muted);' : 'background: var(--accent-dim); color: var(--accent);') : 'display: none;',
         isCurrent: String(inactive),
         cta: periodSwitch ? (yearly ? 'Switch to yearly' : 'Switch to monthly') : isCurrent ? 'Current plan' : lower ? 'Switch to ' + p.name : 'Upgrade to ' + p.name,
-        ctaStyle: capsule + (inactive ? ' background: var(--fill-regular); color: var(--fg-muted);' : highlight ? ' background: var(--accent); color: var(--fg-on-accent);' : ' background: var(--fill-strong); color: var(--fg);'),
+        ctaStyle: capsule + (inactive ? ' background: var(--fill-regular); color: var(--fg-muted);' : highlight ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-strong); color: var(--fg);'),
         headStyle: 'display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 16px; border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-card); background: ' + (highlight ? 'var(--fill-faint)' : 'transparent') + ';'
       };
     });

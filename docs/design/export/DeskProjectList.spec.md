@@ -3,7 +3,7 @@
 # Desktop · Projects (DeskProjectList)
 
 - Source: [DeskProjectList.dc.html](../DeskProjectList.dc.html)
-- Source hash: `sha256:e42f4ec15c236b33`
+- Source hash: `sha256:1b1d9c1954dd68e6`
 - Page title: Desktop · Workspace · Projects
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -54,7 +54,7 @@ State screenshots (run `pnpm design:render DeskProjectList` into `docs/design/ex
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--tile-`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-strong`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--tile-`
 
 ## Structure
 

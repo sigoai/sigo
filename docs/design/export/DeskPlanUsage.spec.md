@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:a93e4efd13a1a55c`
+- Source hash: `sha256:b3c1b16747336c93`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,9 +24,9 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | platform=desktop, plan=proYearly / canceling / pastDue / appStore | desktop | not-started | 0 |
-| platform=desktop, plan=free / pro / max | desktop | partial | 3 |
+| platform=desktop, plan=free / pro / max | desktop | partial | 2 |
 | platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
-| platform=web, plan=free / pro / max | web | implemented | 3 |
+| platform=web, plan=free / pro / max | web | partial | 2 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 
@@ -63,19 +63,18 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated)
-- **DeskSettingsNav** (theme={{theme}}, page=plan, platform={{platform}}, plan-tag={{navPlanTag}})
+- **DeskShell** (theme={{theme}}, platform={{platform}})
+- **DeskSettingsNav** (theme={{theme}}, page=account, platform={{platform}})
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-attention`, `--surface-canvas`, `--surface-pane`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- if `{{isWeb}}`
 - section role=“dialog” aria-label=“Settings” aria-modal=“{{modal}}”
   - aside
     - if `{{isDesktop}}`
@@ -83,45 +82,34 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button aria-label=“Close Settings” type=“button”
         - button aria-label=“Minimize” type=“button”
         - button aria-label=“Zoom” type=“button”
-    - if `{{isWeb}}`
-      - h2 “Settings”
+    - if `{{isWeb}}` “Settings”
     - component **DeskSettingsNav**
   - header
-    - h1 “Plan and usage”
+    - button aria-label=“Back to Account” type=“button”
+      - svg
+    - h1 “Plan”
     - if `{{isWeb}}`
-      - button aria-label=“Close settings” type=“button”
+      - button aria-label=“Close Settings” type=“button”
         - svg
   - main
+    - if `{{note}}`
+      - div role=“status”
+        - “{{note}}”
+        - “{{noteSub}}”
+        - button type=“button” “{{noteAction}}”
     - section aria-label=“Current plan”
-      - “{{planName}}”
-      - “{{planTag}}”
-      - “{{planDesc}}”
-      - if `{{compareInPlan}}`
-        - a → DeskPlans “Compare plans”
-      - button type=“button” “{{mainBtn}}”
-      - if `{{showNote}}`
+      - “{{name}}”
+      - “{{desc}}”
+      - if `{{action}}`
+        - button type=“button” “{{action}}”
+      - a → DeskPlans
+        - “Compare plans”
         - svg
-        - “{{noteText}}”
     - section
       - h2 “Usage”
-      - if `{{hasUnlimited}}`
-        - p “No limit on {{planShort}}: {{unlimitedLine}}”
-      - each `{{limits}}` as `l`
-        - “{{l.name}}”
-        - “{{l.value}}”
-        - span role=“meter” aria-label=“{{l.name}}”
-    - if `{{hasExcluded}}`
-      - section
-        - h2 “Not included on {{planShort}}”
-        - a → DeskPlans “Compare plans”
-        - each `{{excluded}}` as `x`
-          - “{{x.name}}”
-          - “{{x.sub}}”
-          - “{{x.where}}”
-    - p “Guests never count toward a limit, and inviting people is free”
-    - p
-      - “{{modelNote}}”
-      - a → DeskModels “Open Models”
+      - each `{{usage}}` as `u`
+        - “{{u.name}}”
+        - “{{u.value}}”
 
 ## Copy
 
@@ -132,69 +120,42 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close Settings”
 - “Minimize”
 - “Zoom”
-- “Plan and usage”
-- “Close settings”
+- “Back to Account”
+- “Plan”
 - “Current plan”
 - “Compare plans”
 - “Usage”
-- “No limit on {{planShort}}: {{unlimitedLine}}”
-- “Not included on {{planShort}}”
-- “Guests never count toward a limit, and inviting people is free”
-- “Open Models”
 
 ### Script (default data and state-switched copy)
 
-- “Workspaces you own”
-- “Payments”
-- “Workspaces you joined”
-- “Platform”
-- “Active Tasks”
-- “In Workspaces you own”
-- “Bots”
-- “Iris”
-- “Routines”
-- “None yet”
-- “Custom MCP servers”
-- “Storage”
-- “Docs, Designs and attachments”
-- “GB”
-- “Cloud computer”
-- “Keeps Bots working while this computer sleeps”
-- “Ops, Payments, Side project and 4 more”
-- “Platform, Design guild and Infra”
-- “Iris, PR acceptance, Sentry on-call”
-- “Across your Bots”
-- “Linear, Postgres (staging)”
-- “Cloud computer time”
-- “Today · resets at 8:00”
-- “Ops, Payments, Platform and 9 more”
-- “Design guild, Infra and 3 more”
-- “Iris, PR acceptance and 5 more”
-- “Linear, Postgres and 4 more”
-- “en-US”
-- “Pro 1 h a day, Max 4 h”
-- “active Tasks”
-- “Visa ending 4242”
 - “Free”
+- “Pro”
+- “Max”
 - “For one person getting started”
 - “Upgrade to Pro”
-- “Pro”
-- “$10 per month · renews Jan 9, 2027 ·”
+- “$10 per month, renews Jan 9”
 - “Manage billing”
-- “$96 per year · renews Dec 9, 2027 ·”
-- “Max”
-- “$25 per month · renews Jan 9, 2027 ·”
-- “Ends Jan 9”
-- “$10 per month · canceled, no further charges”
-- “Keep Pro”
-- “Pro stays on until Jan 9, 2027, then this account moves to Free. Nothing is deleted: anything over the Free limits is frozen, and you choose what stays active.”
-- “Payment failed”
-- “$10 per month ·”
-- “was declined on Dec 9”
-- “Update payment”
-- “Pro stays on until Dec 16 while we retry. If payment still fails, this account moves to Free; nothing is deleted.”
-- “Billed through the App Store · renews Jan 9, 2027”
+- “$96 per year, renews Dec 9, 2027”
+- “$25 per month, renews Jan 9”
+- “Ends Jan 9, no further charges”
+- “$10 per month”
+- “Billed by the App Store, renews Jan 9”
 - “Manage in App Store”
-- “You subscribed on iPhone, so change or cancel it in your Apple Account. Web billing stays off, so you’re never charged twice.”
-- “AI models aren't part of any plan. Bots use Sigo's free model; Routines need your own”
-- “AI models aren't part of any plan. Bots use your own Anthropic key”
+- “Pro ends on Jan 9”
+- “Nothing is deleted. What is over the Free limits is frozen, and you choose what stays active”
+- “Keep Pro”
+- “Visa 4242 was declined”
+- “Pro stays on until Jan 16 while we try again”
+- “Update payment”
+- “Workspaces you own”
+- “Workspaces you joined”
+- “Active Tasks”
+- “Bots”
+- “Routines”
+- “Custom MCP servers”
+- “Storage”
+- “Cloud computer”
+- “With Pro”
+- “Workspaces and Tasks”
+- “No limit”
+- “Cloud computer today”

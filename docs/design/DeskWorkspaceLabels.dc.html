@@ -352,7 +352,7 @@ class Component extends DCLogic {
     const edited = fresh ? ['Subscriptions', 'var(--label-yellow)', 'No group', ''] : taken ? ['Bug', 'var(--label-yellow)', 'No group', ''] : ['Checkout', 'var(--label-blue)', 'Area', 'The cart, the payment form, and the pay button.'];
     const field = (bad) => 'flex: 1; min-width: 0; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(' + (bad ? '--danger' : '--line-focus') + '); font-size: 13px; font-weight: 500;';
     const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; flex: none;';
-    const primaryBtn = capsule + ' background: var(--accent); color: var(--fg-on-accent); font-weight: 600;';
+    const primaryBtn = capsule + ' background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600;';
     const ghostBtn = capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;';
     const editor = { title: fresh ? 'New label' : 'Edit ' + (taken ? 'Bugs' : 'Checkout'), name: edited[0], group: edited[2], about: edited[3] || (fresh ? 'For example: plans, renewals, and failed renewals.' : 'Say when a Task should have this label.'), aboutColor: edited[3] ? 'var(--fg)' : 'var(--fg-subtle)',
       dot: dot(edited[1], 10), nameStyle: field(taken), isTaken: taken, invalid: String(taken), save: fresh ? 'Create label' : 'Save', saveStyle: taken ? ghostBtn + ' color: var(--fg-disabled); opacity: .5;' : primaryBtn };

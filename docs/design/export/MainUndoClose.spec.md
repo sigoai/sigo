@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:b0725bc394efcdd7`
+- Source hash: `sha256:c838442f5aa44131`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -66,10 +66,10 @@ The template has no copy.
 - “Closed "zsh", still running”
 - “Undo”
 - “⇧⌘T”
-- “Closed 2 panes and 1 tab, still running”
-- “Reopened "zsh" in a new tab”
-- “Its original place in the layout is gone.”
-- “Reopened tab "main"”
+- “Closed 3 terminals, still running”
+- “Reopened "zsh" on its own”
+- “Its place in the split is gone.”
+- “Reopened 2 terminals”
 - “Could not reopen "zsh"”
 - “Its program has ended.”
 - “SIGO-13 wrap-up”
@@ -80,5 +80,4 @@ The template has no copy.
 - “v7.1.3 ready in 412 ms”
 - “➜ Local: http://127.0.0.1:5173/”
 - “hmr update”
-- “sigo-13 · new tab”
 - “git:(feat/sigo-13)”

@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo general settings</title>
+<title>Desktop · General settings</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,218 +13,147 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-/* Settings frame (decisions 0160, 0167), the same in every Settings board. macOS: its own window over the workbench window, 880 wide, at least 620 tall; people drag the height.
-   Web: a dialog over the page. Boards draw it as tall as the page so everything shows */
-.settings-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
-.settings-workbench{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-panel);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.settings-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:880px;display:flex;border-radius:var(--radius-panel);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);overflow:hidden}
-.settings-sidebar{width:208px;flex:none;box-sizing:border-box;display:flex;flex-direction:column;border-right:.5px solid var(--line-hair)}
-.settings-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding:0 18px}
-.settings-corner h2{margin:0;font-size:13px;line-height:18px;font-weight:600;color:var(--fg-muted)}
-.settings-corner button{width:12px;height:12px;padding:0;border:0;border-radius:var(--radius-capsule);background:var(--line-control)}
-.settings-corner button:first-child{background:var(--danger)}
-.settings-nav{flex:1;min-height:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
-.settings-content{flex:1;min-width:0;display:flex;flex-direction:column}
-.settings-head{height:52px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 14px 0 32px}
-.settings-head h1{flex:1;margin:0;font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.01em}
-.settings-close{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
-.settings-scroll{flex:1;min-height:0;overflow:hidden}
-.settings-page{padding:12px 32px 32px;display:flex;flex-direction:column;gap:36px}
-.settings-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
-.web .settings-workbench{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
-.web .settings-behind{background:color-mix(in oklch,transparent,var(--fill-scrim) 55%)}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .warn{color:var(--status-attention)}
+.set-kit .bad{color:var(--danger)}
+.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{opacity:.45}
+.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
+.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+.set-dialog p{color:var(--fg-muted)}
+.set-mono{font-family:var(--font-mono);font-size:12px}
 </style>
 </helmet>
-<div class="{{themeClass}} settings-scene">
-  <div class="settings-workbench" aria-hidden="true">
+<!-- General (decision 0167): this computer, what may interrupt you, and the app itself. What you rarely change sits behind Advanced. Every change applies at once -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" computer-notice="{{degraded}}" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <section class="settings-window" role="dialog" aria-modal="false" aria-label="Settings" style="height: {{windowHeight}}px">
-    <aside class="settings-sidebar">
-      <div class="settings-corner" role="group" aria-label="Window controls">
-        <button type="button" aria-label="Close Settings"></button>
-        <button type="button" aria-label="Minimize" disabled></button>
-        <button type="button" aria-label="Zoom" disabled></button>
-      </div>
-      <div class="settings-nav">
-        <dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import>
-      </div>
+  <section class="set-window set-kit" role="dialog" aria-modal="false" aria-label="Settings">
+    <aside class="set-side">
+      <div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div>
+      <div class="set-fill"><dc-import name="DeskSettingsNav" theme="{{theme}}" page="general" computer-notice="{{degraded}}" hint-size="100%,100%"></dc-import></div>
     </aside>
-    <div class="settings-content">
-      <header class="settings-head">
+    <div class="set-main">
+      <header class="set-head">
         <h1>General</h1>
       </header>
-      <main class="settings-scroll">
-          <!-- General (decisions 0143, 0164, 0167). This computer comes first: whether your other devices can reach it is what people open General to check,
-               and Start at login sits with it because it is the same idea. Then Updates; rarely changed and destructive items sit under Advanced. Changes apply at once, no Save -->
-          <div class="settings-page">
-
-            <!-- This computer: the status and its one action (DeskComputerService), then Start at login.
-                 Degraded modules: the computer stays online and DeskComputerService lists each module (decision 0152) -->
-            <sc-if value="{{degraded}}" hint-placeholder-val="{{ false }}">
-              <div style="height: 290px; display: grid"><dc-import name="DeskComputerService" theme="{{theme}}" state="degraded" hint-size="100%,100%"></dc-import></div>
+      <main class="set-page">
+        <div style="margin: 0 -14px"><dc-import name="DeskComputerService" theme="{{theme}}" state="{{service}}" hint-size="100%,88px"></dc-import></div>
+        <!-- Never for the terminal you are looking at, or a muted one (ADR-0007). Turning one on asks macOS the first time; if macOS said no, the page says where to change it instead of showing switches that do nothing -->
+        <section class="set-group" aria-labelledby="notify-me-when-an-agent-label">
+          <h2 class="set-label" id="notify-me-when-an-agent-label">Notify me when an agent</h2>
+          <sc-if value="{{canNotify}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text"><label for="needs-you">Needs you</label></span><button type="button" id="needs-you" class="set-sw" role="switch" aria-checked="true"></button></div>
+            <div class="set-row"><span class="set-text"><label for="finishes">Finishes</label></span><button type="button" id="finishes" class="set-sw" role="switch" aria-checked="true"></button></div>
+          </sc-if>
+          <sc-if value="{{noNotify}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text">Notifications are off in macOS</span><button type="button" class="set-btn fix">Open System Settings</button></div>
+          </sc-if>
+        </section>
+        <section class="set-group">
+          <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text">Sigo 0.2.0</span><button type="button" class="set-btn">Check for updates</button></div>
+          </sc-if>
+          <sc-if value="{{updateReady}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Your terminals keep running</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn main">Restart</button></div>
+          </sc-if>
+          <button type="button" class="set-row go" aria-expanded="{{advancedOpen}}"><span class="set-text">Advanced</span><span class="set-chev" style="transform: rotate({{advancedTurn}}deg)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></button>
+          <sc-if value="{{advanced}}" hint-placeholder-val="{{ true }}">
+            <div class="set-row"><span class="set-text"><label for="auto-update">Download updates automatically</label></span><button type="button" id="auto-update" class="set-sw" role="switch" aria-checked="true"></button></div>
+            <sc-if value="{{coreOk}}" hint-placeholder-val="{{ true }}">
+              <div class="set-row"><span class="set-text">Local core</span><button type="button" class="set-btn" aria-haspopup="dialog">Change…</button></div>
             </sc-if>
-            <sc-if value="{{plainService}}" hint-placeholder-val="{{ true }}">
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">This computer</h2></div>
-              <div style="{{group}}">
-                <div role="status" style="{{row}}">
-                  <span style="{{text}}">
-                    <span style="{{serviceTitle}} display: flex; align-items: center; gap: 8px"><span aria-hidden="true" style="{{serviceDot}}"></span>{{serviceLabel}}</span>
-                    <span style="{{sub}}">{{serviceBody}}</span>
-                  </span>
-                  <button type="button" style="{{serviceBtn}}">{{serviceAction}}</button>
-                </div>
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <label for="login-item" style="{{title}}">Start at login</label>
-                    <span style="{{sub}}">Starts in the background when you log in, with no window</span>
-                  </span>
-                  <button id="login-item" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
-                </div>
-              </div>
-            </section>
+            <sc-if value="{{coreDown}}" hint-placeholder-val="{{ true }}">
+              <div class="set-row two"><span class="set-text">Local core<span class="set-sub"><span class="warn">Not responding</span></span></span><button type="button" class="set-btn" aria-haspopup="dialog">Choose…</button><button type="button" class="set-btn fix">Find again</button></div>
             </sc-if>
-
-            <!-- Updates: one row says where this copy stands and holds its one action; when an update is ready that row becomes the update, with Restart to update as the page's primary action -->
-          <section style="{{section}}">
-            <div style="{{head}}"><h2 style="{{label}}">Updates</h2></div>
-            <div style="{{group}}">
-              <sc-if value="{{upToDate}}" hint-placeholder-val="{{ true }}">
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <span style="{{title}}">Sigo 0.2.0</span>
-                    <span style="{{sub}}">Up to date</span>
-                  </span>
-                  <button type="button" style="{{btn}}">Check for updates</button>
-                </div>
-              </sc-if>
-              <sc-if value="{{updateReady}}" hint-placeholder-val="{{ false }}">
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <span style="{{title}} font-weight: 600">Sigo 0.3.0 is ready</span>
-                    <span style="{{sub}}">You have 0.2.0. Your terminals keep running</span>
-                  </span>
-                  <button type="button" style="{{quietBtn}}">Release notes</button>
-                  <button type="button" style="{{primaryBtn}}">Restart to update</button>
-                </div>
-              </sc-if>
-              <!-- Self-explaining switch: no second line (decision 0164) -->
-              <div style="{{row}}">
-                <span style="{{text}}">
-                  <label for="auto-update" style="{{title}}">Download updates automatically</label>
-                </span>
-                <button id="auto-update" type="button" role="switch" aria-checked="true" style="{{switchOn}}"><span style="{{thumbOn}}"></span></button>
-              </div>
-            </div>
-          </section>
-
-            <!-- Advanced: rarely changed. The local core, and removing Sigo (it confirms) -->
-            <section style="{{section}}">
-              <div style="{{head}}"><h2 style="{{label}}">Advanced</h2></div>
-              <div style="{{group}}">
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <span style="{{title}}">Local core</span>
-                    <span style="{{sub}} display: flex; align-items: center; gap: 6px"><span aria-hidden="true" style="{{coreDot}}"></span>{{coreBody}}</span>
-                  </span>
-                  <sc-if value="{{coreOk}}" hint-placeholder-val="{{ true }}">
-                    <button type="button" aria-haspopup="dialog" style="{{btn}}">Change…</button>
-                  </sc-if>
-                  <sc-if value="{{coreDown}}" hint-placeholder-val="{{ false }}">
-                    <button type="button" aria-haspopup="dialog" style="{{quietBtn}}">Choose core…</button>
-                    <button type="button" style="{{btn}}">Find again</button>
-                  </sc-if>
-                </div>
-                <div style="{{row}}">
-                  <span style="{{text}}">
-                    <span style="{{title}}">Remove Sigo from this computer</span>
-                    <span style="{{sub}}">Stops it running in the background and disconnects your other devices</span>
-                  </span>
-                  <button type="button" aria-haspopup="dialog" style="{{btn}} color: var(--danger)">Remove…</button>
-                </div>
-              </div>
-            </section>
-          </div>
+            <div class="set-row"><span class="set-text">Remove Sigo from this computer</span><button type="button" class="set-btn" aria-haspopup="dialog">Remove…</button></div>
+          </sc-if>
+        </section>
       </main>
     </div>
-
-  <!-- Remove Sigo: destructive, so it confirms over the Settings window only; the workbench stays usable -->
-  <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
-    <div class="settings-scrim" aria-hidden="true"></div>
-    <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="{{dialog}}">
-      <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove Sigo from this computer?</h2>
-      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">Sigo stops running in the background and won't start at login, so your other devices can no longer reach this computer. You can then uninstall the app as usual.</p>
-      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-        <button type="button" style="{{btn}}">Cancel</button>
-        <button type="button" style="{{dangerBtn}}">Remove Sigo</button>
+    <sc-if value="{{removing}}" hint-placeholder-val="{{ true }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
+        <h2 id="remove-title">Remove Sigo from this computer?</h2>
+        <p id="remove-body">It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Remove Sigo</button></div>
       </div>
-    </div>
-  </sc-if>
+    </sc-if>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","updateReady","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"view":{"editor":"enum","options":["default","advanced","updateReady","notificationsOff","attention","degraded","removeConfirm"],"default":"default"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const view = this.props.view ?? 'default';
-    // Settings form kit (decisions 0143, 0164), the same in every Settings board: an open list on the dialog surface. Section heading 14/20 600 fg,
-    // optional 12/16 fg-subtle description, then rows with no group box: at least 52px, a 0.5px line-hair above each row, flush with the heading.
-    // A row's second line is 12/16 fg-muted and only says what the title does not
-    const section = 'display: flex; flex-direction: column; gap: 10px;';
-    const head = 'display: flex; align-items: center; gap: 12px; min-height: 20px;';
-    const label = 'flex: 1; margin: 0; font-size: 14px; line-height: 20px; font-weight: 600; color: var(--fg);';
-    const desc = 'margin: -6px 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const group = 'display: flex; flex-direction: column;';
-    const rowAt = () => 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 16px; padding: 10px 0; border-top: .5px solid var(--line-hair);';
-    const text = 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;';
-    const title = 'font-size: 13px; line-height: 18px; color: var(--fg);';
-    const sub = 'font-size: 12px; line-height: 16px; color: var(--fg-muted);';
-    const note = 'margin: 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    // Fields: visible label above (12/16 500 fg-muted), 30px capsule on fill-regular like the house Input / NativeSelect, helper below (12/16 fg-subtle)
-    const field = 'display: flex; flex-direction: column; gap: 6px;';
-    const fieldLabel = 'font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted);';
-    const helper = 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);';
-    const input = 'height: 30px; box-sizing: border-box; display: flex; align-items: center; padding: 0 12px; border-radius: var(--radius-capsule); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; color: var(--fg);';
-    // Focus: a 2px line-focus ring that follows the control's shape
-    const inputFocus = input.replace('inset 0 0 0 1px var(--line-well)', 'inset 0 0 0 1px var(--line-well), 0 0 0 2px var(--line-focus)');
-    // Buttons: house Button small (26px capsule, 12px 500); one accent primary per form
-    const capsule = 'height: 26px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; line-height: 16px; font-weight: 500; white-space: nowrap; text-decoration: none;';
-    const btn = capsule + ' background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line); color: var(--fg);';
-    const ghostBtn = btn;
-    const quietBtn = capsule + ' background: transparent; color: var(--fg-muted);';
-    const primaryBtn = capsule + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);';
-    const dangerBtn = capsule + ' font-weight: 600; background: var(--danger); color: var(--fg-on-danger);';
-    // One-of-few choice: segmented control, white thumb on a fill-segment capsule (decision 0055)
-    const segTrack = 'height: 30px; box-sizing: border-box; display: flex; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment);';
-    const seg = (on) => 'flex: 1; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (on ? 'font-weight: 600; background: var(--fill-segment-on); color: var(--fg); box-shadow: var(--elevation-rest);' : 'font-weight: 500; background: transparent; color: var(--fg-muted);');
-    const attention = view === 'attention';
-    const dot = (c, hollow) => 'width: 7px; height: 7px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule);' + (hollow ? ' border: 1.5px solid ' + c + ';' : ' background: ' + c + ';');
-    // Switch: fill-switch-* tokens, as in DeskDevices and Bot settings
-    const switchOn = 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-on);';
-    const thumbOn = 'position: absolute; top: 2px; right: 2px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);';
-    const dialog = 'position: absolute; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);';
+    const advanced = ['advanced', 'attention', 'removeConfirm'].includes(view);
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      // Drawn tall enough to show the whole page (decision 0167): the explanation rows make the degraded page longer
-      windowHeight: view === 'degraded' ? 768 : 620,
-      section, head, label, group, text, title, sub,
-      row: rowAt(),
-      btn, quietBtn, primaryBtn, dangerBtn, switchOn, thumbOn, dialog,
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', sceneKind: '',
+      service: { attention: 'attention', degraded: 'degraded' }[view] ?? 'running', degraded: view === 'degraded',
+      canNotify: view !== 'notificationsOff', noNotify: view === 'notificationsOff',
       upToDate: view !== 'updateReady', updateReady: view === 'updateReady',
-      // This computer (DeskComputerService): the title is the Computer's state, never the service (GLOSSARY: Host daemon); attention colours it
-      serviceTitle: title + (attention ? ' color: var(--status-attention);' : ''),
-      serviceLabel: attention ? "Can't go online" : 'Online',
-      serviceDot: 'width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: ' + (attention ? 'var(--status-attention);' : 'var(--status-done);'),
-      serviceBody: attention ? "Your other devices can't reach it. Go online to try again" : 'Your other devices can reach it, even after you quit Sigo',
-      serviceAction: attention ? 'Go online' : 'Go offline',
-      serviceBtn: attention ? primaryBtn : btn,
-      degraded: view === 'degraded', plainService: view !== 'degraded',
-      coreOk: !attention, coreDown: attention,
-      coreDot: attention ? dot('var(--status-attention)') : dot('var(--status-done)'),
-      coreBody: attention ? 'Not responding · start it or choose another core' : 'Connected · 14 terminals',
-      removing: view === 'removeConfirm'
+      advanced, advancedOpen: String(advanced), advancedTurn: advanced ? 90 : 0,
+      coreOk: view !== 'attention', coreDown: view === 'attention', removing: view === 'removeConfirm'
     };
   }
 }

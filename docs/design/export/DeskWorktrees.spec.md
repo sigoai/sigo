@@ -3,7 +3,7 @@
 # Desktop · Worktree dialogs (DeskWorktrees)
 
 - Source: [DeskWorktrees.dc.html](../DeskWorktrees.dc.html)
-- Source hash: `sha256:7d855ab1f41de901`
+- Source hash: `sha256:b1f407cfe2e768b4`
 - Page title: Sigo - Worktree dialogs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -39,7 +39,7 @@ State screenshots (run `pnpm design:render DeskWorktrees` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fill-hover`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well-focus`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`
+`--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-well-focus`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-ground`
 
 ## Structure
 
@@ -113,7 +113,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New worktree”
 - “Filter worktrees”
 - “Branch name”
-- “Enter opens Inbox in its last available Tab.”
+- “Enter opens feature/inbox where you left it.”
 - “Enter creates the branch from this checkout's HEAD (main) and opens its Space.”
 - “Up and down to move, Esc to close”
 - “Esc Close”

@@ -19,84 +19,72 @@ body{margin:0}
   inline-size: 155px;
   pointer-events: none;
 }
+.pane-tool:hover,.pane-name:hover{background:var(--fill-hover)!important}
+.pane-tool:hover{color:var(--fg)!important}
 </style>
 </helmet>
 <section aria-label="{{ariaLabel}}" class="{{themeClass}}" style="{{cardStyle}}">
-  <!-- Title row: every pane card has one, also when it is the only pane in its tab (decision 0115) -->
+  <!-- Title row (decision 0168): there is no top bar, so each card says what it is, and the focused one carries the tools. Drag by the icon and name (decision 0082) -->
   <div style="{{headStyle}}">
-    <span role="img" aria-label="{{agentName}}" title="{{agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-muted)">
-      <sc-if value="{{isColorAgent}}" hint-placeholder-val="{{ true }}">
-        <img src="{{agentImg}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; display: block; flex: none">
-      </sc-if>
-      <sc-if value="{{isShellAgent}}" hint-placeholder-val="{{ false }}">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
-      </sc-if>
-    </span>
-    <span class="pane-name-title-group" style="position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0">
-      <!-- The original title and subtitle reserve one fixed position for the status (decision 0144). -->
-      <button type="button" aria-pressed="{{pressed}}" onClick="{{focus}}" title="{{titleHint}}" style="{{titleButtonStyle}}">
+    <span class="{{titleGroupClass}}" style="position: relative; display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; min-width: 0">
+      <button type="button" class="pane-name" aria-pressed="{{pressed}}" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" onClick="{{focus}}" title="{{titleHint}}" style="{{titleButtonStyle}}">
+        <span role="img" aria-label="{{agentName}}" style="width: 16px; height: 16px; display: grid; place-items: center; flex: none; color: var(--fg-subtle)">
+          <sc-if value="{{isColorAgent}}" hint-placeholder-val="{{ true }}">
+            <img src="{{agentImg}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; display: block; flex: none">
+          </sc-if>
+          <sc-if value="{{isShellAgent}}" hint-placeholder-val="{{ false }}">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19h8"></path><path d="m4 17 6-6-6-6"></path></svg>
+          </sc-if>
+        </span>
         <span style="{{titleStyle}}">{{title}}</span>
-        <span style="color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
-        <sc-if value="{{hasDiffStat}}" hint-placeholder-val="{{ false }}">
-          <span title="Uncommitted changes relative to HEAD" style="flex: none; font-family: var(--font-mono); font-size: 11px; white-space: nowrap"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+        <sc-if value="{{place}}" hint-placeholder-val="{{ true }}">
+          <span style="flex: none; color: var(--fg-subtle); white-space: nowrap">{{place}}</span>
+          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: -3px; color: var(--fg-subtle)"><path d="m6 9 6 6 6-6"></path></svg>
         </sc-if>
       </button>
+      <!-- While renaming, the name keeps its place and the field opens over it (decision 0144). -->
       <sc-if value="{{isRenaming}}" hint-placeholder-val="{{ false }}">
-        <span style="position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; min-width: 0">
+        <span style="position: absolute; inset: 0; display: flex; align-items: center; gap: 8px; min-width: 0; padding-left: 32px">
           <span role="textbox" aria-label="{{renameLabel}}" style="box-sizing: border-box; height: 24px; min-width: min(160px, calc(100% + 5px)); max-width: min(420px, calc(100% + 5px)); flex: 0 0 auto; display: flex; align-items: center; margin-left: -5px; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-regular); box-shadow: inset 0 0 0 1px var(--line-well-focus); overflow: hidden">
             <span style="{{renameTextStyle}}">{{renameText}}</span>
             <sc-if value="{{hasRenameCaret}}" hint-placeholder-val="{{ false }}">
               <span aria-hidden="true" style="width: 1px; height: 16px; flex: none; margin-left: 1px; background: var(--accent)"></span>
             </sc-if>
           </span>
-          <span style="min-width: 0; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{meta}}</span>
         </span>
       </sc-if>
     </span>
-    <sc-if value="{{isAttention}}" hint-placeholder-val="{{ true }}">
-      <span aria-hidden="true" style="width: 6px; height: 6px; margin: 4px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
-    </sc-if>
-    <sc-if value="{{isActive}}" hint-placeholder-val="{{ false }}">
-      <!-- In progress: 3 FPS braille spinner (decision 0008); the board shows frame U+2839 -->
-      <span aria-hidden="true" data-slot="status-spinner" style="display: grid; place-items: center; flex: none; width: 8px; height: 8px; margin: 3px; color: var(--status-active)"><svg viewBox="0 0 5 8" width="5" height="8" style="display: block; fill: currentColor"><circle cx="1" cy="1" r="1"/><circle cx="4" cy="1" r="1"/><circle cx="4" cy="4" r="1"/><circle cx="4" cy="7" r="1"/></svg></span>
-    </sc-if>
-    <sc-if value="{{isExited}}" hint-placeholder-val="{{ false }}">
-      <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.5" fill="var(--danger)"></circle><path d="M5.5 5.5l5 5M10.5 5.5l-5 5" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round"></path></svg>
+    <sc-if value="{{hasNeedsDot}}" hint-placeholder-val="{{ true }}">
+      <span role="img" aria-label="Needs you" style="width: 7px; height: 7px; margin: 0 2px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span>
     </sc-if>
     <span style="flex: 1"></span>
-    <sc-if value="{{hasViewSwitch}}" hint-placeholder-val="{{ false }}">
-      <div role="tablist" aria-label="View" style="flex: none; display: flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
-        <sc-for list="{{viewTabs}}" as="vt" hint-placeholder-count="2">
-          <button type="button" role="tab" aria-selected="{{vt.selected}}" onClick="{{vt.select}}" style="{{vt.style}}">{{vt.label}}</button>
-        </sc-for>
-      </div>
-    </sc-if>
     <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}">
-      <span style="flex: none; font-size: 11px; color: var(--fg-subtle); white-space: nowrap">{{note}}</span>
+      <span style="flex: none; margin-right: 6px; font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{note}}</span>
     </sc-if>
-    <sc-if value="{{hasGrip}}" hint-placeholder-val="{{ false }}">
-      <span role="img" aria-label="Drag to move pane" style="position: absolute; left: 50%; top: 50%; width: 40px; height: 18px; transform: translate(-50%, -50%); display: grid; place-items: center; border-radius: var(--radius-capsule); background: linear-gradient(var(--fill-regular), var(--fill-regular)), var(--surface-card); box-shadow: 0 0 0 1px var(--line-hair); color: var(--fg-muted); cursor: grab">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-      </span>
-    </sc-if>
-    <button type="button" aria-label="Pane menu" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" style="{{menuBtnStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
+    <!-- Only this one: the other panes keep running and wait here by name; a click brings the split back -->
+    <sc-for list="{{tucked}}" as="tk" hint-placeholder-count="0"><button type="button" class="pane-tool" title="Show beside" style="height: 24px; padding: 0 9px; flex: none; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">{{tk}}</button></sc-for>
+    <sc-for list="{{tools}}" as="to" hint-placeholder-count="2"><button type="button" class="pane-tool" aria-label="{{to.label}}" title="{{to.label}}" aria-pressed="{{to.pressed}}" onClick="{{to.on}}" style="{{to.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{to.icon}}"></path></svg></button></sc-for>
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Desktop Pane menu uses native macOS NSMenu (decision 0156) -->
-    <div role="menu" aria-label="Pane menu" style="position: absolute; z-index: 3; top: 30px; right: 8px; width: 248px; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg); font-size: 13px">
+    <!-- Opens from the name. The agents and terminals of the Space come first, so it does what tabs did (decision 0168). Native NSMenu on macOS (decision 0156) -->
+    <div role="menu" aria-label="{{title}}" style="{{menuStyle}}">
       <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
         <sc-if value="{{mi.divider}}" hint-placeholder-val="{{ false }}">
-          <div role="separator" style="height: .5px; margin: 4px 5px; background: var(--line-hair)"></div>
+          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
-          <button type="button" role="menuitem" style="{{mi.style}}">
+          <button type="button" role="{{mi.role}}" aria-checked="{{mi.checked}}" aria-haspopup="{{mi.sub}}" style="{{mi.style}}">
+            <sc-if value="{{mi.img}}" hint-placeholder-val="{{ false }}"><img src="{{mi.img}}" alt="" aria-hidden="true" width="14" height="14" style="width: 14px; height: 14px; display: block; flex: none"></sc-if>
+            <sc-if value="{{mi.shell}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 19h8M4 17l6-6-6-6"></path></svg></sc-if>
             <span style="flex: 1; white-space: nowrap">{{mi.label}}</span>
             <sc-if value="{{mi.hasId}}" hint-placeholder-val="{{ false }}">
               <!-- Terminal ID (decision 0144): readable without copying. A long machine name truncates; the ID after the slash never does -->
               <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
             </sc-if>
-            <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd>
+            <sc-if value="{{mi.diff}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{mi.diff.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{mi.diff.removed}}</span></span></sc-if>
+            <sc-if value="{{mi.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd></sc-if>
+            <sc-if value="{{mi.end}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{mi.end}}"></path></svg></sc-if>
           </button>
         </sc-if>
       </sc-for>
@@ -136,7 +124,7 @@ body{margin:0}
 
   <sc-if value="{{isSummary}}" hint-placeholder-val="{{ false }}">
     <div style="{{sumBodyStyle}}">
-      <p style="{{sumTextStyle}}"><sc-if value="{{isAttention}}" hint-placeholder-val="{{ false }}"><span style="color: var(--status-attention); font-weight: 600">? </span></sc-if>{{sumText}}</p>
+      <p style="{{sumTextStyle}}">{{sumText}}</p>
       <div style="display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; line-height: 16px">
         <span style="{{sumElapsedStyle}}">{{sumElapsed}}</span>
         <span aria-hidden="true" style="color: var(--fg-subtle)">·</span>
@@ -208,7 +196,7 @@ body{margin:0}
   </sc-if>
   <sc-if value="{{isChat}}" hint-placeholder-val="{{ false }}">
     <div style="{{chatBodyStyle}}">
-      <dc-import name="ChatThread" bare="{{ true }}" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,100%"></dc-import>
+      <dc-import name="ChatThread" bare="{{ true }}" theme="{{theme}}" request-mode="{{requestMode}}" plan="{{chat.plan}}" next="{{chat.next}}" on-terminal="{{toTerminal}}" hint-size="100%,100%"></dc-import>
     </div>
   </sc-if>
   <sc-if value="{{isTerminalView}}" hint-placeholder-val="{{ true }}">
@@ -239,16 +227,6 @@ body{margin:0}
         </div>
       </sc-if>
     </div>
-    <sc-if value="{{hasFooter}}" hint-placeholder-val="{{ false }}">
-      <div style="height: 34px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 8px 0 14px; box-shadow: inset 0 1px 0 var(--line-hair); color: var(--status-attention); font-size: 12px; font-weight: 500">
-        <span>{{footer}}</span>
-        <span style="flex: 1"></span>
-        <sc-if value="{{hasFooterMore}}" hint-placeholder-val="{{ true }}">
-          <span style="color: var(--fg-muted); font-weight: 400">{{footerMore}}</span>
-          <button type="button" style="height: 22px; display: inline-flex; align-items: center; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">Next</button>
-        </sc-if>
-      </div>
-    </sc-if>
   </sc-if>
 
   <sc-if value="{{hasExit}}" hint-placeholder-val="{{ false }}">
@@ -267,12 +245,14 @@ body{margin:0}
         <sc-if value="{{hasInterruptedNote}}" hint-placeholder-val="{{ false }}">
           <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{interrupted.note}}</span>
         </sc-if>
+        <span style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px">
+          <button type="button" style="{{barBtnPrimary}}">{{interrupted.primary}}</button>
+          <sc-if value="{{hasInterruptedSecondary}}" hint-placeholder-val="{{ false }}">
+            <button type="button" style="{{barBtn}}">{{interrupted.secondary}}</button>
+          </sc-if>
+          <button type="button" style="{{barBtnQuiet}}">Close pane</button>
+        </span>
       </span>
-      <button type="button" style="{{barBtnPrimary}}">{{interrupted.primary}}</button>
-      <sc-if value="{{hasInterruptedSecondary}}" hint-placeholder-val="{{ false }}">
-        <button type="button" style="{{barBtn}}">{{interrupted.secondary}}</button>
-      </sc-if>
-      <button type="button" style="{{barBtnQuiet}}">Close pane</button>
     </div>
   </sc-if>
   <sc-if value="{{hasOffline}}" hint-placeholder-val="{{ false }}">
@@ -299,7 +279,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"footer":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"footerMore":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -373,13 +353,18 @@ class Component extends DCLogic {
     const interrupted = this.props.interrupted ?? null;
     const muted = exited || !!offline || !!interrupted;
     const solo = !!this.props.solo;
+    // Title row (decision 0168). place = the Space, with the computer when it is not this one; lead and tail = room for window controls;
+    // tucked = names of the panes zoomed out of view; files = '' | 'closed' | 'open'
+    const place = this.props.place ?? 'sigo';
+    const viewer = this.props.viewer ?? '';
+    const siblings = this.props.siblings ?? [];
+    const tucked = this.props.tucked ?? [];
+    const files = this.props.files ?? '';
+    const lead = this.props.lead ?? 0, tail = this.props.tail ?? 0;
 
-    // Focus is shown by background alone (surface-pane vs surface-pane-dim, or surface-pane-solo when a single pane fills the tab, decision 0138),
-    // with no hairline, elevation-rest outline, header dimming or body overlay; only an unfocused Needs-you pane carries the 1.5px status-attention-ring (decisions 0024 / 0116).
-    const surface = solo ? 'var(--surface-pane-solo)' : (focused ? 'var(--surface-pane)' : 'var(--surface-pane-dim)');
-    const shadow = attention && !focused ? '0 0 0 1.5px var(--status-attention-ring)' : 'none';
-    const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; border-radius: var(--radius-panel); overflow: hidden; background: ' + surface + '; box-shadow: ' + shadow + '; z-index: ' + (focused ? '1' : '0') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
-    // Header order (2026-12-04): agent mark leads, then title and meta, then the status icon; the mark tells which agent runs here, status trails as a badge.
+    // Focus is background alone (decision 0138): no outline, no dimming. The workbench gives the pane its card: corner, line and the 8px around it (decision 0168)
+    const surface = focused || solo ? 'var(--surface-pane)' : 'var(--surface-pane-dim)';
+    const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: ' + surface + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
     // Agent mark (decision 0062, aligned with herdr-app): bare 16px brand SVG matching DeskShell sidebar rows; plain terminals show the shell stroke icon.
     const AGENT_ICONS = {
       claude: { name: 'Claude Code', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" },
@@ -391,7 +376,6 @@ class Component extends DCLogic {
     const agentKind = this.props.agent ?? (AGENT_ICONS[metaHead] && metaHead !== 'shell' ? metaHead : 'shell');
     const agentInfo = AGENT_ICONS[agentKind] ?? AGENT_ICONS.shell;
     const isShellAgent = agentKind === 'shell' || !agentInfo.img;
-    // The header stays on one line and PTY dimensions are available to screen readers. Decisions 0055 and 0115 show the switch in the header when chat is available; the pane menu keeps the same choice.
 
     const TONE = { fg: 'var(--fg)', dim: 'var(--fg-terminal-dim)', accent: 'var(--accent)', done: 'var(--status-done)', attention: 'var(--status-attention)', active: 'var(--status-active)', destructive: 'var(--danger)' };
     const segStyle = (tone) => tone === 'cursor'
@@ -410,55 +394,61 @@ class Component extends DCLogic {
       [['    2  Wait for me to finish testing on Android', 'dim']]
     ]).map((l, i) => ({ segs: l.map((g) => ({ t: g[0], style: segStyle(g[1]) })),
       // Command line briefly highlighted after jumping to it: weak accent background, 2px accent bar on the left
-      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -16px; padding: 0 14px; background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') }));
+      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -24px; padding: 0 24px; background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') }));
 
     // Offline: screen dimmed and desaturated, no pointer input (README · pane exception states); interrupted keeps the last frame, dimmed
     const dim = offline ? ' opacity: .4; filter: saturate(0); pointer-events: none;' : (interrupted ? ' opacity: .5;' : '');
-    const termFont = "font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg-terminal);";
-    // Terminal area fills the card edge to edge, separated from the title bar by one hairline; no longer embeds a rounded terminal background (decision 0055 revision)
+    const termFont = "font-family: var(--font-mono); font-size: 13px; line-height: 19px; color: var(--fg-terminal);";
+    // Terminal area fills the pane; its text lines up with the title
     const termOuterStyle = 'flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; background: '
       + (fitCols ? 'repeating-linear-gradient(135deg, var(--fill-hover) 0 6px, transparent 6px 12px), ' + surface : surface) + ';' + dim;
     const termInnerStyle = (fitCols
       ? 'flex: none; width: calc(' + fitCols + 'ch + 24px); margin: 0 auto; background: var(--surface-terminal); box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
-      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: 10px 12px; ' + termFont;
+      : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 24px 20px' + '; ' + termFont;
 
     const keySeg = 'font-family: var(--font-mono); color: var(--fg); padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-regular);';
     const noticeSegs = notice
-      ? (notice.missed ? [{ t: 'Your last keypress ', style: '' }, { t: notice.missed, style: keySeg }, { t: ' was not delivered.', style: '' }] : []).concat([{ t: notice.body ?? '', style: '' }])
+      ? (notice.missed ? [{ t: 'Your last keypress ', style: '' }, { t: notice.missed, style: keySeg }, { t: ' was not delivered. ', style: '' }] : []).concat([{ t: notice.body ?? '', style: '' }])
       : [];
 
-    const footer = this.props.footer ?? (attention ? 'Waiting for reply · 4 min' : '');
     const barBase = 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
     const title = this.props.title ?? 'SIGO-13 wrap-up';
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, kbd, tone, id) => ({ isItem: true, divider: false, label, kbd: kbd || '',
-      hasId: !!id, idMachine: id && id.includes('/') ? id.slice(0, id.lastIndexOf('/')) : '', idTail: id ? id.slice(Math.max(id.lastIndexOf('/'), 0)) : '',
-      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (tone === 'danger' ? 'var(--danger)' : 'inherit') + '; background: ' + (menuKey === key ? 'var(--fill-selected)' : 'transparent') + ';' });
-    // Aligned with existing menu items in apps/web/src/features/workbench/pane-menu.tsx; "Insert file…", "Rename pane" and "Copy terminal ID" are new
+    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null,
+      role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.on ? 'M20 6 9 17l-5-5' : o.sub ? 'm9 6 6 6-6 6' : '',
+      hasId: !!o.id, idMachine: o.id && o.id.includes('/') ? o.id.slice(0, o.id.lastIndexOf('/')) : '', idTail: o.id ? o.id.slice(Math.max(o.id.lastIndexOf('/'), 0)) : '',
+      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (menuKey === key ? 'var(--fill-strong)' : 'transparent') + ';' });
+    const rule = { isItem: false, divider: true, label: '', kbd: '', style: '' };
     const menuItems = [
-      // View includes Changes, which is opened from the pane menu.
-      menuItem('view', 'View', 'Terminal · Chat · Changes'),
-      // Chat view (decision 0150): Normal or Detailed for this pane; Ctrl+O switches while Chat has focus
-      ...(isChat ? [menuItem('chatView', 'Chat view', 'Normal · Detailed')] : []),
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('splitRight', 'Split right', '⌘D'),
-      menuItem('splitDown', 'Split down', '⇧⌘D'),
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('zoom', 'Zoom pane', '⇧⌘↵'),
-      menuItem('resize', 'Resize pane'),
-      menuItem('font', 'Font size'),
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
+      ...siblings.map((o, i) => menuItem('go' + i, o.name, { img: o.img, shell: !o.img, on: o.on })), ...(siblings.length ? [rule] : []),
+      menuItem('rename', 'Rename'),
+      menuItem('splitRight', 'Split right', { kbd: '⌘D' }),
+      menuItem('splitDown', 'Split down', { kbd: '⇧⌘D' }),
+      rule,
+      menuItem('branch', this.props.branch ?? 'feat/sigo-13', { sub: true }),
+      menuItem('changes', 'Changes', { diff: diffStat }),
+      menuItem('insertFile', 'Insert file…', { kbd: '⌘⇧O' }),
+      rule,
       // Identity (decision 0144): the name is for people, the ID is for agents
-      menuItem('rename', 'Rename pane'),
-      menuItem('copyId', 'Copy terminal ID', '⌘.', '', terminalId),
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('insertFile', 'Insert file…', '⌘⇧O'),
-      { isItem: false, divider: true, label: '', kbd: '', style: '' },
-      menuItem('close', 'Close pane (keep running)', '⌘W'),
-      // Native NSMenu ignores destructive styling; End terminal stays separated by a divider and confirms via NSAlert (decision 0156)
+      menuItem('copyId', 'Copy terminal ID', { kbd: '⌘.', id: terminalId }),
+      // More: Chat view Normal or Detailed (decision 0150), Resize pane, Font size
+      menuItem('more', 'More', { sub: true }),
+      rule,
+      menuItem('close', 'Close and keep running', { kbd: '⌘W' }),
+      // Native NSMenu ignores destructive styling; End terminal confirms via NSAlert (decision 0156)
       menuItem('end', 'End terminal')
+    ];
+    // Tools of the focused pane, in one fixed order: phone, only this one, Terminal or Chat, Files
+    const tool = (label, icon, o = {}) => ({ label, icon, pressed: o.pressed === undefined ? null : String(o.pressed), on: o.on ?? (() => {}),
+      style: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: ' + (o.pressed ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (o.pressed ? 'var(--fg)' : 'var(--fg-subtle)') + ';' });
+    const tools = !focused ? [] : [
+      ...(viewer ? [tool(viewer, 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01')] : []),
+      ...(this.props.canZoom ? [tool('Only this one ⇧⌘↵', 'M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6')] : []),
+      ...(!chatAvailable || isShellAgent ? [] : view === 'terminal' ? [tool('Show chat', 'M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z', { on: () => setView('chat') })]
+        : [tool('Show terminal', 'M12 19h8M4 17l6-6-6-6', { on: () => setView('terminal') })]),
+      ...(files ? [tool('Files', 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5v14', { pressed: files === 'open' })] : [])
     ];
 
     const btnBase = 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
@@ -495,29 +485,24 @@ class Component extends DCLogic {
 
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      requestMode: this.props.requestMode ?? 'options',
+      // chat = { plan, next }: the state of the conversation in Chat (ChatThread)
+      requestMode: this.props.requestMode ?? 'options', chat: { plan: 'none', next: 'none', ...(this.props.chat ?? {}) },
       title,
       meta: this.props.meta ?? 'claude · sigo-13 · feat/sigo-13',
       agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
       ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : ''),
-      titleButtonStyle: 'grid-area: 1 / 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; font: inherit; color: inherit; text-align: left;' + (renaming ? ' visibility: hidden;' : ''),
-      titleStyle: 'max-width: 100%; flex: none; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + ';',
-      isRenaming: !!renaming, titleHint: 'Double-click to rename',
+      // The 155px reserve is for the name field only; at rest the red dot follows the name
+      titleGroupClass: renaming ? 'pane-name-title-group' : '',
+      titleButtonStyle: 'grid-area: 1 / 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (menu || dragState === 'grip' ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; color: inherit; text-align: left;' + (dragState === 'grip' ? ' cursor: grab;' : ''),
+      titleStyle: 'min-width: 0; font-weight: ' + (focused || isSummary ? 500 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (focused && !muted ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (renaming ? ' visibility: hidden;' : ''),
+      isRenaming: !!renaming, titleHint: (this.props.meta ? this.props.meta + '\n' : '') + 'Double-click to rename', place: renaming ? '' : place, tucked, tools, hasNeedsDot: attention && !focused,
       renameText: renaming ? renaming.text : '', renameLabel: 'Rename pane ' + title, hasRenameCaret: !!(renaming && !renaming.selected),
-      renameTextStyle: 'min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
-      isAttention: attention, isActive: status === 'active', isIdle: status === 'idle', isExited: exited,
-      focused, pressed: focused ? 'true' : 'false',
+      renameTextStyle: 'min-width: 0; font-weight: 400; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
+            focused, pressed: focused ? 'true' : 'false',
       focus: this.props.onFocus ?? (() => {}),
       cardStyle,
-      // One hairline between the title bar and content; summary cards have no content area, so none is drawn
-      headStyle: 'position: relative; height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px;' + (isSummary ? '' : ' box-shadow: inset 0 -1px 0 var(--line-hair);'),
-      // Title bar capsule segments "Terminal / Chat" (decision 0055): shown when a chat view exists and the current view is terminal or chat; the changes view is still opened from the pane menu
-      hasViewSwitch: chatAvailable && !isSummary && !isChanges,
-      viewTabs: [['terminal', 'Terminal'], ['chat', 'Chat']].map(([v, label]) => {
-        const sel = v === 'chat' ? isChat : !isChat;
-        return { label, selected: sel ? 'true' : 'false', select: () => setView(v),
-          style: 'height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 11.5px; line-height: 22px; ' + (sel ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;') };
-      }),
+      headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 16) + 'px;',
+      menuStyle: 'position: absolute; z-index: 3; top: 40px; left: ' + (lead || 16) + 'px; box-sizing: border-box; width: 264px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px;',
       toTerminal: () => setView('terminal'),
       isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
       isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
@@ -525,10 +510,8 @@ class Component extends DCLogic {
       diffReadable: !unpreviewable, diffUnreadable: unpreviewable,
       unreadableTitle: unreadable.title, unreadableDetail: unreadable.detail,
       hasMenu: !!menu, menuItems, menuExpanded: menu ? 'true' : 'false',
-      menuBtnStyle: 'width: 24px; height: 24px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (menu ? 'var(--fill-selected)' : 'transparent') + ';',
       hasDrop: !!drop, drop: drop ?? { title: '', detail: '' },
-      // Pane drag-to-rearrange (decision 0082): grip on hover, dimmed source, ghost label and drop zone overlays
-      hasGrip: dragState === 'grip' && !muted,
+      // Pane drag-to-rearrange (decision 0082): the name is the grip; dimmed source, ghost label and drop zone overlays
       hasDragDim: dragState === 'dragSource' || dragState === 'ghost',
       hasGhost: dragState === 'ghost',
       ghost: { title: dragLabel.title, img: dragLabel.img },
@@ -547,7 +530,7 @@ class Component extends DCLogic {
       hasInterrupted: !!interrupted,
       interrupted: interrupted ?? { title: '', detail: '', note: '', primary: '', secondary: '' },
       hasInterruptedNote: !!(interrupted && interrupted.note), hasInterruptedSecondary: !!(interrupted && interrupted.secondary),
-      barBtnPrimary: barBase + ' font-weight: 600; background: var(--accent); color: var(--fg-on-accent);',
+      barBtnPrimary: barBase + ' font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);',
       hasDiffStat: !!diffStat, diffAdded: diffStat ? diffStat.added : 0, diffRemoved: diffStat ? diffStat.removed : 0,
       fileCount: ch.files.length, diffPath: ch.path,
       files: ch.files.map((f) => {
@@ -565,13 +548,12 @@ class Component extends DCLogic {
           textStyle: 'min-width: 0; overflow: hidden; text-overflow: ellipsis;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
       }),
       sumText: sum.text, sumElapsed: sum.elapsed, sumWorktree: sum.worktree,
-      sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 4px 14px 12px;' + dim,
+      sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 2px 20px 14px 24px;' + dim,
       sumTextStyle: 'margin: 0; font-size: 14px; line-height: 21px; color: ' + (muted ? 'var(--fg-muted)' : 'var(--fg)') + '; display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;',
       sumElapsedStyle: 'flex: none; white-space: nowrap; ' + (attention ? 'color: var(--status-attention); font-weight: 500;' : 'color: var(--fg-muted);'),
       chatBodyStyle: 'flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr);' + dim,
       termOuterStyle, termInnerStyle,
-      footerMore: this.props.footerMore ?? '1 more needs you', hasFooterMore: (this.props.footerMore ?? '1 more needs you') !== '',
-      lines, footer, hasFooter: !!footer && !exit && !offline && !interrupted,
+      lines,
       note, hasNote: !!note,
       hasNotice: !!notice, noticeTitle: notice ? notice.title : '', noticeSegs,
       exit, hasExit: !!exit, offline, hasOffline: !!offline,

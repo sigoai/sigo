@@ -25,15 +25,12 @@ body{margin:0}
   <!-- Window ground over the DeskShell main area, so its pane cards do not show around the Bot session card (decision 0079) -->
   <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
 
-  <!-- Main area per decisions 0079 and 0133 (ADR-0071): the Bot conversation sits in an inset surface-card below a 44px surface-ground header aligned to y = 22px; Bot home moves into the flat surface-ground Right rail; one pinned top-right PanelRight anchor stays at fixed window coordinates -->
+  <!-- Main area per decisions 0079 and 0133 (ADR-0071): the Bot conversation is one card with its own title row (decision 0168); Bot home is a second card beside it -->
   <sc-if value="{{showConversation}}" hint-placeholder-val="{{ true }}">
-  <div style="position: absolute; top: 0; right: 10px; height: 44px; z-index: 5; display: flex; align-items: center">
-    <button type="button" aria-label="{{rightRailToggleLabel}}" aria-pressed="{{panelOpen}}" aria-controls="bot-home" title="Bot home ⌥⌘B" style="{{rightRailToggleBtn}}">
-      <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg>
-    </button>
-  </div>
   <main aria-label="Iris session" style="{{mainStyle}}">
-    <header style="height: 44px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 42px">
+    <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line); overflow: hidden;">
+    <!-- The title row is inside the card (decision 0168); the button at its right end shows or hides Bot home -->
+    <header style="position: relative; height: 44px; flex: none; display: flex; align-items: center; justify-content: center; padding: 0 42px">
       <button type="button" aria-expanded="{{panelOpen}}" aria-controls="bot-home" style="{{pillStyle}}">
         <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="{{avatarSmall}}" style="fill: var(--fg-bot-1)"></path></svg>
         <span style="font-weight: 600">Iris</span>
@@ -43,8 +40,12 @@ body{margin:0}
           <span role="status" style="display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 500; color: var(--fg-muted)"><span aria-hidden="true" style="{{readyDot}}"></span>{{readinessLabel}}</span>
         </sc-if>
       </button>
+  <span style="position: absolute; right: 8px; display: flex">
+    <button type="button" aria-label="{{rightRailToggleLabel}}" aria-pressed="{{panelOpen}}" aria-controls="bot-home" title="Bot home ⌥⌘B" style="{{rightRailToggleBtn}}">
+      <svg width="17" height="17" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M10 3v10"></path></svg>
+    </button>
+  </span>
     </header>
-    <div style="flex: 1; min-height: 0; display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest); overflow: hidden;">
 
       <div style="flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end">
         <div style="width: 100%; max-width: 720px; margin: 0 auto; box-sizing: border-box; padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 20px; font-size: 15px; line-height: 24px">
@@ -92,7 +93,7 @@ body{margin:0}
             </div>
             <div style="display: flex; justify-content: flex-end; gap: 8px">
               <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500">View plan</button>
-              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-size: 13px; font-weight: 600">Move back to local</button>
+              <button type="button" style="height: 30px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 13px; font-weight: 600">Move back to local</button>
             </div>
           </section>
         </sc-if>
@@ -145,10 +146,9 @@ body{margin:0}
   </main>
 
   <sc-if value="{{hasPanel}}" hint-placeholder-val="{{ true }}">
-    <!-- Bot home Right rail (ADR-0071, decisions 0133, 0134, 0137): an empty 44px title-bar row (window drag, room for the pinned top-right anchor) over Bot home's own surface-card card. The card sits 6px from the window edges like the conversation card and 2px in from the rail edge, so the 8px gap ends inside the rail where the resize handle draws its hover line. No "Home" title: the gear sits in the card's top-right corner beside the Bot identity; Settings and the document editor show Back + title in a 44px card bar -->
-    <aside id="bot-home" aria-label="Iris home" style="position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 2px; background: transparent; overflow: hidden">
-      <div aria-hidden="true" style="height: 44px; flex: none"></div>
-      <div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">
+    <!-- Bot home Right rail (ADR-0071, decisions 0133, 0134, 0137): Bot home's own card. The card sits 8px from the window edges and from the conversation card (decision 0168); the resize handle draws its hover line in that gap. No "Home" title: the gear sits in the card's top-right corner beside the Bot identity; Settings and the document editor show Back + title in a 44px card bar -->
+    <aside id="bot-home" aria-label="Iris home" style="position: absolute; top: 0; right: 0; bottom: 0; width: 340px; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px 0; background: transparent; overflow: hidden">
+      <div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line)">
       <sc-if value="{{isHome}}" hint-placeholder-val="{{ true }}">
         <button type="button" aria-label="Bot settings" style="{{railIconBtn}} position: absolute; top: 8px; right: 8px">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
@@ -370,7 +370,7 @@ body{margin:0}
   </sc-if>
   </sc-if>
   <sc-if value="{{hasFailure}}" hint-placeholder-val="{{ false }}">
-    <main aria-label="{{failureTitle}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+    <main aria-label="{{failureTitle}}" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 32px; text-align: center; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
       <h1 style="margin: 0; font-size: 16px; line-height: 22px; font-weight: 600">{{failureTitle}}</h1>
       <p style="margin: 0; line-height: 18px; color: var(--fg-muted)">{{failureDescription}}</p>
       <div style="display: flex; justify-content: center; gap: 8px; flex-wrap: wrap">
@@ -429,7 +429,7 @@ class Component extends DCLogic {
     const tone = { ready: 'var(--status-done)', keyReady: 'var(--status-done)', noModel: 'var(--status-attention)', notFound: 'var(--fg-subtle)', signIn: 'var(--status-attention)', limitReached: 'var(--status-attention)', keyRejected: 'var(--danger)' };
     const dotStyle = (k) => 'width: 7px; height: 7px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); ' + (k === 'notFound' ? 'border: 1.5px solid var(--fg-subtle);' : 'background: ' + tone[k] + ';');
     const readinessLabels = { ready: 'Ready', keyReady: 'Ready', noModel: 'No model', notFound: 'Not found', signIn: 'Sign in required', limitReached: 'Limit reached', keyRejected: 'Key rejected' };
-    const btn = (primary) => 'height: 30px; flex: none; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; ' + (primary ? 'font-weight: 600; background: var(--accent); color: var(--fg-on-accent);' : 'font-weight: 500; background: var(--fill-regular); color: var(--fg);');
+    const btn = (primary) => 'height: 30px; flex: none; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; ' + (primary ? 'font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);' : 'font-weight: 500; background: var(--fill-regular); color: var(--fg);');
     const another = { label: 'Choose another model', style: btn(false) };
     const fixes = {
       noModel: { title: 'Iris has no model yet', body: 'Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key, and Iris can answer.', actions: [{ label: 'Open model settings', style: btn(true) }] },
@@ -485,7 +485,7 @@ class Component extends DCLogic {
       shellBots: env === 'online' ? 'populated' : env,
       avatarSmall: botDots(1), avatarLarge: botDots(1, 11),
       panelOpen: open ? 'true' : 'false', hasPanel: open && panel !== 'materials',
-      mainStyle: 'position: absolute; top: 0; bottom: 0; left: 264px; right: ' + (open ? '340px' : '0px') + '; box-sizing: border-box; display: flex; flex-direction: column; padding: 0 6px 6px 6px;',
+      mainStyle: 'position: absolute; top: 0; bottom: 0; left: 264px; right: ' + (open ? '340px' : '0px') + '; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 8px 8px 0;',
       rightRailToggleLabel: open ? 'Hide Bot home' : 'Show Bot home',
       rightRailToggleBtn: open ? railIconBtnOn : railIconBtn,
       railIconBtn,

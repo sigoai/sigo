@@ -13,29 +13,29 @@
 body{margin:0}
 .access-root{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/18px var(--font-sans)}
 .access-backdrop{position:absolute;inset:0;pointer-events:none;isolation:isolate}
-.access-pane{position:absolute;top:116px;right:32px;bottom:44px;left:304px;display:flex;flex-direction:column;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-lift),0 0 0 .5px var(--line-hair)}
+/* One pane is one raised card, as in the workbench (decision 0168) */
+.access-pane{position:absolute;top:8px;right:8px;bottom:8px;left:264px;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
 .pane-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 8px 2px 14px;min-height:32px;box-sizing:border-box;box-shadow:inset 0 -1px 0 var(--line-hair)}
-.pane-header h1,.calibration h2{margin:0;font-size:16px;line-height:22px;font-weight:600}
+.pane-header h1,.calibration h2{margin:0;font-size:15px;line-height:20px;font-weight:600}
 .pane-header h1{font-size:13px;line-height:18px}
 .pane-header .pane-menu-button{display:grid;place-items:center;width:24px;min-height:24px;padding:0;background:transparent;color:var(--fg-subtle)}
 .calibration p{margin:0;color:var(--fg-muted)}
 .output{flex:1;min-height:0;margin:0;padding:8px 12px;background:var(--surface-terminal);overflow:hidden}
 .output[data-terminal-input-active="true"] pre::after{content:"";display:inline-block;width:.6em;height:1em;margin-left:.4em;vertical-align:text-bottom;background:var(--fg-terminal)}
 .focus-frame{outline:2px solid var(--line-focus);outline-offset:-2px}
-button,.key-capture{min-height:30px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-size:12px;font-weight:500}
-button[disabled]{color:var(--fg-subtle);background:var(--fill-faint)}
-.primary{background:var(--accent);color:var(--fg-on-accent);font-weight:600}
+.access-pane button,.calibration button,.key-capture{min-height:30px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-size:12px;font-weight:500}
+.calibration button{min-height:26px;padding:0 9px;border-radius:var(--radius-inner);background:transparent;color:var(--fg-muted);font-size:13px;font-weight:400}
+.calibration button[disabled]{color:var(--fg-subtle);background:var(--fill-faint)}
+.calibration .primary{padding:0 12px;background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500}
 kbd{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--radius-capsule);background:var(--fill-regular);white-space:nowrap;font:500 11px/18px var(--font-sans);color:var(--fg)}
 .menu{position:absolute;z-index:1;top:32px;right:8px;box-sizing:border-box;min-width:200px;padding:4px;border:1px solid var(--line-overlay);border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay);color:var(--fg-on-popover)}
 .menu button{display:flex;align-items:center;gap:8px;width:100%;height:28px;min-height:0;padding:0 8px;border-radius:var(--radius-inner);background:transparent;color:inherit;font-size:13px;line-height:18px;font-weight:400;text-align:left;white-space:nowrap}
 .menu button:first-child{background:var(--fill-strong)}
 .menu .menu-danger{color:var(--danger)}
 .menu-sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
-.scrim{position:absolute;inset:0;display:grid;place-items:start center;padding-top:140px;background:var(--fill-scrim)}
-.shortcut-settings{width:min(720px,calc(100% - 32px));padding:20px;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line-hair)}
-.shortcut-settings .keyboard-settings{min-height:0;padding:0}
-.shortcut-settings h2{margin:0 0 12px;font-size:16px;line-height:22px}
-.calibration{width:min(520px,calc(100% - 32px));display:grid;gap:12px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line-hair)}
+.access-settings{position:absolute;inset:0;z-index:2}
+.over{position:absolute;inset:0;z-index:3;display:grid;place-items:center}
+.calibration{width:380px;box-sizing:border-box;display:grid;gap:12px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
 .calibration-actions{display:flex;justify-content:flex-end;gap:8px}
 .key-capture{display:grid;place-items:center;min-height:52px;border-radius:var(--radius-card);background:var(--fill-regular)}
 </style>
@@ -65,25 +65,21 @@ kbd{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radi
       </div>
     </sc-if>
   </section>
-  <sc-if value="{{settingsOpen}}">
-    <div class="scrim">
-      <section class="shortcut-settings" role="dialog" aria-label="Settings">
-        <h2>Shortcuts</h2>
-        <dc-import name="DeskKeyboardSettings" theme="{{theme}}" platform="{{platform}}" state="list" embedded="true" exit-unbound="{{isWeb}}" hint-size="100%,220px"></dc-import>
-      </section>
-    </div>
+  <!-- The real Keyboard page (DeskKeyboardSettings); testing a key is a dialog over that window -->
+  <sc-if value="{{settingsOpen}}" hint-placeholder-val="{{ false }}">
+    <div class="access-settings"><dc-import name="DeskKeyboardSettings" theme="{{theme}}" platform="{{platform}}" state="list" dimmed="{{calibrationOpen}}" exit-unbound="{{isWeb}}" hint-size="100%,900px"></dc-import></div>
   </sc-if>
   <sc-if value="{{calibrationOpen}}">
-    <div class="scrim">
+    <div class="over">
       <section class="calibration" role="dialog" aria-modal="true" aria-labelledby="calibration-title" aria-describedby="calibration-help">
-        <h2 id="calibration-title">Calibrate exit shortcut</h2>
+        <h2 id="calibration-title">Key to leave the terminal</h2>
         <p id="calibration-help">{{calibrationHelp}}</p>
         <div class="key-capture {{captureFocus}}" role="region" aria-label="Test exit combination" tabindex="0"><kbd>{{testCombination}}</kbd></div>
         <p role="status">{{calibrationStatus}}</p>
         <div class="calibration-actions">
           <button type="button">Cancel</button>
-          <sc-if value="{{canRetry}}"><button type="button">Try another combination</button></sc-if>
-          <sc-if value="{{calibrationReceived}}"><button class="primary" type="button">Save exit shortcut</button></sc-if>
+          <sc-if value="{{canRetry}}"><button type="button">Try another</button></sc-if>
+          <sc-if value="{{calibrationReceived}}"><button class="primary" type="button">Save</button></sc-if>
         </div>
       </section>
     </div>
@@ -102,16 +98,13 @@ class Component extends DCLogic {
     const calibrationFailed = state === 'notReceived';
     const inputActive = state === 'input';
     const menuOpen = state === 'menu';
-    const calibrationHelp = isWeb
-      ? 'Press the exit combination in the area below. Once confirmed, press it while typing to return to the output area.'
-      : 'Press the exit combination in the area below. After saving, the new combination replaces the current exit shortcut.';
-    const hostInterceptors = isWeb ? 'the system, browser, or assistive technology' : 'the system or assistive technology';
-    const confirmInterceptors = isWeb ? 'the browser, system, and assistive technology' : 'the system and assistive technology';
+    const calibrationHelp = 'Press it here once, to make sure nothing else takes it first.';
+    const interceptors = isWeb ? 'the browser and macOS' : 'macOS';
     const calibrationStatus = calibrationReceived
-      ? 'Combination received. Confirm that ' + confirmInterceptors + ' took no other action before saving.'
+      ? 'Got it. Save it if ' + interceptors + ' did nothing else.'
       : calibrationFailed
-        ? 'No combination received. It may have been handled by ' + hostInterceptors + '. Try another combination, or ' + (isWeb ? 'cancel.' : 'cancel calibration.')
-        : 'Waiting for a test press in this area.';
+        ? 'Nothing arrived. ' + (isWeb ? 'The browser, macOS' : 'macOS') + ' or another app may use it. Try another.'
+        : 'Waiting for the keys…';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       platform, isWeb, calibrationOpen, calibrationReceived, calibrationHelp,

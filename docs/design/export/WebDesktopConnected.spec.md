@@ -3,7 +3,7 @@
 # Web · Connected to Sigo (WebDesktopConnected)
 
 - Source: [WebDesktopConnected.dc.html](../WebDesktopConnected.dc.html)
-- Source hash: `sha256:6c7b38518dc2556f`
+- Source hash: `sha256:078b0d8fa6345a87`
 - Page title: Connected to Sigo
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -41,7 +41,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fg-subtle`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-active`, `--status-active-dim`, `--status-attention-dim`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-active`, `--status-active-dim`, `--status-attention-dim`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

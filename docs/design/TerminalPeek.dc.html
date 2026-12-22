@@ -20,7 +20,7 @@ body{margin:0}
     <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="signedOut" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
 
-  <!-- Terminal peek (decision 0083): a transient sheet that covers the pane grid exactly, below the tab bar, with no scrim. It opens Observing: the picture uses the terminal font size and scrolls if the existing grid overflows. The first key press, paste or send takes control and reflows the PTY to the sheet. One peek at a time, shared with File peek. -->
+  <!-- Terminal peek (decision 0083): a transient sheet that covers the work area exactly with no scrim. It opens Observing: the picture uses the terminal font size and scrolls if the existing grid overflows. The first key press, paste or send takes control and reflows the PTY to the sheet. One peek at a time, shared with File peek. -->
   <section role="dialog" aria-modal="false" aria-label="{{t.title}} peek" style="{{peekStyle}}">
     <header style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
       <img src="{{t.icon}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; flex: none; display: block">
@@ -100,9 +100,9 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","fitted","control","exited","loading","nested","menu"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Terminal peek (decision 0083). peek: observing = just opened from a helper row in Inbox, the PTY keeps its existing size and the picture uses the normal font size /
+    // Terminal peek (decision 0083). peek: observing = just opened from a helper row in the sidebar, the PTY keeps its existing size and the picture uses the normal font size /
     // control = after the first key press, the PTY reflows to the sheet and Esc belongs to the terminal / exited = the helper has finished, the last screen stays readable /
-    // loading = header first, screen later / nested = a helper of a helper, nested one level deeper in Inbox.
+    // loading = header first, screen later / nested = a helper of a helper, nested one level deeper in the sidebar.
     // menu = observing with More actions open (decision 0144).
     const menuOpen = this.props.peek === 'menu';
     const state = menuOpen ? 'observing' : (this.props.peek ?? 'observing');
@@ -183,12 +183,12 @@ class Component extends DCLogic {
     const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
     const hints = state === 'control'
       ? [{ key: '⌘↵', label: 'Open as pane' }, { key: 'Click outside', label: 'Close' }]
-      : [{ key: 'Esc', label: 'Close' }, { key: '⌘↵', label: 'Open as pane' }, { key: '↑ ↓', label: 'Browse Inbox' }];
+      : [{ key: 'Esc', label: 'Close' }, { key: '⌘↵', label: 'Open as pane' }, { key: '↑ ↓', label: 'Browse tasks' }];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
       inbox: { peek: t.title === 'Compare API docs' ? 'Compare API docs' : t.title },
-      // Covers the pane grid exactly (left edge of the grid to the window edge), below the tab bar; outset by 1px so a covered pane's ring does not show.
-      peekStyle: 'position: absolute; z-index: 3; top: 51px; bottom: 7px; left: 275px; right: 7px; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
+      // Covers the pane grid exactly (left edge of the grid to the window edge, 8px from the top); outset by 1px so a covered pane's ring does not show.
+      peekStyle: 'position: absolute; z-index: 3; top: 7px; bottom: 7px; left: 263px; right: 7px; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
       t, lines, screenStyle,
       hasScreen: state !== 'loading', isLoading: state === 'loading', canFit: state === 'observing' || nested || fitted,
       fitted, fitButtonRight: fitted ? '96px' : '16px',

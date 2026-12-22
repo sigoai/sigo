@@ -3,7 +3,7 @@
 # Desktop · Checkout handoff (DeskCheckout)
 
 - Source: [DeskCheckout.dc.html](../DeskCheckout.dc.html)
-- Source hash: `sha256:4855d09360f75e24`
+- Source hash: `sha256:892dfefe3a78abac`
 - Page title: Desktop · Checkout handoff
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -103,7 +103,7 @@ State screenshots (run `pnpm design:render DeskCheckout` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-done`, `--surface-card`, `--surface-ground`
+`--accent`, `--accent-dim`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-done`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

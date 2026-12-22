@@ -15,18 +15,31 @@
 body{margin:0}
 </style>
 </helmet>
-<div style="width: 100%; height: 900px">
-  <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" claude-view="{{claudeView}}" request-mode="{{requestMode}}" hint-size="100%,900px"></dc-import>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; color: var(--fg); font-family: var(--font-sans); font-size: 12px; line-height: 16px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" claude-view="{{claudeView}}" request-mode="{{requestMode}}" tucked="{{tucked}}" pane-props="{{paneProps}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+  <sc-if value="{{isDragging}}" hint-placeholder-val="{{ false }}">
+    <!-- The lifted pane follows the pointer as its icon and name -->
+    <div role="img" aria-label="Moving zsh" style="position: absolute; z-index: 6; left: {{ghostLeft}}; top: 560px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 9px; border-radius: var(--radius-row); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); font-weight: 500; color: var(--fg-on-popover)">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4 17 6-6-6-6M12 19h8"></path></svg>
+      zsh
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":"enum","options":["asking","finished","next","last"],"default":"asking"},"tucked":{"editor":"boolean","default":false},"drag":{"editor":"enum","options":["none","right","swap"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
+    const drag = this.props.drag ?? 'none', chat = this.props.chat ?? 'asking';
     return {
-      theme: this.props.theme ?? 'dark',
+      theme: this.props.theme ?? 'dark', themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
       focus: this.props.focus ?? 'claude',
       claudeView: this.props.claudeView ?? 'terminal',
-      requestMode: this.props.requestMode ?? 'options'
+      requestMode: this.props.requestMode ?? 'options',
+      // Moving a pane by its icon and name (decisions 0082, 0168): zsh is lifted; the drop area is drawn inside the card, on the half of the pane it would take
+      tucked: this.props.tucked ?? false, inbox: chat === 'last' ? { calm: true } : null,
+      // The next step in Chat (decision 0169): a question, a finished turn with changes, the next thing that waits, or nothing left
+      paneProps: drag === 'none' ? { claude: { chat: { plan: chat === 'finished' ? 'done' : 'none', next: chat === 'next' ? 'next' : chat === 'last' ? 'home' : 'none' }, status: { finished: 'idle', next: 'active', last: 'active' }[chat] ?? 'attention' } } : { zsh: { drag: 'dragSource' }, claude: { drag: drag === 'swap' ? 'dropSwap' : 'dropRight' } },
+      isDragging: drag !== 'none', ghostLeft: drag === 'swap' ? '520px' : '700px'
     };
   }
 }

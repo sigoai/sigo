@@ -7,6 +7,8 @@ date: 2026-12-17
 
 # 0153 Close keys follow the Mac, and undo reopens any recent close
 
+> Wording changed by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): messages say `terminals` and `on its own` instead of `tab`. The keys and the undo rules stay.
+
 > 2026-12-17. Supersedes [0044](./0044-undo-close-pane.md). Web and Desktop; mobile is out of scope.
 
 ## Background

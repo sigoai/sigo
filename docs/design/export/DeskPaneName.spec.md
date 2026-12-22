@@ -3,7 +3,7 @@
 # Desktop · Pane name and terminal ID (DeskPaneName)
 
 - Source: [DeskPaneName.dc.html](../DeskPaneName.dc.html)
-- Source hash: `sha256:1d64287c8ae5399e`
+- Source hash: `sha256:4406a2937992ed9b`
 - Page title: Sigo · Pane name and terminal ID
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -66,6 +66,5 @@ The template has no copy.
 
 - “Database migration”
 - “zsh · service-api · vps-tokyo”
-- “SIGO-13 wrap-up”
 - “Release checklist”
 - “Terminal ID copied”

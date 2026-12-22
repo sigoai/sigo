@@ -303,7 +303,7 @@ class Component extends DCLogic {
     const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'var(--font-sans)';
     const textTone = stale ? 'var(--fg-muted)' : 'var(--fg)';
     const btnBase = 'height: ' + fs.ctl + 'px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (ios ? 16 : 14) + 'px; border: 0; border-radius: ' + pill + '; font: inherit; font-size: ' + fs.btn + 'px; font-weight: 600; white-space: nowrap;';
-    const primary = btnBase + (stale ? ' background: var(--fill-faint); color: var(--fg-disabled);' : ' background: var(--accent); color: var(--fg-on-accent);');
+    const primary = btnBase + (stale ? ' background: var(--fill-faint); color: var(--fg-disabled);' : ' background: var(--fill-primary); color: var(--fg-on-primary);');
     const secondary = btnBase + ' background: ' + (ios ? 'var(--fill-key)' : 'var(--fill-regular)') + '; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--fg)') + '; font-weight: 500;';
     const ghost = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--accent)') + '; font-weight: 500; padding: 0 ' + (ios ? 8 : 6) + 'px;';
     const dangerText = btnBase + ' background: transparent; color: ' + (stale ? 'var(--fg-disabled)' : 'var(--danger)') + '; font-weight: 500;';

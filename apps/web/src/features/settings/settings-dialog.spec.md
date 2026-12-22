@@ -32,22 +32,20 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 ## States
 
-- `page`: general / appearance / terminal / shortcuts / notifications / account / plan / models / tokens
+- `page`: general / appearance / keyboard / models / account
 - `signedIn`: true / false
-- `planTag`: Free / Pro / Max
 - `platform`: desktop / web
 
 `page` (`section` in code) highlights the active section. Code also has Shortcuts, Plan and usage (decision 0054), Models and Personal access tokens (board [DeskAccessTokens](../../../../../docs/design/DeskAccessTokens.dc.html), decision 0100); see `settingsSections` for which show on each platform.
 
 ## Props mapping
 
-| Board            | Code                             | Notes                                                                                                                                                                                                                                   |
-| ---------------- | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `page`           | `section`                        | Renamed synonym; driven by `?settings=` query param                                                                                                                                                                                     |
-| `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not signed in` and no plan tag (decisions 0080 and 0164)                                                                                                                      |
-| `planTag`        | —                                | Plan tag on the account card ([ADR-0046](../../../../../docs/adr/0046-feature-plans-own-models-and-one-billing-channel.md)): Free is neutral (`fill-strong` / `fg-muted`), Pro and Max use `accent-dim` / `accent`; not implemented yet |
-| `platform`       | `sections`                       | Code passes the visible section list (`settingsSections`) directly instead of platform                                                                                                                                                  |
-| `computerNotice` | `computerNotice`                 | Attention dot on `This computer` on Desktop (decision 0152 & 0158) while a module of this computer is degraded                                                                                                                          |
+| Board            | Code                             | Notes                                                                                                              |
+| ---------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `page`           | `section`                        | Renamed synonym; driven by `?settings=` query param                                                                |
+| `signedIn`       | `account` (null when signed out) | Signed out, the account card shows a placeholder avatar, `Not signed in` and no plan tag (decisions 0080 and 0164) |
+| `platform`       | `sections`                       | Code passes the visible section list (`settingsSections`) directly instead of platform                             |
+| `computerNotice` | `computerNotice`                 | Attention dot on `This computer` on Desktop (decision 0152 & 0158) while a module of this computer is degraded     |
 
 ## Tokens
 
@@ -80,6 +78,6 @@ Section navigation in the left column of the Settings modal. Board [DeskSettings
 
 Recorded under `DeskSettingsNav` in the manifest:
 
-- The board includes a placeholder `Notifications` nav item not yet implemented in code (SIGO-143).
+- The board (Decision 0167) has Plan, Devices and Personal access tokens inside Account; code still lists them as sections.
 - The board navigation adds a `Labs` item per decision 0069 (tracked separately from visual alignment).
 - The line between nav and content is 1px, not the board's 0.5px: shell code cannot write a `px` value (`sigo/shell-visual-literal`).

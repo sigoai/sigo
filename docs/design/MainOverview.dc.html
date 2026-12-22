@@ -44,10 +44,10 @@ class Component extends DCLogic {
       id, title, meta, status, view: 'summary', summary: { text, elapsed, worktree }
     });
     const others = [
-      s('cpu', 'Computer lag investigation', 'claude', 'attention', 'Reading powermetrics needs sudo permission, continue?', 'Needs you · 12 min', 'sigo'),
+      s('cpu', 'Computer slowdown check', 'agy', 'attention', 'Reading powermetrics needs sudo permission, continue?', 'Needs you · 12 min', 'sigo'),
       s('mr769', 'Review MR 769', 'codex', 'active', 'Checking expiry logic in src/auth/session.ts, found 2 suspicious spots.', 'In progress · 6 min', 'edgex-web'),
-      s('metrics', 'Metrics API', 'claude', 'active', 'go test ./metrics/... passed, adding pagination params to /v1/metrics.', 'In progress · 23 min', 'service-api'),
-      s('e2e', 'Run e2e regression', 'claude', 'active', '19 of 24 cases done; the takeover group is still waiting for core to start.', 'In progress · 2 min', 'sigo-13'),
+      s('metrics', 'Metrics API', 'agy', 'active', 'go test ./metrics/... passed, adding pagination params to /v1/metrics.', 'In progress · 23 min', 'service-api'),
+      s('e2e', 'Run e2e regression', 'codex', 'active', '19 of 24 cases done; the takeover group is still waiting for core to start.', 'In progress · 2 min', 'sigo-13'),
       s('dev', 'pnpm dev:web', 'zsh', 'idle', 'hmr update /src/ui/sidebar.tsx', 'Idle · 1 hr', 'sigo'),
       s('test', 'pnpm test:e2e', 'zsh', 'exited', '1 failed · 23 passed (41s)', 'Exited · code 1', 'sigo-13')
     ];
@@ -55,7 +55,7 @@ class Component extends DCLogic {
       ? s('claude', 'SIGO-13 wrap-up', 'claude', 'attention', 'Record them as "unverified" and move to done?', 'Needs you · 4 min', 'sigo-13')
       : { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: 3, view: 'terminal', footer: 'Waiting for reply · 4 min' };
     const extra = [
-      s('docs', 'Compare API docs', 'opencode', 'idle', 'Docs and implementation have 3 mismatched field names, listed in notes/api-diff.md.', 'Done · 5 min', 'edgex-web'),
+      s('docs', 'Compare API docs', 'codex', 'idle', 'Docs and implementation have 3 mismatched field names, listed in notes/api-diff.md.', 'Done · 5 min', 'edgex-web'),
       s('mr770', 'Review MR 770', 'codex', 'active', 'Running pnpm typecheck; will check the diff after the result.', 'In progress · 1 min', 'edgex-web')
     ];
     const panes = overview ? [claude].concat(others, extra) : [claude].concat(others);

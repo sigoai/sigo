@@ -239,10 +239,10 @@ class Component extends DCLogic {
       color('surface-sidebar', '#0F0F12', '#F7F7F8', 'Sidebar no longer has its own base color; it uses surface-ground directly.', 'Removed'),
       color('fg', '#EDEDEF', '#18181B', 'Primary text.'),
       color('fg-muted', '#A1A1AA', '#52525B', 'Secondary text and captions.'),
-      color('fg-subtle', '#8B8B95', '#5F5F69', 'Tertiary text and metadata; keep 4.5:1 on surface-card and surface-ground (was #83838D / #6B6B75).', 'Changed'),
+      color('fg-subtle', '#92929C', '#5F5F69', 'Tertiary text and metadata; keep 4.5:1 on surface-card and surface-ground (was #83838D / #6B6B75).', 'Changed'),
       color('line-hair', 'rgba(255,255,255,.07)', 'rgba(0,0,0,.07)', 'Dividers inside cards (bottom edge of the card header).'),
       color('line', 'rgba(255,255,255,.11)', 'rgba(0,0,0,.10)', 'Control strokes and keycaps.'),
-      color('accent', '#8B93FF', '#4F57D9', 'Brand and interaction: links, primary buttons, selected controls.'),
+      color('accent', '#8B93FF', '#4F57D9', 'Brand and interaction: links, text actions, selected controls, focus.'),
       color('status-attention', '#F2A33A', '#B45309', 'Needs you: status icons and the “Waiting for reply” bar.'),
       color('status-attention-ring', 'rgba(242,163,58,.45)', 'rgba(180,83,9,.32)', 'Stroke for needs-you cards; focused cards get it too.', 'New'),
       color('status-active', '#6EA0FF', '#2563EB', 'In progress. The active hue only ever means this.'),
@@ -308,7 +308,7 @@ class Component extends DCLogic {
       const lift = dark ? 'inset 0 1px 0 rgba(255,255,255,.05), 0 0 0 1px rgba(255,255,255,.10), 0 10px 28px rgba(0,0,0,.55)' : '0 0 0 1px rgba(0,0,0,.06), 0 1px 2px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.08)';
       const ring = dark ? 'rgba(242,163,58,.45)' : 'rgba(180,83,9,.32)';
       const fg = dark ? '#EDEDEF' : '#18181B';
-      const fg3 = dark ? '#8B8B95' : '#5F5F69';
+      const fg3 = dark ? '#92929C' : '#5F5F69';
       const box = (bg, sh) => 'border-radius: 10px; background: ' + bg + '; box-shadow: ' + sh + '; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px;';
       return {
         title: dark ? 'Dark (elevation medium)' : 'Light',

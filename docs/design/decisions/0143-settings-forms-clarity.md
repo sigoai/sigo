@@ -7,7 +7,11 @@ date: 2026-12-15
 
 # 0143 Settings forms: one section and control pattern on every tab, the most used settings first, one-line explanations, Advanced groups, and confirmed destructive actions
 
+> Partly superseded by [0167](./0167-settings-window-on-s2.md) (2026-12-22): grouped sections and headings give way to plain rows. Changes still apply at once, and destructive actions still confirm.
+
 > 2026-12-15. Applies the form rule of [Decision 0142](./0142-bot-materials-rules-memory-skills-and-form-rule.md) to the Settings dialog. Builds on [Decision 0055](./0055-desktop-macos-native-style.md) (macOS controls), [Decision 0134](./0134-light-palette-grouped-surfaces-and-airy-chat.md) (`surface-group` sections, no icon tiles) and [Decision 0137](./0137-bot-home-card-and-settings-forms.md) (labels, value rows, confirmed deletes). Boards first; the code follows after the owner's review.
+
+> Updated 2026-12-22 by [Decision 0170](./0170-one-primary-button-color.md): on Desktop and Web the primary button is filled with `fill-primary`, not `accent`.
 
 ## Background
 

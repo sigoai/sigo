@@ -37,6 +37,7 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
+- `tucked`: true / false
 
 `tabCreateOpen` opens the native macOS `NSMenu` via `popupMenu(..., { menuId: "tab-create" })` (Decision 0156, probed via `SigoMenuProbe`). `sidebarCollapsed` reveals `CollapsedSpaceChip` in `slots.titleBar.leading`. Overflow transitions automatically across `fit` (`<= 220px`), `compress` (`120px..220px`), and `scroll` (`120px` + 24px edge fade). Other `DeskShell` states are owned by `DesktopShell` and sibling slots.
 
@@ -51,6 +52,7 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 | `scratchRunning`   | `TabBarProps.scratch` (`SigoScratch.snapshot().terminalId`) | Checked + `(Running)` indicator in Create menu                    |
 | `viewer`           | `TitleBarHints` (`SigoProjection.tabBar().viewerPresence`)  | Conditional `<Device> is observing` hint                          |
 | `filesToggle`      | `DeskTitleBar` `desk-titlebar-files-toggle`                 | Toggles `rightRail` (`Cmd+Shift+E`)                               |
+| `headerEnd`        | None yet (Decision 0168)                                    | Space kept at the right for Windows controls                      |
 | `focus`            | `SplitTree` / `PaneChrome` (`SIGO-1118`)                    | Owned by main stage                                               |
 | `claudeView`       | `PaneChrome` / `ChatThread` (`SIGO-1108`)                   | Owned by main stage                                               |
 | `requestMode`      | `ChatThread` (`SIGO-1108`)                                  | Owned by main stage                                               |
@@ -72,6 +74,8 @@ Implements the titlebar regions of [DeskShell.dc.html](../../../../../docs/desig
 | `paneProps`        | Board-only helper                                           | Demo helper on board only                                         |
 | `toast`            | `overlays.toasts` (`SIGO-1111`)                             | Rename conflict warning toasts route through `toast(...)`         |
 | `computerNotice`   | `sidebar.footer` (`SIGO-1106`)                              | Owned by sidebar                                                  |
+| `tucked`           | None yet (Decision 0168)                                    | `Only this one`: the other panes become names in the title row    |
+| `home`             | None yet (Decision 0169)                                    | Home is in front, so its row is the selected one                  |
 
 ## Tokens
 

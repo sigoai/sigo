@@ -1,9 +1,9 @@
 <!-- Generated, do not edit by hand: after changing the board or the manifest, run pnpm design:generate -->
 
-# Desktop · Inbox · Workspace items (DeskInboxWorkspaceItems)
+# Desktop · Workbench · Workspace requests (DeskInboxWorkspaceItems)
 
 - Source: [DeskInboxWorkspaceItems.dc.html](../DeskInboxWorkspaceItems.dc.html)
-- Source hash: `sha256:a81bca21b26b508e`
+- Source hash: `sha256:9faa5407368777bf`
 - Page title: Sigo Workbench · Inbox Workspace items
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -37,109 +37,24 @@ State screenshots (run `pnpm design:render DeskInboxWorkspaceItems` into `docs/d
 
 ## Shared components
 
-Does not reference shared components.
+- **DeskHome** (theme={{theme}}, state={{home}})
 
 ## Token
 
-`--accent`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--tile-`
+Does not reference tokens.
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- aside
-  - button aria-label=“Collapse sidebar” type=“button”
-    - svg
-  - button aria-label=“New terminal” type=“button” title=“New terminal”
-    - svg
-  - button aria-label=“Jump to terminal or Space” type=“button”
-    - svg
-    - “Search”
-    - “⌘K”
-  - nav aria-label=“Bots, Spaces and Inbox”
-    - section aria-label=“Bots”
-      - button aria-expanded=“false” type=“button” “Bots”
-    - section aria-label=“Spaces”
-      - button aria-expanded=“false” type=“button” “Spaces”
-    - section aria-label=“Inbox”
-      - button aria-expanded=“true” type=“button” “Inbox”
-      - button type=“button” title=“Next needs you” “Next”
-      - each `{{groups}}` as `g`
-        - section aria-label=“{{g.label}}”
-          - button aria-expanded=“true” type=“button”
-            - “{{g.label}}”
-            - “{{g.count}}”
-          - each `{{g.items}}` as `a`
-            - article aria-label=“{{a.title}}”
-              - a title=“{{a.title}}”
-                - if `{{a.isWorkspace}}`
-                  - span role=“img” aria-label=“{{a.workspace}}” “{{a.letter}}”
-                - if `{{a.isAgent}}`
-                  - span role=“img” aria-label=“Claude”
-                    - svg
-                - “{{a.title}}”
-                - if `{{a.hasMeta}}` “{{a.meta}}”
-                - “{{a.time}}”
-                - if `{{a.unread}}` “Unread”
-                - if `{{a.hasTrail}}` “{{a.trail}}”
-                - if `{{a.hasDot}}`
-              - if `{{a.hasActions}}`
-                - div role=“group” aria-label=“{{a.actionsLabel}}”
-                  - if `{{a.hasRole}}`
-                    - button aria-label=“Role: Member” type=“button”
-                      - “Member”
-                      - svg
-                  - each `{{a.actions}}` as `b`
-                    - button type=“button” “{{b.label}}”
-  - button aria-label=“Workspaces” type=“button”
-    - svg
-  - button aria-label=“Settings” type=“button”
-    - svg
-- main
-  - section aria-label=“Main area”
+- component **DeskHome**
 
 ## Copy
 
 ### Template
 
-- “Collapse sidebar”
-- “New terminal”
-- “Jump to terminal or Space”
-- “Search”
-- “⌘K”
-- “Bots, Spaces and Inbox”
-- “Bots”
-- “Spaces”
-- “Inbox”
-- “Next needs you”
-- “Next”
-- “Claude”
-- “Unread”
-- “Role: Member”
-- “Member”
-- “Workspaces”
-- “Settings”
-- “Main area”
+The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Actions for”
-- “SIGO-13 wrap-up”
-- “P”
-- “Payments”
-- “Leen invited you to Payments”
-- “Upgrade to join”
-- “Decline”
-- “Join”
-- “D”
-- “Design Crit”
-- “Ken asked to join Design Crit”
-- “Approve”
-- “Ana wants you to own Design Crit”
-- “Transfer”
-- “Needs you”
-- “Done”
-- “Leen joined Design Crit”
-- “Ken declined your request”
-- “You were removed from Payments”
-- “Audit terminal shortcuts”
+The script has no copy.

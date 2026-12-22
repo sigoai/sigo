@@ -5,9 +5,9 @@
     "DeskSidebarMenus.dc.html": {
       "x": 14320,
       "y": -3600,
-      "w": 1440,
-      "h": 800,
-      "title": "Component · Sidebar context menus"
+      "w": 1904,
+      "h": 900,
+      "title": "Component · Sidebar and title menus"
     },
     "DeskCliInstall.dc.html": {
       "h": 146,
@@ -31,9 +31,9 @@
       "y": 4020
     },
     "DeskComputerService.dc.html": {
-      "h": 280,
+      "h": 320,
       "title": "Desktop · This computer",
-      "w": 615,
+      "w": 540,
       "x": 11720,
       "y": 3668
     },
@@ -60,10 +60,18 @@
       "x": 1520,
       "y": 4688
     },
+    "DeskAccount.dc.html": {
+      "x": 6120,
+      "y": 5708,
+      "w": 1440,
+      "h": 900,
+      "title": "Desktop · Account",
+      "expand": "fill"
+    },
     "DeskDevices.dc.html": {
       "expand": "fill",
       "h": 900,
-      "title": "Desktop · Account and devices",
+      "title": "Desktop · Devices",
       "w": 1440,
       "x": 3040,
       "y": 3668
@@ -392,8 +400,8 @@
     "DeskSettingsNav.dc.html": {
       "x": 5200,
       "y": -3600,
-      "w": 208,
-      "h": 330,
+      "w": 152,
+      "h": 494,
       "title": "Component · DeskSettingsNav settings nav"
     },
     "MainOverview.dc.html": {
@@ -405,12 +413,12 @@
       "expand": "fill",
       "is_interactive": true
     },
-    "DeskQueue.dc.html": {
+    "DeskHome.dc.html": {
       "x": 7600,
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · One by one",
+      "title": "Desktop · Home",
       "expand": "fill",
       "is_interactive": true
     },
@@ -466,15 +474,15 @@
     "DeskKeyboardSettings.dc.html": {
       "expand": "fill",
       "h": 900,
-      "title": "Desktop · Shortcut editor",
+      "title": "Desktop · Keyboard settings",
       "w": 1440,
       "x": 1440,
       "y": 7951
     },
     "TerminalOptionSettings.dc.html": {
-      "h": 340,
+      "h": 220,
       "title": "Desktop · Terminal Option settings",
-      "w": 720,
+      "w": 560,
       "x": 6080,
       "y": 12800
     },
@@ -497,7 +505,7 @@
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Workbench · Inbox pins",
+      "title": "Desktop · Workbench · Sidebar states",
       "expand": "fill",
       "is_interactive": true
     },
@@ -879,7 +887,7 @@
       "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Inbox · Workspace items",
+      "title": "Desktop · Workbench · Workspace requests",
       "expand": "fill"
     },
     "IOSWorkspaceJoin.dc.html": {
@@ -1055,21 +1063,14 @@
       "h": 720,
       "title": "Component · StatusPicker status picker"
     },
-    "DeskTerminalSettings.dc.html": {
-      "x": 6120,
-      "y": 5708,
+    "DeskTries.dc.html": {
+      "x": 66560,
+      "y": 0,
       "w": 1440,
       "h": 900,
-      "title": "Desktop · Terminal settings",
-      "expand": "fill"
-    },
-    "DeskNotificationSettings.dc.html": {
-      "x": 7660,
-      "y": 5708,
-      "w": 1440,
-      "h": 900,
-      "title": "Desktop · Notification settings",
-      "expand": "fill"
+      "title": "Desktop · Several agents on one task",
+      "expand": "fill",
+      "is_interactive": true
     }
   },
   "createdOnFiles": {
@@ -1204,7 +1205,8 @@
     "MainCardsLight.dc.html",
     "MainChat.dc.html",
     "MainOverview.dc.html",
-    "DeskQueue.dc.html",
+    "DeskHome.dc.html",
+    "DeskTries.dc.html",
     "MainChanges.dc.html",
     "IOSChat.dc.html",
     "IOSQueue.dc.html",

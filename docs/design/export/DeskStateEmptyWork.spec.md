@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:efbea8460e6d595e`
+- Source hash: `sha256:8e82b812abfaba0c`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -39,6 +39,7 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 
 ## Shared components
 
+- **DeskHome** (theme={{theme}}, state=firstUse)
 - **DeskShell** (theme={{theme}}, bots=signedOut, panes={{panes}}, work-empty={{workEmpty}})
 
 ## Token
@@ -49,7 +50,10 @@ Does not reference tokens.
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- component **DeskShell**
+- if `{{home}}`
+  - component **DeskHome**
+- if `{{workEmpty}}`
+  - component **DeskShell**
 
 ## Copy
 
@@ -65,6 +69,3 @@ The template has no copy.
 - “Choose core in Settings”
 - “Loading terminals”
 - “Connecting to this computer and loading its workbench.”
-- “No terminals yet”
-- “Terminals run on this computer and keep running when you close Sigo.”
-- “New terminal”

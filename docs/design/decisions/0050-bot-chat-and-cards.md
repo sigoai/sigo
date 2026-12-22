@@ -18,7 +18,7 @@ The Bot's reports, questions, guardrail approvals, and delivery acceptance all h
   - activity lines, for example "started `safari-pay-click`" or "linked PR";
   - delegated-answer records, with a "Correct" entry point;
   - memory receipts.
-- **The decision card is one component with four variants.** The same card appears in three places: the Bot session, queue mode ([0037](./0037-queue-mode.md)), and the phone's full-screen card page.
+- **The decision card is one component with four variants.** The same card appears in three places: the Bot session, the stack on Home ([0169](./0169-one-main-line-and-home.md); on mobile, queue mode, [0037](./0037-queue-mode.md)), and the phone's full-screen card page.
   - **Question**: quick options 1–3, plus free-text reply. Follows the option pattern of [0031](./0031-chat-request-card.md).
   - **Guardrail**: amber outline ([0024](./0024-pane-needs-attention-ring.md)), stating the rule that triggered it and the action to be executed as written. Buttons are "Open terminal", "Reject and explain", and "Approve". Approval requires an explicit click: on desktop it is `⌘⏎`, and a bare `⏎` does not approve. On the phone, approval cannot be done by swiping ([0014](./0014-swipe-harmless-actions-only.md)).
   - **Delivery (pending acceptance)**:

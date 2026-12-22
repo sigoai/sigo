@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0024 Amber outline on cards in Needs you state
 
+> Partly superseded by [0168](./0168-main-window-one-tree-one-sheet.md) (2026-12-22, desktop): no ring at all. A pane in a split that needs you and is not focused has a red dot after its name.
+
 > Partly superseded by [0116](./0116-chat-quiet-by-default.md) (2026-12-11): the focused pane no longer gets the ring; the ring marks panes that need you and are not focused.
 
 ## Context

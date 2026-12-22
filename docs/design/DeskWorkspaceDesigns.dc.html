@@ -30,7 +30,7 @@ body{margin:0}
   </div>
 
   <!-- Workspace card (decisions 0070 / 0078) -->
-  <main aria-label="{{workspaceName}} Designs" style="position: absolute; top: 52px; right: 8px; bottom: 8px; left: 276px; display: flex; flex-direction: column; border-radius: var(--radius-panel); overflow: hidden; background: var(--surface-card); box-shadow: 0 0 0 .5px var(--line-hair), var(--elevation-rest)">
+  <main aria-label="{{workspaceName}} Designs" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
 
     <!-- Empty Workspace: what Designs are and who can read them (decision 0078) -->
     <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
@@ -40,7 +40,7 @@ body{margin:0}
           <h2 style="margin: 0; font-size: 17px; line-height: 24px; font-weight: 600">No Designs in {{workspaceName}} yet</h2>
           <p style="margin: 0; font-size: 13px; line-height: 20px; color: var(--fg-muted)">Designs are screens you sketch here, drawn as Frames on a canvas. Only you can see them, and so can the Bots you add to {{workspaceName}}. Ask a Bot to generate the first one.</p>
         </div>
-        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">
+        <button type="button" style="height: 34px; display: inline-flex; align-items: center; gap: 6px; padding: 0 16px 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">
           <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
           New Design
         </button>
@@ -151,7 +151,7 @@ body{margin:0}
                 <span style="font-size: 12px; color: var(--fg-subtle)">Iris, zio-314's Bot · based on #14 · 4m ago</span>
               </div>
               <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Dismiss</button>
-              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">Apply</button>
+              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">Apply</button>
             </div>
           </sc-if>
 
@@ -161,7 +161,7 @@ body{margin:0}
               <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--status-attention)"><path d="M2.5 8a5.5 5.5 0 1 0 1.8-4.1M2.5 2.5v3h3M8 5v3.2l2 1.3"></path></svg>
               <span style="flex: 1; min-width: 0"><strong style="font-weight: 600">Viewing #12</strong> by Mei, 2h ago. Read-only.</span>
               <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-weight: 500">Back to current</button>
-              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--accent); color: var(--fg-on-accent); font: inherit; font-weight: 600">Restore this revision</button>
+              <button type="button" style="height: 28px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-weight: 600">Restore this revision</button>
             </div>
           </sc-if>
 

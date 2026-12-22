@@ -7,6 +7,8 @@ date: 2026-11
 
 # 0017 Brand accent color is indigo
 
+> Updated 2026-12-22 by [Decision 0170](./0170-one-primary-button-color.md): on Desktop and Web the primary button is filled with `fill-primary`, not `accent`.
+
 ## Context
 
 The three platforms need a unified brand accent color.

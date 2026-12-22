@@ -3,7 +3,7 @@
 # Desktop · New Workspace (DeskNewWorkspace)
 
 - Source: [DeskNewWorkspace.dc.html](../DeskNewWorkspace.dc.html)
-- Source hash: `sha256:847115e69c89d4b5`
+- Source hash: `sha256:5a2e680b5e4e4a90`
 - Page title: Desktop · New Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -57,7 +57,7 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-well`, `--line-well-focus`, `--radius-capsule`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`
+`--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-well`, `--line-well-focus`, `--radius-capsule`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`
 
 ## Structure
 

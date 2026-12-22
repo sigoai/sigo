@@ -3,7 +3,7 @@
 # Desktop · Workbench · Summary cards (MainOverview)
 
 - Source: [MainOverview.dc.html](../MainOverview.dc.html)
-- Source hash: `sha256:cb05a69511505dd0`
+- Source hash: `sha256:fd28ffa6de1d8a66`
 - Page title: Sigo Workbench · Summary cards
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -71,7 +71,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-- “Computer lag investigation”
+- “Computer slowdown check”
 - “Reading powermetrics needs sudo permission, continue?”
 - “Needs you · 12 min”
 - “Review MR 769”
