@@ -138,3 +138,37 @@ fn string_ok_types_other_errors_comments_and_literals_pass() {
     );
     assert_eq!(fixture.violations(RULES), Vec::<String>::new());
 }
+
+#[test]
+fn module_paths_resolve_like_rustc_inside_inline_modules() {
+    // rustc: `#[path]` on an inline module renames its directory; `#[path]` inside an inline module
+    // is relative to that module's directory, which for a non-mod-rs file starts at the file stem.
+    let fixture = store(
+        "string-errors-inline-paths",
+        &[
+            (
+                "src/lib.rs",
+                &format!(
+                    "{DOC}pub mod db;\n#[cfg(test)]\n#[path = \"fixtures\"]\nmod helpers {{\n    mod data;\n    #[path = \"extra.rs\"]\n    mod more;\n}}\n"
+                ),
+            ),
+            (
+                "src/db.rs",
+                "pub fn open() {}\n#[cfg(test)]\nmod inline {\n    #[path = \"cases.rs\"]\n    mod cases;\n}\n",
+            ),
+            (
+                "src/fixtures/data.rs",
+                "fn helper() -> Result<(), String> { Ok(()) }\n",
+            ),
+            (
+                "src/fixtures/extra.rs",
+                "fn helper() -> Result<(), String> { Ok(()) }\n",
+            ),
+            (
+                "src/db/inline/cases.rs",
+                "fn helper() -> Result<(), String> { Ok(()) }\n",
+            ),
+        ],
+    );
+    assert_eq!(fixture.violations(RULES), Vec::<String>::new());
+}

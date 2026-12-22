@@ -208,6 +208,11 @@ fn is_mod_rs(path: &Path) -> bool {
 }
 
 /// Queues the file of every `mod name;` in `items`; `test` marks a test-only path.
+///
+/// Paths resolve like rustc: `file_dir` holds the declaring file and `module_dir` the directory of
+/// its child modules. An inline `mod name { .. }` nests both under `module_dir/name`, or under
+/// `module_dir/<path>` when it carries `#[path = "<path>"]`, so a `#[path]` inside it is relative
+/// to that inline module directory.
 fn declared_modules(
     items: &[Item],
     file_dir: &Path,
@@ -223,7 +228,7 @@ fn declared_modules(
         let name = module.ident.to_string();
         match &module.content {
             Some((_, items)) => {
-                let nested = module_dir.join(&name);
+                let nested = module_dir.join(path_attribute(&module.attrs).unwrap_or(name));
                 declared_modules(items, &nested, &nested, test, queue);
             }
             None => {
