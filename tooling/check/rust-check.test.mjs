@@ -8,12 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import { afterEach, describe, expect, test, vi } from "vitest";
 
-import {
-  buildRustCheckCommands,
-  formatGithubOutputs,
-  parseRustCheckArgs,
-  resolveRustCheckPlan,
-} from "./rust-check.mjs";
+import { formatGithubOutputs, parseRustCheckArgs, resolveRustCheckPlan } from "./rust-check.mjs";
 import { RUST_VERSION } from "./rust-toolchain.mjs";
 
 const RENDERER_CRATE = "sigo-terminal-renderer";
@@ -79,6 +74,28 @@ test("a complete toolchain runs nextest and then doctests", () => {
   assert.ok(commands.includes("cargo deny check"));
   assert.ok(commands.includes("cargo machete --with-metadata"));
   assert.doesNotMatch(output, /SKIP|WARNING/);
+});
+
+test("a full run executes the whole checklist in order", () => {
+  const { status, output } = rustCheck();
+  assert.equal(status, 0, output);
+  // The gate echoes each check before running it, including the Node domain-code check.
+  const executed = output
+    .split("\n")
+    .filter((line) => line.startsWith("$ "))
+    .map((line) => line.slice(2).replace(process.execPath, "node"));
+  assert.deepEqual(executed, [
+    "cargo xtask invariants",
+    "node tooling/check/domain-codes.mjs --check",
+    "cargo fmt --all --check",
+    "cargo clippy --locked --workspace --lib --bins -- -D warnings",
+    "cargo clippy --locked --workspace --tests --examples -- -D warnings -A clippy::unwrap_used -A clippy::expect_used -A clippy::panic -A clippy::indexing_slicing -A clippy::disallowed_methods -A clippy::print_stdout -A clippy::print_stderr -A clippy::exit",
+    "cargo nextest run --locked --workspace",
+    "cargo test --doc --locked --workspace",
+    'RUSTDOCFLAGS="-D warnings" cargo doc --no-deps --locked --workspace',
+    "cargo deny check",
+    "cargo machete --with-metadata",
+  ]);
 });
 
 test("CI runs nextest with the ci profile", () => {
@@ -362,81 +379,5 @@ describe("resolveRustCheckPlan", () => {
     });
     expect(metadataFailure.scope).toBe("all");
     expect(warnings[1]).toContain("unable to load Cargo metadata");
-  });
-});
-
-describe("buildRustCheckCommands", () => {
-  test("returns no commands when scope is none", () => {
-    const cmds = buildRustCheckCommands(
-      { scope: "none", crates: [] },
-      { ci: true, hasNextest: true, hasDeny: true },
-    );
-    expect(cmds).toEqual([]);
-  });
-
-  test("runs full workspace commands when scope is all", () => {
-    const cmds = buildRustCheckCommands(
-      { scope: "all", crates: [] },
-      { ci: true, hasNextest: true, hasDeny: true },
-    );
-    expect(cmds.map((cmd) => cmd.args)).toEqual([
-      ["fmt", "--all", "--check"],
-      ["clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"],
-      ["nextest", "run", "--locked", "--workspace", "--profile", "ci"],
-      ["test", "--doc", "--locked", "--workspace"],
-      ["deny", "check"],
-    ]);
-  });
-
-  test("prunes commands to -p crates as native targets", () => {
-    const nativeOnly = buildRustCheckCommands(
-      { scope: "partial", crates: ["sigo", "sigo-daemon"] },
-      { ci: true, hasNextest: true, hasDeny: true },
-    );
-    expect(nativeOnly.map((cmd) => cmd.args)).toEqual([
-      ["fmt", "-p", "sigo", "-p", "sigo-daemon", "--check"],
-      [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo",
-        "-p",
-        "sigo-daemon",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-      ],
-      ["nextest", "run", "--locked", "-p", "sigo", "-p", "sigo-daemon", "--profile", "ci"],
-      ["test", "--doc", "--locked", "-p", "sigo", "-p", "sigo-daemon"],
-      ["deny", "check"],
-    ]);
-
-    const rendererCrate = buildRustCheckCommands(
-      { scope: "partial", crates: [RENDERER_CRATE] },
-      { ci: false, hasNextest: false, hasDeny: true },
-    );
-    expect(rendererCrate.map((cmd) => cmd.args)).toEqual([
-      ["fmt", "-p", RENDERER_CRATE, "--check"],
-      ["clippy", "--locked", "-p", RENDERER_CRATE, "--all-targets", "--", "-D", "warnings"],
-      ["test", "--locked", "-p", RENDERER_CRATE],
-      ["deny", "check"],
-    ]);
-  });
-
-  test("enforces CI tool requirements", () => {
-    expect(() =>
-      buildRustCheckCommands(
-        { scope: "partial", crates: ["sigo"] },
-        { ci: true, hasNextest: false, hasDeny: true },
-      ),
-    ).toThrow(/CI requires cargo-nextest/);
-
-    expect(() =>
-      buildRustCheckCommands(
-        { scope: "partial", crates: ["sigo"] },
-        { ci: true, hasNextest: true, hasDeny: false },
-      ),
-    ).toThrow(/CI requires cargo-deny/);
   });
 });

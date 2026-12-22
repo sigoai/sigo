@@ -1,4 +1,5 @@
 //! `sigo-*-machine` crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+//! `no_std` (see `no_std.rs`) keeps std I/O, threads and clocks out of their source.
 
 use std::collections::{HashMap, VecDeque};
 
