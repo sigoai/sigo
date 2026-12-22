@@ -42,7 +42,7 @@ Sidebar `Bots` section inside persistent `DeskShell` ([DeskShell.dc.html](../../
 | Board              | Code                                  | Notes                                                          |
 | ------------------ | ------------------------------------- | -------------------------------------------------------------- |
 | `bots`             | `SidebarBotsSectionProps.slice`       | Driven by `SigoProjection.sidebarBots()`                       |
-| `botSelected`      | `SidebarBotsSectionProps.activeRoute` | Highlights matching `/?bots=<id>` row when Web surface active  |
+| `botSelected`      | `SidebarBotsSectionProps.activeRoute` | Highlights the row whose `route` is the active Web route       |
 | `botAdd`           | Board-only helper                     | Demo helper on board only                                      |
 | `platform`         | Native macOS NSH target               | Always `desktop` in `apps/desktop`                             |
 | `fullScreen`       | Hosted by `DeskShell`                 | Managed by `DeskTitleBar` (`SIGO-1104`)                        |
