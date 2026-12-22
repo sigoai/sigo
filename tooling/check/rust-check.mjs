@@ -1,6 +1,7 @@
 // Root Rust quality gate (invoked by `pnpm rust:check`). Add a check by appending to CHECKS.
 // `-p <crate>` limits the run to those crates; `pnpm check:affected` passes the affected ones.
 // `--affected-base <ref>` prunes crates from git changes; `--plan-only --github-output` publishes the plan.
+// `--macos` plans and runs the macOS job (ADR-0096 section 7); `--only <tool>,...` keeps the checks run by those tools.
 // Missing tools fail the gate under CI or --strict. Local runs degrade only where LOCAL_FALLBACKS allows it (ADR-0080).
 import { execFile, execFileSync, spawnSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
@@ -36,6 +37,8 @@ function parseAllArgs(argv = [], env = {}) {
   let writeGithubOutput = false;
   const packages = [];
   let strict = false;
+  let macos = false;
+  let only;
 
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -62,6 +65,15 @@ function parseAllArgs(argv = [], env = {}) {
     } else if (arg.startsWith("--github-output=")) {
       writeGithubOutput = true;
       githubOutput = arg.slice("--github-output=".length).trim();
+    } else if (arg === "--macos") {
+      macos = true;
+    } else if (arg === "--only" || arg.startsWith("--only=")) {
+      const value = arg === "--only" ? argv[++i] : arg.slice("--only=".length);
+      const tools = (value ?? "").split(",").map((tool) => tool.trim());
+      if (tools.some((tool) => !tool || tool.startsWith("-"))) {
+        throw new Error("--only requires a comma-separated list of check tools.");
+      }
+      only = [...(only ?? []), ...tools];
     } else if (arg === "-p") {
       const next = argv[i + 1];
       if (!next || next.startsWith("-")) throw new Error("-p requires a crate name.");
@@ -72,12 +84,18 @@ function parseAllArgs(argv = [], env = {}) {
     }
   }
 
+  if (macos && packages.length > 0) {
+    throw new Error("--macos selects its own crates and cannot be combined with -p.");
+  }
+
   return {
     affectedBase,
     planOnly,
     githubOutput: writeGithubOutput ? githubOutput : undefined,
     packages,
     strict,
+    macos,
+    only,
   };
 }
 
@@ -205,6 +223,33 @@ export function resolveRustCheckPlan({
   };
 }
 
+function defaultLoadMacosCrates(root) {
+  return execFileSync("cargo", ["xtask", "macos-crates"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "inherit"],
+  })
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+}
+
+/**
+ * Adds the macOS job decision (ADR-0096 section 7): the macOS-specific crates the plan touches.
+ * A full plan (main pushes, scheduled runs, forced PRs) checks every macOS-specific crate. The set
+ * comes only from `cargo xtask macos-crates`, so a failure to compute it fails the job.
+ */
+export function resolveMacosPlan(
+  plan,
+  { workspaceRoot = DEFAULT_WORKSPACE_ROOT, loadMacosCrates = defaultLoadMacosCrates } = {},
+) {
+  if (plan.scope === "none") return { ...plan, macos: false, macosCrates: [] };
+  const macosSet = loadMacosCrates(workspaceRoot);
+  const macosCrates =
+    plan.scope === "all" ? macosSet : macosSet.filter((crate) => plan.crates.includes(crate));
+  return { ...plan, macos: macosCrates.length > 0, macosCrates };
+}
+
 export function formatGithubOutputs(plan) {
   return [
     `scope=${plan.scope}`,
@@ -212,6 +257,9 @@ export function formatGithubOutputs(plan) {
     `cargo-packages=${plan.cargoPackages}`,
     `run-channel-interop=${plan.runChannelInterop}`,
     `run-worker-contract=${plan.runWorkerContract}`,
+    ...(plan.macos === undefined
+      ? []
+      : [`macos=${plan.macos}`, `macos-crates=${plan.macosCrates.join(",")}`]),
   ].join("\n");
 }
 
@@ -337,6 +385,25 @@ function buildChecks({ scoped, scope, packages, ci }) {
   );
 }
 
+/**
+ * Keeps the checks run by the `--only` tools. An unknown tool, or a selection that leaves nothing to
+ * run in this scope, is an error so a typo cannot turn the gate green.
+ */
+export function selectChecks(checks, only, knownTools) {
+  if (only === undefined) return checks;
+  const unknown = only.filter((tool) => !knownTools.includes(tool));
+  if (unknown.length > 0) {
+    throw new Error(
+      `--only: unknown check tool ${unknown.join(", ")} (known: ${knownTools.join(", ")}).`,
+    );
+  }
+  const selected = checks.filter(({ tool }) => only.includes(tool));
+  if (selected.length === 0) {
+    throw new Error(`--only ${only.join(",")} selects no check for this crate scope.`);
+  }
+  return selected;
+}
+
 /** Tools a local run may lack; every other required tool is a hard error. */
 const LOCAL_FALLBACKS = {
   "cargo-nextest":
@@ -352,7 +419,7 @@ async function main() {
     options = parseAllArgs(process.argv.slice(2), process.env);
   } catch (error) {
     console.error(
-      "Usage: pnpm rust:check [--strict] [-p <crate>]... [--affected-base <ref>] [--plan-only] [--github-output]",
+      "Usage: pnpm rust:check [--strict] [-p <crate>... | --macos] [--only <tool>,...] [--affected-base <ref>] [--plan-only] [--github-output]",
     );
     console.error(error instanceof Error ? error.message : String(error));
     process.exit(2);
@@ -361,19 +428,18 @@ async function main() {
   let packages = options.packages;
   const strict = ci || options.strict;
 
-  if (options.affectedBase) {
-    if (!probe("cargo", ["--version"])) {
+  if (options.affectedBase || options.planOnly || options.macos) {
+    if (options.affectedBase && !probe("cargo", ["--version"])) {
       if (ci) throw new Error("CI requires cargo to run Rust quality gates.");
       console.error(
         "cargo not found: skipping Rust workspace checks (fmt / clippy / test / deny).",
       );
       process.exit(0);
     }
-    const plan = resolveRustCheckPlan({
-      workspaceRoot,
-      affectedBase: options.affectedBase,
-      ci,
-    });
+    let plan = options.affectedBase
+      ? resolveRustCheckPlan({ workspaceRoot, affectedBase: options.affectedBase, ci })
+      : fullWorkspacePlan();
+    if (options.macos) plan = resolveMacosPlan(plan, { workspaceRoot });
     if (options.githubOutput) {
       appendFileSync(options.githubOutput, `${formatGithubOutputs(plan)}\n`);
     }
@@ -381,31 +447,38 @@ async function main() {
       process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
       return;
     }
-    if (plan.scope === "none") {
-      console.error(
-        `No affected Rust crates since ${options.affectedBase}; skipping Rust workspace checks.`,
-      );
+    const since = options.affectedBase ? ` since ${options.affectedBase}` : "";
+    if (options.macos) {
+      if (!plan.macos) {
+        console.error(`No affected macOS-specific Rust crates${since}; skipping the macOS checks.`);
+        return;
+      }
+      console.error(`macOS Rust check: crates=[${plan.macosCrates.join(", ")}]`);
+      packages = plan.macosCrates;
+    } else if (plan.scope === "none") {
+      console.error(`No affected Rust crates${since}; skipping Rust workspace checks.`);
       return;
-    }
-    if (plan.scope === "partial") {
+    } else if (plan.scope === "partial") {
       console.error(
         `Scoped Rust check (${options.affectedBase}): crates=[${plan.crates.join(", ")}]`,
       );
       if (packages.length === 0) packages = plan.crates;
     }
-  } else if (options.planOnly) {
-    const plan = fullWorkspacePlan();
-    if (options.githubOutput) {
-      appendFileSync(options.githubOutput, `${formatGithubOutputs(plan)}\n`);
-    }
-    process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
-    return;
   }
 
   const scoped = packages.length > 0;
   /** Crate selection for this run. Every crate-level check, including a script guard, spreads it into its args. */
   const scope = scoped ? packages.flatMap((name) => ["-p", name]) : ["--workspace"];
-  const CHECKS = buildChecks({ scoped, scope, packages, ci });
+  let CHECKS;
+  try {
+    const knownTools = [
+      ...new Set(buildChecks({ scoped: false, scope, packages, ci }).map(({ tool }) => tool)),
+    ];
+    CHECKS = selectChecks(buildChecks({ scoped, scope, packages, ci }), options.only, knownTools);
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : String(error));
+    process.exit(2);
+  }
   const REQUIRED_TOOLS = [...new Set(["cargo", ...CHECKS.map(({ tool }) => tool)])];
 
   const execFileAsync = promisify(execFile);

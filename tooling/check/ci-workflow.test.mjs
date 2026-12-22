@@ -72,3 +72,29 @@ test("prepare-e2e-binary installs cargo-bloat whenever a build or bloat check ca
     );
   }
 });
+
+test("the macOS Rust job plans its own crates and runs only clippy and nextest", () => {
+  const job = workflow.match(/^ {2}rust-macos:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  const rust = workflow.match(/^ {2}rust:\n([\s\S]*?)^ {2}\S/m)?.[1] ?? "";
+  assert.match(job, /^ {4}runs-on: macos-15$/m);
+  assert.match(job, /^ {4}if: contains\(fromJSON\(needs\.plan\.outputs\.jobs\), 'rust-macos'\)$/m);
+  // PRs prune by the same base as the Linux job; main, nightly, and forced runs take the full plan.
+  const base = (source) => source.match(/^ {6}SIGO_RUST_AFFECTED_BASE: (.+)$/m)?.[1];
+  assert.ok(base(job));
+  assert.equal(base(job), base(rust));
+  assert.match(
+    job,
+    /run: node tooling\/check\/rust-check\.mjs --macos --plan-only --github-output\n/,
+  );
+  const checks = job
+    .split(/^ {6}- /m)
+    .find((step) => step.startsWith("name: Run clippy and nextest on macOS-specific crates\n"));
+  assert.ok(checks, "the rust-macos job has no check step");
+  assert.match(checks, /^ {8}if: steps\.rust-plan\.outputs\.macos == 'true'$/m);
+  assert.match(
+    checks,
+    /run: node tooling\/check\/rust-check\.mjs --macos --only clippy,cargo-nextest\n/,
+  );
+  assert.match(job, /uses: \.\/\.github\/actions\/setup-sccache/);
+  assert.match(workflow, /^ {8}rust-macos,$/m);
+});

@@ -33,6 +33,7 @@ export function planCi({ event, labels, files }) {
     jobs.push(
       "types",
       "rust",
+      "rust-macos",
       "test",
       "test-discovery",
       "test-web",
