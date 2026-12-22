@@ -5,9 +5,9 @@ import {
   type SidebarSpacesSliceVm,
   SigoComputers,
   SigoLayout,
-  SigoShell,
 } from "sigo-native";
 
+import { openInFinder } from "../files/local-file-actions.ts";
 import { Icon, IconButton, popupMenu, Scroll, toast } from "../ui/index.ts";
 import { RemoteMachineRow } from "./RemoteMachineRow.tsx";
 import { SpaceRow } from "./SpaceRow.tsx";
@@ -144,9 +144,7 @@ export function SpacesSection(props: SpacesSectionProps) {
       props.onOpenInFinder(path);
       return;
     }
-    void SigoShell.dispatch(JSON.stringify({ type: "revealInFinder", path })).catch(() => {
-      // Non-fatal in headless fixtures without shell store.
-    });
+    openInFinder(path);
   };
 
   const openFilterMenu = () => {

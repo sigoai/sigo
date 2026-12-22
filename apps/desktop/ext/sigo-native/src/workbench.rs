@@ -213,6 +213,10 @@ pub struct WorkbenchManager {
 }
 
 impl WorkbenchManager {
+    pub(crate) fn store(&self) -> &ShellStore {
+        &self.inner.store
+    }
+
     /// Creates a new workbench controller bound to `store`.
     #[must_use]
     pub fn new(store: ShellStore) -> Self {
@@ -1212,10 +1216,6 @@ impl WorkbenchManager {
             ShellIntent::CloseFilePeek => {
                 self.inner.interactions.close_file_peek();
                 self.notify_file_peek_listener();
-                self.sync_store_snapshot()
-            }
-            ShellIntent::OpenFilePeekExternally => {
-                let _ = self.inner.interactions.open_file_peek_externally()?;
                 self.sync_store_snapshot()
             }
             ShellIntent::TakeControl { pane_id } => self.take_control_pane(&pane_id),

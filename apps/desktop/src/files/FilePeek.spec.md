@@ -44,4 +44,5 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 ## Do not
 
 - Do not use `bg-surface-float` (fails `tokens:check`); use `bg-surface-popover`.
+- Do not hand a path to macOS outside `local-file-actions.ts`: it reports why `Open in editor` or `Reveal in Finder` failed and what to do next in a toast.
 - Do not allow `Open externally` on remote / non-local files (`canOpenExternally` must be `false`).

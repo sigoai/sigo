@@ -6,6 +6,7 @@ import { List, popupMenu } from "../ui/index.ts";
 import { buildFileContextMenuItems } from "./file-helpers.ts";
 import { FilesRailHeader } from "./FilesRailHeader.tsx";
 import { renderFilesChangeRow, renderFilesTreeRow } from "./FilesRailRows.tsx";
+import { revealInFinder } from "./local-file-actions.ts";
 
 export interface FilesRailProps {
   readonly slice: Accessor<FilesRailSliceVm>;
@@ -132,13 +133,7 @@ export function FilesRail(props: FilesRailProps) {
           // Non-fatal in headless tests.
         });
       },
-      onRevealInFinder: () => {
-        try {
-          SigoFiles.revealInFinder(fullPath);
-        } catch {
-          // Non-fatal in standalone fixtures.
-        }
-      },
+      onRevealInFinder: () => revealInFinder(fullPath),
     });
     void popupMenu(items, {
       menuId: `files-row-menu-${path}`,

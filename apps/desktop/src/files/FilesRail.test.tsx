@@ -65,3 +65,20 @@ test("FilePeek renders code, diff, and PaneContent::File without empty terminal 
   expect(paneApp.shows("id:file-pane-content-pane-file-1")).toBe(true);
   expect(paneApp.shows("id:file-pane-code-pane-file-1")).toBe(true);
 });
+
+test("Reveal in Finder says why it failed and what to do next", async () => {
+  const app = await open("./FilePeek.fixture.tsx", {
+    width: 1440,
+    height: 900,
+    colorScheme: "dark",
+    reducedMotion: true,
+    storage: {
+      sigo_fixture_state: JSON.stringify({ peek: "binary" }),
+      sigo_fixture_theme: "dark",
+    },
+  });
+
+  // The fixture's file does not exist on this machine, so the native check refuses it.
+  await app.press("id:file-peek-binary-reveal");
+  await app.waitFor("Check whether it was moved or deleted, then try again.");
+});

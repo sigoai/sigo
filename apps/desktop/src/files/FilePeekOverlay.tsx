@@ -4,6 +4,7 @@ import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 import { Button, Icon, IconButton, popupMenu, StatusBadgeDot } from "../ui/index.ts";
 import { formatFileInfoFooter } from "./file-helpers.ts";
 import { FilePeekBody, type LineRange } from "./FilePeekBody.tsx";
+import { openPeekedFile, revealInFinder } from "./local-file-actions.ts";
 
 export interface FilePeekOverlayProps {
   readonly peek: Accessor<FilePeekSliceVm>;
@@ -16,14 +17,6 @@ export interface FilePeekOverlayProps {
   readonly onPinAsPane?: (path: string) => void;
   readonly onSendSelection?: (reference: string) => void;
   readonly skipNativeMenuPopup?: boolean;
-}
-
-function openPeekFileExternally(): void {
-  try {
-    SigoFiles.openFilePeekExternally();
-  } catch {
-    // Non-fatal when file is remote or outside local host.
-  }
 }
 
 function renderStatusStrip(peek: FilePeekSliceVm): {
@@ -105,12 +98,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   };
 
   const handleRevealInFinder = () => {
-    const path = props.peek().resolvedPath || props.peek().path;
-    try {
-      SigoFiles.revealInFinder(path);
-    } catch {
-      // Non-fatal in standalone fixtures.
-    }
+    revealInFinder(props.peek().resolvedPath || props.peek().path);
   };
 
   const handleCopyPath = () => {
@@ -144,7 +132,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
             {
               id: "peek-open-externally",
               label: "Open in editor",
-              onSelect: openPeekFileExternally,
+              onSelect: () => openPeekedFile(current.resolvedPath || current.path),
             },
             {
               id: "peek-reveal-finder",

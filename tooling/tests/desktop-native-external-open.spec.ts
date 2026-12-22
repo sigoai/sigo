@@ -1,0 +1,240 @@
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { expect, test } from "@playwright/test";
+import { z } from "zod";
+
+import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-github.ts";
+import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
+import { startAccountSite, type AccountSite } from "./account-fixture.ts";
+import { coreRpc, seedSinglePaneSpace, startCore } from "./core-fixture.ts";
+import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
+import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
+import { compiledSigo } from "./host-daemon-fixture.ts";
+
+// What leaves the app when the user clicks (SIGO-1211): links go to the browser or the mail app,
+// and local paths go to Finder or an editor. Every click is an AppKit mouse event sent through the
+// window; automation builds record what would open instead of opening it.
+
+const hc = process.env.SIGO_TEST_HC;
+
+// Prints a file once it exists, so its links are drawn after Desktop attached and resized the pane.
+const PRINT_WHEN_READY = String.raw`
+import pathlib, sys, time
+source = pathlib.Path(sys.argv[1])
+while not source.exists():
+    time.sleep(0.05)
+sys.stdout.write(source.read_text())
+sys.stdout.flush()
+time.sleep(3600)
+`;
+
+function osc8(url: string, text: string): string {
+  return `\x1b]8;;${url}\x07${text}\x1b]8;;\x07`;
+}
+
+function resolveSigoBin(): string | undefined {
+  try {
+    const bin = compiledSigo();
+    return existsSync(bin) ? bin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+test.describe("native NSH desktop external links and local files @desktop-native", () => {
+  test.skip(
+    process.platform !== "darwin" || process.arch !== "arm64",
+    "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
+  );
+
+  let root: string | undefined;
+  let site: AccountSite | undefined;
+  let session: NativeDesktopSession | undefined;
+  let core: Awaited<ReturnType<typeof startCore>> | undefined;
+
+  test.afterEach(async () => {
+    await session?.close();
+    session = undefined;
+    await site?.dispose();
+    site = undefined;
+    await core?.stop();
+    core = undefined;
+    if (root) rmSync(root, { recursive: true, force: true });
+    root = undefined;
+  });
+
+  async function click(method: string, params: Record<string, unknown>) {
+    await expect
+      .poll(() => session!.client.call(`test.window.${method}`, params), { timeout: 20_000 })
+      .toEqual({ clicked: true });
+  }
+
+  async function localFileOpens() {
+    return z
+      .object({ opens: z.array(z.array(z.string())) })
+      .parse(await session!.client.call("test.localFiles.list")).opens;
+  }
+
+  /** Opens the native menu of a view and chooses one of its rows. */
+  async function choose(testId: string, title: string, button: "left" | "right" = "left") {
+    expect(await openMenuFrom(session!.client, testId, button)).toContain(title);
+    await chooseMenuItem(session!.client, title);
+  }
+
+  test("terminal links open mail, and local files and folders go through one checked path", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    root = realpathSync(mkdtempSync("/tmp/sigo-n1211-term-"));
+    chmodSync(root, 0o700);
+    mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+    const coreSocket = join(root, "herdr-core", "default.sock");
+    core = await startCore(join(root, "core"), "open-seed", coreSocket);
+
+    const folder = join(root, "project");
+    mkdirSync(folder);
+    const notes = join(folder, "notes.txt");
+    writeFileSync(notes, "hello\n");
+    const output = join(root, "links.out");
+    const links = [
+      osc8("mailto:a@b.c", "MAIL"),
+      "mailto:plain@b.c",
+      osc8("javascript:alert(1)", "SCRIPT"),
+      osc8("file:///etc/passwd", "FILE"),
+      osc8("data:text/html,hi", "DATA"),
+      `\x1b]7;${pathToFileURL(folder).href}\x07notes.txt`,
+    ].join(" ");
+    const run = await coreRpc(coreSocket, "terminal.run", {
+      argv: ["python3", "-u", "-c", PRINT_WHEN_READY, output],
+      cwd: folder,
+      name: "links",
+      no_parent: true,
+      no_notify: true,
+    });
+    await seedSinglePaneSpace(
+      coreSocket,
+      z.object({ address: z.string() }).parse(run.result).address,
+    );
+
+    session = await launchNativeDesktop(root, {
+      coreSocket,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = session;
+    const grid = () => client.paneGridText("pane-0").catch(() => undefined);
+    await expect
+      .poll(async () => ((await grid())?.cols ?? 80) !== 80, { timeout: 25_000 })
+      .toBe(true);
+    // Written beside the target and renamed, so the probe never reads half a file.
+    writeFileSync(`${output}.tmp`, links);
+    renameSync(`${output}.tmp`, output);
+    await expect
+      .poll(async () => (await grid())?.text ?? "", { timeout: 10_000 })
+      .toContain("notes.txt");
+
+    const commandClick = async (text: string) => {
+      const { lines } = await client.paneGridText("pane-0");
+      const row = lines.findIndex((line) => line.includes(text));
+      expect(row).toBeGreaterThanOrEqual(0);
+      const col = lines[row]!.indexOf(text) + 1;
+      await click("clickTerminal", { paneId: "pane-0", col, row, command: true });
+    };
+
+    for (const refused of ["SCRIPT", "FILE", "DATA"]) await commandClick(refused);
+    await commandClick("MAIL");
+    await commandClick("mailto:plain");
+    await expect.poll(() => client.externalUrls()).toEqual(["mailto:a@b.c", "mailto:plain@b.c"]);
+
+    // File Peek: Open in editor opens the file, Reveal in Finder selects it.
+    await commandClick("notes.txt");
+    await choose("file-peek-more-actions", "Open in editor");
+    await expect.poll(localFileOpens).toEqual([[notes]]);
+    await choose("file-peek-more-actions", "Reveal in Finder");
+    await expect.poll(localFileOpens).toEqual([[notes], ["-R", notes]]);
+    await clickView(client, "file-peek-close");
+
+    // Space row: Open in Finder opens the folder itself.
+    const spaceId = (await client.layoutSnapshot()).activeSpaceId;
+    await choose(`workbench-space-${spaceId}`, "Open in Finder", "right");
+    await expect.poll(async () => (await localFileOpens()).at(-1)).toEqual([folder]);
+
+    // A folder that went away opens nothing and says so.
+    const before = await localFileOpens();
+    rmSync(folder, { recursive: true });
+    await choose(`workbench-space-${spaceId}`, "Open in Finder", "right");
+    await expectViewVisible(client, "toast-item-toast-1");
+    expect(await localFileOpens()).toEqual(before);
+  });
+
+  test("a clicked mail link in a Web surface opens mail, and scripts and media stay blocked", async () => {
+    test.setTimeout(120_000);
+    root = mkdtempSync("/tmp/sigo-n1211-web-");
+    chmodSync(root, 0o700);
+    const github = fakeGitHub({ ...DEFAULT_GITHUB_USER });
+    site = await startAccountSite({ github });
+    session = await launchNativeDesktop(root, {
+      serviceOrigin: site.service.origin.origin,
+      env: desktopLaunchEnvironment({ webOrigin: site.webOrigin, webData: "instance" }),
+    });
+    const { client } = session;
+    await signInNativeDesktop(session, site.service, github);
+    await client.webviewOpenTab({ tabId: "home", route: "/", title: "Home" });
+    await expect
+      .poll(async () => (await client.webviewState()).host.kind, { timeout: 25_000 })
+      .toBe("ready");
+    await client.clearExternalUrls();
+
+    /** Puts a link at a fixed place on the page and clicks it with the mouse. */
+    const clickLink = async (href: string, target: string) => {
+      await client.webviewEval(`(() => {
+        document.querySelector("#sigo-link")?.remove();
+        const link = document.createElement("a");
+        link.id = "sigo-link";
+        link.href = ${JSON.stringify(href)};
+        link.target = ${JSON.stringify(target)};
+        link.rel = "noopener noreferrer";
+        link.textContent = "link";
+        link.addEventListener("click", () => (window.sigoLinkClicks = (window.sigoLinkClicks ?? 0) + 1));
+        link.style.cssText = "position:fixed;left:200px;top:200px;width:120px;height:40px;z-index:2147483647;background:red";
+        document.body.append(link);
+        return true;
+      })()`);
+      const clicks = async () =>
+        z.number().parse(await client.webviewEval("window.sigoLinkClicks ?? 0"));
+      const before = await clicks();
+      await click("clickWebPage", { x: 260, y: 220 });
+      await expect.poll(clicks).toBe(before + 1);
+    };
+
+    for (const url of ["javascript:void 0", "file:///etc/passwd", "data:text/html,hi"]) {
+      await clickLink(url, "_self");
+    }
+    // The page asks for mail by itself: no click, so nothing opens.
+    await client.webviewEval(`(() => { location.href = "mailto:script@b.c"; return true; })()`);
+    await clickLink("mailto:a@b.c", "_blank");
+    await clickLink("mailto:self@b.c", "_self");
+    await expect.poll(() => client.externalUrls()).toEqual(["mailto:a@b.c", "mailto:self@b.c"]);
+
+    for (const constraints of [{ video: true }, { audio: true }, { video: true, audio: true }]) {
+      expect(
+        await client.webviewEval(
+          `navigator.mediaDevices.getUserMedia(${JSON.stringify(constraints)}).then(() => "granted", (error) => error.name)`,
+        ),
+      ).toBe("NotAllowedError");
+    }
+  });
+});

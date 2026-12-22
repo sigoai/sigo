@@ -89,6 +89,16 @@ export interface FilePeekSliceVm {
   readonly error: string | null;
 }
 
+/** Codes of `LocalFileError` in `sigo-native/src/local_files.rs`. */
+export type LocalFileFailure =
+  | "invalid_path"
+  | "not_found"
+  | "not_file"
+  | "not_directory"
+  | "package"
+  | "not_local"
+  | "failed";
+
 export interface SigoFilesModule {
   setRailOpen(open: boolean, environmentId: string, spaceId: string): void;
   setRailTab(tab: string): void;
@@ -100,7 +110,9 @@ export interface SigoFilesModule {
   openFileFromChat(path: string, diffPatch: string | null): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;
-  openFilePeekExternally(): string;
-  revealInFinder(path: string): void;
+  /** Resolves to why the file did not open, or `null` once macOS took it. */
+  openFilePeekExternally(): Promise<LocalFileFailure | null>;
+  revealInFinder(path: string): Promise<LocalFileFailure | null>;
+  openInFinder(path: string): Promise<LocalFileFailure | null>;
   readFileForPane(path: string): Promise<Accessor<FilePeekSliceVm>>;
 }

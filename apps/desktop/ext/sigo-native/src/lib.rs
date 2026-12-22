@@ -32,6 +32,7 @@ pub mod keychain;
 #[cfg(target_os = "macos")]
 mod launch;
 pub mod layout;
+pub mod local_files;
 pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
@@ -87,6 +88,7 @@ pub use crate::layout::{
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
     WorktreeEntryVm, WorktreePickerVm,
 };
+use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
@@ -700,6 +702,11 @@ impl SigoNativeMetrics {
 /// (`SIGO-1053`, ADR-0087).
 #[module]
 pub struct SigoLayout;
+
+/// The failure code of a local file action for TSX, or `None` when macOS took the path.
+fn local_file_failure(result: Result<(), LocalFileError>) -> Option<String> {
+    result.err().map(|err| err.code().to_owned())
+}
 
 async fn dispatch_desktop_layout_intent(
     layout: &LayoutController,
@@ -3012,19 +3019,28 @@ impl SigoFiles {
     }
 
     /// Opens the currently peeked local file in the default macOS application (`DP-083`).
-    pub fn open_file_peek_externally() -> Result<String, ShellError> {
-        let active = root()?;
-        active.files.open_file_peek_externally()
+    /// Resolves to a failure code, or `null` once macOS accepted the file.
+    pub async fn open_file_peek_externally() -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(files.open_file_peek_externally().await))
     }
 
-    /// Reveals a local file path in Finder.
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn reveal_in_finder(path: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.files.reveal_in_finder(&path)
+    /// Selects a local file or folder in Finder. Resolves to a failure code or `null`.
+    pub async fn reveal_in_finder(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(
+            files.run_local_file(LocalFileAction::Reveal, path).await,
+        ))
+    }
+
+    /// Opens a local folder itself in Finder. Resolves to a failure code or `null`.
+    pub async fn open_in_finder(path: String) -> Result<Option<String>, ShellError> {
+        let files = root()?.files.clone();
+        Ok(local_file_failure(
+            files
+                .run_local_file(LocalFileAction::OpenFolder, path)
+                .await,
+        ))
     }
 
     /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
