@@ -204,7 +204,7 @@ class Component extends DCLogic {
     const focus = this.state.focus ?? this.props.focus ?? 'claude';
     const views = this.state.views ?? (this.props.claudeView ? { claude: this.props.claudeView } : {});
     // inbox adds states to the list: { pins: [titles], snoozed: [titles], folded: [computers or Spaces], unfolded: [the same], menu: title, menuOn: item key,
-    // peek: helper title, waiting: how many Workspace items and Explainer requests wait on Home, calm: nothing waits,
+    // peek: helper title, waiting: how many Workspace items and Explainer requests wait on Home, calm: nothing waits, answered: [titles] whose answer is on its way,
     // tries: 'running' | 'asking' | 'done' = several agents on one task, one row with their number }
     const inbox = this.props.inbox ?? {};
     // signedOut = no account: Bots holds one row that leads to sign-in, only this computer is listed and the account row says Sign in; the other modes are signed in
@@ -394,7 +394,7 @@ class Component extends DCLogic {
         ['ZIO-43 add index to orders table', { at: 'Iris', kind: 'needs' }],
         ['ZIO-45 Investigate Sentry #88213', { at: 'Sentry on-call', kind: botsMode === 'quotaExhausted' ? 'idle' : 'work' }]
       ] : [])
-    ].filter(([, o]) => !o.agent || (!blank && computerOf(o.at))).map(([name, o]) => [name, { ...o, ...(inbox.calm && o.kind === 'needs' ? { kind: 'idle' } : {}), ...(o.agent && computerOf(o.at) === offlineMachine ? { kind: 'idle', unread: false, off: true } : {}), hover: o.time, tip: [name, [agentIcons[o.agent]?.name, o.at, o.branch, o.time + ' ago'].filter(Boolean).join(', ')].join('\n') }]);
+    ].filter(([, o]) => !o.agent || (!blank && computerOf(o.at))).map(([name, o]) => [name, { ...o, ...((inbox.calm || (inbox.answered ?? []).includes(name)) && o.kind === 'needs' ? { kind: 'idle' } : {}), ...(o.agent && computerOf(o.at) === offlineMachine ? { kind: 'idle', unread: false, off: true } : {}), hover: o.time, tip: [name, [agentIcons[o.agent]?.name, o.at, o.branch, o.time + ' ago'].filter(Boolean).join(', ')].join('\n') }]);
     // Helpers (decision 0083) show only while their parent or one of them is open
     const helpers = { 'Review MR 769': [['Run e2e regression', 'work'], ['e2e shard 2', 'work'], ['Compare API docs', 'done']] };
     const inside = (places) => tasks.filter(([name, o]) => places.includes(o.at) && !pins.has(name) && !snoozed.has(name));

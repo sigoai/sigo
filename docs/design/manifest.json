@@ -1320,7 +1320,7 @@
     {
       "board": "DeskHome",
       "state": {
-        "state": "needsYou|longOptions|terminalOnly|notSent|invitation|overQuota|accessRequest|transfer|explainerRequest"
+        "state": "needsYou|longOptions|guardrail|answered|delivery|writing|terminalOnly|notSent|invitation|overQuota|accessRequest|transfer|explainerRequest"
       },
       "platform": "desktop",
       "target": {},
@@ -3959,6 +3959,21 @@
       "board": "BotDecisionCard",
       "state": {
         "platform": "desk",
+        "kind": "guardrail|delivery",
+        "state": "open",
+        "focused": "true|false"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/web/src/ui/bot-decision-card.tsx#BotDecisionCard"
+      },
+      "fixture": "gallery:bot-decision-card",
+      "status": "partial"
+    },
+    {
+      "board": "BotDecisionCard",
+      "state": {
+        "platform": "desk",
         "kind": "question|guardrail|delivery|failed|setting",
         "state": "open",
         "cause": "task"
@@ -4250,7 +4265,7 @@
         "component": "apps/web/src/features/bots/bot-chat-view.tsx#BotChatView"
       },
       "fixture": "e2e:tooling/tests/bot-delivery-proof.spec.ts#Delivery DecisionCard, read-only diff viewer, authenticated Live Preview wake/open, Request changes, Approve merge guardrail, and Bot Home Tasks/Materials",
-      "status": "implemented",
+      "status": "partial",
       "exceptions": [
         {
           "state": {
@@ -9283,7 +9298,7 @@
         "component": "apps/mobile/src/inbox/inbox-workspace-rows.tsx#WorkspaceInboxNeedsYouCards"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSInbox",
@@ -9328,6 +9343,16 @@
           "ticket": "SIGO-657"
         }
       ]
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "needs": "agent|bot|answered",
+        "handoff": "false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "ScratchTerminal",

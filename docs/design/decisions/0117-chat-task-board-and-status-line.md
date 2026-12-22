@@ -7,6 +7,8 @@ date: 2026-12-11
 
 # 0117 Chat's bottom stack follows the turn: a pinned task board, a status line with the Sigo mark, the question inside the composer, queued messages, and one line each for the finished plan and the changes
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): no option takes the focus when a question arrives.
+
 > Partly superseded by [0169](./0169-one-main-line-and-home.md) (2026-12-22, desktop): short options leave the message field and become buttons above it. Long options, the task board and the status line stay.
 
 > 2026-12-11, decided by the owner after trying three prototypes that borrow from the Claude app, Claude Code and Codex. The owner picked the "everything in the stream, task board at the bottom" variant, with the task board modelled on the Claude app's.

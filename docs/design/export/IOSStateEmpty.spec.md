@@ -3,7 +3,7 @@
 # State · Welcome and sign-in (IOSStateEmpty)
 
 - Source: [IOSStateEmpty.dc.html](../IOSStateEmpty.dc.html)
-- Source hash: `sha256:bf2d8fdd6369d3e4`
+- Source hash: `sha256:eb7d6a04fb922142`
 - Page title: Sigo iOS First launch
 - Group: iOS states
 - Preview size: 390 × 844
@@ -38,7 +38,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-on-apple`, `--fg-subtle`, `--fill-apple`, `--fill-key`, `--line-hair`, `--status-active`, `--status-attention`, `--surface-canvas`, `--surface-card`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-apple`, `--fg-subtle`, `--fill-apple`, `--fill-key`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-apple`, `--fg-subtle`, `--fill-apple`, `--fill-key`, `--line-hair`, `--surface-canvas`, `--surface-card`
 
 ## Structure
 
@@ -92,4 +92,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “t-light si-light”
+- “t-dark si-dark”

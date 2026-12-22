@@ -26,11 +26,17 @@ const filesSchema = z.object({
     rootHandle: z.string(),
     environmentId: z.string(),
     highlightLine: z.number().nullable(),
+    error: z.string().nullable(),
   }),
 });
 
+// A relative path resolves only against the directory its row was printed in, which Desktop learns
+// from live OSC 7 output. The link is therefore printed once Desktop is attached.
 const PRINT_LINK = String.raw`
-import sys, time
+import pathlib, sys, time
+go = pathlib.Path(sys.argv[2])
+while not go.exists():
+    time.sleep(0.05)
 sys.stdout.write("\x1b]7;" + sys.argv[1] + "\x07src/app.rs:2\r\n")
 sys.stdout.flush()
 time.sleep(3600)
@@ -46,6 +52,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
   const temp = realpathSync(mkdtempSync("/tmp/sigo-files-"));
   const repo = join(temp, "repo");
   const file = join(repo, "src", "app.rs");
+  const printLink = join(temp, "print-link");
   const missing = join(repo, "src", "missing.rs");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let app: NativeDesktopSession | undefined;
@@ -63,7 +70,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
     const socket = join(coreRoot, "herdr-core", "default.sock");
     core = await startCore(coreRoot, "files", socket, { probeCwd: temp });
     const run = await coreRpc(socket, "terminal.run", {
-      argv: ["python3", "-u", "-c", PRINT_LINK, pathToFileURL(repo).href],
+      argv: ["python3", "-u", "-c", PRINT_LINK, pathToFileURL(repo).href, printLink],
       cwd: repo,
       name: "link",
       no_parent: true,
@@ -128,6 +135,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
     await test.step("Cmd+click on a relative path is answered by FilesService", async () => {
       const ux = new NativeTerminalInteractions(client);
       let row = -1;
+      writeFileSync(printLink, "");
       await expect
         .poll(async () => {
           const grid = await client.paneGridText("terminal");
@@ -137,7 +145,9 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
         .toBeGreaterThanOrEqual(0);
       const click = await ux.clickLink("terminal", 3, row);
       expect(click.outcome?.kind).toBe("filePeek");
-      await expect.poll(async () => (await files()).peek.kind).toBe("text");
+      await expect
+        .poll(async () => (await files()).peek)
+        .toMatchObject({ kind: "text", error: null });
       const { peek } = await files();
       // Only Host registers a root and answers with a path relative to it.
       expect(peek.rootHandle).not.toBe("");

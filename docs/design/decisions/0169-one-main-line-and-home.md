@@ -9,6 +9,10 @@ date: 2026-12-22
 
 > 2026-12-22, decided by the owner. Other agent tools each have one thing they turn around: a worktree, a thread, or a terminal session. The owner asked what ours is and chose this line. The owner confirmed the boards the same day; code follows them.
 
+> Amended by [0173](./0173-answers-that-cannot-go-wrong.md) (2026-12-23): a guardrail has no number keys, keys wait until a card has been in front for 600ms, and an answer from Home can be taken back for five seconds.
+
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): no option is filled, and the focus on Home is settled.
+
 ## Background
 
 Sigo runs agents on several computers, Bots that work alone, and a phone. It had good parts (terminals, chat, Inbox, Files, Explainers) and no order between them. The first page people saw was whatever terminal was open last, and a new terminal began with an empty prompt.

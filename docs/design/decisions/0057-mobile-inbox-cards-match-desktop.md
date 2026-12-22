@@ -7,6 +7,8 @@ date: 2026-12
 
 # 0057 Reply keys appear only where the options are visible
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): the first card of the phone's Inbox shows its options and takes the answer.
+
 > 2026-12-03, decided by the owner: Inbox cards on iPad and phone match the desktop, and key sequences such as `1 2 3` are handled by one rule across all platforms.
 
 > Amended by [0060](./0060-mobile-inbox-density-and-terminal-input.md) (2026-12-04): on phones only Needs you rows keep the full summary card; other groups use compact two-line rows. The iPad sidebar is unchanged.
