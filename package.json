@@ -58,6 +58,7 @@
     "rust:check": "node tooling/check/rust-check.mjs",
     "rust:bloat": "cargo bloat --profile bloat --locked -p sigo --crates -n 20",
     "terms:check": "node tooling/check/terminology.mjs",
+    "skills:sync-nsh": "node tooling/skills/nsh-skill.mjs",
     "vectors:generate": "SIGO_GOLDEN_VECTORS=write vitest run --project secure-channel --project terminals --project layout --project desktop-bridge golden && oxfmt packages/golden-vectors/vectors",
     "check:full": "node tooling/check/check.mjs",
     "ticket": "node tooling/ticket/cli.mjs",

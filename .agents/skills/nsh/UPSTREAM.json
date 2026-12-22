@@ -1,0 +1,18 @@
+{
+  "repository": "longbridge/nsh",
+  "tag": "v0.10.1",
+  "commit": "b799cb02bf7b01ffec81b2d2df6b42fee56f9b74",
+  "path": "skills/nsh",
+  "files": {
+    "SKILL.md": "e26c11bd635b883d59e4365a93feee479efdf3dbb41e07c01188ea77c279b57c",
+    "references/coding-guides.md": "cc4e55c211a612525d9542a0034976c60eeb8ad2d186673aaada228800983bd0",
+    "references/mixed.md": "503eec2192e58faeb284018b3316371dcbc68ad52c3f6adee3f521beaf23d77b",
+    "references/rust-recipe.md": "0715d6438d21a506609e2eda164b6ea1bb8ff122049aeb5ae5eb7b22af653576",
+    "references/rust-testing.md": "3668feac6ad1d9958bf1d425423ef044be0b4bba266a2c69ba74eb190246cdd3",
+    "references/rust-ui.md": "1fbb543c698c3ad151faff1de8b5dd43bab30128264f7359647ba6ff697c66f0",
+    "references/rust.md": "6ccd10838de819ec88d2009653792efe86e4593ea1761d25718be6b4052d3a7a",
+    "references/tooling.md": "9fff4cb91433b42bede952b4953234cf8d1ac44065ecb45c3fa70fe874435a48",
+    "references/tsx-recipe.md": "550383c9d3839a6d77003e8689f81c536f284b55db1256a4e0f064c1769ad0e8",
+    "references/tsx.md": "50685f8fa2d941651c4612948849da2e31a0f48bc7558b365a9525ae2d165463"
+  }
+}

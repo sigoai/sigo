@@ -3,6 +3,7 @@
   "sortImports": true,
   "ignorePatterns": [
     ".claude/**",
+    ".agents/skills/nsh/**",
     "pnpm-lock.yaml",
     "**/*.generated.ts",
     "**/*.generated.js",
