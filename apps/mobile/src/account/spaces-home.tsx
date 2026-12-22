@@ -5,7 +5,6 @@ import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
-import { cancelApproval } from "../environment-api.ts";
 import { mobileDeviceLabel } from "../environment/device-label.ts";
 import {
   isMobileForegroundComputer,
@@ -23,6 +22,7 @@ import { buildPaneStatusLookup, type PaneStatusLookup } from "./pane-geometry.ts
 import { SpaceListSectionContent, type OpenedSpaceTarget } from "./space-list.tsx";
 import { ComputerSectionHeader } from "./spaces-computer-section-header.tsx";
 import { SpacesScrollView } from "./spaces-scroll.tsx";
+import { useApprovalCancel } from "./use-approval-cancel.ts";
 import { useComputerLayouts } from "./use-computer-layouts.ts";
 import {
   useApprovalRequests,
@@ -209,9 +209,14 @@ function OnlineComputerSection({
     | undefined;
 }) {
   const connection = relayConnectionFor(service, computer.id);
-  const [cancelling, setCancelling] = useState(false);
   const { state, projection, banner, readAt, reconnecting, offlineSnapshotAt, retry } =
     useComputerAccess(connection, active, networkEpoch, !computer.online);
+  const approval = useApprovalCancel(
+    connection,
+    state.kind === "waiting" ? state.waiting.code : undefined,
+    state.kind === "ready" || state.kind === "refused" || state.kind === "update-required",
+    retry,
+  );
   const requests = useApprovalRequests(
     connection,
     active && isMobileForegroundComputer(connection.id) && state.kind === "ready" && !reconnecting,
@@ -256,16 +261,6 @@ function OnlineComputerSection({
     return () => publishSpaces(true);
   }, [computer.id, computer.name, reconnecting, spacesSignature]);
 
-  function cancel() {
-    if (cancelling || state.kind !== "waiting") return;
-    setCancelling(true);
-    cancelApproval(connection, AbortSignal.timeout(10_000), state.waiting.code)
-      .catch(() => undefined)
-      .finally(() => {
-        setCancelling(false);
-      });
-  }
-
   if (!computer.online && !directory)
     return <OfflineComputerSection computer={computer} now={now} />;
 
@@ -302,7 +297,7 @@ function OnlineComputerSection({
           Showing last known state. This snapshot is not live.
         </Callout>
       )}
-      {state.kind === "loading" && (
+      {state.kind === "loading" && approval.outcome === undefined && (
         <SkeletonList
           count={2}
           accessibilityLabel={`Loading ${computer.name}`}
@@ -310,15 +305,27 @@ function OnlineComputerSection({
           className="gap-2.5"
         />
       )}
-      {state.kind === "waiting" && (
+      {approval.outcome !== undefined && (
+        <Callout
+          tone="neutral"
+          alert
+          action={{ label: "Ask again", onPress: approval.askAgain }}
+          testID={`computer-approval-cancelled-${computer.id}`}
+        >
+          {approval.outcome === "cancelled"
+            ? `Request cancelled. This phone still needs approval to open ${computer.name}.`
+            : `Stopped asking, but ${computer.name} could not be told. Its request expires on its own.`}
+        </Callout>
+      )}
+      {state.kind === "waiting" && approval.outcome === undefined && (
         <WaitingForApproval
           computerName={computer.name}
           deviceName={mobileDeviceLabel().name}
           waiting={state.waiting}
           now={readAt}
-          cancelling={cancelling}
+          cancelling={approval.cancelling}
           inline
-          onCancel={cancel}
+          onCancel={() => void approval.cancel()}
         />
       )}
       {state.kind === "refused" && (
@@ -332,7 +339,7 @@ function OnlineComputerSection({
           testID={`computer-update-required-${computer.id}`}
         />
       )}
-      {state.kind === "failed" && (
+      {state.kind === "failed" && approval.outcome === undefined && (
         <Callout
           tone="destructive"
           alert
