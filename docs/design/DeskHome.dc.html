@@ -52,7 +52,7 @@ body{margin:0}
           <p role="status" style="margin: 10px 0 0; color: var(--danger)">{{card.problem}}</p>
         </sc-if>
         <footer style="margin-top: auto; padding-top: 18px; display: flex; align-items: center; gap: 8px">
-          <sc-for list="{{card.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for>
+          <span role="group" aria-label="{{card.group}}" style="display: flex; gap: 8px"><sc-for list="{{card.buttons}}" as="b" hint-placeholder-count="2"><button type="button" style="{{b.style}}">{{b.text}}<sc-if value="{{b.key}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="font-size: 12px; opacity: .6">{{b.key}}</span></sc-if></button></sc-for></span>
           <sc-if value="{{card.role}}" hint-placeholder-val="{{ false }}"><button type="button" class="home-quiet" aria-haspopup="menu" aria-label="Role: {{card.role}}" style="{{quiet}}">{{card.role}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if>
           <sc-if value="{{card.diff}}" hint-placeholder-val="{{ false }}"><button type="button" class="home-quiet" aria-label="View changes" style="{{quiet}}">{{card.diff.files}} <span style="color: var(--fg-diff-added)">+{{card.diff.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{card.diff.removed}}</span></button></sc-if>
           <span style="flex: 1"></span>
@@ -64,10 +64,10 @@ body{margin:0}
 
     <!-- Hand something off: the text, where it runs, and who does it. Sending without text just starts the agent -->
     <div style="position: relative; width: 100%; max-width: 680px; flex: none; margin-top: 12px">
-      <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 14px 10px 10px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
+      <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 14px 10px 10px; border-radius: var(--radius-panel); background: var(--surface-float); {{fieldShadow}}">
         <label style="display: flex; padding: 0 8px">
           <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">What to work on</span>
-          <textarea rows="2" placeholder="Hand something off, or paste a link" style="flex: 1; height: 48px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px">{{text}}</textarea>
+          <sc-if value="{{caret}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 1.5px; height: 20px; flex: none; margin: 2px 0 0 -1.5px; background: var(--accent)"></span></sc-if><textarea rows="2" placeholder="Hand something off, or paste a link" style="flex: 1; height: 48px; padding: 0; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px">{{text}}</textarea>
         </label>
         <div style="display: flex; align-items: center; gap: 4px">
           <button type="button" aria-label="Add image or file" aria-haspopup="menu" class="home-quiet" style="width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button>
@@ -125,11 +125,11 @@ body{margin:0}
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","answered","terminalOnly","notSent","invitation","overQuota","accessRequest","transfer","explainerRequest","result","update","calm","agents","target","offline","firstUse"],"default":"needsYou"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["needsYou","longOptions","guardrail","answered","delivery","writing","terminalOnly","notSent","invitation","overQuota","accessRequest","transfer","explainerRequest","result","update","calm","agents","target","offline","firstUse"],"default":"needsYou"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    // One card in front per state. needsYou, longOptions, guardrail, terminalOnly and notSent are agents and Bots; answered = the first card was just answered and can be taken back; invitation, overQuota, accessRequest and transfer are Workspace items;
+    // One card in front per state. needsYou, longOptions, guardrail, terminalOnly and notSent are agents and Bots; answered = the first card was just answered and can be taken back; delivery = a Bot's work waits for review; writing = the message field has the focus while things wait (Command-N); invitation, overQuota, accessRequest and transfer are Workspace items;
     // explainerRequest asks to see an Explainer; result is a finished agent with changes; update is news that needs no answer; calm has nothing that waits.
     // agents = three agents chosen; target = the menu of where it runs; offline = a computer that cannot be reached; firstUse = signed out, one computer, no terminals yet
     const state = this.props.state ?? 'needsYou';
@@ -161,17 +161,23 @@ class Component extends DCLogic {
 
     // The card in front
     const answers = (...a) => ({ answers: a });
+    // Options are the agent's own words: none is filled (decision 0174). Buttons Sigo names itself, such as Join, keep one filled
+    const options = (...a) => ({ answers: a, asks: true });
     const sigo = { ...agent('claude'), name: 'SIGO-13 wrap-up', place: 'sigo · MacBook Pro', time: '12m', ask: 'Mark the Android items as unverified and move on to done?', about: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.' };
     const guardrail = { ...bot(1), name: 'Iris', guardrail: true, place: 'Cloud computer', time: '9m', ask: 'Add an index to the orders table?', about: 'Production writes need your approval.', command: 'psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql', facts: 'On cloud-1 · lock under 2 s expected · passed on staging', answers: ['Approve', 'Decline with note…'], keys: ['⌘⏎', ''] };
     const cards = {
-      needsYou: { ...sigo, ...answers('Mark as unverified', 'Wait for Android') },
+      needsYou: { ...sigo, ...options('Mark as unverified', 'Wait for Android') },
+      writing: { ...sigo, ...options('Mark as unverified', 'Wait for Android') },
+      agents: { ...sigo, ...options('Mark as unverified', 'Wait for Android') },
+      // A delivery is accepted where its evidence is: Home only says what is ready and leads there (decision 0174)
+      delivery: { ...bot(1), name: 'Iris', place: 'Cloud computer', time: '18m', ask: 'The Safari pay click is fixed', about: 'Safari 17, Chrome and Firefox pass. VoiceOver needs your check.', diff: { files: '6 files', added: 142, removed: 38 }, answers: ['Review'], quiet: ['Later'] },
       // An option that is long keeps its full words: rows, as in Chat
       longOptions: { ...sigo, rows: ['Mark as unverified, advance to done', 'Wait for me to finish testing on Android'], ...answers() },
       // Sigo cannot read the options: the answer is in the terminal
       terminalOnly: { ...agent('agy'), name: 'Computer slowdown check', place: 'sigo · MacBook Pro', time: '4m', ask: 'Waiting for an answer in the terminal', about: 'Reading powermetrics needs sudo.', answers: ['Open'], quiet: ['Later'] },
       // A guardrail has no number keys: Approve is a click, or Command-Return while the card has the keyboard focus (decisions 0050 and 0173)
       guardrail, answered: guardrail,
-      notSent: { ...bot(1), name: 'Iris', place: 'Cloud computer', time: '9m', ask: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', problem: 'Not sent. The cloud computer did not reply.', ...answers('Only Safari', 'Both') },
+      notSent: { ...bot(1), name: 'Iris', place: 'Cloud computer', time: '9m', ask: 'Fix only Safari this time, or both?', about: 'Chrome fails now and then on the same page.', problem: 'Not sent. The cloud computer did not reply.', ...options('Only Safari', 'Both') },
       invitation: { ...person('Leen'), name: 'Leen', place: 'Workspace', time: '2m', ask: 'Join Payments?', about: 'Leen invited you as a Member. You will see its Tasks, Projects and Documents.', ...answers('Join', 'Decline') },
       // Mei is on Free and already a Member of another Workspace (ADR-0052)
       overQuota: { ...person('Leen'), name: 'Leen', place: 'Workspace', time: '2m', ask: 'Join Payments?', about: 'Free includes one shared Workspace, and you are already in Design Crit.', ...answers('Upgrade to join', 'Decline') },
@@ -183,10 +189,13 @@ class Component extends DCLogic {
     };
     const front = ['calm', 'firstUse'].includes(state) ? null : cards[state] ?? cards.needsYou;
     const btn = (first) => 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);');
+    // With something waiting Home opens with the focus on the card; Command-N, or nothing waiting, puts it in the message field. Keys are shown only while they work
+    const writing = ['writing', 'agents', 'calm', 'firstUse'].includes(state);
     const card = front && {
-      dots: '', img: '', icon: '', letter: '', fill: '', problem: '', role: '', guardrail: false, command: '', facts: '', diff: null, quiet: ['Later', 'Open'], ...front,
-      rows: front.rows ? front.rows.map((text, i) => ({ text, key: i + 1, style: 'width: 100%; min-height: 34px; display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--radius-row); background: ' + (i ? 'transparent' : 'var(--fill-hover)') + '; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;' })) : null,
-      buttons: front.answers.map((text, i) => ({ text, key: front.keys ? front.keys[i] : front.answers.length > 1 ? String(i + 1) : '', style: btn(!i) }))
+      dots: '', img: '', icon: '', letter: '', fill: '', problem: '', role: '', guardrail: false, asks: false, command: '', facts: '', diff: null, quiet: ['Later', 'Open'], ...front,
+      rows: front.rows ? front.rows.map((text, i) => ({ text, key: writing ? '' : i + 1, style: 'width: 100%; min-height: 34px; display: flex; align-items: flex-start; gap: 10px; padding: 7px 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;' })) : null,
+      buttons: front.answers.map((text, i) => ({ text, key: writing ? '' : front.keys ? front.keys[i] : front.answers.length > 1 ? String(i + 1) : '', style: btn(!i && !front.asks) })),
+      group: front.asks ? 'Options' : 'Actions'
     };
     // The card with the keyboard focus shows it, and only then the guardrail's keys
     const cardStyle = 'position: relative; box-sizing: border-box; min-height: 196px; display: flex; flex-direction: column; padding: 18px 22px 16px; border-radius: var(--radius-panel); outline: none; background: var(--surface-float); box-shadow: ' + (front && front.guardrail ? '0 0 0 2px var(--line-focus), ' : '') + 'var(--elevation-composer);';
@@ -227,6 +236,7 @@ class Component extends DCLogic {
       titleStyle: 'flex: none; margin: 0 0 ' + (front ? '22px' : '16px') + '; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em;',
       card, cardStyle, answered, under: alone ? [] : answered ? [layer(14, 7, 1)] : [layer(28, 0, .6), layer(14, 7, 1)],
       quiet: 'height: 30px; flex: none; display: flex; align-items: center; gap: 5px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit; white-space: nowrap;',
+      caret: writing && !text, fieldShadow: 'box-shadow: var(--elevation-composer' + (writing ? '-focus' : '') + ');',
       text, target, targetOn: 'MacBook Pro', targetIcon: icons.laptop, targetMenu, targetOpen: String(!!targetMenu),
       agents: [['claude', 'Claude Code'], ['codex', 'Codex'], ['agy', 'Antigravity']].map(([id, name], i) => ({ name, img: agentIcons[id].img, on: String(several || !i), style: 'width: 30px; height: 30px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: ' + (several || !i ? 'var(--fill-selected)' : 'transparent') + ';' + (several || !i ? '' : ' filter: grayscale(1); opacity: .5;') })),
       who: several ? '3 agents try it, you keep one' : 'Claude Code',

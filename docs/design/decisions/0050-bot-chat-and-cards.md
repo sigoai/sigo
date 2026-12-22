@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0050 Bot chat: body text plus one kind of decision card
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): a delivery on Home only leads to its card.
+
 > Amended by [0173](./0173-answers-that-cannot-go-wrong.md) (2026-12-23): `⌘⏎` answers only the card that has the keyboard focus, and only that card shows it.
 
 ## Background

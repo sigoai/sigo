@@ -3,7 +3,7 @@
 # Desktop · Home (DeskHome)
 
 - Source: [DeskHome.dc.html](../DeskHome.dc.html)
-- Source hash: `sha256:8779afc5dd473cbb`
+- Source hash: `sha256:994655e649d82f26`
 - Page title: Desktop · Home
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse | "needsYou" |
+| `state` | enum | needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse | "needsYou" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
+| state=needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest | desktop | not-started | 0 |
 | state=result / update / calm / agents / target / offline / firstUse | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/DeskHome/`, 2×, not committed):
@@ -37,6 +37,10 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 | state=guardrail | light | `DeskHome/state-guardrail.light.png` |
 | state=answered | dark | `DeskHome/state-answered.dark.png` |
 | state=answered | light | `DeskHome/state-answered.light.png` |
+| state=delivery | dark | `DeskHome/state-delivery.dark.png` |
+| state=delivery | light | `DeskHome/state-delivery.light.png` |
+| state=writing | dark | `DeskHome/state-writing.dark.png` |
+| state=writing | light | `DeskHome/state-writing.light.png` |
 | state=terminalOnly | dark | `DeskHome/state-terminalOnly.dark.png` |
 | state=terminalOnly | light | `DeskHome/state-terminalOnly.light.png` |
 | state=notSent | dark | `DeskHome/state-notSent.dark.png` |
@@ -72,7 +76,7 @@ State screenshots (run `pnpm design:render DeskHome` into `docs/design/export/De
 
 ## Token
 
-`--danger`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -112,10 +116,11 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{card.problem}}`
         - p role=“status” “{{card.problem}}”
       - footer
-        - each `{{card.buttons}}` as `b`
-          - button type=“button”
-            - “{{b.text}}”
-            - if `{{b.key}}` “{{b.key}}”
+        - span role=“group” aria-label=“{{card.group}}”
+          - each `{{card.buttons}}` as `b`
+            - button type=“button”
+              - “{{b.text}}”
+              - if `{{b.key}}` “{{b.key}}”
         - if `{{card.role}}`
           - button aria-label=“Role: {{card.role}}” type=“button”
             - “{{card.role}}”
@@ -129,6 +134,7 @@ Only semantic elements, control flow (if / each) and component references are ke
           - button type=“button” “{{q}}”
   - label
     - “What to work on”
+    - if `{{caret}}`
     - textarea placeholder=“Hand something off, or paste a link” “{{text}}”
   - button aria-label=“Add image or file” type=“button”
     - svg
@@ -243,13 +249,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Decline with note…”
 - “Mark as unverified”
 - “Wait for Android”
+- “The Safari pay click is fixed”
+- “Safari 17, Chrome and Firefox pass. VoiceOver needs your check.”
+- “Review”
+- “Later”
 - “Mark as unverified, advance to done”
 - “Wait for me to finish testing on Android”
 - “Computer slowdown check”
 - “Waiting for an answer in the terminal”
 - “Reading powermetrics needs sudo.”
 - “Open”
-- “Later”
 - “Fix only Safari this time, or both?”
 - “Chrome fails now and then on the same page.”
 - “Not sent. The cloud computer did not reply.”
@@ -271,7 +280,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ana”
 - “Take over Design Crit?”
 - “Ana wants you to be its Owner.”
-- “Review”
 - “Explainer”
 - “Let Leen read “How chat catches up”?”
 - “It is private. Leen would be able to read it and add comments.”
@@ -284,6 +292,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Leen joined Design Crit”
 - “Leen can see its Tasks, Projects and Documents now.”
 - “Got it”
+- “Options”
+- “Actions”
 - “MacBook Pro”
 - “Review MR 769”
 - “Reading src/routes/orders.ts”

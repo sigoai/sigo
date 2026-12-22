@@ -1320,7 +1320,7 @@
     {
       "board": "DeskHome",
       "state": {
-        "state": "needsYou|longOptions|guardrail|answered|terminalOnly|notSent|invitation|overQuota|accessRequest|transfer|explainerRequest"
+        "state": "needsYou|longOptions|guardrail|answered|delivery|writing|terminalOnly|notSent|invitation|overQuota|accessRequest|transfer|explainerRequest"
       },
       "platform": "desktop",
       "target": {},
@@ -9261,7 +9261,7 @@
         "component": "apps/mobile/src/inbox/inbox-workspace-rows.tsx#WorkspaceInboxNeedsYouCards"
       },
       "fixture": "manual:verify-mobile",
-      "status": "implemented"
+      "status": "partial"
     },
     {
       "board": "IOSInbox",
@@ -9306,6 +9306,16 @@
           "ticket": "SIGO-657"
         }
       ]
+    },
+    {
+      "board": "IOSInbox",
+      "state": {
+        "needs": "agent|bot|answered",
+        "handoff": "false"
+      },
+      "platform": "ios",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "ScratchTerminal",

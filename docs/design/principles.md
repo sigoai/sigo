@@ -1,6 +1,6 @@
 # Design principles
 
-Principles only. This file does not list concrete values such as colors or sizes. Those live in the [Foundations](./Foundations.dc.html) board (which draws the rules of `packages/design-tokens`) and in each [design decision](./decisions/README.md).
+Principles only. This file does not list concrete values such as colors or sizes. Those live in the [Foundations](./Foundations.dc.html) board (which draws the rules of `packages/design-tokens`) and in each [design decision](./decisions/README.md). What holds now for a topic is in the [rules](./rules/README.md); the [checklist](./checklist.md) turns these principles into questions for one screen.
 
 - Pursue an excellent user experience and visual experience; the interface should feel modern.
 - Desktop / Web: card style, kept as simple as possible; the shell follows Linear's restrained style.

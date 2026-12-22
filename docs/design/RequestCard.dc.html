@@ -126,7 +126,7 @@ class Component extends DCLogic {
       optionText: 'min-width: 0; overflow-wrap: anywhere;',
       optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
       optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: normal;',
-      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0117: the first option holds keyboard focus, marked by fill-hover (focus, not a recommendation); decision 0148 dropped the › on Desk
+      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing; decision 0148 dropped the › on Desk
       pointer: ios ? 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;' : 'display: none;',
       option: 'width: 100%; min-height: 32px; display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
       optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);',
@@ -147,11 +147,12 @@ class Component extends DCLogic {
       { key: '3', text: 'Other reply…' }
     ])).map((o, i) => ({
       ...o, hasDescription: !!o.description, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '',
-      style: s.option + (!ios && i === 0 ? ' background: var(--fill-hover);' : '')
+      style: s.option
     }));
-    // Desk, decision 0169: at most three options, each at most 28 characters and without a description, are buttons in one row, the first filled; others stay rows, so nothing is cut
+    // Desk, decision 0169: at most three options, each at most 28 characters and without a description, are buttons in one row, all alike; others stay rows, so nothing is cut
     const short = !ios && mode === 'options' && options.length <= 3 && options.every((o) => o.text.length <= 28 && !o.hasDescription);
-    const pill = (i) => 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (i ? 'background: var(--fill-regular); color: var(--fg);' : 'background: var(--fill-primary); color: var(--fg-on-primary);');
+    // Decision 0174: the order is the agent's, not advice, so no option stands out
+    const pill = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; background: var(--fill-regular); color: var(--fg);';
     // Open and settled cards share the neutral surface (decision 0116); header and answer tell them apart
     s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
     s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'padding: 0 4px; font-size: 14px; line-height: 22px;');
@@ -164,7 +165,7 @@ class Component extends DCLogic {
       s.approveButton = s.approvalButton + 'background: var(--fill-hover);';
     }
     return {
-      s, rows: short ? [] : options, pills: short ? options.map((o, i) => ({ ...o, style: pill(i) })) : [], hasWait: !short, answered: settled && !approval, open: !settled && !approval,
+      s, rows: short ? [] : options, pills: short ? options.map((o) => ({ ...o, style: pill })) : [], hasWait: !short, answered: settled && !approval, open: !settled && !approval,
       approval, approvalHead, approvalOpen, approvalUnavailable: mode === 'approval-unavailable',
       label: approval ? 'Operation approval' : settled ? 'Answered' : 'Waiting for reply',
       answer: options[0],
