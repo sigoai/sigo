@@ -7,6 +7,8 @@ date: 2026-12-03
 
 # 0053 Mobile Bots: a third tab, as a chat list
 
+> Amended by [0174](./0174-options-are-equal-and-answered-where-they-are-read.md) (2026-12-23): only the first card of the Inbox shows options, and `View` is `Review`.
+
 ## Background
 
 The phone currently has two bottom tabs, Inbox and Spaces ([0010](./0010-sidebar-inbox-spaces.md), [0018](./0018-platform-visual-style.md)). On the phone, Bots are mainly used in three ways: signing off while away from the desk, dispatching a new task, and checking progress.

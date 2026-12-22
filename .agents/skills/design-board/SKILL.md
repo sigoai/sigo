@@ -15,10 +15,11 @@ Board × state × platform implementation mappings live solely in `docs/design/m
 ## 1. Locate Context
 
 - Find existing boards in [docs/design/README.md](../../../docs/design/README.md) and `docs/design/manifest.json`. When editing an existing board, read its `export/<Board>.spec.md` and run `pnpm design:render <Board>` first.
-- Read [docs/design/principles.md](../../../docs/design/principles.md) and relevant entries in [docs/design/decisions/README.md](../../../docs/design/decisions/README.md).
-- Confirm product scope/copy trade-offs with the requester; resolve visual details using established principles and decisions. Record new design decisions in `docs/design/decisions/NNNN-*.md` and index them in `decisions/README.md`.
+- Read [docs/design/principles.md](../../../docs/design/principles.md), then the [rules page](../../../docs/design/rules/README.md) of the topic. A topic with a page needs no decisions; for any other, read the relevant entries in [docs/design/decisions/README.md](../../../docs/design/decisions/README.md).
+- Answer the [experience checklist](../../../docs/design/checklist.md) before drawing. Its section 3 gives the states the board needs.
+- Confirm product scope/copy trade-offs with the requester; resolve visual details using established principles and decisions. Record new design decisions in `docs/design/decisions/NNNN-*.md`, index them in `decisions/README.md`, and change the topic's rules page in the same commit.
 
-Done when you know which board group this belongs to, which shared components it reuses, and its exact state axes.
+Done when you know which board group this belongs to, which shared components it reuses, its exact state axes, and what the checklist asks of it.
 
 ## 2. Author `.dc.html` Source
 
@@ -94,5 +95,6 @@ Without the Artifact tool, a canvas address (`canvas: null`), or access to the c
 
 ## Wrap-Up
 
+- Answer the [experience checklist](../../../docs/design/checklist.md) again on the rendered PNGs and report every line that is not a plain yes.
 - Confirm `pnpm check` passes.
 - Hand off UI implementation to `coding-standards` ("Design-First UI") and verify before delivery with `design-review`.

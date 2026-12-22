@@ -3,7 +3,7 @@
 # Android · Inbox (AndroidInbox)
 
 - Source: [AndroidInbox.dc.html](../AndroidInbox.dc.html)
-- Source hash: `sha256:414236f4fa61043e`
+- Source hash: `sha256:e9f26bc927c32c72`
 - Page title: Sigo Android Inbox
 - Group: iPad / Android
 - Preview size: 412 × 915
@@ -46,7 +46,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-selected`, `--line`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--tile-`
+`--accent`, `--accent-dim`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-accent-dim`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-regular`, `--fill-selected`, `--line`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-canvas`, `--surface-card`, `--surface-float`, `--tile-`
 
 ## Structure
 
@@ -80,6 +80,12 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{a.elapsed}}”
             - “?”
             - “{{a.text}}”
+          - if `{{a.options}}`
+            - div role=“group” aria-label=“Options”
+              - each `{{a.options}}` as `o`
+                - button type=“button”
+                  - “{{o.key}}”
+                  - “{{o.text}}”
     - if `{{g.compact}}`
       - each `{{g.items}}` as `a`
         - article aria-label=“{{a.label}}”
@@ -130,6 +136,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unread”
 - “Pinned”
 - “?”
+- “Options”
 - “{{a.machine}} ·”
 - “Inbox top app bar”
 - “Inbox”
@@ -159,6 +166,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “MacBook Pro”
 - “Worker published; health check passed.”
 - “Needs you · 2”
+- “Mark as unverified, advance to done”
+- “Wait for me to finish testing on Android”
+- “Other reply…”
 - “Computer slowdown check”
 - “claude · sigo · MacBook Pro”
 - “Reading powermetrics needs sudo. Continue?”

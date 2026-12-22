@@ -59,7 +59,8 @@ body{margin:0}
           </button>
           <sc-if value="{{turnNormal}}" hint-placeholder-val="{{ true }}">
             <p style="margin: 0">Also, <span style="font-family: var(--font-mono); font-size: 13px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">ZIO-43</span> index migration touches the production database, so your approval is needed under the guardrail:</p>
-            <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="guardrail" state="open" hint-size="100%,220px"></dc-import>
+            <!-- Opened from Home or with ⇧⌘J, the waiting card has the keyboard focus; the delivery above it does not, so it shows no keys (decision 0173) -->
+            <dc-import name="BotDecisionCard" theme="{{theme}}" platform="desk" kind="guardrail" state="open" focused="true" hint-size="100%,220px"></dc-import>
           </sc-if>
           <!-- A turn that ends without an answer ends in an Error decision card, never in assistant text (ADR-0057, decision 0122) -->
           <sc-if value="{{turnModelError}}" hint-placeholder-val="{{ false }}">
