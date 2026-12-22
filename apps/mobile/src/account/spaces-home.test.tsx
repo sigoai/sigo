@@ -2,18 +2,29 @@ import { act, type ComponentProps } from "react";
 import { createRoot } from "test-renderer";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({
+interface Mocks {
   computers: {
-    computers: undefined as unknown,
+    computers: unknown;
+    readAt: number;
+    failed: boolean;
+    checking: boolean;
+    retry(): void;
+  };
+  access: Record<string, unknown>;
+  retryAccess(): void;
+  connection: { id: string; enableEnrollment(): void };
+  cancelApproval(): Promise<void>;
+}
+
+const mocks = vi.hoisted((): Mocks => ({
+  computers: {
+    computers: undefined,
     readAt: 1,
     failed: false,
     checking: false,
     retry: vi.fn(),
   },
-  access: { kind: "waiting", waiting: { code: "123456", expiresAt: 60_000 } } as Record<
-    string,
-    unknown
-  >,
+  access: { kind: "waiting", waiting: { code: "123456", expiresAt: 60_000 } },
   retryAccess: vi.fn(),
   connection: { id: "env-1", enableEnrollment: vi.fn() },
   cancelApproval: vi.fn(async () => undefined),
