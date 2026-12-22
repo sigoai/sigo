@@ -36,12 +36,13 @@ export const WEB: Schemes<
     sidebar: "#0F0F12",
     card: "#1D1D23",
     modal: "#1B1B20",
-    popover: "#17171C",
+    // Decision 0171: raised surfaces are lighter than the page they float on
+    popover: "#26262D",
     // card + 8% toward foreground, as a literal: Chromium drops the hue of near-grey oklch mixes and renders them pink
     group: "#2B2B31",
     foreground: "#EDEDEF",
     muted: "#A1A1AA",
-    text3: "#8B8B95",
+    text3: "#92929C",
     hair: "rgba(255,255,255,0.07)",
     border: "rgba(255,255,255,0.11)",
     selected: "rgba(255,255,255,0.07)",
@@ -108,9 +109,10 @@ export const CARD_SCHEME: Schemes<{
   readonly needsRing: string;
 }> = {
   dark: {
-    ground: "#050507",
+    // Decision 0171: the near-black of the brand boards, not pure black
+    ground: "#0B0B0E",
     pane: "#1D1D23",
-    // cardDim (#1A1A20) mixed 25% toward ground (#050507) in sRGB
+    // One step from cardDim toward ground
     paneDim: "#15151A",
     cardDim: "#1A1A20",
     // Dark segmented controls: a recessed track and a lighter thumb, so the selection reads on card, group and ground

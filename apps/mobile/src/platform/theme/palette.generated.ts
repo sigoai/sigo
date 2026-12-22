@@ -125,7 +125,7 @@ export const generatedPalettes: {
     dark: {
       surfaceCanvas: "#000000",
       surfaceGrouped: "#000000",
-      surfaceGround: "#050507",
+      surfaceGround: "#0B0B0E",
       fg: "#FFFFFF",
       surfaceCard: "#1C1C1E",
       surfaceCardDim: "#1A1A20",
@@ -351,7 +351,7 @@ export const generatedPalettes: {
     dark: {
       surfaceCanvas: "#121318",
       surfaceGrouped: "#121318",
-      surfaceGround: "#050507",
+      surfaceGround: "#0B0B0E",
       fg: "#E3E2E9",
       surfaceCard: "#1E1F25",
       surfaceCardDim: "#1A1A20",

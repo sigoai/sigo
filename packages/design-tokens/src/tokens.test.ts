@@ -93,7 +93,7 @@ test("关键槽取画板值", () => {
 test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", () => {
   // Expected values copied from docs/design/README.md (pane cards) and Foundations board, not derived from source.
   const expected: Record<string, readonly [dark: string, light: string]> = {
-    "surface-ground": ["#050507", "#EEEEF0"],
+    "surface-ground": ["#0B0B0E", "#EEEEF0"],
     "surface-pane": ["#1D1D23", "#FFFFFF"],
     "surface-pane-dim": ["#15151A", "#F6F6F7"],
     "surface-pane-solo": ["var(--surface-pane-dim)", "var(--surface-pane)"],
@@ -111,7 +111,7 @@ test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", ()
   }
   assert.equal(tokenLiteral("surface-card", "web-dark"), "#1D1D23");
   assert.equal(tokenLiteral("surface-card", "web-light"), "#FAFAFB");
-  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#8B8B95");
+  assert.equal(tokenLiteral("fg-subtle", "web-dark"), "#92929C");
   assert.equal(tokenLiteral("fg-subtle", "web-light"), "#696A73");
   assert.equal(
     ELEVATION.lift["web-dark"],
@@ -547,7 +547,7 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   const deskDark = block(desk, ".sd-dark");
   const deskLight = block(desk, ".sd-light");
   assert.ok(deskDark.includes("color-scheme: dark;"));
-  assert.ok(deskDark.includes("--surface-ground: #050507;"));
+  assert.ok(deskDark.includes("--surface-ground: #0B0B0E;"));
   assert.ok(deskDark.includes("--surface-pane: #1D1D23;"));
   assert.ok(deskDark.includes("--surface-pane-dim: #15151A;"));
   assert.ok(deskDark.includes("--surface-card: #1D1D23;"));
