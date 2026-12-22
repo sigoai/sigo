@@ -12,7 +12,7 @@ import { Input } from "nsh/base";
 
 import { type PaneViewMode, PaneViewToggle } from "../../chat/index.ts";
 import { AgentMark, Icon, IconButton } from "../../ui/index.ts";
-import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
+import { activePaneDrag, type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 import { PaneStatusBadge } from "./PaneStatusBadge.tsx";
 
@@ -78,10 +78,13 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
 
   const headerHovered = signal(false);
   const gripHovered = signal(false);
+  // Keep the grip mounted while it is the drag source, even after the pointer
+  // leaves the header: unmounting the source view cancels NSH's active drag.
+  const paneDragging = computed(() => activePaneDrag()?.paneId === props.paneId);
 
   const showGrip = computed(
     () =>
-      (props.gripOverride?.() !== undefined || headerHovered()) &&
+      (props.gripOverride?.() !== undefined || headerHovered() || paneDragging()) &&
       !props.solo() &&
       !props.zoomed() &&
       !props.offline(),
@@ -183,33 +186,28 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
         />
       </View>
 
-      {() =>
-        showGrip() ? (
-          <View class="absolute inset-0 items-center justify-center pointer-events-none">
-            <View
-              class={`pointer-events-auto rounded-(--radius-inner) corner-squircle bg-${props.surface()}`}
-            >
-              <View
-                testID={`pane-drag-grip-${props.paneId}`}
-                role="image"
-                accessibilityLabel="Drag to move pane"
-                class={`w-6 h-[18px] items-center justify-center rounded-(--radius-inner) corner-squircle cursor-grab hover:bg-fill-hover active:bg-fill-selected ${props.gripOverride?.() === "hover" ? "bg-fill-hover" : ""}`}
-                dragValue={activeDragValue()}
-                dragPreview={renderDragGhost()}
-                onPress={props.onFocus}
-                onMouseEnter={() => gripHovered.set(true)}
-                onMouseLeave={() => gripHovered.set(false)}
-              >
-                <Icon
-                  name="grip-horizontal"
-                  size="md"
-                  tone={gripHighlighted() ? "default" : "muted"}
-                />
-              </View>
-            </View>
+      <View
+        class="absolute inset-0 items-center justify-center pointer-events-none"
+        style={{ visibility: showGrip() ? "visible" : "hidden" }}
+      >
+        <View
+          class={`pointer-events-auto rounded-(--radius-inner) corner-squircle bg-${props.surface()}`}
+        >
+          <View
+            testID={`pane-drag-grip-${props.paneId}`}
+            role="image"
+            accessibilityLabel="Drag to move pane"
+            class={`w-6 h-[18px] items-center justify-center rounded-(--radius-inner) corner-squircle cursor-grab hover:bg-fill-hover active:bg-fill-selected ${props.gripOverride?.() === "hover" ? "bg-fill-hover" : ""}`}
+            dragValue={activeDragValue()}
+            dragPreview={renderDragGhost()}
+            onPress={props.onFocus}
+            onMouseEnter={() => gripHovered.set(true)}
+            onMouseLeave={() => gripHovered.set(false)}
+          >
+            <Icon name="grip-horizontal" size="md" tone={gripHighlighted() ? "default" : "muted"} />
           </View>
-        ) : null
-      }
+        </View>
+      </View>
 
       <View class="flex-row items-center gap-1.5 shrink-0">
         {() =>
