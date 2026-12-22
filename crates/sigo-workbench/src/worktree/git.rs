@@ -265,11 +265,8 @@ pub(super) async fn git_short_head(cwd: &str) -> Option<String> {
 pub(super) fn untrusted_filter_overrides(listing: &str) -> Option<Vec<String>> {
     let mut drivers = HashSet::new();
     let fields: Vec<&str> = listing.split('\0').collect();
-    let mut i = 0;
-    while i + 1 < fields.len() {
-        let scope = fields[i];
-        let key = fields[i + 1].split('\n').next().unwrap_or("");
-        i += 2;
+    for &[scope, raw_key] in fields.as_chunks::<2>().0 {
+        let key = raw_key.split('\n').next().unwrap_or("");
         if matches!(scope, "system" | "global" | "command") {
             continue;
         }

@@ -680,7 +680,11 @@ impl<'a> RecordWriter<'a> {
             return Err(TerminalRecordError::too_large("record"));
         };
         let len_bytes = len.to_le_bytes();
-        self.buf[self.start..self.start + 4].copy_from_slice(&len_bytes);
+        // `start` points at the 4 placeholder bytes reserved when this record began.
+        let Some(prefix) = self.buf.get_mut(self.start..self.start + 4) else {
+            return Err(TerminalRecordError::truncated("length"));
+        };
+        prefix.copy_from_slice(&len_bytes);
         Ok(())
     }
 }
@@ -1173,33 +1177,35 @@ impl<'a> FieldReader<'a> {
             .offset
             .checked_add(len)
             .ok_or_else(|| TerminalRecordError::truncated("field"))?;
-        if end > self.bytes.len() {
-            return Err(TerminalRecordError::truncated("field"));
-        }
-        let slice = &self.bytes[self.offset..end];
+        let slice = self
+            .bytes
+            .get(self.offset..end)
+            .ok_or_else(|| TerminalRecordError::truncated("field"))?;
         self.offset = end;
         Ok(slice)
     }
 
+    fn array<const N: usize>(&mut self) -> Result<[u8; N], TerminalRecordError> {
+        let raw = self.take(N)?;
+        raw.try_into()
+            .map_err(|_| TerminalRecordError::truncated("field"))
+    }
+
     fn u8(&mut self) -> Result<u8, TerminalRecordError> {
-        Ok(self.take(1)?[0])
+        let [byte] = self.array()?;
+        Ok(byte)
     }
 
     fn u16(&mut self) -> Result<u16, TerminalRecordError> {
-        let raw = self.take(2)?;
-        Ok(u16::from_le_bytes([raw[0], raw[1]]))
+        Ok(u16::from_le_bytes(self.array()?))
     }
 
     fn u32(&mut self) -> Result<u32, TerminalRecordError> {
-        let raw = self.take(4)?;
-        Ok(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
+        Ok(u32::from_le_bytes(self.array()?))
     }
 
     fn f64(&mut self) -> Result<f64, TerminalRecordError> {
-        let raw = self.take(8)?;
-        Ok(f64::from_le_bytes([
-            raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
-        ]))
+        Ok(f64::from_le_bytes(self.array()?))
     }
 
     fn id(&mut self, name: &'static str) -> Result<u32, TerminalRecordError> {
@@ -1304,14 +1310,13 @@ fn unknown_code(code: u8) -> TerminalRecordError {
 }
 
 fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRecordError> {
-    if payload.is_empty() {
+    let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
-    }
-    let code = payload[0];
+    };
     if !(0x01..=0x11).contains(&code) {
         return Err(unknown_code(code));
     }
-    let mut r = FieldReader::new(&payload[1..]);
+    let mut r = FieldReader::new(fields);
     let record = if code == 0x09 {
         UpstreamRecord::Budget {
             bytes_per_second: r.u32()?,
@@ -1500,14 +1505,13 @@ fn decode_upstream_payload(payload: &[u8]) -> Result<UpstreamRecord, TerminalRec
 }
 
 fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, TerminalRecordError> {
-    if payload.is_empty() {
+    let Some((&code, fields)) = payload.split_first() else {
         return Err(TerminalRecordError::truncated("type"));
-    }
-    let code = payload[0];
+    };
     if !(0x41..=0x4c).contains(&code) {
         return Err(unknown_code(code));
     }
-    let mut r = FieldReader::new(&payload[1..]);
+    let mut r = FieldReader::new(fields);
     let record = match code {
         0x41 => {
             let version = r.u16()?;
@@ -1637,23 +1641,23 @@ fn decode_downstream_payload(payload: &[u8]) -> Result<DownstreamRecord, Termina
 }
 
 fn split_single_frame(bytes: &[u8]) -> Result<&[u8], TerminalRecordError> {
-    if bytes.len() < 4 {
+    let Some((&len_bytes, payload)) = bytes.split_first_chunk::<4>() else {
         return Err(TerminalRecordError::truncated("length"));
-    }
-    let len = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) as usize;
+    };
+    let len = u32::from_le_bytes(len_bytes) as usize;
     if len == 0 {
         return Err(TerminalRecordError::truncated("empty record"));
     }
     if len > MAX_TERMINAL_RECORD_BYTES {
         return Err(TerminalRecordError::too_large("record"));
     }
-    if bytes.len() < 4 + len {
+    if payload.len() < len {
         return Err(TerminalRecordError::truncated("record"));
     }
-    if bytes.len() > 4 + len {
+    if payload.len() > len {
         return Err(TerminalRecordError::out_of_range("trailing record bytes"));
     }
-    Ok(&bytes[4..4 + len])
+    Ok(payload)
 }
 
 /// Decode one complete length-prefixed upstream record.
@@ -1734,8 +1738,8 @@ impl<T> RecordDecoder<T> {
         let mut records = Vec::new();
         while self.buf.len() >= 4 {
             let mut len_bytes = [0u8; 4];
-            for (i, slot) in len_bytes.iter_mut().enumerate() {
-                *slot = self.buf[i];
+            for (slot, &byte) in len_bytes.iter_mut().zip(self.buf.iter()) {
+                *slot = byte;
             }
             let len = u32::from_le_bytes(len_bytes) as usize;
             if len == 0 {

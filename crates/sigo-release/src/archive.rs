@@ -79,7 +79,10 @@ pub fn file_size_and_sha256(path: &Path) -> Result<(u64, String), ReleaseError> 
         if n == 0 {
             break;
         }
-        hasher.update(&buf[..n]);
+        let chunk = buf
+            .get(..n)
+            .ok_or_else(|| io::Error::other("read reported more bytes than the buffer holds"))?;
+        hasher.update(chunk);
         total = total.saturating_add(n as u64);
     }
     Ok((total, hex_lower(&hasher.finalize())))
@@ -490,15 +493,15 @@ fn validate_archive_entry_path(
     }
 
     // Strict content allowlist: only `sigo` (regular file), `web` (directory), or `web/...`.
-    match (segments[0], segments.len(), entry_type) {
-        ("sigo", 1, EntryType::Regular) => Ok(normalized),
-        ("sigo", _, _) => Err(ReleaseError::UnsafeArchiveEntry(format!(
+    match (segments.as_slice(), entry_type) {
+        (["sigo"], EntryType::Regular) => Ok(normalized),
+        (["sigo", ..], _) => Err(ReleaseError::UnsafeArchiveEntry(format!(
             "invalid entry at sigo path: {raw}"
         ))),
-        ("web", 1, EntryType::Regular) => Err(ReleaseError::UnsafeArchiveEntry(format!(
+        (["web"], EntryType::Regular) => Err(ReleaseError::UnsafeArchiveEntry(format!(
             "web must be a directory: {raw}"
         ))),
-        ("web", _, _) => Ok(normalized),
+        (["web", ..], _) => Ok(normalized),
         _ => Err(ReleaseError::UnsafeArchiveEntry(format!(
             "unexpected top-level archive path: {raw}"
         ))),

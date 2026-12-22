@@ -31,13 +31,15 @@ const P256_HALF_ORDER: [u8; 32] = [
 
 /// Normalizes a 64-byte IEEE P1363 P-256 signature to low-S form (`1 <= s <= n/2`).
 pub fn normalize_p256_low_s(sig: &mut [u8; 64]) {
-    let s = &mut sig[32..64];
-    if &*s > P256_HALF_ORDER.as_slice() {
+    let Some(s) = sig.last_chunk_mut::<32>() else {
+        return;
+    };
+    if *s > P256_HALF_ORDER {
         let mut borrow = 0u8;
-        for idx in (0..32).rev() {
-            let (diff, under_rhs) = P256_ORDER[idx].overflowing_sub(s[idx]);
+        for (s_byte, &order_byte) in s.iter_mut().zip(P256_ORDER.iter()).rev() {
+            let (diff, under_rhs) = order_byte.overflowing_sub(*s_byte);
             let (diff, under_borrow) = diff.overflowing_sub(borrow);
-            s[idx] = diff;
+            *s_byte = diff;
             borrow = u8::from(under_rhs || under_borrow);
         }
     }
@@ -71,7 +73,7 @@ impl EnvironmentSigner {
         let key_pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, pkcs8_der)
             .map_err(|_| ServiceError::Crypto("invalid P-256 PKCS#8 private key".to_owned()))?;
         let public_bytes = key_pair.public_key().as_ref();
-        if public_bytes.len() != 65 || public_bytes[0] != 0x04 {
+        if public_bytes.len() != 65 || public_bytes.first() != Some(&0x04) {
             return Err(ServiceError::Crypto(
                 "unexpected P-256 public key format".to_owned(),
             ));
@@ -124,8 +126,9 @@ impl EnvironmentSigner {
         DeviceKeyJwk {
             kty: "EC".to_owned(),
             crv: "P-256".to_owned(),
-            x: URL_SAFE_NO_PAD.encode(&raw[1..33]),
-            y: URL_SAFE_NO_PAD.encode(&raw[33..65]),
+            // `from_pkcs8` accepts only 65-byte uncompressed SEC1 points (`0x04 || x || y`).
+            x: URL_SAFE_NO_PAD.encode(raw.get(1..33).unwrap_or_default()),
+            y: URL_SAFE_NO_PAD.encode(raw.get(33..65).unwrap_or_default()),
         }
     }
 }

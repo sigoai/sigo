@@ -1007,8 +1007,9 @@ fn apply_non_create_intent_in_place(doc: &mut Value, intent: &LayoutIntent) -> E
                 return EditState::Obsolete;
             };
             let remove_space = {
-                let Some(tabs) = spaces[space_idx]
-                    .as_object_mut()
+                let Some(tabs) = spaces
+                    .get_mut(space_idx)
+                    .and_then(Value::as_object_mut)
                     .and_then(|o| o.get_mut("tabs"))
                     .and_then(Value::as_array_mut)
                 else {
@@ -1270,8 +1271,9 @@ fn edit_tab_root_pane(
         return EditState::Obsolete;
     };
     let remove_space = {
-        let Some(tabs) = spaces[space_idx]
-            .as_object_mut()
+        let Some(tabs) = spaces
+            .get_mut(space_idx)
+            .and_then(Value::as_object_mut)
             .and_then(|o| o.get_mut("tabs"))
             .and_then(Value::as_array_mut)
         else {
@@ -1280,8 +1282,9 @@ fn edit_tab_root_pane(
         let Some(tab_idx) = tabs.iter().position(|t| node_id(t) == Some(tab_id)) else {
             return EditState::Obsolete;
         };
-        let root_val = tabs[tab_idx]
-            .as_object_mut()
+        let root_val = tabs
+            .get_mut(tab_idx)
+            .and_then(Value::as_object_mut)
             .and_then(|o| o.get_mut("root"));
         let Some(root_ref) = root_val else {
             return EditState::Obsolete;
@@ -1362,7 +1365,10 @@ fn edit_pane_node(node: &mut Value, target_pane_id: &str, op: &PaneOp) -> PaneEd
     };
 
     for idx in 0..children.len() {
-        match edit_pane_node(&mut children[idx], target_pane_id, op) {
+        let Some(child) = children.get_mut(idx) else {
+            break;
+        };
+        match edit_pane_node(child, target_pane_id, op) {
             PaneEditResult::NotFound => continue,
             PaneEditResult::Replaced => return PaneEditResult::Replaced,
             PaneEditResult::RemovedSelf => {
@@ -1596,7 +1602,9 @@ fn remove_block(node: &Value, pane_id: &str) -> RemoveBlockResult {
             }
             RemoveBlockResult::Updated(new_child) => {
                 let mut next_children = children.clone();
-                next_children[idx] = new_child;
+                if let Some(slot) = next_children.get_mut(idx) {
+                    *slot = new_child;
+                }
                 let mut updated = node.clone();
                 if let Some(obj) = updated.as_object_mut() {
                     obj.insert("children".into(), Value::Array(next_children));
@@ -1649,11 +1657,11 @@ fn insert_beside_target(
     }
     let children = node.as_object()?.get("children")?.as_array()?;
 
-    if let Some(direct_idx) = children
+    if let Some((direct_idx, target)) = children
         .iter()
-        .position(|c| node_type(c) == Some("block") && node_id(c) == Some(target_id))
+        .enumerate()
+        .find(|(_, c)| node_type(c) == Some("block") && node_id(c) == Some(target_id))
     {
-        let target = &children[direct_idx];
         let mut next_children = children.clone();
         if node_type(node) == Some(split_type) {
             let half = positive_weight(target) / 2.0;
@@ -1667,7 +1675,9 @@ fn insert_beside_target(
             next_children.splice(direct_idx..=direct_idx, pair);
         } else {
             let wrapped = wrap_pair(group_id, split_type, source_block, target, insert_before);
-            next_children[direct_idx] = wrapped;
+            if let Some(slot) = next_children.get_mut(direct_idx) {
+                *slot = wrapped;
+            }
         }
         let mut updated = node.clone();
         if let Some(obj) = updated.as_object_mut() {
@@ -1686,7 +1696,9 @@ fn insert_beside_target(
             group_id,
         ) {
             let mut next_children = children.clone();
-            next_children[idx] = updated_child;
+            if let Some(slot) = next_children.get_mut(idx) {
+                *slot = updated_child;
+            }
             let mut updated = node.clone();
             if let Some(obj) = updated.as_object_mut() {
                 obj.insert("children".into(), Value::Array(next_children));

@@ -52,11 +52,16 @@ fn crc32_ieee(bytes: &[u8]) -> u32 {
     crc ^ 0xffff_ffff
 }
 
+/// The base62 digit for `value % 62`.
+fn base62_digit(value: u32) -> u8 {
+    BASE62.get((value % 62) as usize).copied().unwrap_or(b'0')
+}
+
 fn encode_checksum(random: &str) -> String {
     let mut value = crc32_ieee(random.as_bytes());
     let mut out = [0u8; CHECKSUM_LENGTH];
-    for idx in (0..CHECKSUM_LENGTH).rev() {
-        out[idx] = BASE62[(value % 62) as usize];
+    for slot in out.iter_mut().rev() {
+        *slot = base62_digit(value);
         value /= 62;
     }
     out.iter().copied().map(char::from).collect()
@@ -123,7 +128,7 @@ pub fn generate_personal_access_token() -> ServiceResult<SecretString> {
             if byte >= 248 {
                 continue;
             }
-            random.push(BASE62[(byte % 62) as usize] as char);
+            random.push(char::from(base62_digit(u32::from(byte))));
             if random.len() == RANDOM_LENGTH {
                 break;
             }

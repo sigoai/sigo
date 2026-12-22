@@ -153,8 +153,8 @@ fn cmd_pack(args: &[String]) -> Result<(), CliError> {
     let mut output: Option<PathBuf> = None;
 
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--binary" => {
                 binary = Some(PathBuf::from(next_value(args, &mut i, "--binary")?));
             }
@@ -193,8 +193,8 @@ fn cmd_sign(args: &[String]) -> Result<(), CliError> {
     let mut now_override: Option<u64> = None;
 
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--version" => version = Some(next_value(args, &mut i, "--version")?.to_owned()),
             "--ttl-days" => {
                 ttl_days = next_value(args, &mut i, "--ttl-days")?
@@ -312,8 +312,8 @@ fn cmd_verify(args: &[String]) -> Result<(), CliError> {
     let mut archive_specs: Vec<String> = Vec::new();
 
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--manifest" => {
                 manifest_path = Some(PathBuf::from(next_value(args, &mut i, "--manifest")?));
             }
@@ -383,8 +383,8 @@ fn cmd_extract(args: &[String]) -> Result<(), CliError> {
     let mut now_override: Option<u64> = None;
 
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--manifest" => {
                 manifest_path = Some(PathBuf::from(next_value(args, &mut i, "--manifest")?));
             }

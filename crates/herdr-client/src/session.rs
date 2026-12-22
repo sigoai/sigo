@@ -202,8 +202,9 @@ async fn perform_handshake(
                         .with_duration(started.elapsed()),
                     ));
                 }
-                let line = buf[..newline].to_vec();
-                let remainder = buf[newline + 1..].to_vec();
+                let (line, remainder) = buf.split_at(newline);
+                let line = line.to_vec();
+                let remainder = remainder.get(1..).unwrap_or_default().to_vec();
                 let incoming = parse_json_rpc_message(&line).map_err(|err| {
                     CoreError::session(
                         CoreSessionError::new(
@@ -282,7 +283,17 @@ async fn perform_handshake(
                     .with_duration(started.elapsed()),
                 ));
             }
-            buf.extend_from_slice(&chunk[..n]);
+            let Some(read) = chunk.get(..n) else {
+                return Err(CoreError::session(
+                    CoreSessionError::new(
+                        CoreSessionErrorStage::Handshake,
+                        CoreSessionErrorCode::ProtocolError,
+                        "Core socket read reported more bytes than its buffer.",
+                    )
+                    .with_duration(started.elapsed()),
+                ));
+            };
+            buf.extend_from_slice(read);
         }
     };
 
@@ -2093,7 +2104,10 @@ async fn run_driver(
                                         break;
                                     }
                                     Ok(n) => {
-                                        state.inbound_buf.extend_from_slice(&read_scratch[..n]);
+                                        // `try_read` never reports more bytes than the buffer holds.
+                                        state.inbound_buf.extend_from_slice(
+                                            read_scratch.get(..n).unwrap_or_default(),
+                                        );
                                     }
                                     Err(err) if err.kind() == io::ErrorKind::WouldBlock => break,
                                     Err(err) => {

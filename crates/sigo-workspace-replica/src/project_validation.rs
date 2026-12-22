@@ -14,7 +14,7 @@ use crate::types::is_valid_iso_date;
 
 pub fn is_strict_uuid(value: &str) -> bool {
     let b = value.as_bytes();
-    if b.len() != 36 || b[8] != b'-' || b[13] != b'-' || b[18] != b'-' || b[23] != b'-' {
+    if b.len() != 36 || [8, 13, 18, 23].iter().any(|&idx| b.get(idx) != Some(&b'-')) {
         return false;
     }
     for (idx, &ch) in b.iter().enumerate() {
@@ -30,9 +30,11 @@ pub fn is_strict_uuid(value: &str) -> bool {
     {
         return true;
     }
-    let version = b[14];
-    let variant = b[19].to_ascii_lowercase();
-    (b'1'..=b'8').contains(&version) && matches!(variant, b'8' | b'9' | b'a' | b'b')
+    let (Some(&version), Some(&variant)) = (b.get(14), b.get(19)) else {
+        return false;
+    };
+    (b'1'..=b'8').contains(&version)
+        && matches!(variant.to_ascii_lowercase(), b'8' | b'9' | b'a' | b'b')
 }
 
 pub fn is_valid_short_id(value: &str) -> bool {
@@ -138,11 +140,14 @@ pub fn is_valid_project_summary(raw: &str) -> bool {
 pub fn is_valid_project_icon(raw: &str) -> bool {
     let trimmed = raw.trim();
     let bytes = trimmed.as_bytes();
-    if bytes.is_empty() || bytes.len() > 48 {
+    if bytes.len() > 48 {
         return false;
     }
-    bytes[0].is_ascii_lowercase()
-        && bytes[1..]
+    let Some((&first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    first.is_ascii_lowercase()
+        && rest
             .iter()
             .all(|&b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
@@ -231,14 +236,13 @@ fn is_valid_repo_path(path: &str) -> bool {
         return false;
     }
     for segment in rest.split('/') {
-        let bytes = segment.as_bytes();
-        if bytes.is_empty() {
+        let Some((&first, rest)) = segment.as_bytes().split_first() else {
+            return false;
+        };
+        if !(first.is_ascii_alphanumeric() || first == b'_' || first == b'-') {
             return false;
         }
-        if !(bytes[0].is_ascii_alphanumeric() || bytes[0] == b'_' || bytes[0] == b'-') {
-            return false;
-        }
-        if !bytes[1..]
+        if !rest
             .iter()
             .all(|&b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
         {

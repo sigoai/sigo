@@ -367,6 +367,10 @@ impl InboxService {
             reason = "only the low bits of the hash pick a lock stripe"
         )]
         let index = (hash as usize) % self.seen_locks.len();
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`index` is reduced modulo `seen_locks.len()`, which is the nonzero `SEEN_LOCK_STRIPES`"
+        )]
         &self.seen_locks[index]
     }
 

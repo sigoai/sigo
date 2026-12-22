@@ -940,15 +940,14 @@ fn apply_patch_set(
     path: &[Value],
     value: Value,
 ) -> Result<(), LayoutMachineError> {
-    if path.is_empty() {
+    let Some((last, parents)) = path.split_last() else {
         *target = value;
         return Ok(());
-    }
+    };
     let mut cursor = target;
-    for segment in &path[..path.len() - 1] {
+    for segment in parents {
         cursor = step_mut(cursor, segment)?;
     }
-    let last = &path[path.len() - 1];
     if let Some(key) = last.as_str() {
         let obj = cursor.as_object_mut().ok_or_else(|| {
             LayoutMachineError::InvalidPatch(format!("expected object before key '{key}'"))
@@ -975,15 +974,14 @@ fn apply_patch_set(
 }
 
 fn apply_patch_remove(target: &mut Value, path: &[Value]) -> Result<(), LayoutMachineError> {
-    if path.is_empty() {
+    let Some((last, parents)) = path.split_last() else {
         *target = Value::Null;
         return Ok(());
-    }
+    };
     let mut cursor = target;
-    for segment in &path[..path.len() - 1] {
+    for segment in parents {
         cursor = step_mut(cursor, segment)?;
     }
-    let last = &path[path.len() - 1];
     if let Some(key) = last.as_str() {
         if let Some(obj) = cursor.as_object_mut() {
             obj.remove(key);
@@ -1391,8 +1389,9 @@ fn close_pane_in_doc(
     else {
         return (false, None);
     };
-    let Some(tabs) = spaces[space_idx]
-        .get_mut("tabs")
+    let Some(tabs) = spaces
+        .get_mut(space_idx)
+        .and_then(|space| space.get_mut("tabs"))
         .and_then(Value::as_array_mut)
     else {
         return (false, None);
@@ -1403,7 +1402,7 @@ fn close_pane_in_doc(
     else {
         return (false, None);
     };
-    let Some(root) = tabs[tab_idx].get_mut("root") else {
+    let Some(root) = tabs.get_mut(tab_idx).and_then(|tab| tab.get_mut("root")) else {
         return (false, None);
     };
     if root.get("id").and_then(Value::as_str) == Some(pane_id) {
@@ -1427,8 +1426,9 @@ fn close_tab_in_doc(doc: &mut Value, space_id: &str, tab_id: &str) -> (bool, Opt
     else {
         return (false, None);
     };
-    let Some(tabs) = spaces[space_idx]
-        .get_mut("tabs")
+    let Some(tabs) = spaces
+        .get_mut(space_idx)
+        .and_then(|space| space.get_mut("tabs"))
         .and_then(Value::as_array_mut)
     else {
         return (false, None);
@@ -1452,7 +1452,10 @@ fn close_tab_in_doc(doc: &mut Value, space_id: &str, tab_id: &str) -> (bool, Opt
         return (true, next_focus);
     }
     let next_tab_idx = tab_idx.min(tabs.len() - 1);
-    let next_focus = tabs[next_tab_idx].get("root").and_then(first_block_id);
+    let next_focus = tabs
+        .get(next_tab_idx)
+        .and_then(|tab| tab.get("root"))
+        .and_then(first_block_id);
     (true, next_focus)
 }
 

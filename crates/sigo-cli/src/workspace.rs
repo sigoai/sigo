@@ -1063,14 +1063,14 @@ async fn read_workspace_http(
                 }
             }
             let matches = matching_workspace_projects(&projects, &reference);
-            if matches.len() != 1 {
+            let [project] = matches.as_slice() else {
                 return Err(CliError::new(
                     ErrorCode::Usage,
                     "No unique Project matches that reference. Use a Project ID from the list.",
                     "sigo project list",
                 ));
-            }
-            let project = matches[0].clone();
+            };
+            let project = (*project).clone();
             let effective_tasks = if tasks.iter().any(|t| t.parent_task_id.is_some()) {
                 let by_id: std::collections::HashMap<String, TaskRow> =
                     tasks.iter().map(|t| (t.id.clone(), t.clone())).collect();
@@ -1177,8 +1177,8 @@ pub fn select_workspace(
 ) -> Result<Workspace, CliError> {
     if let Some(sel) = selector {
         let matches = choose_by_name(workspaces, sel);
-        if matches.len() == 1 {
-            return Ok(matches[0].clone());
+        if let [only] = matches.as_slice() {
+            return Ok((*only).clone());
         }
         if matches.len() > 1 {
             let joined = matches

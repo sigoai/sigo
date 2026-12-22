@@ -367,7 +367,10 @@ function checkStringResults({ crates, path, read }) {
 
 const INNER_ATTR = /#\s*!\s*\[/g;
 
-/** Production code has no crate-level `#![allow(...)]` or `#![expect(...)]` exemptions for panic lints (ADR-0080). */
+/**
+ * Production code has no crate-level or module-level `#![allow(...)]` or `#![expect(...)]`
+ * exemptions for panic lints (ADR-0080) or `indexing_slicing` (ADR-0096 section 5).
+ */
 function checkCrateLintAllows({ crates, path, read }) {
   const violations = [];
   for (const crate of crates) {
@@ -378,7 +381,8 @@ function checkCrateLintAllows({ crates, path, read }) {
         (!source.includes("allow") && !source.includes("expect")) ||
         (!source.includes("unwrap_used") &&
           !source.includes("expect_used") &&
-          !source.includes("panic"))
+          !source.includes("panic") &&
+          !source.includes("indexing_slicing"))
       ) {
         continue;
       }
@@ -397,7 +401,9 @@ function checkCrateLintAllows({ crates, path, read }) {
           const banned = new Set();
           for (const lint of directive[2].split(",")) {
             const name = squash(lint);
-            if (/^(?:clippy::)?(?:unwrap_used|expect_used|panic)$/.test(name)) banned.add(name);
+            if (/^(?:clippy::)?(?:unwrap_used|expect_used|panic|indexing_slicing)$/.test(name)) {
+              banned.add(name);
+            }
           }
           if (banned.size > 0) {
             const line = text.slice(0, match.index).split("\n").length;

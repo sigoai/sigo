@@ -148,7 +148,7 @@ pub(crate) fn format_compaction_summary(
     if lines.is_empty() {
         sections.push("- (no messages)".to_owned());
     } else {
-        for line in &lines[tail_start..] {
+        for line in lines.get(tail_start..).unwrap_or_default() {
             if line.chars().count() > 240 {
                 let clipped: String = line.chars().take(240).collect();
                 sections.push(format!("- {clipped}..."));

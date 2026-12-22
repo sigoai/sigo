@@ -502,13 +502,12 @@ impl TurnStore {
             return Ok(CliCursorResolution::Seed);
         };
         let synced = cursor.synced_message_count as usize;
-        if !cursor.cli_session_id.is_empty() && synced > 0 && messages.len() >= synced {
-            let expected = compute_cli_cursor_prefix_hash(
-                adapter,
-                model_id,
-                system_prompt,
-                &messages[..synced],
-            );
+        if !cursor.cli_session_id.is_empty()
+            && synced > 0
+            && let Some(synced_messages) = messages.get(..synced)
+        {
+            let expected =
+                compute_cli_cursor_prefix_hash(adapter, model_id, system_prompt, synced_messages);
             if expected == cursor.prefix_hash {
                 return Ok(CliCursorResolution::Resume {
                     cli_session_id: cursor.cli_session_id,

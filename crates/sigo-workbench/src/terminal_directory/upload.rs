@@ -109,7 +109,7 @@ pub(super) async fn upload_local_core_file(
     let mut offset = 0usize;
     while offset < bytes.len() {
         let end = (offset + FILE_SLICE_BYTES).min(bytes.len());
-        let chunk_b64 = BASE64_STANDARD.encode(&bytes[offset..end]);
+        let chunk_b64 = BASE64_STANDARD.encode(bytes.get(offset..end).unwrap_or_default());
         let reply: Result<PutChunkReply, CoreError> = session
             .call_typed(
                 "terminal.put_chunk",

@@ -18,8 +18,8 @@ pub fn run_internal_runtime(args: &[String]) -> i32 {
     let mut fd: Option<i32> = None;
 
     let mut i = 0;
-    while i < args.len() {
-        match args[i].as_str() {
+    while let Some(arg) = args.get(i) {
+        match arg.as_str() {
             "--state-dir" => {
                 i += 1;
                 if let Some(val) = args.get(i) {

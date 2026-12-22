@@ -664,7 +664,8 @@ async fn put_terminal_file(
         let end = (offset + CORE_FILE_CHUNK_BYTES).min(bytes.len());
         let encoded = {
             use base64::Engine as _;
-            base64::engine::general_purpose::STANDARD.encode(&bytes[offset..end])
+            base64::engine::general_purpose::STANDARD
+                .encode(bytes.get(offset..end).unwrap_or_default())
         };
         let chunk_params = serde_json::json!({
             "transfer": transfer,

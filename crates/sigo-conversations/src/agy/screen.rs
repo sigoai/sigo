@@ -98,19 +98,23 @@ fn has_live_input_box_at_bottom(lines: &[&str]) -> bool {
     let Some(prompt_idx) = lines.iter().rposition(|line| is_prompt_line(line)) else {
         return false;
     };
-    let has_top_border = prompt_idx > 0
-        && (is_horizontal_rule(lines[prompt_idx - 1]) || is_box_border_line(lines[prompt_idx - 1]));
+    let has_top_border = prompt_idx
+        .checked_sub(1)
+        .and_then(|idx| lines.get(idx))
+        .is_some_and(|&line| is_horizontal_rule(line) || is_box_border_line(line));
     if !has_top_border {
         return false;
     }
-    let after_prompt = &lines[prompt_idx + 1..];
+    let after_prompt = lines.get(prompt_idx + 1..).unwrap_or_default();
     let Some(bottom_border_rel) = after_prompt
         .iter()
         .position(|line| is_horizontal_rule(line) || is_box_border_line(line))
     else {
         return false;
     };
-    let footer_lines = &after_prompt[bottom_border_rel + 1..];
+    let footer_lines = after_prompt
+        .get(bottom_border_rel + 1..)
+        .unwrap_or_default();
     // At most 2 status lines below the bottom rule, none of which is a modal footer.
     footer_lines.len() <= 2
         && !footer_lines
@@ -218,7 +222,7 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
         return PermissionBoxOutcome::Absent;
     };
 
-    let tail = &lines[start_idx..];
+    let tail = lines.get(start_idx..).unwrap_or_default();
 
     // If a normal input prompt appears after an earlier permission header, the prompt has already
     // closed and scrolled up; let normal classification handle the active prompt below it.
@@ -230,7 +234,7 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
         // Saw "Run this command?" without the expected "Requesting permission for:" header.
         return PermissionBoxOutcome::Unrecognized;
     };
-    let tail = &lines[header_idx..];
+    let tail = lines.get(header_idx..).unwrap_or_default();
 
     // Find the first numbered option (`1. ...`) after the header.
     let Some(first_opt_idx) =
@@ -244,8 +248,8 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
     // Collect strictly sequential numbered options 1..=k (2 <= k <= 9).
     let mut options = Vec::new();
     let mut cursor = first_opt_idx;
-    while cursor < tail.len() {
-        let Some((num, text)) = parse_numbered_option(tail[cursor]) else {
+    while let Some(&line) = tail.get(cursor) {
+        let Some((num, text)) = parse_numbered_option(line) else {
             break;
         };
         let expected = options.len() + 1;
@@ -263,7 +267,7 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
     }
 
     // All remaining lines after the numbered options must be recognized footer/border lines.
-    let trailing = &tail[cursor..];
+    let trailing = tail.get(cursor..).unwrap_or_default();
     if trailing.iter().any(|line| !is_permission_footer_line(line)) {
         return PermissionBoxOutcome::Unrecognized;
     }
@@ -272,14 +276,22 @@ fn inspect_agy_permission_box(lines: &[&str]) -> PermissionBoxOutcome {
     if first_opt_idx < 2 {
         return PermissionBoxOutcome::Unrecognized;
     }
-    let question = strip_box_borders_preserve_indent(tail[first_opt_idx - 1]).trim();
+    let question_idx = first_opt_idx - 1;
+    let (Some(&header), Some(command_lines), Some(&question)) = (
+        tail.first(),
+        tail.get(1..question_idx),
+        tail.get(question_idx),
+    ) else {
+        return PermissionBoxOutcome::Unrecognized;
+    };
+    let question = strip_box_borders_preserve_indent(question).trim();
     if question.is_empty() || !question.ends_with('?') {
         return PermissionBoxOutcome::Unrecognized;
     }
 
-    let mut command = dedent_command_lines(&tail[1..first_opt_idx - 1]);
+    let mut command = dedent_command_lines(command_lines);
     if command.is_empty() {
-        let inline = strip_box_borders_preserve_indent(tail[0])
+        let inline = strip_box_borders_preserve_indent(header)
             .trim()
             .strip_prefix(PERMISSION_HEADER)
             .map_or("", str::trim);
@@ -372,12 +384,13 @@ pub(crate) fn read_agy_input_draft(screen_text: &str) -> Option<String> {
     }
     let lines: Vec<&str> = screen_text.lines().collect();
     let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
-    let prompt_rel = lines[window_start..]
+    let prompt_rel = lines
+        .get(window_start..)?
         .iter()
         .rposition(|line| is_prompt_line(line))?;
     let prompt_idx = window_start + prompt_rel;
 
-    let raw_line = strip_box_sides(lines[prompt_idx]);
+    let raw_line = strip_box_sides(lines.get(prompt_idx)?);
     let after = raw_line
         .strip_prefix('❯')
         .or_else(|| raw_line.strip_prefix('>'))?;
@@ -395,9 +408,12 @@ pub(crate) fn read_agy_input_draft(screen_text: &str) -> Option<String> {
         parts.push(first);
     }
 
-    let has_top_rule = prompt_idx > 0 && is_horizontal_rule(lines[prompt_idx - 1]);
+    let has_top_rule = prompt_idx
+        .checked_sub(1)
+        .and_then(|idx| lines.get(idx))
+        .is_some_and(|&line| is_horizontal_rule(line));
     if has_top_rule {
-        for &next_line in &lines[prompt_idx + 1..] {
+        for &next_line in lines.get(prompt_idx + 1..).unwrap_or_default() {
             if is_horizontal_rule(next_line) {
                 break;
             }

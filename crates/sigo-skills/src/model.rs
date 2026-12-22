@@ -15,11 +15,12 @@ pub(crate) const ALLOWED_SKILL_REFERENCE_EXTENSIONS: &[&str] =
 /// Validates a canonical lowercase kebab-case skill slug (`^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$`).
 pub(crate) fn is_valid_skill_slug(slug: &str) -> bool {
     let bytes = slug.as_bytes();
-    if bytes.is_empty() || bytes.len() > 64 {
+    if bytes.len() > 64 {
         return false;
     }
-    let first = bytes[0];
-    let last = bytes[bytes.len() - 1];
+    let (Some(&first), Some(&last)) = (bytes.first(), bytes.last()) else {
+        return false;
+    };
     if !first.is_ascii_lowercase() && !first.is_ascii_digit() {
         return false;
     }
@@ -69,7 +70,7 @@ pub(crate) fn is_safe_relative_reference_path(file_path: &str) -> bool {
         return false;
     }
     let bytes = file_path.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
+    if matches!(bytes, [drive, b':', ..] if drive.is_ascii_alphabetic()) {
         return false;
     }
     let segments: Vec<&str> = file_path.split('/').collect();

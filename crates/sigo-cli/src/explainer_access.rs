@@ -59,7 +59,7 @@ pub(crate) fn run(
             };
             let operation = async {
                 let mut result = call(&client, &request).await?;
-                if result["confirmationRequired"] == true {
+                if result.get("confirmationRequired") == Some(&Value::Bool(true)) {
                     if !io::stdin().is_terminal() || output.is_json() {
                         return Err(CliError::new(
                             ErrorCode::Usage,
@@ -78,8 +78,9 @@ pub(crate) fn run(
                         return Ok(());
                     }
                     request.confirmed = true;
-                    request.version = result["version"]
-                        .as_u64()
+                    request.version = result
+                        .get("version")
+                        .and_then(Value::as_u64)
                         .and_then(|n| u32::try_from(n).ok());
                     result = call(&client, &request).await?;
                 }

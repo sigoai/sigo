@@ -123,8 +123,8 @@ impl TranscriptReader {
         })?;
         let mut buf = vec![0u8; to_read];
         let mut total_read = 0usize;
-        while total_read < to_read {
-            let n = file.read(&mut buf[total_read..])?;
+        while let Some(unread) = buf.get_mut(total_read..).filter(|rest| !rest.is_empty()) {
+            let n = file.read(unread)?;
             if n == 0 {
                 break;
             }
@@ -141,7 +141,7 @@ impl TranscriptReader {
         };
 
         self.offset = self.offset.saturating_add((last_nl + 1) as u64);
-        let text = String::from_utf8_lossy(&buf[..last_nl]);
+        let text = String::from_utf8_lossy(buf.get(..last_nl).unwrap_or_default());
         let was_unreadable = self.unreadable;
         let mut fresh: Vec<ConversationEntry> = Vec::new();
         let mut branches: HashMap<String, usize> = HashMap::new();

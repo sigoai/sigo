@@ -416,13 +416,10 @@ pub(crate) fn extract_quick_options(prompt_text: &str) -> Vec<QuestionDecisionOp
         }
         let trimmed = line.trim_start();
         let rest = trimmed.strip_prefix('(').unwrap_or(trimmed);
-        let bytes = rest.as_bytes();
-        if bytes.len() >= 3
-            && matches!(bytes[0], b'1'..=b'3')
-            && matches!(bytes[1], b')' | b'.' | b':' | b']')
-            && bytes[2].is_ascii_whitespace()
+        if let &[digit @ b'1'..=b'3', b')' | b'.' | b':' | b']', space, ..] = rest.as_bytes()
+            && space.is_ascii_whitespace()
         {
-            let key = (bytes[0] as char).to_string();
+            let key = char::from(digit).to_string();
             let label = rest[2..].trim();
             if !label.is_empty() {
                 let clipped: String = label.chars().take(200).collect();
@@ -542,9 +539,11 @@ fn find_word_from(haystack: &str, needle: &str, start: usize) -> Option<usize> {
     let mut offset = start;
     while let Some(pos) = haystack[offset..].find(needle) {
         let abs = offset + pos;
-        let before_ok = abs == 0 || !is_word_byte(bytes[abs - 1]);
-        let after_idx = abs + nlen;
-        let after_ok = after_idx >= bytes.len() || !is_word_byte(bytes[after_idx]);
+        let before_ok = abs
+            .checked_sub(1)
+            .and_then(|idx| bytes.get(idx))
+            .is_none_or(|&b| !is_word_byte(b));
+        let after_ok = bytes.get(abs + nlen).is_none_or(|&b| !is_word_byte(b));
         if before_ok && after_ok {
             return Some(abs);
         }
@@ -578,7 +577,11 @@ fn contains_word_phrase(haystack: &str, tokens: &[&str]) -> bool {
                 break;
             }
             cursor += tok.len();
-            if cursor < haystack.len() && is_word_byte(haystack.as_bytes()[cursor]) {
+            if haystack
+                .as_bytes()
+                .get(cursor)
+                .is_some_and(|&b| is_word_byte(b))
+            {
                 matched = false;
                 break;
             }
@@ -613,7 +616,11 @@ fn line_has_sequence(text: &str, prefix_tokens: &[&str], suffix_words: &[&str]) 
                     break;
                 }
                 cursor += ws_len + tok.len();
-                if cursor < lower.len() && is_word_byte(lower.as_bytes()[cursor]) {
+                if lower
+                    .as_bytes()
+                    .get(cursor)
+                    .is_some_and(|&b| is_word_byte(b))
+                {
                     ok = false;
                     break;
                 }
@@ -754,12 +761,20 @@ fn matches_routine_question(text: &str) -> bool {
     let trimmed = lower.trim_end();
     if let Some(stem) = trimmed.strip_suffix('?') {
         if stem.ends_with("continue")
-            && (stem.len() == 8 || !is_word_byte(stem.as_bytes()[stem.len() - 9]))
+            && stem
+                .len()
+                .checked_sub(9)
+                .and_then(|idx| stem.as_bytes().get(idx))
+                .is_none_or(|&b| !is_word_byte(b))
         {
             return true;
         }
         if stem.ends_with("proceed")
-            && (stem.len() == 7 || !is_word_byte(stem.as_bytes()[stem.len() - 8]))
+            && stem
+                .len()
+                .checked_sub(8)
+                .and_then(|idx| stem.as_bytes().get(idx))
+                .is_none_or(|&b| !is_word_byte(b))
         {
             return true;
         }

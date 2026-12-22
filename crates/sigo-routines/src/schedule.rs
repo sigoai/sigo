@@ -137,14 +137,14 @@ fn parse_field(
 /// Parses a standard 5-field cron expression (`minute hour day-of-month month day-of-week`).
 pub fn parse_cron_expression(expression: &str) -> Option<ParsedCron> {
     let fields: Vec<&str> = expression.split_whitespace().collect();
-    if fields.len() != 5 {
+    let &[minute, hour, day_of_month, month, day_of_week] = fields.as_slice() else {
         return None;
-    }
-    let minutes = parse_field(fields[0], 0, 59, false)?;
-    let hours = parse_field(fields[1], 0, 23, false)?;
-    let days_of_month = parse_field(fields[2], 1, 31, false)?;
-    let months = parse_field(fields[3], 1, 12, false)?;
-    let days_of_week = parse_field(fields[4], 0, 7, true)?;
+    };
+    let minutes = parse_field(minute, 0, 59, false)?;
+    let hours = parse_field(hour, 0, 23, false)?;
+    let days_of_month = parse_field(day_of_month, 1, 31, false)?;
+    let months = parse_field(month, 1, 12, false)?;
+    let days_of_week = parse_field(day_of_week, 0, 7, true)?;
 
     Some(ParsedCron {
         minutes,
@@ -152,8 +152,8 @@ pub fn parse_cron_expression(expression: &str) -> Option<ParsedCron> {
         days_of_month,
         months,
         days_of_week,
-        dom_wildcard: fields[2] == "*",
-        dow_wildcard: fields[4] == "*",
+        dom_wildcard: day_of_month == "*",
+        dow_wildcard: day_of_week == "*",
     })
 }
 

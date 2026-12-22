@@ -110,7 +110,8 @@ impl WatchedTree {
         while wait_for_events(&self.inotify, stopped).unwrap_or(false) {
             // The descriptor does not block, so the read fails once every event is consumed.
             while let Ok(length @ 1..) = (&self.inotify).read(&mut buffer) {
-                let mut events = &buffer[..length];
+                // `read` never reports more bytes than the buffer holds.
+                let mut events = buffer.get(..length).unwrap_or_default();
                 while let Some((event, rest)) = RawEvent::parse(events) {
                     events = rest;
                     self.handle(&event);

@@ -82,8 +82,8 @@ pub fn split_conversation_archive_pages(
     }
 
     let cold_count = items.len() - hot_window_size;
-    let cold_items = &items[..cold_count];
-    let hot_items = items[cold_count..].to_vec();
+    let (cold_items, hot_items) = items.split_at_checked(cold_count).unwrap_or((&[], items));
+    let hot_items = hot_items.to_vec();
 
     let mut archive_chunks = Vec::new();
     for chunk in cold_items.chunks(archive_page_size) {

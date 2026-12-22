@@ -136,17 +136,37 @@ pub fn parse_rfc3339(input: &str) -> Result<UnixMs, Rfc3339Error> {
 }
 
 fn parse_bytes(input: &[u8]) -> Option<UnixMs> {
-    let (date_time, rest) = input.split_at_checked(19)?;
-    let separators = [4, 7, 10, 13, 16].map(|index| date_time[index]);
-    if !matches!(separators, [b'-', b'-', b'T' | b't' | b' ', b':', b':']) {
+    let (date_time, rest) = input.split_first_chunk::<19>()?;
+    let &[
+        y0,
+        y1,
+        y2,
+        y3,
+        b'-',
+        mo0,
+        mo1,
+        b'-',
+        d0,
+        d1,
+        b'T' | b't' | b' ',
+        h0,
+        h1,
+        b':',
+        mi0,
+        mi1,
+        b':',
+        s0,
+        s1,
+    ] = date_time
+    else {
         return None;
-    }
-    let year = digits(&date_time[0..4])?;
-    let month = digits(&date_time[5..7])?;
-    let day = digits(&date_time[8..10])?;
-    let hour = digits(&date_time[11..13])?;
-    let minute = digits(&date_time[14..16])?;
-    let second = digits(&date_time[17..19])?;
+    };
+    let year = digits(&[y0, y1, y2, y3])?;
+    let month = digits(&[mo0, mo1])?;
+    let day = digits(&[d0, d1])?;
+    let hour = digits(&[h0, h1])?;
+    let minute = digits(&[mi0, mi1])?;
+    let second = digits(&[s0, s1])?;
     if !(1..=12).contains(&month)
         || !(1..=days_in_month(year, month)).contains(&day)
         || hour > 23

@@ -244,8 +244,8 @@ fn percent_decode(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
+    while let Some(&byte) = bytes.get(i) {
+        if byte == b'%' {
             let h = bytes
                 .get(i + 1)
                 .copied()
@@ -257,7 +257,7 @@ fn percent_decode(input: &str) -> Option<String> {
             out.push(u8::try_from((h << 4) | l).ok()?);
             i += 3;
         } else {
-            out.push(bytes[i]);
+            out.push(byte);
             i += 1;
         }
     }
@@ -267,10 +267,9 @@ fn percent_decode(input: &str) -> Option<String> {
 fn contains_encoded_separator_or_null(raw_path: &str) -> bool {
     let bytes = raw_path.as_bytes();
     let mut i = 0;
-    while i + 2 < bytes.len() {
-        if bytes[i] == b'%' {
-            let b1 = bytes[i + 1].to_ascii_lowercase();
-            let b2 = bytes[i + 2].to_ascii_lowercase();
+    while let Some(&[byte, b1, b2]) = bytes.get(i..i + 3) {
+        if byte == b'%' {
+            let (b1, b2) = (b1.to_ascii_lowercase(), b2.to_ascii_lowercase());
             if matches!((b1, b2), (b'2', b'f') | (b'5', b'c') | (b'0', b'0')) {
                 return true;
             }
@@ -551,8 +550,7 @@ pub(crate) fn account_store_uuid(account_id: &str) -> String {
     hasher.update(b"sigo.webview.store.v1:");
     hasher.update(trimmed.as_bytes());
     let digest = hasher.finalize();
-    let mut b = [0u8; 16];
-    b.copy_from_slice(&digest[..16]);
+    let mut b: [u8; 16] = digest.first_chunk().copied().unwrap_or_default();
     b[6] = (b[6] & 0x0f) | 0x50;
     b[8] = (b[8] & 0x3f) | 0x80;
     format!(

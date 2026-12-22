@@ -110,7 +110,13 @@ pub(super) fn crc32_ieee(bytes: &[u8]) -> u32 {
     });
     let mut crc = 0xffff_ffffu32;
     for &b in bytes {
-        crc = table[((crc ^ u32::from(b)) & 0xff) as usize] ^ (crc >> 8);
+        let idx = ((crc ^ u32::from(b)) & 0xff) as usize;
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`& 0xff` bounds `idx` to 0..=255 and the table has 256 entries"
+        )]
+        let entry = table[idx];
+        crc = entry ^ (crc >> 8);
     }
     !crc
 }
@@ -136,7 +142,7 @@ pub(super) fn read_le_u16(bytes: &[u8], offset: usize) -> Option<u16> {
 }
 
 pub(super) fn valid_png(bytes: &[u8]) -> bool {
-    if bytes.len() < 8 || &bytes[0..8] != b"\x89PNG\r\n\x1a\n" {
+    if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
         return false;
     }
     let mut offset = 8usize;
@@ -152,11 +158,16 @@ pub(super) fn valid_png(bytes: &[u8]) -> bool {
         if end > bytes.len() {
             return false;
         }
-        let chunk_type = &bytes[offset + 4..offset + 8];
+        let Some(chunk_type) = bytes.get(offset + 4..offset + 8) else {
+            return false;
+        };
         let Some(expected_crc) = read_be_u32(bytes, end - 4) else {
             return false;
         };
-        if crc32_ieee(&bytes[offset + 4..offset + 8 + length]) != expected_crc {
+        let Some(crc_input) = bytes.get(offset + 4..offset + 8 + length) else {
+            return false;
+        };
+        if crc32_ieee(crc_input) != expected_crc {
             return false;
         }
         if index == 0 {
@@ -186,7 +197,7 @@ pub(super) fn valid_png(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn valid_gif(bytes: &[u8]) -> bool {
-    if bytes.len() < 14 || (&bytes[0..6] != b"GIF87a" && &bytes[0..6] != b"GIF89a") {
+    if bytes.len() < 14 || (!bytes.starts_with(b"GIF87a") && !bytes.starts_with(b"GIF89a")) {
         return false;
     }
     let (Some(w), Some(h)) = (read_le_u16(bytes, 6), read_le_u16(bytes, 8)) else {
@@ -198,25 +209,19 @@ pub(super) fn valid_gif(bytes: &[u8]) -> bool {
     if bytes.last() != Some(&0x3b) {
         return false;
     }
-    bytes[13..].contains(&0x2c)
+    bytes.get(13..).is_some_and(|rest| rest.contains(&0x2c))
 }
 
 pub(super) fn valid_jpeg(bytes: &[u8]) -> bool {
-    if bytes.len() < 4
-        || bytes[0] != 0xff
-        || bytes[1] != 0xd8
-        || bytes[bytes.len() - 2] != 0xff
-        || bytes[bytes.len() - 1] != 0xd9
-    {
+    if bytes.len() < 4 || !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
         return false;
     }
     let mut offset = 2usize;
     let mut has_frame = false;
     while offset + 4 <= bytes.len() {
-        if bytes[offset] != 0xff {
+        let Some(&[0xff, marker]) = bytes.get(offset..offset + 2) else {
             return false;
-        }
-        let marker = bytes[offset + 1];
+        };
         if marker == 0xff {
             offset += 1;
             continue;
@@ -251,7 +256,10 @@ pub(super) fn valid_jpeg(bytes: &[u8]) -> bool {
 }
 
 pub(super) fn valid_webp(bytes: &[u8]) -> bool {
-    if bytes.len() < 30 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+    if bytes.len() < 30
+        || !bytes.starts_with(b"RIFF")
+        || bytes.get(8..12) != Some(b"WEBP".as_slice())
+    {
         return false;
     }
     let Some(riff_len) = read_le_u32(bytes, 4).map(|v| v as usize) else {
@@ -260,7 +268,9 @@ pub(super) fn valid_webp(bytes: &[u8]) -> bool {
     if riff_len != bytes.len() - 8 {
         return false;
     }
-    let chunk = &bytes[12..16];
+    let Some(chunk) = bytes.get(12..16) else {
+        return false;
+    };
     let Some(length) = read_le_u32(bytes, 16).map(|v| v as usize) else {
         return false;
     };
@@ -272,7 +282,7 @@ pub(super) fn valid_webp(bytes: &[u8]) -> bool {
     }
     match chunk {
         b"VP8 " => {
-            if length < 10 || bytes[23] != 0x9d || bytes[24] != 0x01 || bytes[25] != 0x2a {
+            if length < 10 || bytes.get(23..26) != Some([0x9d, 0x01, 0x2a].as_slice()) {
                 return false;
             }
             let (Some(w), Some(h)) = (read_le_u16(bytes, 26), read_le_u16(bytes, 28)) else {
@@ -281,7 +291,7 @@ pub(super) fn valid_webp(bytes: &[u8]) -> bool {
             image_size_ok(u32::from(w & 0x3fff), u32::from(h & 0x3fff))
         }
         b"VP8L" => {
-            if length < 5 || bytes[20] != 0x2f {
+            if length < 5 || bytes.get(20) != Some(&0x2f) {
                 return false;
             }
             let Some(bits) = read_le_u32(bytes, 21) else {
@@ -293,10 +303,11 @@ pub(super) fn valid_webp(bytes: &[u8]) -> bool {
             if length < 10 {
                 return false;
             }
-            let w =
-                u32::from(bytes[24]) | (u32::from(bytes[25]) << 8) | (u32::from(bytes[26]) << 16);
-            let h =
-                u32::from(bytes[27]) | (u32::from(bytes[28]) << 8) | (u32::from(bytes[29]) << 16);
+            let Some(&[w0, w1, w2, h0, h1, h2]) = bytes.get(24..30) else {
+                return false;
+            };
+            let w = u32::from_le_bytes([w0, w1, w2, 0]);
+            let h = u32::from_le_bytes([h0, h1, h2, 0]);
             image_size_ok(w + 1, h + 1)
         }
         _ => false,

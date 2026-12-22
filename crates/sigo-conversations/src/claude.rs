@@ -1488,13 +1488,15 @@ pub(crate) fn claude_suggestion(screen: &str) -> Option<String> {
     let row = lines
         .iter()
         .rposition(|line| line.trim_start().starts_with('❯'))?;
-    if row < 1 || row + 1 >= lines.len() {
+    let (&above, &prompt, &below) = (
+        lines.get(row.checked_sub(1)?)?,
+        lines.get(row)?,
+        lines.get(row + 1)?,
+    );
+    if !is_rule(above) || !is_rule(below) {
         return None;
     }
-    if !is_rule(lines[row - 1]) || !is_rule(lines[row + 1]) {
-        return None;
-    }
-    let after_prompt = lines[row].trim_start().strip_prefix('❯')?.trim();
+    let after_prompt = prompt.trim_start().strip_prefix('❯')?.trim();
     if after_prompt.is_empty() {
         return None;
     }
@@ -1606,9 +1608,9 @@ pub(crate) fn parse_iso_unix_ms(iso: &str) -> Option<i64> {
     // Parse RFC 3339 / ISO 8601 timestamps like `2026-12-15T10:20:30.123Z` or `...+08:00`.
     let bytes = iso.as_bytes();
     if bytes.len() < 20
-        || bytes[4] != b'-'
-        || bytes[7] != b'-'
-        || (bytes[10] != b'T' && bytes[10] != b't')
+        || bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || !matches!(bytes.get(10), Some(b'T' | b't'))
     {
         return None;
     }
@@ -1709,33 +1711,39 @@ pub(crate) fn text_change_hunks(old_text: Option<&str>, new_text: &str) -> Vec<T
             }]
         };
     }
-    let mut start = 0usize;
-    while start < before.len() && start < after.len() && before[start] == after[start] {
-        start += 1;
-    }
-    let mut end = 0usize;
-    while end < before.len() - start
-        && end < after.len() - start
-        && before[before.len() - 1 - end] == after[after.len() - 1 - end]
-    {
-        end += 1;
-    }
+    let start = before
+        .iter()
+        .zip(&after)
+        .take_while(|(old, new)| old == new)
+        .count();
+    let before_rest = before.get(start..).unwrap_or_default();
+    let after_rest = after.get(start..).unwrap_or_default();
+    let end = before_rest
+        .iter()
+        .rev()
+        .zip(after_rest.iter().rev())
+        .take_while(|(old, new)| old == new)
+        .count();
     if start == before.len() && start == after.len() {
         return Vec::new();
     }
     let from = start.saturating_sub(3);
+    let before_changed_end = before.len() - end;
     let mut lines = Vec::new();
-    for line in &before[from..start] {
+    for line in before.get(from..start).unwrap_or_default() {
         lines.push(format!(" {line}"));
     }
-    for line in &before[start..before.len() - end] {
+    for line in before.get(start..before_changed_end).unwrap_or_default() {
         lines.push(format!("-{line}"));
     }
-    for line in &after[start..after.len() - end] {
+    for line in after.get(start..after.len() - end).unwrap_or_default() {
         lines.push(format!("+{line}"));
     }
-    let after_end = (before.len() - end + 3).min(before.len());
-    for line in &before[before.len() - end..after_end] {
+    let after_end = (before_changed_end + 3).min(before.len());
+    for line in before
+        .get(before_changed_end..after_end)
+        .unwrap_or_default()
+    {
         lines.push(format!(" {line}"));
     }
     vec![ToolHunk {

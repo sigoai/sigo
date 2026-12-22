@@ -101,8 +101,12 @@ impl CliMcpBridge {
         if rng.fill(token_bytes.as_mut_slice()).is_err() {
             let u1 = Uuid::new_v4();
             let u2 = Uuid::new_v4();
-            token_bytes[..16].copy_from_slice(u1.as_bytes());
-            token_bytes[16..].copy_from_slice(u2.as_bytes());
+            for (slot, &byte) in token_bytes
+                .iter_mut()
+                .zip(u1.as_bytes().iter().chain(u2.as_bytes()))
+            {
+                *slot = byte;
+            }
         }
         let token = SecretString::new(URL_SAFE_NO_PAD.encode(token_bytes.as_slice()));
 
@@ -227,7 +231,8 @@ async fn handle_mcp_http_conn(
         if n == 0 {
             return Ok(());
         }
-        buf.extend_from_slice(&chunk[..n]);
+        // `read` never reports more bytes than the buffer holds.
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if let Some(pos) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
             header_end = pos + 4;
             break;
@@ -244,7 +249,7 @@ async fn handle_mcp_http_conn(
     }
 
     let (method, path, content_length, auth_header) = {
-        let head = String::from_utf8_lossy(&buf[..header_end]);
+        let head = String::from_utf8_lossy(buf.get(..header_end).unwrap_or_default());
         let mut lines = head.lines();
         let req_line = lines.next().unwrap_or("");
         let mut parts = req_line.split_whitespace();
@@ -297,14 +302,17 @@ async fn handle_mcp_http_conn(
         if n == 0 {
             break;
         }
-        buf.extend_from_slice(&chunk[..n]);
+        // `read` never reports more bytes than the buffer holds.
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if buf.len() > header_end + MAX_MCP_BODY_BYTES {
             write_http_json(&mut stream, 400, &serde_json::json!({"error": "too_large"})).await?;
             return Ok(());
         }
     }
 
-    let body_slice = &buf[header_end..buf.len().min(header_end + content_length)];
+    let body_slice = buf
+        .get(header_end..buf.len().min(header_end + content_length))
+        .unwrap_or_default();
     let Ok(rpc) = serde_json::from_slice::<Value>(body_slice) else {
         write_http_json(
             &mut stream,

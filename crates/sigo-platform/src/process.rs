@@ -286,7 +286,7 @@ mod platform {
         let expected_vnode = libc::c_int::try_from(size_of::<VnodeFdInfoWithPath>())
             .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "vnode info size overflow"))?;
         let mut paths = Vec::new();
-        for slot in &fds[..count] {
+        for slot in fds.get(..count).unwrap_or_default() {
             // SAFETY: `proc_pidinfo` initialized the first `count` `proc_fdinfo` entries.
             let fd_info = unsafe { slot.assume_init() };
             if fd_info.proc_fdtype != PROX_FDTYPE_VNODE {
@@ -315,7 +315,12 @@ mod platform {
             if nul_pos == 0 {
                 continue;
             }
-            let bytes: Vec<u8> = raw[..nul_pos].iter().map(|&b| b.cast_unsigned()).collect();
+            let bytes: Vec<u8> = raw
+                .get(..nul_pos)
+                .unwrap_or_default()
+                .iter()
+                .map(|&b| b.cast_unsigned())
+                .collect();
             paths.push(PathBuf::from(OsStr::from_bytes(&bytes)));
         }
         Ok(paths)

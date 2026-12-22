@@ -176,29 +176,25 @@ where
     Ok(Option::<serde::de::IgnoredAny>::deserialize(deserializer)?.is_none())
 }
 
-fn format_i64_bytes(mut value: i64, buf: &mut [u8; 24]) -> &[u8] {
-    let mut i = buf.len();
-    if value == 0 {
-        i -= 1;
-        buf[i] = b'0';
-        return &buf[i..];
+fn format_i64_bytes(value: i64, buf: &mut [u8; 24]) -> &[u8] {
+    // At most 20 bytes (`-9223372036854775808`), so `buf` never runs out.
+    let mut start = buf.len();
+    let mut digits = value.unsigned_abs();
+    while let Some(slot) = start.checked_sub(1).and_then(|idx| buf.get_mut(idx)) {
+        *slot = b'0' + (digits % 10) as u8;
+        start -= 1;
+        digits /= 10;
+        if digits == 0 {
+            break;
+        }
     }
-    let negative = value < 0;
-    while value != 0 {
-        i -= 1;
-        #[expect(
-            clippy::cast_possible_truncation,
-            reason = "a remainder of 10 is below 10"
-        )]
-        let digit = (value % 10).unsigned_abs() as u8;
-        buf[i] = b'0' + digit;
-        value /= 10;
+    if value < 0
+        && let Some(slot) = start.checked_sub(1).and_then(|idx| buf.get_mut(idx))
+    {
+        *slot = b'-';
+        start -= 1;
     }
-    if negative {
-        i -= 1;
-        buf[i] = b'-';
-    }
-    &buf[i..]
+    buf.get(start..).unwrap_or_default()
 }
 
 fn key_number_matches_prefix(ws_key_lower: &str, number: i64, prefix_lower: &str) -> bool {
@@ -210,10 +206,12 @@ fn key_number_matches_prefix(ws_key_lower: &str, number: i64, prefix_lower: &str
     if prefix_bytes.len() <= key_bytes.len() {
         return key_bytes.starts_with(prefix_bytes);
     }
-    if !prefix_bytes.starts_with(key_bytes) || prefix_bytes[key_bytes.len()] != b'-' {
+    let Some(num_prefix) = prefix_bytes
+        .strip_prefix(key_bytes)
+        .and_then(|rest| rest.strip_prefix(b"-"))
+    else {
         return false;
-    }
-    let num_prefix = &prefix_bytes[key_bytes.len() + 1..];
+    };
     if num_prefix.is_empty() {
         return true;
     }
@@ -225,18 +223,17 @@ fn find_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() {
         return Some(0);
     }
-    let first = needle[0];
-    let last_start = haystack.len().checked_sub(needle.len())?;
-    let mut i = 0;
-    while i <= last_start {
-        let rel = haystack[i..=last_start].iter().position(|&b| b == first)?;
-        let pos = i + rel;
-        if &haystack[pos..pos + needle.len()] == needle {
-            return Some(pos);
-        }
-        i = pos + 1;
-    }
-    None
+    haystack
+        .windows(needle.len())
+        .position(|window| window == needle)
+}
+
+fn skip_json_space(bytes: &[u8]) -> &[u8] {
+    let spaces = bytes
+        .iter()
+        .take_while(|b| matches!(b, b' ' | b'\t' | b'\r' | b'\n'))
+        .count();
+    bytes.get(spaces..).unwrap_or_default()
 }
 
 fn raw_json_may_match_ascii_title_prefix(data: &[u8], prefix_lower: &[u8]) -> bool {
@@ -247,26 +244,18 @@ fn raw_json_may_match_ascii_title_prefix(data: &[u8], prefix_lower: &[u8]) -> bo
     const NEEDLE: &[u8] = b"\"title\"";
     let mut offset = 0;
     while offset + NEEDLE.len() < data.len() {
-        let Some(pos) = find_subslice(&data[offset..], NEEDLE) else {
+        let Some(pos) = find_subslice(data.get(offset..).unwrap_or_default(), NEEDLE) else {
             return false;
         };
-        let mut i = offset + pos + NEEDLE.len();
-        while i < data.len() && matches!(data[i], b' ' | b'\t' | b'\r' | b'\n') {
-            i += 1;
-        }
-        if i < data.len() && data[i] == b':' {
-            i += 1;
-            while i < data.len() && matches!(data[i], b' ' | b'\t' | b'\r' | b'\n') {
-                i += 1;
-            }
-            if i < data.len() && data[i] == b'"' {
-                let start = i + 1;
-                if let Some(window) = data.get(start..start + prefix_lower.len())
-                    && window.eq_ignore_ascii_case(prefix_lower)
-                {
-                    return true;
-                }
-            }
+        let after_key = data.get(offset + pos + NEEDLE.len()..).unwrap_or_default();
+        if let Some(value) = skip_json_space(after_key)
+            .strip_prefix(b":")
+            .map(skip_json_space)
+            .and_then(|value| value.strip_prefix(b"\""))
+            && let Some(window) = value.get(..prefix_lower.len())
+            && window.eq_ignore_ascii_case(prefix_lower)
+        {
+            return true;
         }
         offset += pos + NEEDLE.len();
     }

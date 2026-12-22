@@ -21,11 +21,13 @@ pub(crate) fn is_valid_command_name(name: &str) -> bool {
         return false;
     }
     let is_word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    if !is_word(bytes[0]) {
+    let Some((&first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    if !is_word(first) {
         return false;
     }
-    bytes[1..]
-        .iter()
+    rest.iter()
         .all(|&b| is_word(b) || matches!(b, b':' | b'.' | b'-'))
 }
 

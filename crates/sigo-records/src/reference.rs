@@ -96,19 +96,17 @@ fn hex_val(byte: u8) -> Option<u8> {
 fn percent_decode_utf8(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
+    let mut rest = bytes;
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let &[hi, lo, ref after @ ..] = tail else {
                 return None;
-            }
-            let hi = hex_val(bytes[i + 1])?;
-            let lo = hex_val(bytes[i + 2])?;
-            out.push((hi << 4) | lo);
-            i += 3;
+            };
+            out.push((hex_val(hi)? << 4) | hex_val(lo)?);
+            rest = after;
         } else {
-            out.push(bytes[i]);
-            i += 1;
+            out.push(byte);
+            rest = tail;
         }
     }
     String::from_utf8(out).ok()
@@ -205,7 +203,7 @@ pub fn parse_reference(selector: &str, kind: ResourceKind) -> Option<ReferencePa
             }
             2 => {
                 let mut parts = parse_computer(first).ok()?;
-                parts.space = parse_part(path[1]).ok()?;
+                parts.space = parse_part(path.get(1)?).ok()?;
                 Ok(parts)
             }
             _ => return None,
@@ -213,8 +211,8 @@ pub fn parse_reference(selector: &str, kind: ResourceKind) -> Option<ReferencePa
         ResourceKind::Tab | ResourceKind::Pane => match path.len() {
             3 => {
                 let mut parts = parse_computer(first).ok()?;
-                parts.space = parse_part(path[1]).ok()?;
-                parts.merge(parse_final(path[2], kind).ok()?);
+                parts.space = parse_part(path.get(1)?).ok()?;
+                parts.merge(parse_final(path.get(2)?, kind).ok()?);
                 Ok(parts)
             }
             2 => {
@@ -226,7 +224,7 @@ pub fn parse_reference(selector: &str, kind: ResourceKind) -> Option<ReferencePa
                         ..Default::default()
                     }
                 };
-                parts.merge(parse_final(path[1], kind).ok()?);
+                parts.merge(parse_final(path.get(1)?, kind).ok()?);
                 Ok(parts)
             }
             1 => {

@@ -285,10 +285,9 @@ async fn read_task_reference(
                 .collect();
             if !matches.is_empty() {
                 let requested = workspace_flag.or(if matches.len() > 1 { selection } else { None });
-                let ws = if matches.len() == 1 && requested.is_none() {
-                    matches[0].clone()
-                } else {
-                    select_workspace(&matches, requested, is_json)?
+                let ws = match (matches.as_slice(), requested) {
+                    ([only], None) => only.clone(),
+                    _ => select_workspace(&matches, requested, is_json)?,
                 };
                 (ws.id, Some(number), None)
             } else if catalog.cache.is_none() {

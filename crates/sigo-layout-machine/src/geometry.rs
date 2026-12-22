@@ -293,8 +293,8 @@ fn subtree_min_size(node: &SplitNode, gap: f64) -> (f64, f64) {
             if valid.is_empty() {
                 return (0.0, 0.0);
             }
-            if valid.len() == 1 {
-                return subtree_min_size(valid[0], gap);
+            if let [only] = valid.as_slice() {
+                return subtree_min_size(only, gap);
             }
             let gap_total = gap * f64::from(u32::try_from(valid.len() - 1).unwrap_or(u32::MAX));
             match axis {
@@ -362,18 +362,22 @@ fn distribute_extents(weights: &[f64], min_extents: &[f64], usable: f64) -> Vec<
             weights.iter().sum::<f64>().max(f64::EPSILON)
         };
         let mut allocated = 0.0;
-        for i in 0..n {
+        for (i, (size, (&min_extent, &weight))) in sizes
+            .iter_mut()
+            .zip(min_extents.iter().zip(weights))
+            .enumerate()
+        {
             let extent = if i + 1 == n {
                 (usable - allocated).max(0.0)
             } else {
                 let basis = if min_sum > f64::EPSILON {
-                    min_extents[i]
+                    min_extent
                 } else {
-                    weights[i]
+                    weight
                 };
                 usable * (basis / denom)
             };
-            sizes[i] = extent;
+            *size = extent;
             allocated += extent;
         }
         return sizes;
@@ -383,41 +387,51 @@ fn distribute_extents(weights: &[f64], min_extents: &[f64], usable: f64) -> Vec<
     // then redistribute remaining usable space among unlocked children.
     let mut locked = vec![false; n];
     let mut remaining = usable;
-    loop {
-        let free_weight: f64 = (0..n)
-            .filter(|&i| !locked[i])
-            .map(|i| weights[i])
+    let free_weight_of = |locked: &[bool]| -> f64 {
+        locked
+            .iter()
+            .zip(weights)
+            .filter(|(is_locked, _)| !**is_locked)
+            .map(|(_, &weight)| weight)
             .sum::<f64>()
-            .max(f64::EPSILON);
+            .max(f64::EPSILON)
+    };
+    loop {
+        let free_weight = free_weight_of(&locked);
 
         let mut newly_locked = false;
-        for i in 0..n {
-            if locked[i] {
+        for ((is_locked, size), (&weight, &min_extent)) in locked
+            .iter_mut()
+            .zip(sizes.iter_mut())
+            .zip(weights.iter().zip(min_extents))
+        {
+            if *is_locked {
                 continue;
             }
-            let share = remaining * (weights[i] / free_weight);
-            if share < min_extents[i] {
-                locked[i] = true;
-                sizes[i] = min_extents[i];
-                remaining = (remaining - min_extents[i]).max(0.0);
+            let share = remaining * (weight / free_weight);
+            if share < min_extent {
+                *is_locked = true;
+                *size = min_extent;
+                remaining = (remaining - min_extent).max(0.0);
                 newly_locked = true;
             }
         }
         if !newly_locked {
-            let free_indices: Vec<usize> = (0..n).filter(|&i| !locked[i]).collect();
-            let free_w: f64 = free_indices
-                .iter()
-                .map(|&i| weights[i])
-                .sum::<f64>()
-                .max(f64::EPSILON);
+            let free_w = free_weight_of(&locked);
+            let free_count = locked.iter().filter(|is_locked| !**is_locked).count();
             let mut allocated_free = 0.0;
-            for (pos, &idx) in free_indices.iter().enumerate() {
-                let extent = if pos + 1 == free_indices.len() {
+            let free_slots = locked
+                .iter()
+                .zip(sizes.iter_mut().zip(weights))
+                .filter(|(is_locked, _)| !**is_locked)
+                .map(|(_, slot)| slot);
+            for (pos, (size, &weight)) in free_slots.enumerate() {
+                let extent = if pos + 1 == free_count {
                     (remaining - allocated_free).max(0.0)
                 } else {
-                    remaining * (weights[idx] / free_w)
+                    remaining * (weight / free_w)
                 };
-                sizes[idx] = extent;
+                *size = extent;
                 allocated_free += extent;
             }
             break;
@@ -461,8 +475,8 @@ fn solve_node(
             if valid.is_empty() {
                 return;
             }
-            if valid.len() == 1 {
-                solve_node(valid[0], bounds, gap, live_drag, panes_out, dividers_out);
+            if let [only] = valid.as_slice() {
+                solve_node(only, bounds, gap, live_drag, panes_out, dividers_out);
                 return;
             }
 
@@ -500,8 +514,7 @@ fn solve_node(
                 SplitAxis::Column => bounds.y,
             };
 
-            for (i, child) in valid.iter().enumerate() {
-                let ext = extents[i];
+            for (i, (child, &ext)) in valid.iter().zip(&extents).enumerate() {
                 let child_rect = match axis {
                     SplitAxis::Row => StageRect::new(cursor, bounds.y, ext, bounds.height),
                     SplitAxis::Column => StageRect::new(bounds.x, cursor, bounds.width, ext),

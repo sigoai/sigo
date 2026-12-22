@@ -125,8 +125,7 @@ fn looks_like_path(title: &str) -> bool {
     if stripped.starts_with('~') || stripped.starts_with('/') {
         return true;
     }
-    let bytes = stripped.as_bytes();
-    bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\'
+    matches!(stripped.as_bytes(), [drive, b':', b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Derive a tab display label matching `herdr-app` `defaults/mods/tabs/main.js` and

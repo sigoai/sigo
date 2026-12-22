@@ -801,10 +801,11 @@ async fn read_http_head(stream: &mut TcpStream) -> std::io::Result<Option<Parsed
                 "Truncated HTTP request",
             ));
         }
-        buf.extend_from_slice(&tmp[..n]);
+        // `read` never reports more bytes than the buffer holds.
+        buf.extend_from_slice(tmp.get(..n).unwrap_or_default());
     };
 
-    let head_str = std::str::from_utf8(&buf[..header_end])
+    let head_str = std::str::from_utf8(buf.get(..header_end).unwrap_or_default())
         .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, "Non-UTF8 headers"))?;
     let mut lines = head_str.split("\r\n");
     let request_line = lines.next().unwrap_or("");
@@ -908,10 +909,11 @@ async fn proxy_loopback_http_inner(
         if n == 0 {
             return Err(ProxyError::Unreachable);
         }
-        raw.extend_from_slice(&tmp[..n]);
+        raw.extend_from_slice(tmp.get(..n).unwrap_or_default());
     };
 
-    let head_str = std::str::from_utf8(&raw[..header_end]).map_err(|_| ProxyError::Unreachable)?;
+    let head = raw.get(..header_end).ok_or(ProxyError::Unreachable)?;
+    let head_str = std::str::from_utf8(head).map_err(|_| ProxyError::Unreachable)?;
     let mut lines = head_str.split("\r\n");
     let status_line = lines.next().ok_or(ProxyError::Unreachable)?;
     let status: u16 = status_line
@@ -964,7 +966,7 @@ async fn proxy_loopback_http_inner(
         });
     }
 
-    let leftover = &raw[header_end + 4..];
+    let leftover = raw.get(header_end + 4..).unwrap_or_default();
     let body = if is_chunked {
         read_chunked_body(&mut stream, leftover, max_body_bytes).await?
     } else if let Some(expected) = content_length {
@@ -990,18 +992,18 @@ async fn read_exact_body(
 ) -> Result<Vec<u8>, ProxyError> {
     let mut body = Vec::with_capacity(expected);
     let take = expected.min(leftover.len());
-    body.extend_from_slice(&leftover[..take]);
+    body.extend_from_slice(leftover.get(..take).unwrap_or_default());
     let mut tmp = vec![0u8; 8192];
     while body.len() < expected {
         let to_read = (expected - body.len()).min(tmp.len());
         let n = stream
-            .read(&mut tmp[..to_read])
+            .read(tmp.get_mut(..to_read).unwrap_or_default())
             .await
             .map_err(|_| ProxyError::Unreachable)?;
         if n == 0 {
             break;
         }
-        body.extend_from_slice(&tmp[..n]);
+        body.extend_from_slice(tmp.get(..n).unwrap_or_default());
     }
     Ok(body)
 }
@@ -1027,7 +1029,7 @@ async fn read_eof_body(
         if body.len().saturating_add(n) > max_body_bytes {
             return Err(ProxyError::PayloadTooLarge);
         }
-        body.extend_from_slice(&tmp[..n]);
+        body.extend_from_slice(tmp.get(..n).unwrap_or_default());
     }
     Ok(body)
 }
@@ -1045,7 +1047,7 @@ async fn read_chunked_body(
     loop {
         // Ensure we have the chunk size line ending in `\r\n`.
         let line_end = loop {
-            if let Some(rel) = find_crlf(&wire[cursor..]) {
+            if let Some(rel) = wire.get(cursor..).and_then(find_crlf) {
                 break cursor + rel;
             }
             if wire.len() - cursor > 1024 {
@@ -1058,11 +1060,11 @@ async fn read_chunked_body(
             if n == 0 {
                 return Err(ProxyError::Unreachable);
             }
-            wire.extend_from_slice(&tmp[..n]);
+            wire.extend_from_slice(tmp.get(..n).unwrap_or_default());
         };
 
-        let size_line =
-            std::str::from_utf8(&wire[cursor..line_end]).map_err(|_| ProxyError::Unreachable)?;
+        let size_line = wire.get(cursor..line_end).ok_or(ProxyError::Unreachable)?;
+        let size_line = std::str::from_utf8(size_line).map_err(|_| ProxyError::Unreachable)?;
         let size_hex = size_line.split(';').next().unwrap_or("").trim();
         let chunk_size =
             usize::from_str_radix(size_hex, 16).map_err(|_| ProxyError::Unreachable)?;
@@ -1084,10 +1086,13 @@ async fn read_chunked_body(
             if n == 0 {
                 return Err(ProxyError::Unreachable);
             }
-            wire.extend_from_slice(&tmp[..n]);
+            wire.extend_from_slice(tmp.get(..n).unwrap_or_default());
         }
 
-        out.extend_from_slice(&wire[cursor..cursor + chunk_size]);
+        out.extend_from_slice(
+            wire.get(cursor..cursor + chunk_size)
+                .ok_or(ProxyError::Unreachable)?,
+        );
         cursor = needed;
         if cursor > 64 * 1024 {
             wire.drain(..cursor);
@@ -1194,26 +1199,19 @@ fn extract_query_param(query_with_q: &str, wanted: &str) -> Option<String> {
 fn percent_decode_query(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        match bytes[i] {
+    let mut rest = bytes;
+    while let Some((&byte, tail)) = rest.split_first() {
+        rest = tail;
+        match byte {
             b'%' => {
-                if i + 2 >= bytes.len() {
+                let &[hi, lo, ref after @ ..] = tail else {
                     return None;
-                }
-                let hi = hex_nibble(bytes[i + 1])?;
-                let lo = hex_nibble(bytes[i + 2])?;
-                out.push((hi << 4) | lo);
-                i += 3;
+                };
+                out.push((hex_nibble(hi)? << 4) | hex_nibble(lo)?);
+                rest = after;
             }
-            b'+' => {
-                out.push(b' ');
-                i += 1;
-            }
-            b => {
-                out.push(b);
-                i += 1;
-            }
+            b'+' => out.push(b' '),
+            b => out.push(b),
         }
     }
     String::from_utf8(out).ok()

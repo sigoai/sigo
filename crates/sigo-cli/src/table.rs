@@ -36,8 +36,8 @@ where
     for row in rows {
         for (index, cell) in row.as_ref().iter().enumerate() {
             let width = display_width(cell.as_ref());
-            if index < widths.len() {
-                widths[index] = widths[index].max(width);
+            if let Some(column_width) = widths.get_mut(index) {
+                *column_width = (*column_width).max(width);
             } else {
                 widths.push(width);
             }
@@ -53,7 +53,11 @@ where
                 }
                 let text = cell.as_ref();
                 line.push_str(text);
-                let pad = widths[index].saturating_sub(display_width(text));
+                let pad = widths
+                    .get(index)
+                    .copied()
+                    .unwrap_or_default()
+                    .saturating_sub(display_width(text));
                 for _ in 0..pad {
                     line.push(' ');
                 }

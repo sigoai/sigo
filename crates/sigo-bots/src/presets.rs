@@ -29,11 +29,13 @@ pub(crate) fn is_valid_bot_id(bot_id: &str) -> bool {
     if bytes.len() < 2 || bytes.len() > 64 {
         return false;
     }
-    if !bytes[0].is_ascii_alphanumeric() {
+    let Some((first, rest)) = bytes.split_first() else {
+        return false;
+    };
+    if !first.is_ascii_alphanumeric() {
         return false;
     }
-    bytes[1..]
-        .iter()
+    rest.iter()
         .all(|b| b.is_ascii_alphanumeric() || *b == b'_' || *b == b'-')
 }
 

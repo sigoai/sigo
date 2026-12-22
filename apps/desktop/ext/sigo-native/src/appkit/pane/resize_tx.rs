@@ -252,14 +252,15 @@ fn resize_pane_slot_chain(
 
     // Update intermediate wrappers from the slot's direct child down to `SigoPaneSurfaceView`,
     // plus full-width sibling chrome rows (e.g., `pane-chrome-header`).
-    for idx in (0..chain.len() - 1).rev() {
-        let view = &chain[idx];
+    for pair in chain.windows(2).rev() {
+        let [view, parent] = pair else {
+            continue;
+        };
         let f = view.frame();
         let next_w = (f.size.width + dw).max(1.0);
         let next_h = (f.size.height + dh).max(1.0);
         view.setFrame(NSRect::new(f.origin, NSSize::new(next_w, next_h)));
 
-        let parent = &chain[idx + 1];
         let subviews = parent.subviews();
         for sub in subviews.iter() {
             let sub_ptr = Retained::as_ptr(&sub) as usize;

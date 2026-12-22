@@ -129,8 +129,8 @@ pub(crate) fn claude_permission_settings(
 
     let mut out = own_args.to_vec();
     match at {
-        Some(pos) if pos + 1 < out.len() => {
-            out[pos + 1] = json;
+        Some(pos) if let Some(slot) = out.get_mut(pos + 1) => {
+            *slot = json;
         }
         Some(_) => {
             out.push(json);

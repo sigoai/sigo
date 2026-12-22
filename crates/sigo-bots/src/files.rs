@@ -88,7 +88,9 @@ impl BotFileStore {
         if lines.is_empty() {
             lines.push("# Memory".to_owned());
         }
-        if lines.len() == 1 && lines[0].starts_with('#') {
+        if let [heading] = lines.as_slice()
+            && heading.starts_with('#')
+        {
             lines.push(String::new());
         }
         lines.push(added_line.clone());

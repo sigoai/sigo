@@ -55,10 +55,7 @@ pub(super) fn is_valid_absolute_file_path(file_path: &str) -> bool {
     }
     let bytes = file_path.as_bytes();
     file_path.starts_with('/')
-        || (bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && matches!(bytes[2], b'\\' | b'/'))
+        || matches!(bytes, [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
 }
 
 pub(super) fn parent_directory_of_file(file_path: &str) -> String {

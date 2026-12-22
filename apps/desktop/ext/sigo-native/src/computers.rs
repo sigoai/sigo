@@ -1479,7 +1479,11 @@ impl ComputersManager {
                     "no cross-computer history entry in that direction".to_owned(),
                 ));
             };
-            let target = state.history[next_idx].clone();
+            let Some(target) = state.history.get(next_idx).cloned() else {
+                return Err(ShellError::InvalidIntent(
+                    "no cross-computer history entry in that direction".to_owned(),
+                ));
+            };
             let prev_env = state.active_environment_id.clone();
             let prev_pane_id = state.active_pane_id.clone();
             if let Some(prev_entry) = state.computers.get(&prev_env)

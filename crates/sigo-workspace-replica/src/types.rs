@@ -88,7 +88,7 @@ pub fn parse_task_identifier(raw: &str) -> Option<(String, i64)> {
 /// Validates a calendar date in `YYYY-MM-DD` format (rejecting impossible dates such as `2026-02-29`).
 pub fn is_valid_iso_date(value: &str) -> bool {
     let bytes = value.as_bytes();
-    if bytes.len() != 10 || bytes[4] != b'-' || bytes[7] != b'-' {
+    if bytes.len() != 10 || bytes.get(4) != Some(&b'-') || bytes.get(7) != Some(&b'-') {
         return false;
     }
     let Ok(year) = value[0..4].parse::<i32>() else {
@@ -570,8 +570,16 @@ fn singular_forms(name: &str) -> Vec<String> {
     let characters: Vec<char> = name.chars().collect();
     let length = characters.len();
     if name.ends_with("ies") && length >= 3 {
-        let stem: String = characters[..length - 3].iter().collect();
-        let without_last: String = characters[..length - 1].iter().collect();
+        let stem: String = characters
+            .get(..length - 3)
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        let without_last: String = characters
+            .get(..length - 1)
+            .unwrap_or_default()
+            .iter()
+            .collect();
         return vec![format!("{stem}y"), without_last];
     }
     if (name.ends_with("ches")
@@ -581,12 +589,26 @@ fn singular_forms(name: &str) -> Vec<String> {
         || name.ends_with("ses"))
         && length >= 2
     {
-        let without_two: String = characters[..length - 2].iter().collect();
-        let without_one: String = characters[..length - 1].iter().collect();
+        let without_two: String = characters
+            .get(..length - 2)
+            .unwrap_or_default()
+            .iter()
+            .collect();
+        let without_one: String = characters
+            .get(..length - 1)
+            .unwrap_or_default()
+            .iter()
+            .collect();
         return vec![without_two, without_one];
     }
     if name.ends_with('s') && length > 1 {
-        return vec![characters[..length - 1].iter().collect()];
+        return vec![
+            characters
+                .get(..length - 1)
+                .unwrap_or_default()
+                .iter()
+                .collect(),
+        ];
     }
     Vec::new()
 }
@@ -597,7 +619,7 @@ fn is_one_letter_apart(left: &str, right: &str) -> bool {
     if a.len().abs_diff(b.len()) > 1 {
         return false;
     }
-    let first_difference = (0..a.len().min(b.len())).find(|&index| a[index] != b[index]);
+    let first_difference = a.iter().zip(&b).position(|(left, right)| left != right);
     let index = first_difference.unwrap_or(a.len().min(b.len()));
     if a.len() == b.len() {
         let (Some(left_char), Some(right_char)) = (a.get(index), b.get(index)) else {
@@ -635,18 +657,22 @@ fn levenshtein_distance(left: &str, right: &str) -> usize {
     let left: Vec<char> = left.chars().collect();
     let right: Vec<char> = right.chars().collect();
     let mut previous: Vec<usize> = (0..=right.len()).collect();
-    let mut current = vec![0; right.len() + 1];
+    let mut current = Vec::with_capacity(right.len() + 1);
     for (i, left_char) in left.iter().enumerate() {
-        current[0] = i + 1;
-        for (j, right_char) in right.iter().enumerate() {
+        current.clear();
+        current.push(i + 1);
+        // `previous` holds one more entry than `right`, so each window is `[diagonal, above]`.
+        for (right_char, window) in right.iter().zip(previous.windows(2)) {
+            let &[diagonal, above] = window else {
+                continue;
+            };
             let cost = usize::from(left_char != right_char);
-            current[j + 1] = (previous[j + 1] + 1)
-                .min(current[j] + 1)
-                .min(previous[j] + cost);
+            let before = current.last().copied().unwrap_or(i + 1);
+            current.push((above + 1).min(before + 1).min(diagonal + cost));
         }
         std::mem::swap(&mut previous, &mut current);
     }
-    previous[right.len()]
+    previous.last().copied().unwrap_or(0)
 }
 
 /// Returns the closest live statuses for an unknown name, ranked by the shared near-name rule and

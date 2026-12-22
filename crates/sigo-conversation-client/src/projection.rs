@@ -1137,13 +1137,15 @@ fn group_tool_runs(raw: &[ChatRow]) -> Vec<ChatRow> {
         if run.is_empty() {
             return;
         }
+        let Some(first) = run.first() else {
+            return;
+        };
         if run.len() == 1 {
-            if let Some(single) = run.pop() {
-                out.push(single.clone());
-            }
+            out.push((*first).clone());
+            run.clear();
             return;
         }
-        let first_id = run[0].id.clone();
+        let first_id = first.id.clone();
         let mut commands = 0u32;
         let mut files = 0u32;
         let mut edits = 0u32;
@@ -1328,7 +1330,7 @@ fn truncate_lines(text: &str, max_lines: usize) -> String {
     if lines.len() <= max_lines {
         return text.to_owned();
     }
-    let mut kept = lines[..max_lines].join("\n");
+    let mut kept = lines.get(..max_lines).unwrap_or_default().join("\n");
     kept.push_str(&format!("\n... ({} more lines)", lines.len() - max_lines));
     kept
 }
