@@ -1,4 +1,5 @@
 //! `sigo-*-machine` crates reach no async or I/O crate, directly or transitively (ADR-0087 section 10).
+//! `no_std` (see `no_std.rs`) keeps std I/O, threads and clocks out of their source.
 
 use std::collections::{HashMap, VecDeque};
 
@@ -45,7 +46,7 @@ pub(crate) fn check(workspace: &Workspace) -> Vec<Violation> {
         .collect()
 }
 
-fn is_machine(name: &str) -> bool {
+pub(crate) fn is_machine(name: &str) -> bool {
     name.strip_prefix("sigo-")
         .and_then(|rest| rest.strip_suffix("-machine"))
         .is_some_and(|middle| !middle.is_empty())

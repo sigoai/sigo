@@ -2,6 +2,11 @@
 //!
 //! Zero async runtime, zero I/O, zero `unsafe`, and zero dependency on `herdr-client` (ADR-0087).
 
+use alloc::borrow::ToOwned;
+use alloc::format;
+use alloc::string::{String, ToString};
+use alloc::vec::Vec;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use thiserror::Error;

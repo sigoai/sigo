@@ -4,11 +4,19 @@
 //! reconnect schedules, silent daemon restart recovery, and disconnect lifecycles are fully
 //! deterministic and property-testable without I/O or an async runtime.
 
+// Sans-IO by construction: import from `core` and `alloc`; I/O, threads and clocks belong to the
+// client crate that drives this machine (ADR-0087 section 10, ADR-0096 section 8).
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
 pub mod core_health;
 pub mod daemon;
 pub mod login_item;
 
-use std::time::Duration;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use sigo_types::time::UnixMs;
 

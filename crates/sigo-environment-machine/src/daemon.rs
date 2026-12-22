@@ -2,7 +2,8 @@
 //! and quit-guard policy (ADR-0087, `DeskComputerService.dc.html`, `DeskComputerTray.dc.html`,
 //! DP-003..009, DP-016..017, DP-019, DP-022..025).
 
-use std::time::Duration;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use sigo_types::time::UnixMs;
 

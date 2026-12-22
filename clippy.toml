@@ -1,3 +1,5 @@
+# Clippy reads only the nearest clippy.toml, so a crate-level clippy.toml replaces this file:
+# `cargo xtask invariants` checks that it repeats every entry below (ADR-0096 section 8).
 # Covers `#[test]` functions and `#[cfg(test)]` modules only; helpers in `tests/` need the relaxed
 # test pass in tooling/check/rust-check.mjs (rust-lang/rust-clippy#13981, ADR-0080).
 allow-unwrap-in-tests = true

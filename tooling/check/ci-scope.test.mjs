@@ -15,6 +15,7 @@ const requiredJobs = [
   "static",
   "types",
   "rust",
+  "rust-macos",
   "test",
   "test-discovery",
   "test-web",

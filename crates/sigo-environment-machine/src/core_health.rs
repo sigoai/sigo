@@ -1,7 +1,9 @@
 //! Pure sans-IO local `herdr-core` reachability, grace period, power, and slow-directory
 //! state machine (ADR-0087, `DeskStateCoreLost.dc.html`, DP-001, DP-002, DP-011..014).
 
-use std::time::Duration;
+use alloc::string::String;
+use alloc::vec::Vec;
+use core::time::Duration;
 
 use sigo_types::time::UnixMs;
 

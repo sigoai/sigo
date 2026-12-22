@@ -10,6 +10,10 @@
 //! - divider hit-testing, and
 //! - pane drag drop-zone hit-testing (SIGO-1110).
 
+use alloc::string::String;
+use alloc::vec;
+use alloc::vec::Vec;
+
 use serde::{Deserialize, Serialize};
 
 use crate::model::{PaneNode, SplitAxis, SplitNode, normalize_weight};

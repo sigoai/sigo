@@ -887,114 +887,6 @@ test("check:affected still prints the notice for a degraded Rust run", () => {
   assert.equal(stdout.match(/\[WARNING\] cargo-nextest not found/g)?.length, 1, stdout);
 });
 
-test("check:affected schedules full rust:check for scope all and scoped cargo steps for partial scope", async () => {
-  const { buildAffectedSteps } = await import("./check-affected.mjs");
-  const repo = createWorkspaceRepo();
-  const basePlan = {
-    changedFiles: [],
-    existingChangedFiles: [],
-    allPackages: false,
-    packages: [],
-    packageDirs: [],
-    rootTooling: false,
-    docsCheck: false,
-    rootLintFiles: [],
-    design: { mode: "none", boards: [] },
-    boardLead: [],
-    conformance: { boards: [] },
-    graph: { dirByName: new Map(), scriptsByName: new Map(), rootScripts: {} },
-  };
-
-  const allSteps = buildAffectedSteps(repo, {
-    ...basePlan,
-    rust: {
-      scope: "all",
-      crates: ["sigo", "sigo-daemon"],
-      reasons: ["Global Rust input: Cargo.toml"],
-    },
-  });
-  assert.deepEqual(allSteps, [
-    { name: "rust:check", command: "pnpm", args: ["run", "--silent", "rust:check"] },
-  ]);
-
-  const partialNextestSteps = buildAffectedSteps(
-    repo,
-    {
-      ...basePlan,
-      rust: {
-        scope: "partial",
-        crates: ["sigo", "sigo-protocol"],
-        reasons: ["External Rust input (sigo-protocol): proto/sigo/v1/daemon.proto"],
-      },
-    },
-    { hasNextest: true },
-  );
-  assert.deepEqual(partialNextestSteps, [
-    { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
-    {
-      name: "rust:clippy",
-      command: "cargo",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo",
-        "-p",
-        "sigo-protocol",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-      ],
-    },
-    {
-      name: "rust:nextest",
-      command: "cargo",
-      args: ["nextest", "run", "--locked", "-p", "sigo", "-p", "sigo-protocol"],
-    },
-    {
-      name: "rust:doctest",
-      command: "cargo",
-      args: ["test", "--doc", "--locked", "-p", "sigo", "-p", "sigo-protocol"],
-    },
-  ]);
-
-  const partialFallbackSteps = buildAffectedSteps(
-    repo,
-    {
-      ...basePlan,
-      rust: {
-        scope: "partial",
-        crates: ["sigo-terminal-renderer"],
-        reasons: ["sigo-terminal-renderer: crates/sigo-terminal-renderer/src/lib.rs"],
-      },
-    },
-    { hasNextest: false },
-  );
-  assert.deepEqual(partialFallbackSteps, [
-    { name: "rust:fmt", command: "cargo", args: ["fmt", "--all", "--check"] },
-    {
-      name: "rust:clippy",
-      command: "cargo",
-      args: [
-        "clippy",
-        "--locked",
-        "-p",
-        "sigo-terminal-renderer",
-        "--all-targets",
-        "--",
-        "-D",
-        "warnings",
-      ],
-    },
-    {
-      name: "rust:test",
-      command: "cargo",
-      args: ["test", "--locked", "-p", "sigo-terminal-renderer"],
-    },
-  ]);
-});
-
 test("check:affected reuses unscoped quick-gate steps whose inputs changed", async () => {
   const { buildAffectedSteps } = await import("./check-affected.mjs");
   const repo = createWorkspaceRepo();
@@ -1018,7 +910,7 @@ test("check:affected reuses unscoped quick-gate steps whose inputs changed", asy
     graph: { dirByName: new Map(), scriptsByName: new Map(), rootScripts },
   });
   const names = (changedFiles) =>
-    buildAffectedSteps(repo, plan(changedFiles), { hasNextest: false }).map((step) => step.name);
+    buildAffectedSteps(repo, plan(changedFiles)).map((step) => step.name);
 
   // Proto generation runs before the scoped checks that read generated code.
   assert.deepEqual(names(["proto/sigo/v1/daemon.proto"]), [

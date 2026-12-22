@@ -8,10 +8,19 @@
 //! - On control loss or stream reset, ambiguous/unconfirmed state is cleared rather than silently
 //!   replayed (ADR-0016).
 
+// Sans-IO by construction: import from `core` and `alloc`; I/O, threads and clocks belong to the
+// client crate that drives this machine (ADR-0087 section 10, ADR-0096 section 8).
+#![cfg_attr(not(test), no_std)]
+
+extern crate alloc;
+
 pub mod handoff;
 pub mod presence;
 
-use std::collections::VecDeque;
+use alloc::collections::VecDeque;
+use alloc::format;
+use alloc::string::String;
+use alloc::vec::Vec;
 
 pub use handoff::{
     FocusedTerminal, HANDOFF_DWELL_MS, HANDOFF_TTL_MS, HandoffAction, HandoffEntry, HandoffEvent,
