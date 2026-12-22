@@ -76,6 +76,23 @@ describe("isSensitiveFilePath", () => {
     }
   });
 
+  test("matches sensitive suffixes on bare names and ASCII case-insensitively", () => {
+    for (const path of [
+      ".pem",
+      ".key",
+      ".p12",
+      "certs/.pem",
+      "X.PEM",
+      "a/b/Private.Key",
+      "bundle.P12",
+    ]) {
+      expect(isSensitiveFilePath(path)).toBe(true);
+    }
+    for (const path of ["pem", "key", "p12", "certs/pem.txt", "monkey", "a/b/p12.md"]) {
+      expect(isSensitiveFilePath(path)).toBe(false);
+    }
+  });
+
   test("does not flag ordinary source or documentation files", () => {
     for (const path of [
       "README.md",

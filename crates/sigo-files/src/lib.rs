@@ -34,6 +34,7 @@ pub use manager::{
     UnifiedChangesSubscription, WatchSubscription,
 };
 
+pub use paths::is_sensitive_file_path;
 pub use remote_poller::{RemoteChangesSubscription, RemoteWatchSubscription};
 pub use rpc::Files as FilesRpc;
 pub use watch::{LocalFilesWatcher, LocalWatchSubscription, WatchNotification};

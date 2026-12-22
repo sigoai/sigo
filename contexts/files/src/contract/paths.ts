@@ -45,9 +45,18 @@ export function validateRelativePath(value: string): RelativePathValidation {
   return { ok: true, path: value };
 }
 
+const SENSITIVE_SUFFIXES = [".pem", ".key", ".p12"] as const;
+
+/** Lowercases only ASCII letters, matching Rust `eq_ignore_ascii_case` (no Unicode case folding). */
+function toAsciiLowerCase(value: string): string {
+  return value.replace(/[A-Z]/g, (letter) => letter.toLowerCase());
+}
+
 /**
  * Sensitive files per ADR-0038: listed normally in directory trees, but never prefetched or cached.
- * Matches `.env*`, `*.pem`, `*.key`, `id_*`, `*.p12`, `.npmrc`, and `.netrc` on the file basename.
+ * Matches `.env*`, `id_*`, `.npmrc`, and `.netrc` on the file basename, plus any basename that ends
+ * with `.pem`, `.key`, or `.p12` compared ASCII case-insensitively (so a bare `.pem` and `X.PEM`
+ * match too). The Rust `sigo_files::is_sensitive_file_path` applies the same rule.
  */
 export function isSensitiveFilePath(relativePath: string): boolean {
   const slash = relativePath.lastIndexOf("/");
@@ -56,6 +65,6 @@ export function isSensitiveFilePath(relativePath: string): boolean {
   if (base === ".npmrc" || base === ".netrc") return true;
   if (base.startsWith(".env")) return true;
   if (base.startsWith("id_")) return true;
-  if (base.endsWith(".pem") || base.endsWith(".key") || base.endsWith(".p12")) return true;
-  return false;
+  const lowered = toAsciiLowerCase(base);
+  return SENSITIVE_SUFFIXES.some((suffix) => lowered.endsWith(suffix));
 }
