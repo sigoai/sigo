@@ -39,6 +39,18 @@ function pageKey(tabId: string, route: string): string {
   return `${tabId}|${route}`;
 }
 
+/** Page input events blocked while native Scratch/chooser owns focus (defense over WKWebView). */
+const SUSPENDED_INPUT_EVENTS = [
+  "keydown",
+  "keypress",
+  "beforeinput",
+  "input",
+  "paste",
+  "compositionstart",
+  "compositionupdate",
+  "compositionend",
+] as const;
+
 /**
  * Owns per-tab caret/selection/editor/scroll capture and generation-guarded restoration for the
  * Desktop Web surface (`SIGO-1191`). Keeps Scratch/chooser focus handoffs from stealing focus
@@ -198,7 +210,13 @@ export function createDesktopTabFocusHandle(desktopHost: DesktopHost): DesktopTa
   function handleFocusState(event: DesktopBridgeFocusStateEvent) {
     cancelPendingFocusTimer();
     explicitHandoffUntil = Date.now() + 250;
-    if (!event.pageFocused) captureActiveTab(true, true);
+    if (!event.pageFocused) {
+      captureActiveTab(true, true);
+      const focused = document.activeElement;
+      if (focused instanceof HTMLElement && focused !== document.body) {
+        focused.blur();
+      }
+    }
   }
 
   function handleFocusSurface(_event: DesktopBridgeFocusEvent) {
@@ -294,6 +312,12 @@ export function createDesktopTabFocusHandle(desktopHost: DesktopHost): DesktopTa
     }
   }
 
+  function onDocumentEventWhileSuspended(event: Event) {
+    if (!desktopHost.isPageFocusSuspended()) return;
+    event.stopImmediatePropagation();
+    event.preventDefault();
+  }
+
   function attach(): () => void {
     const offClose = desktopHost.onCloseTab(removeTab);
     const offState = desktopHost.onFocusState(handleFocusState);
@@ -308,6 +332,12 @@ export function createDesktopTabFocusHandle(desktopHost: DesktopHost): DesktopTa
     window.addEventListener("focus", onWindowFocus);
     window.addEventListener("blur", onWindowBlur);
     window.addEventListener("scroll", onScroll, true);
+    for (const type of SUSPENDED_INPUT_EVENTS) {
+      window.addEventListener(type, onDocumentEventWhileSuspended, {
+        capture: true,
+        passive: false,
+      });
+    }
     return () => {
       if (pendingRafId !== undefined) cancelAnimationFrame(pendingRafId);
       cancelPendingFocusTimer();
@@ -320,6 +350,9 @@ export function createDesktopTabFocusHandle(desktopHost: DesktopHost): DesktopTa
       window.removeEventListener("focus", onWindowFocus);
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("scroll", onScroll, true);
+      for (const type of SUSPENDED_INPUT_EVENTS) {
+        window.removeEventListener(type, onDocumentEventWhileSuspended, { capture: true });
+      }
     };
   }
 

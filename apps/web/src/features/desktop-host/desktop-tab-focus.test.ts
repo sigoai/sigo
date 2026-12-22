@@ -144,4 +144,80 @@ describe("desktop tab focus controller", () => {
     tab.remove();
     host.dispose();
   });
+
+  test("blocks keys, paste, and IME input while opening and ignores stale resume", () => {
+    const { host, deliver } = createHost();
+    const route = host.getTabPool().tabs[0]?.route ?? "/";
+    const { tab, editor } = mountTab(route);
+    const handle = createDesktopTabFocusHandle(host);
+    handle.setTabElement("primary", tab);
+    const detach = handle.attach();
+    editor.focus({ preventScroll: true });
+    expect(document.activeElement).toBe(editor);
+
+    deliver({
+      requestId: "",
+      payload: { case: "webFocusState", value: { pageFocused: false, generation: 4n } },
+    });
+    expect(host.isPageFocusSuspended()).toBe(true);
+    expect(document.activeElement).not.toBe(editor);
+    expect(
+      handle.restoreTabFocus({
+        tabId: "primary",
+        route,
+        restoreCaret: true,
+        generation: host.getFocusGeneration(),
+      }),
+    ).toBe(false);
+
+    const reachedEditor: string[] = [];
+    for (const type of ["keydown", "beforeinput", "paste", "compositionstart"]) {
+      editor.addEventListener(type, () => {
+        reachedEditor.push(type);
+      });
+    }
+    const events = [
+      new KeyboardEvent("keydown", { key: "a", bubbles: true, cancelable: true }),
+      new Event("beforeinput", { bubbles: true, cancelable: true }),
+      new Event("paste", { bubbles: true, cancelable: true }),
+      new Event("compositionstart", { bubbles: true, cancelable: true }),
+    ];
+    for (const event of events) {
+      editor.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(true);
+    }
+    expect(reachedEditor).toEqual([]);
+
+    // Stale resume events from an older generation neither resume the page nor steal focus.
+    deliver({
+      requestId: "",
+      payload: { case: "webFocusState", value: { pageFocused: true, generation: 3n } },
+    });
+    expect(host.isPageFocusSuspended()).toBe(true);
+    deliver({
+      requestId: "",
+      payload: {
+        case: "focusWebSurface",
+        value: { tabId: "primary", restoreCaret: true, generation: 3n, route },
+      },
+    });
+    expect(
+      host.restoreTabFocus({ tabId: "primary", route, restoreCaret: true, generation: 3 }),
+    ).toBe(false);
+    expect(document.activeElement).not.toBe(editor);
+
+    deliver({
+      requestId: "",
+      payload: { case: "webFocusState", value: { pageFocused: true, generation: 5n } },
+    });
+    expect(host.isPageFocusSuspended()).toBe(false);
+    const resumed = new KeyboardEvent("keydown", { key: "b", bubbles: true, cancelable: true });
+    editor.dispatchEvent(resumed);
+    expect(resumed.defaultPrevented).toBe(false);
+    expect(reachedEditor).toEqual(["keydown"]);
+
+    detach();
+    tab.remove();
+    host.dispose();
+  });
 });
