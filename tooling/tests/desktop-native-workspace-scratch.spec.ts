@@ -275,6 +275,10 @@ async function openDocumentTab(
     route: `/?workspaces=${encodeURIComponent(workspaceId)}&tab=documents&document=${encodeURIComponent(documentRef)}`,
     title: "Scratch Notes",
   });
+  // The first page starts WebKit.
+  await expect
+    .poll(async () => (await session.client.webviewState()).host.kind, { timeout: 25_000 })
+    .toBe("ready");
   await expect
     .poll(
       () =>
@@ -432,15 +436,6 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
         SIGO_WEB_AUDIT_STORAGE: "1",
       },
     });
-    await expect
-      .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.host.kind === "ready";
-        },
-        { timeout: 25_000 },
-      )
-      .toBe(true);
     if (mode !== "no-tab") {
       await expect
         .poll(async () => (await session!.client.layoutSnapshot()).focusedPaneId, {
@@ -451,13 +446,11 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     const signedIn = await signInNativeDesktop(session, site.service, github);
     await expect
       .poll(
-        async () => {
-          const st = await session!.client.webviewState();
-          return st.host.kind === "ready" && st.accountId === signedIn.accountId;
-        },
+        // WebKit stays cold until the first page opens; only the account must have arrived.
+        async () => (await session!.client.webviewState()).accountId,
         { timeout: 25_000 },
       )
-      .toBe(true);
+      .toBe(signedIn.accountId);
     const jwt = await session.client.accountMintJwt(false);
     const seeded = await seedWorkspace(site.service, jwt.token);
     return {
