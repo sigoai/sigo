@@ -1452,9 +1452,6 @@ impl LayoutController {
             _ => self.ensure_client().await?,
         };
         match intent {
-            LayoutShellIntent::CopyPendingInput { .. }
-            | LayoutShellIntent::DiscardPendingInput { .. }
-            | LayoutShellIntent::SelectRemoteMachine { .. } => unreachable!(),
             LayoutShellIntent::SyncLayout { retry_pane_id } => {
                 client
                     .refresh()
@@ -1868,7 +1865,11 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.publish_from_view(&client.snapshot()))
             }
-            LayoutShellIntent::SetStageSize { .. } => Ok(self.snapshot()),
+            // Pending-input and remote-machine intents return above before a client is needed.
+            LayoutShellIntent::SetStageSize { .. }
+            | LayoutShellIntent::CopyPendingInput { .. }
+            | LayoutShellIntent::DiscardPendingInput { .. }
+            | LayoutShellIntent::SelectRemoteMachine { .. } => Ok(self.snapshot()),
             LayoutShellIntent::EqualizeSplit { split_id } => {
                 self.equalize_split_async(&split_id).await
             }

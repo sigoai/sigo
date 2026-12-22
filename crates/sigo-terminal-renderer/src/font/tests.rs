@@ -219,3 +219,10 @@ fn shape_line_places_glyphs_by_accumulated_advance_for_proportional_text() {
     assert!((width - 28.8).abs() < 0.01, "{width}");
     assert_eq!(out[1].glyph, stack.glyph_id(face, 'b'));
 }
+
+#[test]
+fn builtin_faces_all_load() {
+    let stack = FontStack::new();
+    assert_eq!(stack.builtin_count, BUILTIN.len());
+    assert_eq!(stack.faces.len(), BUILTIN.len());
+}

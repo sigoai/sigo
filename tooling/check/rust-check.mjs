@@ -274,6 +274,7 @@ const TEST_PASS_ALLOWS = [
   "unwrap_used",
   "expect_used",
   "panic",
+  "unreachable",
   "indexing_slicing",
   "disallowed_methods",
   "print_stdout",

@@ -673,7 +673,7 @@ impl WorkbenchSceneMachine {
             Some((id, name)) => (Some(id), Some(name)),
             None => (None, None),
         };
-        self.peek = Some(PeekSession {
+        self.peek.insert(PeekSession {
             terminal_id,
             title,
             parent_terminal_id,
@@ -689,8 +689,7 @@ impl WorkbenchSceneMachine {
             back_stack: Vec::new(),
             helper_terminals: helpers,
             menu_open: false,
-        });
-        self.peek.as_ref().unwrap_or_else(|| unreachable!())
+        })
     }
 
     /// Marks the active Peek's first terminal frame as arrived.

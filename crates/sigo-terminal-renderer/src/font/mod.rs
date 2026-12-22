@@ -118,6 +118,10 @@ struct Face {
     plans: HashMap<[u8; 4], rustybuzz::ShapePlan>,
     bytes: Arc<[u8]>,
     index: u32,
+    /// Table-directory offset and cache key of the swash view, parsed once at construction so
+    /// [`Face::swash`] rebuilds the borrowed view without reparsing or a fallible lookup.
+    swash_offset: u32,
+    swash_key: swash::CacheKey,
     units_per_em: f32,
     family: Option<String>,
     style: u8,
@@ -130,12 +134,15 @@ impl Face {
             .ok_or_else(|| FontError("invalid TrueType / OpenType font".into()))?
             .units_per_em();
         let units_per_em = f32_from_i32(units_per_em);
-        swash::FontRef::from_index(&bytes, index as usize)
+        let swash = swash::FontRef::from_index(&bytes, index as usize)
             .ok_or_else(|| FontError("swash failed to parse font".into()))?;
+        let (swash_offset, swash_key) = (swash.offset, swash.key);
         Ok(Self {
             plans: HashMap::default(),
             bytes,
             index,
+            swash_offset,
+            swash_key,
             units_per_em,
             family,
             style,
@@ -143,9 +150,11 @@ impl Face {
     }
 
     fn swash(&self) -> swash::FontRef<'_> {
-        // Verified readable at construction time.
-        swash::FontRef::from_index(&self.bytes, self.index as usize)
-            .unwrap_or_else(|| unreachable!("font validated at construction"))
+        swash::FontRef {
+            data: &self.bytes,
+            offset: self.swash_offset,
+            key: self.swash_key,
+        }
     }
 
     fn has(&self, c: char) -> bool {
@@ -196,12 +205,11 @@ impl Default for FontStack {
 
 impl FontStack {
     pub fn new() -> Self {
+        // The bundled faces are covered by `builtin_faces_all_load`; a face that fails to parse is
+        // skipped so its characters fall through to the platform rasterizer instead of aborting.
         let faces = BUILTIN
             .iter()
-            .map(|(bytes, style)| {
-                Face::new(Arc::from(*bytes), None, *style)
-                    .unwrap_or_else(|error| unreachable!("内置字体坏了：{error}"))
-            })
+            .filter_map(|(bytes, style)| Face::new(Arc::from(*bytes), None, *style).ok())
             .collect::<Vec<_>>();
         Self {
             builtin_count: faces.len(),
