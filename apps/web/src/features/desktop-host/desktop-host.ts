@@ -84,6 +84,7 @@ export interface DesktopHost {
   openExternalUrl(url: string): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
+  updateActiveTabRoute(route: string): void;
   updatePreferences(input: {
     readonly theme?: DesktopBridgeTheme | undefined;
     readonly density?: DesktopBridgeDensity | undefined;
@@ -289,6 +290,15 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     },
     reportWebRoute(input) {
       client.reportWebRoute(input);
+    },
+    updateActiveTabRoute(route) {
+      const active = tabPool.tabs.find((tab) => tab.tabId === tabPool.activeTabId);
+      if (!active || active.route === route) return;
+      tabPool = {
+        ...tabPool,
+        tabs: tabPool.tabs.map((tab) => (tab === active ? { ...tab, route } : tab)),
+      };
+      emitTabPool();
     },
     updatePreferences(input) {
       client.updatePreferences(input);

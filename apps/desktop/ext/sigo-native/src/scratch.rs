@@ -37,7 +37,7 @@ use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
 use crate::state::{ShellError, SplitPlacementFailure};
 use crate::terminal_interactions::{ClipboardPayload, PasteOutcome};
-use crate::web_surface::WebSurfaceController;
+use crate::web_surface::{WebSurfaceController, WebSurfacePresentation};
 use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
 
 /// Default snapshot pane ID before a per-root Scratch pane is resolved (`DP-091`, `DP-112`).
@@ -1660,17 +1660,20 @@ impl ScratchController {
 
     fn return_focus_now(&self) -> Option<FocusReturn> {
         let web = self.web_surface.snapshot();
-        if web.visible {
-            return Some(FocusReturn::Web {
-                tab_id: web.active_tab_id,
-                route: web.active_route,
-            });
-        }
-        if web.peek_open {
-            return Some(FocusReturn::Web {
-                tab_id: web.peek_tab_id,
-                route: web.peek_route,
-            });
+        match web.presentation {
+            WebSurfacePresentation::Page => {
+                return Some(FocusReturn::Web {
+                    tab_id: web.active_tab_id,
+                    route: web.active_route,
+                });
+            }
+            WebSurfacePresentation::Peek => {
+                return Some(FocusReturn::Web {
+                    tab_id: web.peek_tab_id,
+                    route: web.peek_route,
+                });
+            }
+            WebSurfacePresentation::Workbench => {}
         }
         let pane_id = self.layout.snapshot().focused_pane_id;
         if pane_id.is_empty() {
@@ -1682,7 +1685,7 @@ impl ScratchController {
 
     fn resolve_target(&self, core_retained: Option<&FilesRootTarget>) -> Option<FilesRootTarget> {
         let web = self.web_surface.snapshot();
-        if web.visible {
+        if web.presentation == WebSurfacePresentation::Page {
             let connected = self.connected();
             let environment_id = self.environment_id();
             if let (Some(core), Some(retained)) = (connected, core_retained)
@@ -2162,16 +2165,11 @@ impl ScratchController {
             match restore {
                 FocusReturn::Web { tab_id, route } => {
                     let ws = this.web_surface.snapshot();
-                    if ws.visible || ws.peek_open {
-                        let active_id = if ws.peek_open {
-                            ws.peek_tab_id.clone()
-                        } else {
-                            ws.active_tab_id.clone()
-                        };
-                        let active_route = if ws.peek_open {
-                            ws.peek_route.clone()
-                        } else {
-                            ws.active_route.clone()
+                    if ws.presentation != WebSurfacePresentation::Workbench {
+                        let (active_id, active_route) = match ws.presentation {
+                            WebSurfacePresentation::Page => (ws.active_tab_id, ws.active_route),
+                            WebSurfacePresentation::Peek => (ws.peek_tab_id, ws.peek_route),
+                            WebSurfacePresentation::Workbench => unreachable!(),
                         };
                         let same_page = allow_restore_caret
                             && active_id == tab_id
@@ -2192,7 +2190,7 @@ impl ScratchController {
                 }
                 FocusReturn::Pane { pane_id } => {
                     let ws = this.web_surface.snapshot();
-                    if ws.visible || ws.peek_open {
+                    if ws.presentation != WebSurfacePresentation::Workbench {
                         // The user moved to a Workspace page while Scratch was open: hide returns
                         // focus to the current page, not the old Workbench pane.
                         let _ = this.web_surface.focus_web_guarded(focus_token, false).await;
@@ -2870,7 +2868,7 @@ impl ScratchController {
     async fn reveal_placed_pane(&self, token: u64, space_id: &str, tab_id: &str, pane_id: &str) {
         let focus_token = self.web_surface.begin_focus_generation();
         let ws = self.web_surface.snapshot();
-        if ws.visible || ws.peek_open {
+        if ws.presentation != WebSurfacePresentation::Workbench {
             self.web_surface.hide();
         }
         let is_current = || {
@@ -3103,7 +3101,7 @@ impl ScratchController {
         // The retained Workbench Files root follows only the visible Workbench. While a Workspace
         // Web surface is in front, layout updates do not overwrite it, so Workspace navigation
         // keeps the root that was selected in the window's Workbench (`SIGO-1191`).
-        if self.web_surface.snapshot().visible {
+        if self.web_surface.snapshot().presentation == WebSurfacePresentation::Page {
             return;
         }
         // Layout edits caused by `Open as pane` itself must not switch the Scratch root or

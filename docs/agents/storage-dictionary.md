@@ -366,8 +366,10 @@ Additional D1 tables:
 
 ## Local Dev State (`pnpm dev`)
 
-- `pnpm dev` keeps per-worktree Host daemon state in `.scratch/dev/state` (gitignored), serving local RPCs exclusively over `$SIGO_STATE_DIR/daemon.sock` with Unix socket peer-credential verification (`SessionCaller::Local`).
-- `--dev-core` keeps shared dev core state and instance registrations (`instances/<pid>.json`) under `~/.sigo-dev` (overridable via `SIGO_DEV_HOME`).
+- `pnpm dev` keeps default Host daemon state in `.scratch/dev/state` and the `--login` Desktop PAT profile in `.scratch/dev/login` (both gitignored), serving local RPCs exclusively over `$SIGO_STATE_DIR/daemon.sock` with Unix socket peer-credential verification (`SessionCaller::Local`).
+- `--isolated` and `--no-login` launchers get a disposable owner-only state directory under `.scratch/dev/instances/` (or `/tmp/sigo-dev-*` for signed-out runs) and remove it on exit. Isolated Host daemon sockets and Desktop `SIGO_DEV_USER_DATA` live inside that state directory, so concurrent isolated instances use independent state and sockets.
+- `--dev-core` keeps shared dev core state and instance registrations (`instances/<pid>.json`) under `~/.sigo-dev` (overridable via `SIGO_DEV_HOME`). Each registration (schema version `1`) records the launcher owner PID, unique instance ID, state directory, connected core (with PID/version when known), Host daemon socket/PID/version (updated after automatic restarts), and Desktop PID when launched.
+- `bash tooling/accept/isolated-core.sh up` records each acceptance instance under `/tmp/sigo-accept.*/instance.json` (schema version `1`) with instance ID, owner PID, state directory, core PID/version/socket, and Desktop PID/start time/log when launched. `down` removes only that root and its owned processes.
 
 ## Browser Storage
 

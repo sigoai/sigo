@@ -10,9 +10,9 @@
 //! - `bridge_script.rs`: Document-start `WKUserScript` (`window.sigoDesktopBridge` + caret keeper).
 //! - `data_store.rs`: Per-account `WKWebsiteDataStore` selection and sign-out wipe with retry.
 //! - `delegate.rs`: `WKScriptMessageHandler`, `WKNavigationDelegate`, and `WKUIDelegate`.
-//! - `mod.rs`: Long-lived pre-warmed `WKWebView` lifecycle, `sigo.webview` `NativeComponent`,
+//! - `mod.rs`: Demand-allocated long-lived `WKWebView` lifecycle, `sigo.webview` `NativeComponent`,
 //!   main-thread registry for bridge delivery, `evaluateJavaScript` automation seam, and
-//!   bidirectional `makeFirstResponder` focus handoff.
+//!   bidirectional `makeFirstResponder` focus handoff (ADR-0093, SIGO-1150).
 
 pub(crate) mod bridge_script;
 pub(crate) mod content_rules;
@@ -27,7 +27,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
-#[cfg(feature = "automation")]
 use block2::RcBlock;
 use dispatch2::DispatchQueue;
 use nsh_core::{FocusDirection, JsonValue};
@@ -90,8 +89,10 @@ fn audit_storage_enabled() -> bool {
 ///
 /// # Safety
 /// Must be called on the macOS AppKit main thread with a valid `WKUserContentController`.
-unsafe fn install_bridge_user_script(content_controller: &AnyObject, service_origin: Option<&str>) {
-    let bridge_js = build_bridge_user_script(service_origin, audit_storage_enabled());
+unsafe fn install_bridge_user_script(content_controller: &AnyObject, props: &WebViewProps) {
+    let mut bridge_js =
+        build_bridge_user_script(props.service_origin.as_deref(), audit_storage_enabled());
+    bridge_js.push_str(&header_inset_script(props.header_inset));
     // SAFETY: Caller guarantees main thread and valid `WKUserContentController`.
     unsafe {
         let _: () = msg_send![content_controller, removeAllUserScripts];
@@ -109,10 +110,42 @@ unsafe fn install_bridge_user_script(content_controller: &AnyObject, service_ori
     }
 }
 
+fn header_inset_script(inset: u64) -> String {
+    format!(
+        ";(() => {{
+            const apply = () => document.documentElement.style.setProperty('--sigo-native-header-inset', '{inset}px');
+            if (document.documentElement) apply();
+            else {{
+                const observer = new MutationObserver(() => {{
+                    if (!document.documentElement) return;
+                    observer.disconnect();
+                    apply();
+                }});
+                observer.observe(document, {{ childList: true }});
+            }}
+        }})();"
+    )
+}
+
 fn reload_webview(web: &AnyObject) {
     // SAFETY: Main-thread WKWebView.reload to re-fetch bundled document with updated CSP.
     unsafe {
         let _: Option<Retained<AnyObject>> = msg_send![web, reload];
+    }
+}
+
+/// Notifies the embedded SPA that the surface gained or lost visibility so visibility-dependent
+/// work and CSS animations pause while hidden (ADR-0093 Web surfaces, SIGO-1150).
+fn notify_surface_visibility(web: &AnyObject, visible: bool) {
+    let js =
+        format!("window.__sigoSetSurfaceVisible && window.__sigoSetSurfaceVisible({visible});");
+    // SAFETY: Main-thread WKWebView.evaluateJavaScript:completionHandler:.
+    unsafe {
+        let _: () = msg_send![
+            web,
+            evaluateJavaScript: &*NSString::from_str(&js),
+            completionHandler: std::ptr::null::<AnyObject>()
+        ];
     }
 }
 
@@ -122,8 +155,8 @@ struct WebViewProps {
     bundle_root: Option<PathBuf>,
     service_origin: Option<String>,
     account_id: Option<String>,
-    initial_route: String,
     visible: bool,
+    header_inset: u64,
     inspectable: bool,
 }
 
@@ -178,6 +211,9 @@ struct SharedWebViewState {
     cx: ComponentContext,
     props: WebViewProps,
     live: Option<LiveWebView>,
+    /// Set by the first explicit Web surface open, Explainer Peek, or restored visible surface.
+    /// `WKWebView` is never created before demand (ADR-0093 Web surfaces).
+    demanded: bool,
     build_scheduled: bool,
     destroyed: bool,
 }
@@ -217,7 +253,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     let (props, container, cx) = {
         let mut st = state.borrow_mut();
         st.build_scheduled = false;
-        if st.live.is_some() || st.destroyed {
+        if st.live.is_some() || st.destroyed || !st.demanded {
             return;
         }
         (st.props.clone(), st.container.clone(), st.cx.clone())
@@ -226,7 +262,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     let Some(origin_mode) = props.origin_mode() else {
         return;
     };
-    let Some(target_url) = initial_url(&props.initial_route, &origin_mode) else {
+    let Some(target_url) = initial_url("/", &origin_mode) else {
         tracing::warn!("sigo.webview could not derive initial URL from origin mode");
         return;
     };
@@ -280,7 +316,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
             name: &*NSString::from_str(BRIDGE_HANDLER_NAME)
         ];
 
-        install_bridge_user_script(&content, props.service_origin.as_deref());
+        install_bridge_user_script(&content, &props);
 
         let alloc: Allocated<AnyObject> = msg_send![web_cls, alloc];
         let web: Retained<AnyObject> = msg_send![
@@ -341,6 +377,7 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     if let Ok((_, web_surface)) = crate::web_surface_handles() {
         web_surface.set_native_mounted(true);
     }
+    notify_surface_visibility(&web, props.visible);
 
     if is_bundled {
         let web_for_load = web;
@@ -359,6 +396,36 @@ fn build_live_webview(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<b
     } else {
         load_url(&web, &target_url);
     }
+}
+
+fn schedule_build_shared(state: &Rc<RefCell<SharedWebViewState>>, alive: &Rc<Cell<bool>>) {
+    if !alive.get() {
+        return;
+    }
+    {
+        let mut st = state.borrow_mut();
+        if !st.demanded || st.live.is_some() || st.build_scheduled || st.destroyed {
+            return;
+        }
+        if st.props.origin_mode().is_none() {
+            return;
+        }
+        st.build_scheduled = true;
+    }
+    // Defer one main-queue turn so initial mount props arrive before WKWebViewConfiguration freezes.
+    DispatchQueue::main().exec_async(|| {
+        let entry = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let (st, alive) = guard.as_ref()?;
+            if !alive.get() {
+                return None;
+            }
+            Some((Rc::clone(st), Rc::clone(alive)))
+        });
+        if let Some((state_ref, alive_ref)) = entry {
+            build_live_webview(&state_ref, &alive_ref);
+        }
+    });
 }
 
 struct SigoWebViewComponent {
@@ -405,8 +472,8 @@ impl SigoWebViewComponent {
             bundle_root,
             service_origin: env_service_origin,
             account_id: None,
-            initial_route: "/".to_owned(),
             visible: false,
+            header_inset: 0,
             inspectable: default_inspectable,
         };
 
@@ -415,6 +482,7 @@ impl SigoWebViewComponent {
             cx,
             props,
             live: None,
+            demanded: false,
             build_scheduled: false,
             destroyed: false,
         }));
@@ -424,36 +492,8 @@ impl SigoWebViewComponent {
             *slot.borrow_mut() = Some((Rc::clone(&state), Rc::clone(&alive)));
         });
 
-        let comp = Self { state, alive };
-        comp.schedule_build();
-        comp
-    }
-
-    fn schedule_build(&self) {
-        {
-            let mut st = self.state.borrow_mut();
-            if st.live.is_some() || st.build_scheduled || st.destroyed {
-                return;
-            }
-            if st.props.origin_mode().is_none() {
-                return;
-            }
-            st.build_scheduled = true;
-        }
-        // Defer one main-queue turn so initial mount props arrive before WKWebViewConfiguration freezes.
-        DispatchQueue::main().exec_async(|| {
-            let entry = ACTIVE_WEBVIEW.with(|slot| {
-                let guard = slot.borrow();
-                let (st, alive) = guard.as_ref()?;
-                if !alive.get() {
-                    return None;
-                }
-                Some((Rc::clone(st), Rc::clone(alive)))
-            });
-            if let Some((state_ref, alive_ref)) = entry {
-                build_live_webview(&state_ref, &alive_ref);
-            }
-        });
+        // Keep WebKit cold until a Web surface opens or an account-backed palette query arrives.
+        Self { state, alive }
     }
 
     fn focus_webview(&self) -> bool {
@@ -485,10 +525,12 @@ impl Drop for SigoWebViewComponent {
         });
         let mut st = self.state.borrow_mut();
         st.destroyed = true;
+        let was_demanded = st.demanded;
         if let Some(live) = st.live.take() {
             live.teardown();
         }
-        if let Ok((_, web_surface)) = crate::web_surface_handles() {
+        drop(st);
+        if was_demanded && let Ok((_, web_surface)) = crate::web_surface_handles() {
             web_surface.set_native_mounted(false);
         }
     }
@@ -501,11 +543,14 @@ impl NativeComponent for SigoWebViewComponent {
 
     fn set_prop(&mut self, name: &str, value: Option<&JsonValue>) {
         let mut should_schedule = false;
+        let mut live_surface_visible: Option<(Retained<AnyObject>, bool)> = None;
+        let mut became_visible = false;
         let mut live_service_origin_update: Option<(
             Retained<AnyObject>,
             Retained<AnyObject>,
-            Option<String>,
+            WebViewProps,
         )> = None;
+        let mut live_header_update = None;
         {
             let mut st = self.state.borrow_mut();
             match name {
@@ -518,7 +563,9 @@ impl NativeComponent for SigoWebViewComponent {
                             .map(|s| s.trim().to_owned());
                         if next.is_some() {
                             st.props.dev_origin = next;
-                            should_schedule = true;
+                            if st.demanded {
+                                should_schedule = true;
+                            }
                         }
                     }
                     #[cfg(not(any(debug_assertions, feature = "automation")))]
@@ -533,7 +580,9 @@ impl NativeComponent for SigoWebViewComponent {
                             .map(PathBuf::from);
                         if next.is_some() {
                             st.props.bundle_root = next;
-                            should_schedule = true;
+                            if st.demanded {
+                                should_schedule = true;
+                            }
                         }
                     }
                     #[cfg(not(any(debug_assertions, feature = "automation")))]
@@ -550,8 +599,11 @@ impl NativeComponent for SigoWebViewComponent {
                             && let Some(handler) = &live.scheme_handler
                         {
                             handler.set_csp(build_csp(next.as_deref()));
-                            live_service_origin_update =
-                                Some((live.web.clone(), live.content_controller.clone(), next));
+                            live_service_origin_update = Some((
+                                live.web.clone(),
+                                live.content_controller.clone(),
+                                st.props.clone(),
+                            ));
                         }
                     }
                 }
@@ -562,16 +614,32 @@ impl NativeComponent for SigoWebViewComponent {
                         .map(|s| s.trim().to_owned());
                     st.props.account_id = next;
                 }
-                "initialRoute" => {
-                    if let Some(route) = value.and_then(JsonValue::as_str) {
-                        st.props.initial_route = route.to_owned();
-                    }
-                }
                 "visible" => {
                     let visible = value.and_then(JsonValue::as_bool).unwrap_or(false);
+                    became_visible = visible && !st.props.visible;
                     st.props.visible = visible;
                     // Hide instead of unmounting so SPA tabs, scroll, selection, and TipTap drafts survive.
                     st.container.setHidden(!visible);
+                    if visible {
+                        st.demanded = true;
+                        should_schedule = true;
+                    }
+                    if let Some(live) = &st.live {
+                        live_surface_visible = Some((live.web.clone(), visible));
+                    }
+                }
+                "headerInset" => {
+                    let inset = value.and_then(JsonValue::as_u64).unwrap_or(0).min(200);
+                    if inset != st.props.header_inset {
+                        st.props.header_inset = inset;
+                        if let Some(live) = &st.live {
+                            live_header_update = Some((
+                                live.web.clone(),
+                                live.content_controller.clone(),
+                                st.props.clone(),
+                            ));
+                        }
+                    }
                 }
                 "inspectable" => {
                     #[cfg(any(debug_assertions, feature = "automation"))]
@@ -596,13 +664,16 @@ impl NativeComponent for SigoWebViewComponent {
                 _ => {}
             }
         }
-        if let Some((web, content_controller, next_origin)) = live_service_origin_update {
+        if let Some((web, visible)) = live_surface_visible {
+            notify_surface_visibility(&web, visible);
+        }
+        if let Some((web, content_controller, props)) = live_service_origin_update {
             // SAFETY: Main-thread WKUserContentController script + rule-list replacement and reload.
             unsafe {
-                install_bridge_user_script(&content_controller, next_origin.as_deref());
+                install_bridge_user_script(&content_controller, &props);
                 compile_and_attach_content_rules(
                     content_controller,
-                    next_origin.as_deref(),
+                    props.service_origin.as_deref(),
                     Rc::clone(&self.alive),
                     move || {
                         reload_webview(&web);
@@ -610,8 +681,22 @@ impl NativeComponent for SigoWebViewComponent {
                 );
             }
         }
+        if let Some((web, content_controller, props)) = live_header_update {
+            // SAFETY: AppKit's NSH prop callback is on the main thread, with retained WK objects.
+            unsafe {
+                install_bridge_user_script(&content_controller, &props);
+                let _: () = msg_send![
+                    &web,
+                    evaluateJavaScript: &*NSString::from_str(&header_inset_script(props.header_inset)),
+                    completionHandler: std::ptr::null::<AnyObject>()
+                ];
+            }
+        }
         if should_schedule {
-            self.schedule_build();
+            schedule_build_shared(&self.state, &self.alive);
+        }
+        if became_visible && let Ok((spawner, surface)) = crate::web_surface_handles() {
+            spawner.spawn_tracked(async move { surface.focus_reported_page().await });
         }
     }
 
@@ -635,6 +720,34 @@ pub fn register(components: &Components) {
             Box::new(SigoWebViewComponent::new(mtm, cx))
         }),
     );
+}
+
+/// Starts WebKit on demand for account-backed palette results without showing a Web page.
+pub(crate) fn prepare_for_palette_search() {
+    DispatchQueue::main().exec_async(|| {
+        let entry = ACTIVE_WEBVIEW.with(|slot| slot.borrow().clone());
+        if let Some((state, alive)) = entry {
+            state.borrow_mut().demanded = true;
+            schedule_build_shared(&state, &alive);
+        }
+    });
+}
+
+/// Reapplies native visibility after the document installs its bridge script.
+pub(crate) fn sync_active_visibility() {
+    DispatchQueue::main().exec_async(|| {
+        ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            if let Some((state, alive)) = guard.as_ref()
+                && alive.get()
+            {
+                let state = state.borrow();
+                if let Some(live) = &state.live {
+                    notify_surface_visibility(&live.web, state.props.visible);
+                }
+            }
+        });
+    });
 }
 
 /// Delivers a base64-encoded `sigo.desktop_bridge.v1.NativeToWeb` protobuf frame directly into
@@ -694,9 +807,10 @@ pub(crate) fn update_service_origin(service_origin: String) {
                 live.content_controller.clone(),
                 live.scheme_handler.is_some(),
                 Rc::clone(alive),
+                st.props.clone(),
             ))
         });
-        if let Some((web, content_controller, is_bundled, alive)) = update_target {
+        if let Some((web, content_controller, is_bundled, alive, props)) = update_target {
             let arg = match next_origin.as_deref() {
                 Some(origin) => js_string_literal(origin),
                 None => String::from("undefined"),
@@ -717,7 +831,7 @@ pub(crate) fn update_service_origin(service_origin: String) {
                 // the bundled document so its CSP `connect-src` immediately allows the new origin.
                 // SAFETY: Main-thread WKUserContentController update + rule-list recompilation.
                 unsafe {
-                    install_bridge_user_script(&content_controller, next_origin.as_deref());
+                    install_bridge_user_script(&content_controller, &props);
                     compile_and_attach_content_rules(
                         content_controller,
                         next_origin.as_deref(),
@@ -732,29 +846,16 @@ pub(crate) fn update_service_origin(service_origin: String) {
     });
 }
 
-/// Immediately updates the hidden flag on the active `sigo.webview` container without unmounting.
-pub(crate) fn set_active_visible(visible: bool) {
-    DispatchQueue::main().exec_async(move || {
-        ACTIVE_WEBVIEW.with(|slot| {
-            let guard = slot.borrow();
-            let Some((state, alive)) = guard.as_ref() else {
-                return;
-            };
-            if !alive.get() {
-                return;
-            }
-            let mut st = state.borrow_mut();
-            st.props.visible = visible;
-            st.container.setHidden(!visible);
-        });
-    });
-}
-
 /// Makes the active `WKWebView` the macOS window's first responder on the main queue.
-pub(crate) async fn focus_active_webview() -> bool {
+pub(crate) async fn focus_active_webview(
+    is_current: impl FnOnce() -> bool + Send + 'static,
+) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let focused = ACTIVE_WEBVIEW.with(|slot| {
+            if !is_current() {
+                return false;
+            }
             let guard = slot.borrow();
             let Some((state, alive)) = guard.as_ref() else {
                 return false;
@@ -763,6 +864,9 @@ pub(crate) async fn focus_active_webview() -> bool {
                 return false;
             }
             let st = state.borrow();
+            if !st.props.visible {
+                return false;
+            }
             let Some(live) = &st.live else {
                 return false;
             };
@@ -775,6 +879,63 @@ pub(crate) async fn focus_active_webview() -> bool {
             window.makeFirstResponder(Some(responder))
         });
         let _ = tx.send(focused);
+    });
+    rx.await.unwrap_or(false)
+}
+
+#[cfg(feature = "automation")]
+pub(crate) fn contains_responder(responder: Retained<NSResponder>) -> bool {
+    let Ok(view) = responder.downcast::<NSView>() else {
+        return false;
+    };
+    ACTIVE_WEBVIEW.with(|slot| {
+        let guard = slot.borrow();
+        let Some((state, _)) = guard.as_ref() else {
+            return false;
+        };
+        view.isDescendantOf(&state.borrow().container)
+    })
+}
+
+/// Lets the active Web page veto a native close while it has edits to protect.
+pub(crate) async fn can_close_active_webview(
+    tab_id: String,
+    is_current: impl FnOnce() -> bool + Send + 'static,
+) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        if !is_current() {
+            let _ = tx.send(false);
+            return;
+        }
+        let web = ACTIVE_WEBVIEW.with(|slot| {
+            let contexts = slot.borrow();
+            let (state, _) = contexts.as_ref()?;
+            state.borrow().live.as_ref().map(|live| live.web.clone())
+        });
+        let Some(web) = web else {
+            let _ = tx.send(true);
+            return;
+        };
+        let tx = RefCell::new(Some(tx));
+        let callback = RcBlock::new(move |result: *mut AnyObject, error: *mut AnyObject| {
+            if let Some(tx) = tx.borrow_mut().take() {
+                // SAFETY: The script returns a JavaScript boolean, bridged as an NSNumber.
+                let allowed = error.is_null() && !result.is_null() && unsafe {
+                    let value: Bool = msg_send![result, boolValue];
+                    value.as_bool()
+                };
+                let _ = tx.send(allowed);
+            }
+        });
+        let script = NSString::from_str(&format!(
+            "window.dispatchEvent(new CustomEvent('sigo:before-close-web-surface', {{ cancelable: true, detail: {} }})) || window.confirm('Close this page and discard unsaved changes?')",
+            js_string_literal(&tab_id),
+        ));
+        // SAFETY: The retained Web view is on the AppKit main thread. WebKit copies the callback.
+        unsafe {
+            let _: () = msg_send![&web, evaluateJavaScript: &*script, completionHandler: &*callback];
+        }
     });
     rx.await.unwrap_or(false)
 }
@@ -848,7 +1009,9 @@ pub(crate) fn recreate_for_account(
                             }
                             Some((Rc::clone(st), Rc::clone(al)))
                         });
-                        if let Some((st, al)) = entry {
+                        if let Some((st, al)) = entry
+                            && st.borrow().demanded
+                        {
                             build_live_webview(&st, &al);
                         }
                     });
@@ -856,7 +1019,10 @@ pub(crate) fn recreate_for_account(
             );
             remove_data_store_with_retry(spawner, acct, uuid, 0, on_done);
         } else if alive.get() {
-            build_live_webview(&state, &alive);
+            let demanded = state.borrow().demanded;
+            if demanded {
+                build_live_webview(&state, &alive);
+            }
         }
     });
 }

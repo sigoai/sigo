@@ -1,5 +1,10 @@
 import type { Accessor } from "nsh";
-import { type SidebarBotsSliceVm, SigoProjection, SigoWebSurface } from "sigo-native";
+import {
+  type SidebarBotsSliceVm,
+  SigoProjection,
+  SigoWebSurface,
+  type WebSurfaceSnapshot,
+} from "sigo-native";
 
 import type { DeskShellSidebarSlots } from "../shell/slots.ts";
 import { SidebarBotsSection } from "./SidebarBotsSection.tsx";
@@ -15,6 +20,7 @@ function openWebRoute(tabId: string, route: string, title: string) {
 export function createDefaultSidebarBotsSlots(options: {
   readonly slice: Accessor<SidebarBotsSliceVm>;
   readonly activeWebRoute: Accessor<string>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly onOpenSettings: () => void;
   readonly computerNotice?: Accessor<boolean>;
   readonly onOpenComputer?: () => void;
@@ -44,7 +50,7 @@ export function createDefaultSidebarBotsSlots(options: {
       <SidebarExplainersEntry
         slice={options.slice}
         activeRoute={options.activeWebRoute}
-        onOpenExplainers={() => openWebRoute("explainers", "/?explainers", "Explainers")}
+        onOpenExplainers={() => openWebRoute("explainers", "/?explainers=list", "Explainers")}
       />
     ),
     footer: () => (
@@ -52,8 +58,12 @@ export function createDefaultSidebarBotsSlots(options: {
         slice={options.slice}
         activeRoute={options.activeWebRoute}
         onOpenWorkspaces={() => {
+          if (options.webSurface?.().openTabs.some((tab) => tab.tabId === "workspaces")) {
+            void SigoWebSurface.selectTab("workspaces");
+            return;
+          }
           const first = options.slice().workspaces[0];
-          openWebRoute("workspaces", first?.route ?? "/?workspaces", "Workspaces");
+          openWebRoute("workspaces", first?.route ?? "/?workspaces=open", "Workspaces");
         }}
         onOpenAddPhone={openAddPhone}
         onOpenAccountAndDevices={openAccount}

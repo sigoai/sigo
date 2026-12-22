@@ -48,7 +48,7 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
       testID="workbench-sidebar"
       role="navigation"
       accessibilityLabel="Workbench navigation"
-      class="h-full flex-col bg-surface-ground select-none"
+      class="h-full flex-col bg-surface-ground select-none pt-[44px]"
       style={{
         position: "absolute",
         right: 0,

@@ -9,7 +9,7 @@ function initialWebSurface(): WebSurfaceSnapshot {
   return {
     mounted: true,
     ready: false,
-    visible: true,
+    presentation: { kind: "page" },
     activeTabId: "tab-workspaces",
     activeRoute: "/?workspaces=ws-1",
     activeTitle: "Workspaces",
@@ -28,7 +28,6 @@ function initialWebSurface(): WebSurfaceSnapshot {
         active: false,
       },
     ],
-    peekOpen: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",
@@ -79,8 +78,7 @@ mount(() => (
               const cur = webState();
               webState.set({
                 ...cur,
-                visible: false,
-                peekOpen: true,
+                presentation: { kind: "peek" },
                 peekTabId: "explainer-peek",
                 peekRoute: "/?explainers=exp-1",
                 peekTitle: "Architecture Walkthrough",
@@ -100,8 +98,7 @@ mount(() => (
             const cur = webState();
             webState.set({
               ...cur,
-              peekOpen: false,
-              visible: true,
+              presentation: { kind: "page" },
               activeTabId: "explainer-tab-1",
               activeTitle: cur.peekTitle,
               revision: cur.revision + 1,
@@ -110,7 +107,11 @@ mount(() => (
           onClose={() => {
             lastAction.set("close-peek");
             const cur = webState();
-            webState.set({ ...cur, peekOpen: false, revision: cur.revision + 1 });
+            webState.set({
+              ...cur,
+              presentation: { kind: "workbench" },
+              revision: cur.revision + 1,
+            });
           }}
         />
       </View>

@@ -25,7 +25,7 @@ tracing.workspace = true
 uuid = { workspace = true, features = ["v4"] }
 
 [target.'cfg(unix)'.dependencies]
-sigo-platform = { workspace = true, features = ["host"] }
+sigo-platform = { workspace = true, features = ["fs-watch", "host"] }
 
 [dev-dependencies]
 sigo-channel.workspace = true

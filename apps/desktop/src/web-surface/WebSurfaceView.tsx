@@ -5,51 +5,53 @@ const NativeWebView = nativeComponent<{
   readonly devOrigin?: string;
   readonly serviceOrigin?: string;
   readonly accountId?: string;
-  readonly initialRoute?: string;
   readonly visible?: boolean;
+  readonly headerInset?: number;
   readonly inspectable?: boolean;
 }>("sigo.webview", {
-  props: ["devOrigin", "serviceOrigin", "accountId", "initialRoute", "visible", "inspectable"],
+  props: ["devOrigin", "serviceOrigin", "accountId", "visible", "headerInset", "inspectable"],
 });
 
 export interface WebSurfaceViewProps {
   readonly webSurface: Accessor<WebSurfaceSnapshot>;
   readonly active?: Accessor<boolean>;
+  readonly headerInset?: Accessor<number>;
 }
 
 /**
- * Long-lived pre-warmed `sigo.webview` host inside `DeskShell`'s Main Stage (ADR-0087 §5,
- * SIGO-1059, SIGO-1104).
+ * Long-lived `sigo.webview` host inside the desktop main stage (ADR-0087, ADR-0093).
  *
- * Mounted once per window and hidden (never unmounted) when a native Terminal or Chat workbench
- * tab is active. Does not draw its own tab strip or take over the window chrome: the persistent
- * 44px TitleBar and 264px Sidebar remain mounted around it.
+ * The native container mounts once per window. WebKit starts on first demand, then the
+ * view stays mounted to preserve tabs, drafts, selection, and scroll across switches.
+ * A full-page Web surface supplies its own top row.
  */
 export function WebSurfaceView(props: WebSurfaceViewProps) {
   const isShown = computed(() =>
-    props.active
-      ? props.active() || props.webSurface().peekOpen
-      : props.webSurface().visible || props.webSurface().peekOpen,
+    props.active ? props.active() : props.webSurface().presentation.kind !== "workbench",
   );
   const showSkeleton = computed(() => isShown() && !props.webSurface().ready);
 
   return (
-    <View
-      testID="web-surface-host"
-      class="relative flex-1 overflow-hidden bg-surface-pane rounded-(--radius-card) corner-squircle"
-    >
+    <View testID="web-surface-host" class="relative flex-1 overflow-hidden bg-surface-ground">
       {() =>
         showSkeleton() ? (
           <View
             testID="web-surface-skeleton"
-            class="absolute inset-0 z-10 items-center justify-center gap-2 p-6 bg-surface-card"
+            class="absolute inset-0 z-10 flex-col bg-surface-ground"
           >
-            <Text class="text-(--text-body) font-semibold text-fg">
-              {props.webSurface().peekOpen
-                ? props.webSurface().peekTitle || "Loading Explainer"
-                : props.webSurface().activeTitle || "Loading Web surface"}
-            </Text>
-            <Text class="text-(--text-body-sm) text-fg-muted">Loading...</Text>
+            <View
+              class="h-[52px] shrink-0 justify-center px-3"
+              style={{ paddingLeft: Math.max(12, props.headerInset?.() ?? 0) }}
+            >
+              <Text class="text-(--text-body) font-semibold text-fg">
+                {props.webSurface().presentation.kind === "peek"
+                  ? props.webSurface().peekTitle || "Loading Explainer"
+                  : props.webSurface().activeTitle || "Loading Web surface"}
+              </Text>
+            </View>
+            <View class="flex-1 items-center justify-center">
+              <Text class="text-(--text-body-sm) text-fg-muted">Loading...</Text>
+            </View>
           </View>
         ) : null
       }
@@ -58,8 +60,8 @@ export function WebSurfaceView(props: WebSurfaceViewProps) {
         devOrigin={props.webSurface().devOrigin}
         serviceOrigin={props.webSurface().serviceOrigin}
         accountId={props.webSurface().accountId}
-        initialRoute={props.webSurface().activeRoute}
         visible={isShown()}
+        headerInset={props.headerInset?.() ?? 0}
         class="flex-1"
       />
     </View>

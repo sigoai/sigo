@@ -123,6 +123,28 @@ export interface ComputerSnapshot {
   readonly revision: number;
 }
 
+export type TrayItemAction =
+  | "none"
+  | "open-window"
+  | "go-offline"
+  | "go-online"
+  | "update-download"
+  | "update-install"
+  | "update-open-download"
+  | "quit";
+
+export interface TrayItemProjection {
+  readonly id: string;
+  readonly label: string;
+  readonly enabled: boolean;
+  readonly action: TrayItemAction;
+}
+
+export interface TrayProjection {
+  readonly status: string;
+  readonly items: readonly TrayItemProjection[];
+}
+
 export interface SigoComputerModule {
   snapshot(): Promise<Accessor<ComputerSnapshot>>;
   refresh(): Promise<ComputerSnapshot>;
@@ -133,8 +155,8 @@ export interface SigoComputerModule {
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
-  traySnapshotJson(): Promise<string>;
-  clickTrayItem(itemId: string): Promise<string>;
+  trayProjection(): Promise<Accessor<TrayProjection>>;
+  clickTrayItem(itemId: string): Promise<void>;
   requestQuit(force: boolean): Promise<string>;
   resolveQuitDialog(dialogId: number, confirmed: boolean): Promise<string>;
 }
@@ -298,4 +320,22 @@ export interface SigoMenuProbeModule {
   markClosed(): number;
   snapshotJson(): string;
   ackSelection(revision: number): void;
+}
+
+export interface SigoNativeMetricsModule {
+  recordTrayCommit(signatureJson: string): boolean;
+  snapshotJson(): string;
+}
+
+export interface WindowLifecycleSnapshot {
+  readonly open: boolean;
+  readonly releases: number;
+  readonly reopens: number;
+  readonly activeWork: readonly string[];
+}
+
+export interface SigoWindowModule {
+  open(): Promise<Accessor<boolean>>;
+  setOpen(open: boolean): WindowLifecycleSnapshot;
+  lifecycle(): WindowLifecycleSnapshot;
 }

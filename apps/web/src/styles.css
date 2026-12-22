@@ -617,6 +617,14 @@
   min-width: 0;
   background: var(--surface-ground);
 }
+[data-host="desktop"] [data-slot="workspace-top-bar"] {
+  padding-inline-start: max(calc(var(--spacing) * 3), var(--sigo-native-header-inset, 0px));
+}
+[data-host="desktop"]
+  [data-slot="desktop-explainer-tab"]
+  :is([data-slot="explainer-list-bar"], [data-slot="explainer-reader-bar"]) {
+  padding-inline-start: max(calc(var(--spacing) * 2), var(--sigo-native-header-inset, 0px));
+}
 /* The Bot shell covers both tabs and panes rows. Its cards sit inside that area. */
 [data-slot="bot-chat-shell"] {
   grid-column: 1 / -1;
@@ -1151,6 +1159,12 @@ html:has(.workbench-shell[data-right-rail="open"]:not([data-right-rail-overlay])
   justify-content: center;
   padding: 0 calc(42px + var(--window-controls-width)) 0
     calc(42px + (1 - var(--shell-left-progress, 1)) * 42px);
+}
+[data-host="desktop"] .bot-chat-header {
+  padding-inline-start: max(
+    calc(42px + (1 - var(--shell-left-progress, 1)) * 42px),
+    var(--sigo-native-header-inset, 0px)
+  );
 }
 .files-rail-header,
 .bot-home-rail-header {

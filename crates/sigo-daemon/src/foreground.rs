@@ -198,6 +198,7 @@ pub fn run_foreground(output: &mut dyn ForegroundOutput) -> i32 {
 
         let host = match std::env::var("SIGO_DAEMON_HOST").as_deref() {
             Ok("desktop") => "desktop".to_owned(),
+            Ok("service") => "service".to_owned(),
             _ => "cli".to_owned(),
         };
         let _remote_updater_guard = output.register_remote_updater(&state_dir);

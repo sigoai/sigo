@@ -1215,6 +1215,12 @@ impl LocalDaemonClient {
             .map_err(|err| LocalClientError::Rpc(err.to_string()))
     }
 
+    /// Resolves with a close reason when the underlying mux session closes unexpectedly.
+    pub fn wait_closed(&self) -> impl std::future::Future<Output = String> + Send + 'static {
+        let session = self.session.clone();
+        async move { session.closed().await.to_string() }
+    }
+
     pub fn close(&self) {
         self.session.close("client done");
     }

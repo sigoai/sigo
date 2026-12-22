@@ -158,9 +158,16 @@ test("derives sigo-bin target platforms strictly from selected binary consumers"
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e"]), ["ubuntu-24.04"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "desktop"]), ["macos-15"]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e-real-core"]), ["macos-15"]);
-  assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), ["ubuntu-24.04", "macos-15"]);
+  assert.deepEqual(plannedSigoBinPlatforms(["static", "cli-binary"]), [
+    "ubuntu-24.04",
+    "macos-15-intel",
+  ]);
   assert.deepEqual(plannedSigoBinPlatforms(["static", "e2e", "e2e-real-core", "desktop"]), [
     "ubuntu-24.04",
     "macos-15",
   ]);
+  assert.deepEqual(
+    plannedSigoBinPlatforms(["static", "cli-binary", "e2e", "e2e-real-core", "desktop"]),
+    ["ubuntu-24.04", "macos-15-intel", "macos-15"],
+  );
 });

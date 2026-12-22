@@ -179,3 +179,34 @@ test("DeskShell keeps sidebar and titlebar persistent across Main Stage switches
   await app.waitFor("id:desk-right-rail-inline");
   expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
 });
+
+test("Web surface owns the top row and stays available during Workbench recovery", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+
+  await app.press("id:desk-titlebar-files-toggle");
+  await app.waitFor("id:desk-right-rail-inline");
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
+  expect(app.shows("id:desk-titlebar")).toBe(true);
+  expect(app.shows("id:workbench-sidebar")).toBe(true);
+  expect(app.shows("id:workbench-sidebar-toggle")).toBe(true);
+  expect(app.shows("id:workbench-create-menu-button")).toBe(false);
+  expect(app.shows("id:desk-titlebar-files-toggle")).toBe(false);
+  expect(app.shows("id:desk-right-rail-inline")).toBe(false);
+  expect(app.layout("id:desk-web-surface-stage-host")?.y).toBe(app.layout("id:desk-titlebar")?.y);
+  await app.press("id:workbench-sidebar-toggle");
+  expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
+  expect(app.shows("id:web-surface-host")).toBe(true);
+  await app.press("id:workbench-sidebar-toggle");
+  await app.press("id:btn-toggle-recovery");
+  expect(app.shows("id:web-surface-host")).toBe(true);
+  expect(app.shows("id:desktop-startup-recovery")).toBe(false);
+
+  await app.press("id:btn-stage-workbench");
+  await app.waitFor("id:desktop-startup-recovery");
+  expect(app.shows("id:workbench-sidebar")).toBe(true);
+  await app.press("id:btn-toggle-recovery");
+  await app.waitFor("id:workbench-create-menu-button");
+  expect(app.shows("id:desk-right-rail-inline")).toBe(true);
+  expect(app.shows("Workbench mounts: 1")).toBe(true);
+});

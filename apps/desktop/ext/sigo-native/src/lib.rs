@@ -32,6 +32,7 @@ pub mod login_item;
 pub mod menu_bar;
 pub mod menu_probe;
 pub mod models;
+pub mod native_metrics;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -42,6 +43,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod updater;
 pub mod web_surface;
+pub mod window;
 pub mod workbench;
 
 use std::sync::OnceLock;
@@ -82,6 +84,9 @@ pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
+pub use crate::native_metrics::{
+    DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
+};
 pub use crate::power::PowerMonitor;
 pub use crate::projection::{
     ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
@@ -104,13 +109,14 @@ pub use crate::shortcuts::{
 };
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
-    ShellIntent, ShellSnapshot, ShellStore, TrayItemSnapshot, TraySnapshot,
+    ShellIntent, ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
 };
 pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
+pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
 
 struct CompositionRoot {
@@ -482,6 +488,8 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoComputer>();
     registry.module::<SigoShortcuts>();
     registry.module::<SigoMenuProbe>();
+    registry.module::<SigoNativeMetrics>();
+    registry.module::<SigoWindow>();
     registry.module::<SigoScratch>();
     registry.module::<SigoInbox>();
     registry.module::<SigoProjection>();
@@ -605,6 +613,59 @@ impl SigoMenuProbe {
     }
 }
 
+/// Native desktop workbench window lifecycle bridge exposed to TSX via `SigoWindow`.
+///
+/// `open()` publishes the single window-demand bit owned by [`WindowDemand`]; closing the last
+/// window releases window-only work while the app root/tray stay alive (`ADR-0093`, `SIGO-1146`).
+#[module]
+pub struct SigoWindow;
+
+#[module]
+impl SigoWindow {
+    /// Returns a read-only latest-value signal of workbench window demand.
+    pub fn open(_cx: &mut ModuleCx) -> Signal<bool> {
+        match root() {
+            Ok(active) => {
+                let mut rx = active.workbench.window_demand().subscribe();
+                let initial = *rx.borrow_and_update();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(true),
+        }
+    }
+
+    /// Updates the window-demand bit from the controlled `<Window open>` callback or tray reopen.
+    pub fn set_open(open: bool) -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().set_open(open))
+    }
+
+    /// Returns the current window-demand lifecycle snapshot for diagnostics.
+    pub fn lifecycle() -> Result<WindowLifecycleSnapshot, ShellError> {
+        let active = root()?;
+        Ok(active.workbench.window_demand().snapshot())
+    }
+}
+
+/// Native desktop runtime measurement bridge exposed to TSX via `SigoNativeMetrics`.
+#[module]
+pub struct SigoNativeMetrics;
+
+#[module]
+impl SigoNativeMetrics {
+    /// Records one native `Tray.set` commit and returns whether the displayed projection matched
+    /// the immediately previous commit.
+    pub fn record_tray_commit(signature_json: String) -> bool {
+        native_metrics::shared().record_tray_commit(&signature_json)
+    }
+
+    /// Returns the current process-wide runtime metrics snapshot JSON for diagnostics/tests.
+    pub fn snapshot_json() -> Result<String, ShellError> {
+        native_metrics::snapshot_json()
+            .map_err(|err| ShellError::InvalidIntent(format!("serialize runtime metrics: {err}")))
+    }
+}
+
 /// Native desktop layout bridge exposed to TSX via `import { SigoLayout } from "sigo-native"`.
 ///
 /// Exposes acyclic plain view-model snapshots (`LayoutShellSnapshot`) and typed layout intents
@@ -617,17 +678,46 @@ async fn dispatch_desktop_layout_intent(
     web_surface: &WebSurfaceController,
     intent: LayoutShellIntent,
 ) -> Result<LayoutShellSnapshot, ShellError> {
-    let opening_space = match &intent {
-        LayoutShellIntent::SelectSpace { space_id } => Some(space_id.clone()),
+    use LayoutShellIntent::{ClosePane, CloseTab, FocusTerminal, OpenPeek, SelectSpace, SelectTab};
+    if matches!(
+        &intent,
+        ClosePane { pane_id: None, .. } | CloseTab { tab_id: None, .. }
+    ) && web_surface.close_foreground().await
+    {
+        return Ok(layout.snapshot());
+    }
+    enum Target {
+        Space(String),
+        Tab(String),
+        Terminal(String),
+        Peek(String),
+    }
+    let navigation = match &intent {
+        SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
+        SelectTab { tab_id, .. } => Some(Target::Tab(tab_id.clone())),
+        FocusTerminal { terminal_id } => Some(Target::Terminal(terminal_id.clone())),
+        OpenPeek { terminal_id, .. } => Some(Target::Peek(terminal_id.clone())),
         _ => None,
-    };
+    }
+    .map(|target| (web_surface.begin_workbench_navigation(), target));
     let updated = layout.dispatch_intent_async(intent).await?;
-    if opening_space.is_some_and(|space_id| {
-        !space_id.is_empty() && updated.connected && updated.active_space_id == space_id
-    }) {
-        let web = web_surface.snapshot();
-        if web.visible || web.peek_open {
-            web_surface.hide();
+    if let Some((epoch, target)) = navigation {
+        let selected = match target {
+            Target::Space(id) => !id.is_empty() && updated.active_space_id == id,
+            Target::Tab(id) => !id.is_empty() && updated.active_tab_id == id,
+            Target::Terminal(id) => {
+                !id.is_empty()
+                    && updated
+                        .panes
+                        .iter()
+                        .any(|pane| pane.focused && pane.terminal_id == id)
+            }
+            Target::Peek(id) => {
+                !id.is_empty() && updated.peek.open && updated.peek.terminal_id == id
+            }
+        };
+        if updated.connected && selected {
+            web_surface.complete_workbench_navigation(epoch);
         }
     }
     Ok(updated)
@@ -1549,25 +1639,28 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
-    /// Returns the live `DeskComputerTray` JSON snapshot for rendering `NSStatusItem` (`DF-06`, SIGO-1119).
-    pub fn tray_snapshot_json(_cx: &mut ModuleCx) -> Result<String, ShellError> {
-        let active = root()?;
-        let tray = active.computer.tray_snapshot()?;
-        serde_json::to_string(&tray)
-            .map_err(|err| ShellError::InvalidIntent(format!("serialize tray snapshot: {err}")))
+    /// Returns a read-only latest-value signal of the displayed tray menu projection (`DF-06`, SIGO-1143).
+    pub fn tray_projection(_cx: &mut ModuleCx) -> Signal<TrayProjection> {
+        match root() {
+            Ok(active) => {
+                ensure_lifecycle_bridge(&active.store);
+                let mut rx = active.store.subscribe_tray_projection();
+                let initial = rx.borrow_and_update().clone();
+                watch_signal(initial, rx)
+            }
+            Err(_) => signal(TrayProjection::default()),
+        }
     }
 
-    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`) and returns updated JSON.
-    pub async fn click_tray_item(item_id: String) -> Result<String, ShellError> {
+    /// Dispatches a tray item click (`open-sigo`, `go-offline`, `go-online`, `quit-sigo`).
+    pub async fn click_tray_item(item_id: String) -> Result<(), ShellError> {
         let active = root()?;
         let computer = active.computer.clone();
-        let tray = active
+        let _ = active
             .runtime
             .run_tracked(async move { computer.click_tray_item(&item_id).await })
             .await??;
-        serde_json::to_string(&tray).map_err(|err| {
-            ShellError::InvalidIntent(format!("serialize tray click response: {err}"))
-        })
+        Ok(())
     }
 
     /// Evaluates quit confirmation policy for `Application.on("quitRequest")` (`DF-05`, SIGO-1119).
@@ -1782,7 +1875,10 @@ impl SigoShortcuts {
     /// Restores keyboard focus to a mounted terminal pane after dismissing palette (`DP-106`).
     pub fn focus_terminal_pane(pane_id: String, _cx: &mut ModuleCx) -> Result<(), ShortcutError> {
         let active = root().map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
-        if !pane_id.is_empty() {
+        if active.web_surface.snapshot().presentation
+            == web_surface::WebSurfacePresentation::Workbench
+            && !pane_id.is_empty()
+        {
             active.workbench.focus_pane_if_present(&pane_id);
         }
         Ok(())
@@ -2026,9 +2122,17 @@ impl SigoInbox {
     pub async fn next_needs_you() -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
+        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move { inbox.next_needs_you_async().await })
+            .run_tracked(async move {
+                let epoch = web.begin_workbench_navigation();
+                let result = inbox.next_needs_you_async().await?;
+                if result.jumped {
+                    web.complete_workbench_navigation(epoch);
+                }
+                Ok(result)
+            })
             .await?
     }
 
@@ -2039,9 +2143,17 @@ impl SigoInbox {
     ) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
+        let web = active.web_surface.clone();
         active
             .runtime
-            .run_tracked(async move { inbox.open_entry_async(&core_id, &terminal_id).await })
+            .run_tracked(async move {
+                let epoch = web.begin_workbench_navigation();
+                let result = inbox.open_entry_async(&core_id, &terminal_id).await?;
+                if result.jumped {
+                    web.complete_workbench_navigation(epoch);
+                }
+                Ok(result)
+            })
             .await?
     }
 

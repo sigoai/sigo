@@ -31,19 +31,26 @@ function spaceInitial(name: string): string {
  */
 export function DeskTitleBar(props: DeskTitleBarProps) {
   const sidebarInline = computed(() => props.context.sidebarMode() === "inline");
+  const showWorkbenchControls = computed(
+    () =>
+      props.context.activeStageMode() !== "webSurface" &&
+      props.context.activeStageMode() !== "recovery",
+  );
   const sidebarToggleLabel = computed(() => (sidebarInline() ? "Hide sidebar" : "Show sidebar"));
 
   return (
     <View
       testID="desk-titlebar"
       accessibilityLabel="Window title bar"
-      class="w-full h-[44px] shrink-0 flex-row"
-      desktop={{ windowDrag: true }}
+      class="absolute top-0 left-0 right-0 z-40 h-[44px] flex-row"
+      style={{ pointerEvents: showWorkbenchControls() ? "auto" : "box-none" }}
+      desktop={{ windowDrag: showWorkbenchControls() }}
     >
       <View
         testID="desk-titlebar-leading-rail"
         class="h-full shrink-0"
         style={sidebarInline() ? { width: SIDEBAR_OPEN_WIDTH } : {}}
+        desktop={{ windowDrag: true }}
       >
         <TitleBar>
           <View
@@ -60,7 +67,7 @@ export function DeskTitleBar(props: DeskTitleBarProps) {
               onPress={props.context.onToggleSidebar}
             />
             {() =>
-              !sidebarInline() ? (
+              !sidebarInline() && showWorkbenchControls() ? (
                 props.slots?.leading ? (
                   props.slots.leading(props.context)
                 ) : (
@@ -90,39 +97,47 @@ export function DeskTitleBar(props: DeskTitleBarProps) {
         </TitleBar>
       </View>
 
-      <TitleBar class="flex-1 min-w-0">
-        <View
-          testID="desk-titlebar-main"
-          class="flex-1 h-full flex-row items-center justify-between gap-2 pl-1.5 pr-2"
-          desktop={{ windowDrag: true }}
-        >
+      <View
+        class="flex-1 min-w-0"
+        style={{
+          visibility: showWorkbenchControls() ? "visible" : "hidden",
+          pointerEvents: showWorkbenchControls() ? "auto" : "none",
+        }}
+      >
+        <TitleBar>
           <View
-            testID="desk-titlebar-tabs-slot"
-            class="flex-1 h-full flex-row items-center overflow-hidden"
+            testID="desk-titlebar-main"
+            class="flex-1 h-full flex-row items-center justify-between gap-2 pl-1.5 pr-2"
+            desktop={{ windowDrag: true }}
           >
-            {props.slots?.tabs ? props.slots.tabs(props.context) : null}
-          </View>
+            <View
+              testID="desk-titlebar-tabs-slot"
+              class="flex-1 h-full flex-row items-center overflow-hidden"
+            >
+              {props.slots?.tabs ? props.slots.tabs(props.context) : null}
+            </View>
 
-          <View
-            testID="desk-titlebar-trailing-slot"
-            class="flex-row items-center gap-1 shrink-0"
-            desktop={{ windowDrag: false }}
-          >
-            {props.slots?.trailing ? props.slots.trailing(props.context) : null}
-            {props.showRightRailToggle !== false ? (
-              <IconButton
-                testID="desk-titlebar-files-toggle"
-                icon="panel-right"
-                size="md"
-                variant="ghost"
-                selected={props.context.rightRailMode() !== "closed"}
-                accessibilityLabel="Toggle Files sidebar"
-                onPress={props.context.onToggleRightRail}
-              />
-            ) : null}
+            <View
+              testID="desk-titlebar-trailing-slot"
+              class="flex-row items-center gap-1 shrink-0"
+              desktop={{ windowDrag: false }}
+            >
+              {props.slots?.trailing ? props.slots.trailing(props.context) : null}
+              {props.showRightRailToggle !== false ? (
+                <IconButton
+                  testID="desk-titlebar-files-toggle"
+                  icon="panel-right"
+                  size="md"
+                  variant="ghost"
+                  selected={props.context.rightRailMode() !== "closed"}
+                  accessibilityLabel="Toggle Files sidebar"
+                  onPress={props.context.onToggleRightRail}
+                />
+              ) : null}
+            </View>
           </View>
-        </View>
-      </TitleBar>
+        </TitleBar>
+      </View>
     </View>
   );
 }

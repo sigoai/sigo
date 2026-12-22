@@ -1,0 +1,269 @@
+//! Event-driven Environment projection supervisor: no periodic core rescans while waiting for
+//! a local `herdr-core` socket, and immediate rescan on filesystem change or selection update.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use sigo_terminal_streams::{Config, CoreHostPort, PowerSignal, TerminalStreams};
+use sigo_workbench::{
+    CoreStatePort, EnvironmentProjectionHub, EnvironmentScopePort, LocalEnvironment,
+};
+use tokio::sync::watch;
+use uuid::Uuid;
+
+struct CountingHost {
+    resolved_calls: AtomicUsize,
+}
+
+impl CoreHostPort for CountingHost {
+    fn resolved_sockets(&self) -> Vec<PathBuf> {
+        self.resolved_calls.fetch_add(1, Ordering::SeqCst);
+        Vec::new()
+    }
+    fn is_suspended(&self) -> bool {
+        false
+    }
+    fn subscribe_power(&self) -> watch::Receiver<PowerSignal> {
+        let (tx, _) = watch::channel(PowerSignal {
+            suspended: false,
+            revision: 0,
+        });
+        tx.subscribe()
+    }
+    fn log_connected(&self, _sockets: &[PathBuf]) {}
+    fn log_unreachable(
+        &self,
+        _sockets: &[PathBuf],
+        _stage: &'static str,
+        _code: &str,
+        _elapsed_ms: Option<u32>,
+    ) {
+    }
+    fn notify_core_lost(&self, _stage: &str, _code: &str) {}
+}
+
+struct RootsCoreState {
+    root: PathBuf,
+    selection_tx: watch::Sender<u64>,
+}
+
+impl CoreStatePort for RootsCoreState {
+    fn selection_generation(&self) -> u64 {
+        *self.selection_tx.borrow()
+    }
+    fn is_suspended(&self) -> bool {
+        false
+    }
+    fn subscribe_selection_changes(&self) -> watch::Receiver<u64> {
+        self.selection_tx.subscribe()
+    }
+    fn source_roots(&self) -> Vec<PathBuf> {
+        vec![self.root.clone()]
+    }
+}
+
+struct TestScope;
+
+impl EnvironmentScopePort for TestScope {
+    fn local_environment(&self) -> LocalEnvironment {
+        LocalEnvironment {
+            id: "env-test".to_owned(),
+            name: "test-env".to_owned(),
+        }
+    }
+    fn environment_id(&self) -> String {
+        "env-test".to_owned()
+    }
+}
+
+fn temp_root(label: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("sigo-{label}-{}", Uuid::new_v4()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[tokio::test]
+async fn supervisor_waits_event_driven_without_polling_and_rescans_on_socket_change() {
+    let state_dir = temp_root("hub-event-state");
+    let watched = temp_root("hub-event-root");
+    let host = Arc::new(CountingHost {
+        resolved_calls: AtomicUsize::new(0),
+    });
+    let host_port: Arc<dyn CoreHostPort> = host.clone();
+    let streams = TerminalStreams::new(Config::new(state_dir.clone()), host_port);
+    let (selection_tx, _) = watch::channel(0u64);
+    let core_state: Arc<dyn CoreStatePort> = Arc::new(RootsCoreState {
+        root: watched.clone(),
+        selection_tx,
+    });
+    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+
+    // No core is present, so subscribe returns None after starting the supervisor.
+    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    assert!(subscribed.is_none());
+
+    // Give the supervisor a moment to park on the filesystem watcher.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let baseline = host.resolved_calls.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert_eq!(
+        host.resolved_calls.load(Ordering::SeqCst),
+        baseline,
+        "supervisor must not periodically rescan when waiting for a core"
+    );
+
+    // A new socket file in a watched root wakes discovery.
+    std::fs::write(watched.join("core.sock"), b"").unwrap();
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    while tokio::time::Instant::now() < deadline {
+        if host.resolved_calls.load(Ordering::SeqCst) > baseline {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
+    assert!(
+        host.resolved_calls.load(Ordering::SeqCst) > baseline,
+        "filesystem event must trigger a core source rescan"
+    );
+
+    hub.stop().await;
+    streams.close_all().await;
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&watched);
+}
+
+#[tokio::test]
+async fn supervisor_with_healthy_watcher_has_no_periodic_wakeups() {
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    use tokio::net::UnixListener;
+
+    fn mock_core(socket: PathBuf) -> tokio::task::JoinHandle<()> {
+        tokio::spawn(async move {
+            let listener = UnixListener::bind(&socket).unwrap();
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                tokio::spawn(async move {
+                    let (reader, mut writer) = stream.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let Ok(request) = serde_json::from_str::<serde_json::Value>(&line) else {
+                            break;
+                        };
+                        let id = request["id"].clone();
+                        let method = request["method"].as_str().unwrap_or_default();
+                        let result = match method {
+                            "hello" => serde_json::json!({
+                                "generation": 1,
+                                "version": "0.1.23",
+                                "core": { "id": "core-healthy", "name": "healthy" },
+                                "framed": false,
+                                "features": [],
+                                "methods": ["hello", "terminal.list", "machine.list", "events.subscribe"]
+                            }),
+                            "terminal.list" => {
+                                serde_json::json!({ "terminals": [], "hidden_finished": 0, "machines": [] })
+                            }
+                            "machine.list" => serde_json::json!({ "machines": [] }),
+                            "events.subscribe" => serde_json::json!({ "seq": 1, "terminals": [] }),
+                            _ => serde_json::json!({}),
+                        };
+                        let reply =
+                            serde_json::json!({ "jsonrpc": "2.0", "id": id, "result": result });
+                        if writer
+                            .write_all(format!("{reply}\n").as_bytes())
+                            .await
+                            .is_err()
+                        {
+                            break;
+                        }
+                        if method == "events.subscribe" {
+                            // Keep the shared event stream open like a healthy core.
+                            tokio::time::sleep(Duration::from_secs(60)).await;
+                            break;
+                        }
+                    }
+                });
+            }
+        })
+    }
+
+    struct LiveHostSocket {
+        socket: PathBuf,
+        resolved_calls: AtomicUsize,
+    }
+
+    impl CoreHostPort for LiveHostSocket {
+        fn resolved_sockets(&self) -> Vec<PathBuf> {
+            self.resolved_calls.fetch_add(1, Ordering::SeqCst);
+            vec![self.socket.clone()]
+        }
+        fn is_suspended(&self) -> bool {
+            false
+        }
+        fn subscribe_power(&self) -> watch::Receiver<PowerSignal> {
+            let (tx, _) = watch::channel(PowerSignal {
+                suspended: false,
+                revision: 0,
+            });
+            tx.subscribe()
+        }
+        fn log_connected(&self, _sockets: &[PathBuf]) {}
+        fn log_unreachable(
+            &self,
+            _sockets: &[PathBuf],
+            _stage: &'static str,
+            _code: &str,
+            _elapsed_ms: Option<u32>,
+        ) {
+        }
+        fn notify_core_lost(&self, _stage: &str, _code: &str) {}
+    }
+
+    let state_dir = temp_root("hub-healthy-state");
+    let watched = PathBuf::from(format!("/tmp/sigo-hub-healthy-{}", Uuid::new_v4().simple()));
+    std::fs::create_dir_all(&watched).unwrap();
+    let socket = watched.join("core.sock");
+    let server = mock_core(socket.clone());
+    // Wait for the listener to bind before starting the supervisor.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    while !socket.exists() && tokio::time::Instant::now() < deadline {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let host = Arc::new(LiveHostSocket {
+        socket: socket.clone(),
+        resolved_calls: AtomicUsize::new(0),
+    });
+    let host_port: Arc<dyn CoreHostPort> = host.clone();
+    let streams = TerminalStreams::new(Config::new(state_dir.clone()), host_port);
+    let (selection_tx, _) = watch::channel(0u64);
+    let core_state: Arc<dyn CoreStatePort> = Arc::new(RootsCoreState {
+        root: watched.clone(),
+        selection_tx,
+    });
+    let hub = EnvironmentProjectionHub::new(core_state, Arc::new(TestScope));
+
+    let subscribed = hub.subscribe_with_resume(&streams, "env-test", None).await;
+    assert!(
+        subscribed.is_some(),
+        "healthy watcher should produce a snapshot"
+    );
+    // Allow the supervisor to enter its steady event wait with the core watcher installed.
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    let baseline = host.resolved_calls.load(Ordering::SeqCst);
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(
+        host.resolved_calls.load(Ordering::SeqCst),
+        baseline,
+        "supervisor must not periodically wake or rescan while a healthy core watcher exists"
+    );
+
+    hub.stop().await;
+    streams.close_all().await;
+    server.abort();
+    let _ = std::fs::remove_dir_all(&state_dir);
+    let _ = std::fs::remove_dir_all(&watched);
+}

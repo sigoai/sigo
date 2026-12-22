@@ -12,9 +12,11 @@ pub const BRIDGE_HANDLER_NAME: &str = "sigoDesktopBridge";
 /// Generates the document-start `WKUserScript` that installs:
 /// 1. Frozen `window.sigoDesktopBridge` (`host: "desktop"`, `serviceOrigin`, `send`, `subscribe`),
 /// 2. Hidden `window.__sigoDesktopBridgeDeliver(b64)` delivery hook invoked from Rust,
-/// 3. Selection / caret keeper (`window.__sigoRestoreCaret()`) so TipTap / `contenteditable`
+/// 3. Surface visibility hook (`window.__sigoSetSurfaceVisible(bool)`) pausing hidden
+///    presentation/animations and notifying visibility-dependent SPA work,
+/// 4. Selection / caret keeper (`window.__sigoRestoreCaret()`) so TipTap / `contenteditable`
 ///    editors restore their exact caret across hidden -> visible and `makeFirstResponder` handoffs,
-/// 4. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
+/// 5. Optional `sigo-account:` `localStorage` access audit when `audit_storage` is true.
 #[must_use]
 pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: bool) -> String {
     let origin_expr = match service_origin {
@@ -90,6 +92,32 @@ pub fn build_bridge_user_script(service_origin: Option<&str>, audit_storage: boo
     configurable: false,
     writable: false,
   }});
+  let surfaceVisible = true;
+  const applySurfaceVisibility = (visible) => {{
+    surfaceVisible = Boolean(visible);
+    const root = document.documentElement;
+    if (root) root.dataset.sigoSurfaceVisible = surfaceVisible ? "true" : "false";
+    try {{
+      document.dispatchEvent(new CustomEvent("sigo-surface-visibility", {{ detail: {{ visible: surfaceVisible }} }}));
+    }} catch {{}}
+  }};
+  Object.defineProperty(window, "__sigoSetSurfaceVisible", {{
+    value: applySurfaceVisibility,
+    enumerable: false,
+    configurable: false,
+    writable: false,
+  }});
+  Object.defineProperty(window, "__sigoSurfaceVisible", {{
+    get() {{ return surfaceVisible; }},
+    enumerable: false,
+    configurable: false,
+  }});
+  if (document.documentElement) {{
+    document.documentElement.dataset.sigoSurfaceVisible = "true";
+    const pauseStyle = document.createElement("style");
+    pauseStyle.textContent = 'html[data-sigo-surface-visible="false"] *, html[data-sigo-surface-visible="false"] *::before, html[data-sigo-surface-visible="false"] *::after {{ animation-play-state: paused !important; }}';
+    document.documentElement.appendChild(pauseStyle);
+  }}
   Object.defineProperty(window, "sigoDesktopBridge", {{
     value: Object.freeze({{
       host: "desktop",

@@ -93,8 +93,9 @@ function resolveStageBounds(
  * `DU-001`, `DU-002`, SIGO-1104).
  *
  * Always renders the 44px fused TitleBar, 264px flat drawer Sidebar, persistent Main Stage
- * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / resident Web surface -- hidden,
- * never unmounted), optional Right Rail slot, and Overlay root.
+ * (Workbench / `DeskStateEmptyWork` / `DeskStateCoreLost` / demand-allocated Web surface --
+ * hidden after first open, never unmounted while the window is open), optional Right Rail slot,
+ * and Overlay root.
  */
 export function DesktopShell(props: DesktopShellProps) {
   const sidebarUserCollapsed = signal(Boolean(props.layout?.().sidebarCollapsed));
@@ -132,6 +133,9 @@ export function DesktopShell(props: DesktopShellProps) {
   const fullScreen = computed(
     () => Boolean(props.fullScreen?.()) || Boolean(props.layout?.().fullScreen),
   );
+  const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
+  const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
+  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const narrowLayout = computed(() =>
     resolveNarrowWindowLayout({
@@ -144,7 +148,9 @@ export function DesktopShell(props: DesktopShellProps) {
   );
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
-  const rightRailMode = computed(() => narrowLayout().rightRailMode);
+  const rightRailMode = computed(() =>
+    webSurfaceActive() || recovering() ? "closed" : narrowLayout().rightRailMode,
+  );
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
     const size = shellSize();
     if (size.width <= 0 || size.height <= 0) return undefined;
@@ -165,7 +171,7 @@ export function DesktopShell(props: DesktopShellProps) {
   });
 
   const resolvedTheme = computed<"dark" | "light">(() => {
-    const raw = props.webSurface?.().resolvedTheme ?? props.layout?.().theme ?? "dark";
+    const raw = props.windowChrome?.().theme ?? props.layout?.().theme ?? "dark";
     return raw === "light" ? "light" : "dark";
   });
 
@@ -182,16 +188,6 @@ export function DesktopShell(props: DesktopShellProps) {
       props.snapshot().panes.length > 0 ||
       Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
   );
-
-  const webSurfaceActive = computed(() =>
-    Boolean(
-      !props.computerSnapshot?.().startupRecovery &&
-      props.webSurface &&
-      props.webSurface().visible &&
-      !props.webSurface().peekOpen,
-    ),
-  );
-  const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
@@ -215,6 +211,7 @@ export function DesktopShell(props: DesktopShellProps) {
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
+    if (recovering()) return "recovery";
     if (props.computerSnapshot?.().corePhase === "not_found") return "emptyWork";
     if (corePhase() === "warning" || corePhase() === "reconnecting") return "coreLost";
     if (!hasWorkbench()) return "emptyWork";
@@ -253,7 +250,7 @@ export function DesktopShell(props: DesktopShellProps) {
   };
 
   const handleToggleRightRail = () => {
-    setRightRailOpenState(!rightRailOpen());
+    if (!webSurfaceActive()) setRightRailOpenState(!rightRailOpen());
   };
 
   const unbindFilesShortcut = keymap.bind("Mod+Shift+E", handleToggleRightRail, {
@@ -336,6 +333,7 @@ export function DesktopShell(props: DesktopShellProps) {
     sidebarInbox: props.sidebarInbox,
     computers: props.computers,
     activeWebRoute,
+    webSurface: props.webSurface,
     resolvedTheme,
     onOpenSettings: openSettings,
     onOpenAddPhone: handleOpenAddPhone,
@@ -372,15 +370,7 @@ export function DesktopShell(props: DesktopShellProps) {
         if (width > 0 && height > 0) shellSize.set({ width, height });
       }}
     >
-      <View
-        class="flex-1 flex-col"
-        style={{
-          visibility: recovering() ? "hidden" : "visible",
-          pointerEvents: recovering() ? "none" : "auto",
-        }}
-      >
-        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
-
+      <View class="flex-1 flex-col">
         <View testID="desk-shell-body" class="relative flex-1 flex-row overflow-hidden">
           <DeskSidebarDrawer
             context={chromeContext}
@@ -392,6 +382,20 @@ export function DesktopShell(props: DesktopShellProps) {
             mode={activeStageMode}
             dimWorkbench={dimWorkbench}
             slots={resolvedMainStageSlots}
+            webPeekActive={webPeekActive}
+            hiddenWorkbenchRailWidth={() =>
+              webSurfaceActive() || recovering() ? narrowLayout().rightRailInlineWidth : 0
+            }
+            recovery={() =>
+              props.computerSnapshot ? (
+                <StartupRecoveryView
+                  snapshot={props.computerSnapshot}
+                  inMainStage
+                  {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
+                />
+              ) : null
+            }
+            webHeaderInset={() => (sidebarMode() === "inline" ? 0 : fullScreen() ? 52 : 120)}
           />
 
           <DeskRightRailHost
@@ -402,6 +406,7 @@ export function DesktopShell(props: DesktopShellProps) {
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
         </View>
+        <DeskTitleBar context={chromeContext} slots={resolvedTitleBarSlots} />
 
         <DeskOverlayRoot
           overlays={props.slots?.overlays}
@@ -420,6 +425,7 @@ export function DesktopShell(props: DesktopShellProps) {
           computers={props.computers}
           updaterSnapshot={props.updaterSnapshot}
           sidebarCollapsed={() => sidebarMode() !== "inline"}
+          rightRailInlineWidth={() => (webPeekActive() ? narrowLayout().rightRailInlineWidth : 0)}
           coreLost={dimWorkbench}
           newTerminalOpen={newTerminalOpen}
           onNewTerminalOpenChange={handleNewTerminalOpenChange}
@@ -430,14 +436,6 @@ export function DesktopShell(props: DesktopShellProps) {
           stageBounds={stageBounds}
         />
       </View>
-      {() =>
-        recovering() && props.computerSnapshot ? (
-          <StartupRecoveryView
-            snapshot={props.computerSnapshot}
-            {...(props.updaterSnapshot ? { updaterSnapshot: props.updaterSnapshot } : {})}
-          />
-        ) : null
-      }
     </View>
   );
 }

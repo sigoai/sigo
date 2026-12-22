@@ -10,13 +10,12 @@ export interface WebTabVm {
 export interface WebSurfaceSnapshot {
   readonly mounted: boolean;
   readonly ready: boolean;
-  readonly visible: boolean;
+  readonly presentation: { readonly kind: "workbench" | "page" | "peek" };
   readonly activeTabId: string;
   readonly activeRoute: string;
   readonly activeTitle: string;
   readonly mountedTabs: number;
   readonly openTabs: readonly WebTabVm[];
-  readonly peekOpen: boolean;
   readonly peekTabId: string;
   readonly peekRoute: string;
   readonly peekTitle: string;

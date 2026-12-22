@@ -183,7 +183,7 @@ const simulateRenameConflict = signal(false);
 const lastActionLog = signal("idle");
 const lastMenuSummary = signal("");
 const windowChrome = signal({
-  ...makeFixtureWindowChrome(),
+  ...makeFixtureWindowChrome(boot.theme),
   activeSpaceName: "sigo",
   viewerPresence: "iPhone is observing",
 });

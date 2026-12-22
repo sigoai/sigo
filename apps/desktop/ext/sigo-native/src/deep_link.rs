@@ -353,7 +353,10 @@ mod tests {
         );
 
         let _ = web_surface.open_tab(Some("tab-1".into()), "/workspaces".into(), None);
-        assert!(web_surface.snapshot().visible);
+        assert_eq!(
+            web_surface.snapshot().presentation,
+            crate::web_surface::WebSurfacePresentation::Page
+        );
 
         let open_outcome = runtime
             .handle()
@@ -366,7 +369,10 @@ mod tests {
             .expect("dispatch sigo://open");
         assert!(open_outcome.handled);
         assert_eq!(open_outcome.target, Some(WorkbenchDeepLink::Open));
-        assert!(!web_surface.snapshot().visible);
+        assert_eq!(
+            web_surface.snapshot().presentation,
+            crate::web_surface::WebSurfacePresentation::Workbench
+        );
 
         let unknown_outcome = runtime
             .handle()

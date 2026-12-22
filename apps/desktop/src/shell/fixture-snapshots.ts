@@ -167,7 +167,7 @@ export function makeFixtureLayoutSnapshot(
   };
 }
 
-export function makeFixtureWindowChrome(): WindowChromeSliceVm {
+export function makeFixtureWindowChrome(theme: "dark" | "light" = "dark"): WindowChromeSliceVm {
   return {
     windowTitle: "Sigo",
     activeEnvironmentId: "local",
@@ -182,6 +182,9 @@ export function makeFixtureWindowChrome(): WindowChromeSliceVm {
     reducedMotion: true,
     signedIn: false,
     computerFilter: "this",
+    themePreference: theme === "light" ? "light" : "dark",
+    theme,
+    density: "comfortable",
   };
 }
 
@@ -310,13 +313,12 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
   return {
     mounted: true,
     ready: true,
-    visible: false,
+    presentation: { kind: "workbench" },
     activeTabId: "tab-workspaces",
     activeRoute: "/?workspaces=ws-1",
     activeTitle: "Workspaces",
     mountedTabs: 1,
     openTabs: [],
-    peekOpen: false,
     peekTabId: "",
     peekRoute: "",
     peekTitle: "",

@@ -13,6 +13,13 @@ import type {
   Verdict,
 } from "./types.ts";
 
+export {
+  ADR0093_IDLE_THRESHOLDS,
+  IDLE_SCENARIO_IDS,
+  evaluateGate10,
+  evaluateIdleScenario,
+} from "./idle-thresholds.ts";
+
 export const ADR0087_THRESHOLDS = {
   frameBudget120HzMs: 8.3,
   mainThreadMaxCpuPct: 30.0,

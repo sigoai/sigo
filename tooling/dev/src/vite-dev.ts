@@ -1,6 +1,6 @@
 import { join } from "node:path";
 
-import { createServer, type Plugin, type ViteDevServer } from "vite";
+import { createServer, type Plugin } from "vite";
 
 import { readWorkspacePackages, repositoryRoot, workspaceSource } from "./workspace-sources.ts";
 
@@ -53,26 +53,67 @@ export interface ViteDevOptions {
   branch: string;
 }
 
-export async function startViteDev(options: ViteDevOptions): Promise<ViteDevServer> {
+export interface RunningViteDev {
+  readonly port: number;
+  close(): Promise<void>;
+}
+
+const MAX_PORT_ATTEMPTS = 100;
+
+function isPortInUse(error: unknown): boolean {
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    (error as { code?: unknown }).code === "EADDRINUSE"
+  )
+    return true;
+  return error instanceof Error && /Port \d+ is already in use|EADDRINUSE/.test(error.message);
+}
+
+export async function startViteDev(options: ViteDevOptions): Promise<RunningViteDev> {
   // Vite exposes VITE_* variables from process.env to the page; read only in the dev server (see dev-instance.ts).
   process.env["VITE_SIGO_DEV_INSTANCE"] = options.instance;
   process.env["VITE_SIGO_DEV_BRANCH"] = options.branch;
   process.env["VITE_SIGO_DEV_LOCAL_ENVIRONMENT"] = options.environmentId;
   const web = join(repositoryRoot, "apps/web");
-  const server = await createServer({
-    configFile: join(web, "vite.config.ts"),
-    root: web,
-    clearScreen: false,
-    plugins: [workspaceSources(), crossOriginIsolation()],
-    server: {
-      host: "127.0.0.1",
-      port: options.port,
-      strictPort: true,
-      // Pin HMR WebSocket to Vite itself so embedded desktop Web surfaces connect directly to Vite HMR.
-      hmr: { protocol: "ws", host: "127.0.0.1", clientPort: options.port },
-      headers: CROSS_ORIGIN_ISOLATION,
-    },
-  });
-  await server.listen();
-  return server;
+  for (let attempt = 0; attempt < MAX_PORT_ATTEMPTS; attempt++) {
+    const port = options.port + attempt;
+    // Vite's dev server installs SIGTERM/stdin-exit handlers that call process.exit() before the
+    // launcher can stop its own children. Keep lifecycle ownership here: remove listeners Vite adds.
+    const existingSigterm = new Set(process.listeners("SIGTERM"));
+    const existingStdinEnd = new Set(process.stdin.listeners("end"));
+    const removeViteLifecycleListeners = () => {
+      for (const listener of process.listeners("SIGTERM"))
+        if (!existingSigterm.has(listener)) process.off("SIGTERM", listener);
+      for (const listener of process.stdin.listeners("end"))
+        if (!existingStdinEnd.has(listener)) process.stdin.off("end", listener);
+    };
+    const server = await createServer({
+      configFile: join(web, "vite.config.ts"),
+      root: web,
+      clearScreen: false,
+      plugins: [workspaceSources(), crossOriginIsolation()],
+      server: {
+        host: "127.0.0.1",
+        port,
+        strictPort: true,
+        // Pin HMR WebSocket to Vite itself so embedded desktop Web surfaces connect directly to Vite HMR.
+        hmr: { protocol: "ws", host: "127.0.0.1", clientPort: port },
+        headers: CROSS_ORIGIN_ISOLATION,
+      },
+    });
+    try {
+      await server.listen();
+      removeViteLifecycleListeners();
+      const address = server.httpServer?.address();
+      const actualPort = typeof address === "object" && address ? address.port : port;
+      return { port: actualPort, close: () => server.close() };
+    } catch (error: unknown) {
+      // Failed listen may still have opened watchers or partial state; close before retrying or surfacing.
+      await server.close().catch(() => undefined);
+      removeViteLifecycleListeners();
+      if (!isPortInUse(error)) throw error;
+    }
+  }
+  throw new Error(`Unable to start Vite dev server on a free port starting at ${options.port}.`);
 }

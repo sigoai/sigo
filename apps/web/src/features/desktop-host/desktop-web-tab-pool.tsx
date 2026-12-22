@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef, useState } from "react";
 
 import { BrowserAccountServiceContext } from "../account/account-transport.ts";
@@ -77,6 +78,7 @@ function DesktopWebTabContent({
  * - Keeps every open Web tab mounted (up to `MAX_MOUNTED_WEB_TABS`) and hides inactive tabs
  *   instead of unmounting so scroll positions, TipTap selection, and unsaved drafts survive
  *   Web <-> Web and Web <-> Terminal switches.
+ * - Mirrors native route/history changes without remounting mounted tabs.
  * - Delegates focus/editor/scroll capture and generation-guarded restore to `DesktopTabFocusHandle`
  *   (`SIGO-1191`).
  */
@@ -87,10 +89,38 @@ export function DesktopHostSurface({
   accountImage,
 }: Omit<DesktopHostSurfaceProps, "initialRoute"> & { readonly initialRoute?: string | undefined }) {
   const pool = useDesktopHostTabPool(desktopHost);
+  const history = useRouter().history;
   const [focusHandle] = useState<DesktopTabFocusHandle>(() =>
     createDesktopTabFocusHandle(desktopHost),
   );
   const prevActiveRef = useRef<string | undefined>(pool.activeTabId);
+
+  useEffect(() => {
+    let fromNative = false;
+    const restorePageRoute = () => {
+      const state = desktopHost.getTabPool();
+      const tab = state.tabs.find((item) => item.tabId === state.activeTabId);
+      if (!tab || history.location.href === tab.route || tab.route.split(/[?#]/, 1)[0] !== "/")
+        return;
+      fromNative = true;
+      try {
+        history.replace(tab.route, undefined, { ignoreBlocker: true });
+      } finally {
+        fromNative = false;
+      }
+    };
+    const offNavigate = desktopHost.onNavigate(restorePageRoute);
+    const offClose = desktopHost.onCloseTab(restorePageRoute);
+    const offHistory = history.subscribe(({ location }) => {
+      if (!fromNative && location.pathname === "/") desktopHost.updateActiveTabRoute(location.href);
+    });
+    restorePageRoute();
+    return () => {
+      offNavigate();
+      offClose();
+      offHistory();
+    };
+  }, [desktopHost, history]);
 
   useEffect(() => {
     const offController = desktopHost.registerTabFocusController(focusHandle);
@@ -114,6 +144,7 @@ export function DesktopHostSurface({
     const activeTab = pool.tabs.find((tab) => tab.tabId === pool.activeTabId);
     if (!activeTab) return;
     desktopHost.reportWebRoute({
+      requestId: activeTab.requestId,
       tabId: activeTab.tabId,
       route: activeTab.route,
       title: document.title || "Sigo",

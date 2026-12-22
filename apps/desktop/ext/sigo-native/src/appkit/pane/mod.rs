@@ -150,6 +150,25 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
     rx.await.unwrap_or(false)
 }
 
+pub(crate) async fn has_focused_terminal() -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let focused = LIVE_PANE_RESPONDERS.with(|cell| {
+            cell.borrow().values().any(|view| {
+                let responder: &NSResponder = view;
+                !view.isHiddenOrHasHiddenAncestor()
+                    && view.window().is_some_and(|window| {
+                        window
+                            .firstResponder()
+                            .is_some_and(|first| std::ptr::eq(responder, &*first))
+                    })
+            })
+        });
+        let _ = tx.send(focused);
+    });
+    rx.await.unwrap_or(false)
+}
+
 struct PaneComponent {
     surface_view: Retained<SigoPaneSurfaceView>,
     input_view: Retained<SigoPaneInputView>,

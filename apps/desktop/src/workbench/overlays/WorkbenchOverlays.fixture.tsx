@@ -135,7 +135,7 @@ function OverlayTestHarness() {
             onPress={() => {
               webSnap.set({
                 ...webSnap(),
-                peekOpen: true,
+                presentation: { kind: "peek" },
                 peekTitle: "Order lifecycle",
                 peekRoute: "/explainers/order-lifecycle",
               });
@@ -235,7 +235,7 @@ function OverlayTestHarness() {
           <TerminalPeekOverlay layout={layoutSnap} onDispatchIntent={handleLayoutIntent} />
           <ExplainerPeek
             webSurface={webSnap}
-            onClose={() => webSnap.set({ ...webSnap(), peekOpen: false })}
+            onClose={() => webSnap.set({ ...webSnap(), presentation: { kind: "workbench" } })}
           />
           <ScratchSheet scratch={scratchSnap} snapshot={shellSnap} />
           <WorktreePickerOverlay layout={layoutSnap} onDispatchIntent={handleLayoutIntent} />

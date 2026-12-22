@@ -1069,3 +1069,40 @@ async fn async_stream_ingestion_with_in_memory_fakes_and_offline_fallback() {
     assert_eq!(palette.inbox.len(), 1);
     assert!(palette.inbox[0].computer_offline);
 }
+
+#[test]
+fn appearance_projection_updates_window_chrome_without_webview_and_deduplicates() {
+    let projection = WorkbenchProjection::new();
+    let initial = projection.window_chrome();
+    assert_eq!(initial.theme.as_str(), "dark");
+    assert_eq!(initial.theme_preference.as_str(), "system");
+    assert_eq!(initial.density.as_str(), "comfortable");
+    let json = serde_json::to_value(&initial).unwrap();
+    assert_eq!(json["themePreference"], "system");
+    assert_eq!(json["theme"], "dark");
+    assert_eq!(json["density"], "comfortable");
+
+    let mut rx = projection.subscribe_window_chrome();
+    let _ = rx.borrow_and_update_clone();
+    let before = projection.window_chrome_notifications();
+
+    projection.set_appearance("light", "light", "compact");
+    assert!(rx.has_changed());
+    assert_eq!(projection.window_chrome_notifications(), before + 1);
+    let updated = projection.window_chrome();
+    assert_eq!(updated.theme.as_str(), "light");
+    assert_eq!(updated.theme_preference.as_str(), "light");
+    assert_eq!(updated.density.as_str(), "compact");
+
+    let _ = rx.borrow_and_update_clone();
+    projection.set_appearance("light", "light", "compact");
+    assert!(!rx.has_changed());
+    assert_eq!(projection.window_chrome_notifications(), before + 1);
+
+    // Malformed boundary input preserves current preference/density and falls back to dark theme.
+    projection.set_appearance("sepia", "invalid", "huge");
+    let fallback = projection.window_chrome();
+    assert_eq!(fallback.theme_preference.as_str(), "light");
+    assert_eq!(fallback.theme.as_str(), "dark");
+    assert_eq!(fallback.density.as_str(), "compact");
+}

@@ -487,7 +487,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(opened.heading).toBe("Scratch · repo");
     expect(opened.rootSource).toBe("retained");
     expect(opened.focusTarget).toBe("scratch-input");
-    expect((await session!.client.webviewState()).visible).toBe(true);
+    expect((await session!.client.webviewState()).presentation.kind).toBe("page");
 
     // AppKit-injected key events reach the Scratch PTY after focus handoff from the editor.
     await expect
@@ -610,8 +610,8 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       .poll(async () => (await session!.client.scratchSnapshot()).open, { timeout: 20_000 })
       .toBe(false);
     await expect
-      .poll(async () => (await session!.client.webviewState()).visible, { timeout: 15_000 })
-      .toBe(false);
+      .poll(async () => (await session!.client.webviewState()).presentation.kind, { timeout: 15_000 })
+      .toBe("workbench");
     const placedLayout = await session!.client.layoutSnapshot();
     const placedPane = placedLayout.panes.find(
       (pane) => pane.terminalId === scratchBeforePlacement.terminalId,
@@ -679,7 +679,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
       })
       .toEqual({ phase: "needs_space", needsSpace: true, disabledReason: "no_root" });
     expect((await session!.client.scratchSnapshot()).open).toBe(false);
-    expect((await session!.client.webviewState()).visible).toBe(true);
+    expect((await session!.client.webviewState()).presentation.kind).toBe("page");
     await session!.client.webviewEval(RESET_DOCUMENT_SCROLL_SCRIPT);
     // Let the native modal finish its entrance animation before capturing evidence.
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -712,7 +712,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     const errorSnap = await session!.client.scratchSnapshot();
     expect(errorSnap.error.length).toBeGreaterThan(0);
     expect(errorSnap.recoveryAction).toBe("retry");
-    expect((await session!.client.webviewState()).visible).toBe(true);
+    expect((await session!.client.webviewState()).presentation.kind).toBe("page");
     await session!.client.scratchClose();
 
     // Selecting the usable Space opens its Scratch over the same page.
@@ -730,7 +730,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(opened.name).toBe("repo");
     expect(opened.spaceId).toBe("sp-repo");
     expect(opened.rootSource).toBe("workspace_space");
-    expect((await session!.client.webviewState()).visible).toBe(true);
+    expect((await session!.client.webviewState()).presentation.kind).toBe("page");
     await expect
       .poll(async () => pressScratchKey(session!, opened.paneId, "q", 12), { timeout: 10_000 })
       .toBe(opened.paneId);
@@ -764,7 +764,7 @@ test.describe("native NSH desktop Workspace Scratch @desktop-native", () => {
     expect(failed.error.length).toBeGreaterThan(0);
     expect(failed.recoveryAction).toBe("retry_open_as_pane");
     expect(failed.terminalId).toBe(opened.terminalId);
-    expect((await session!.client.webviewState()).visible).toBe(true);
+    expect((await session!.client.webviewState()).presentation.kind).toBe("page");
     await session!.client.webviewEval(RESET_DOCUMENT_SCROLL_SCRIPT);
     await new Promise((resolve) => setTimeout(resolve, 200));
     await session!.client.windowScreenshot({

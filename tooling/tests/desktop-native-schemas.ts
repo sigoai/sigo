@@ -219,6 +219,7 @@ export const traySnapshotSchema = z.object({
       id: z.string(),
       label: z.string(),
       enabled: z.boolean(),
+      action: z.string(),
     }),
   ),
   clickedIds: z.array(z.string()),
@@ -279,13 +280,12 @@ export const webTabSchema = z.object({
 export const webSurfaceSnapshotSchema = z.object({
   mounted: z.boolean(),
   ready: z.boolean(),
-  visible: z.boolean(),
+  presentation: z.object({ kind: z.enum(["workbench", "page", "peek"]) }),
   activeTabId: z.string(),
   activeRoute: z.string(),
   activeTitle: z.string(),
   mountedTabs: z.number(),
   openTabs: z.array(webTabSchema),
-  peekOpen: z.boolean(),
   peekTabId: z.string(),
   peekRoute: z.string(),
   peekTitle: z.string(),
@@ -401,6 +401,15 @@ export const settingsWindowSnapshotSchema = z
   .nullable();
 
 export type SettingsWindowSnapshot = z.infer<typeof settingsWindowSnapshotSchema>;
+
+export const windowLifecycleSnapshotSchema = z.object({
+  open: z.boolean(),
+  releases: z.number(),
+  reopens: z.number(),
+  activeWork: z.array(z.string()),
+});
+
+export type WindowLifecycleSnapshot = z.infer<typeof windowLifecycleSnapshotSchema>;
 
 export const windowSizeSnapshotSchema = z.object({
   visible: z.boolean(),

@@ -86,7 +86,7 @@ export function DeskRightRailHost(props: DeskRightRailHostProps) {
               testID="desk-right-rail-inline"
               role="region"
               accessibilityLabel="Files sidebar"
-              class="h-full shrink-0 bg-surface-ground overflow-hidden"
+              class="h-full shrink-0 bg-surface-ground overflow-hidden pt-[44px]"
               style={{ width: props.inlineWidth() }}
             >
               {props.slot?.content ? (
@@ -105,7 +105,7 @@ export function DeskRightRailHost(props: DeskRightRailHostProps) {
         return (
           <View
             testID="desk-right-rail-overlay"
-            class="absolute inset-0 z-30 flex-row justify-end"
+            class="absolute inset-0 top-[44px] z-30 flex-row justify-end"
             onKeyDown={(event) => {
               if (event.key === "Escape") {
                 props.onClose();
