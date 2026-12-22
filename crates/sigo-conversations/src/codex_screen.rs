@@ -158,12 +158,13 @@ pub(crate) fn read_codex_input_draft(screen_text: &str) -> Option<String> {
     }
     let lines: Vec<&str> = screen_text.lines().collect();
     let window_start = lines.len().saturating_sub(ACTIVE_WINDOW_LINES * 2);
-    let prompt_rel = lines[window_start..]
+    let prompt_rel = lines
+        .get(window_start..)?
         .iter()
         .rposition(|line| is_codex_prompt_line(line))?;
     let prompt_idx = window_start + prompt_rel;
 
-    let raw_line = strip_box_sides(lines[prompt_idx]);
+    let raw_line = strip_box_sides(lines.get(prompt_idx)?);
     let after = raw_line
         .strip_prefix('›')
         .or_else(|| raw_line.strip_prefix('❯'))
@@ -182,9 +183,13 @@ pub(crate) fn read_codex_input_draft(screen_text: &str) -> Option<String> {
         parts.push(first);
     }
 
-    let has_top_border = prompt_idx > 0 && is_codex_horizontal_border(lines[prompt_idx - 1]);
+    let has_top_border = prompt_idx
+        .checked_sub(1)
+        .and_then(|idx| lines.get(idx))
+        .is_some_and(|&line| is_codex_horizontal_border(line));
+    let below_prompt = lines.get(prompt_idx + 1..).unwrap_or_default();
     if has_top_border {
-        for &next_line in &lines[prompt_idx + 1..] {
+        for &next_line in below_prompt {
             if is_codex_horizontal_border(next_line) {
                 break;
             }
@@ -194,7 +199,7 @@ pub(crate) fn read_codex_input_draft(screen_text: &str) -> Option<String> {
             }
         }
     } else if !parts.is_empty() {
-        for &next_line in &lines[prompt_idx + 1..] {
+        for &next_line in below_prompt {
             if next_line.trim().is_empty() || is_codex_horizontal_border(next_line) {
                 break;
             }

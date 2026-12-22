@@ -112,7 +112,9 @@ impl TaskCoordinator {
                         .filter(|l| !l.trim().is_empty())
                         .collect();
                     let start = non_empty.len().saturating_sub(3);
-                    non_empty[start..]
+                    non_empty
+                        .get(start..)
+                        .unwrap_or_default()
                         .join("\n")
                         .trim()
                         .clone_into(&mut prompt_text);
@@ -408,7 +410,7 @@ impl TaskCoordinator {
             };
             entry.push(line);
             let start = entry.len().saturating_sub(5);
-            entry[start..].to_vec()
+            entry.get(start..).unwrap_or_default().to_vec()
         };
 
         if task.retry_count < task.max_retries {

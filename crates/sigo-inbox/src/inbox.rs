@@ -506,7 +506,10 @@ pub fn arrange_inbox(entries: &[InboxEntry]) -> Vec<InboxSection> {
             if !shown.insert(child_idx) {
                 continue;
             }
-            let mut child = sorted[child_idx].clone();
+            let Some(child) = sorted.get(child_idx) else {
+                continue;
+            };
+            let mut child = child.clone();
             if child.detached && child.group == InboxGroup::Done {
                 child.group = InboxGroup::Idle;
             }
@@ -522,9 +525,12 @@ pub fn arrange_inbox(entries: &[InboxEntry]) -> Vec<InboxSection> {
         INBOX_GROUPS.iter().map(|&g| (g, Vec::new())).collect();
 
     for idx in roots {
+        let Some(entry) = sorted.get(idx) else {
+            continue;
+        };
         shown.insert(idx);
         let mut row = InboxRow {
-            entry: sorted[idx].clone(),
+            entry: entry.clone(),
             helpers: Vec::new(),
         };
         descend(idx, &sorted, &children, &mut shown, &mut row.helpers, 1);
@@ -533,11 +539,11 @@ pub fn arrange_inbox(entries: &[InboxEntry]) -> Vec<InboxSection> {
             bucket.push(row);
         }
     }
-    for idx in 0..sorted.len() {
-        if !sorted[idx].detached && !shown.contains(&idx) {
+    for (idx, entry) in sorted.iter().enumerate() {
+        if !entry.detached && !shown.contains(&idx) {
             shown.insert(idx);
             let mut row = InboxRow {
-                entry: sorted[idx].clone(),
+                entry: entry.clone(),
                 helpers: Vec::new(),
             };
             descend(idx, &sorted, &children, &mut shown, &mut row.helpers, 1);
@@ -594,7 +600,7 @@ pub fn next_attention(
     let idx = current
         .and_then(|cur| order.iter().position(|e| e.reference == *cur))
         .map_or(0, |pos| (pos + 1) % order.len());
-    let next = &order[idx];
+    let next = order.get(idx)?;
     if current.is_some_and(|cur| next.reference == *cur) {
         None
     } else {
@@ -676,10 +682,9 @@ fn parent_reference(
                     .is_some_and(|m| m.source_core_id == source_core_id && m.host == prefix)
             })
             .collect();
-        if by_host.len() == 1 {
-            Some(by_host[0].core_id.as_str())
-        } else {
-            None
+        match by_host.as_slice() {
+            [only] => Some(only.core_id.as_str()),
+            _ => None,
         }
     };
     core_id.and_then(|cid| {

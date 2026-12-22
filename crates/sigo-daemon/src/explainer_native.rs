@@ -150,11 +150,11 @@ async fn execute(
         let mut command =
             json!({ "action": if pane.is_some() { "read" } else { "view" }, "id": id });
         if let Some(version) = request.version {
-            command["version"] = json!(version);
+            set_json_field(&mut command, "version", json!(version));
         }
         if let Some(pane) = pane {
             let mut identity = actor(pane);
-            identity["kind"] = json!("native");
+            set_json_field(&mut identity, "kind", json!("native"));
             let terminal = TerminalRef {
                 environment_id: pane.terminal.environment_id.to_string(),
                 core_id: pane.terminal.core_id.to_string(),
@@ -163,9 +163,9 @@ async fn execute(
             if let Some(conversation) =
                 caller_conversation(&state.conversations(), pane, &terminal).await
             {
-                identity["conversationId"] = json!(conversation.id);
+                set_json_field(&mut identity, "conversationId", json!(conversation.id));
             }
-            command["actor"] = identity;
+            set_json_field(&mut command, "actor", identity);
         }
         return service.send(command).await;
     }
@@ -176,7 +176,7 @@ async fn execute(
         let workspace = workspace_id
             .filter(|id| !id.is_empty() && id.len() <= 256)
             .ok_or_else(|| invalid("A Workspace ID is required."))?;
-        inspect["workspaceId"] = json!(workspace);
+        set_json_field(&mut inspect, "workspaceId", json!(workspace));
     }
     let summary = service.send(inspect).await?;
     if crate::inbox_wiring::classify_caller(peer, &state.streams, &service.environment_id).await
@@ -184,8 +184,9 @@ async fn execute(
     {
         return Err(OperationAdmissionError::CallerIdentityUnavailable.into_trailer());
     }
-    let version = summary["version"]
-        .as_u64()
+    let version = summary
+        .get("version")
+        .and_then(Value::as_u64)
         .and_then(|value| u32::try_from(value).ok())
         .filter(|n| *n > 0)
         .ok_or_else(|| invalid("The Explainer has no available version."))?;
@@ -205,8 +206,9 @@ async fn execute(
             let result = service.send(json!({
                 "action": "public", "id": id, "version": version, "requestId": request_id.to_string(), "actor": actor(pane),
             })).await?;
-            let request_id = result["requestId"]
-                .as_str()
+            let request_id = result
+                .get("requestId")
+                .and_then(Value::as_str)
                 .and_then(|id| Uuid::parse_str(id).ok())
                 .ok_or_else(|| invalid("The public Request identifier is unavailable."))?;
             return Err(OperationAdmissionError::ApprovalRequired {
@@ -231,7 +233,10 @@ async fn execute(
     if context == AgentContext::Ordinary && action == "Delete Explainer" && !request.confirmed {
         return Ok(json!({ "id": id, "version": version, "confirmationRequired": true }));
     }
-    let target = summary["title"].as_str().unwrap_or("Explainer");
+    let target = summary
+        .get("title")
+        .and_then(Value::as_str)
+        .unwrap_or("Explainer");
     let facts = OperationApprovalFacts {
         action: action.to_owned(),
         target: target.to_owned(),
@@ -239,12 +244,14 @@ async fn execute(
     let explainer = Some(ExplainerApprovalTarget {
         id,
         version,
-        thumbnail: summary["thumbnail"] == 1,
-        workspace_name: summary["workspaceName"]
-            .as_str()
+        thumbnail: summary.get("thumbnail").and_then(Value::as_i64) == Some(1),
+        workspace_name: summary
+            .get("workspaceName")
+            .and_then(Value::as_str)
             .map(|name| sanitize_display(name, "Workspace")),
-        member_count: summary["memberCount"]
-            .as_u64()
+        member_count: summary
+            .get("memberCount")
+            .and_then(Value::as_u64)
             .and_then(|count| u32::try_from(count).ok()),
     });
     let scope = service.scope.clone();
@@ -279,9 +286,16 @@ fn actor(pane: &CallerPane) -> Value {
         "address": pane.terminal.address,
     });
     if let Some(agent @ ("claude-code" | "codex")) = pane.agent.as_deref() {
-        actor["agent"] = json!(agent);
+        set_json_field(&mut actor, "agent", json!(agent));
     }
     actor
+}
+
+/// Inserts `key` into a JSON object built with `json!({ .. })`; other values are left unchanged.
+fn set_json_field(object: &mut Value, key: &str, value: Value) {
+    if let Some(fields) = object.as_object_mut() {
+        fields.insert(key.to_owned(), value);
+    }
 }
 
 fn invalid(message: &str) -> Trailer {

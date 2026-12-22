@@ -122,7 +122,7 @@ impl ProgramTable {
             && flag.ends_with('c')
             && (script.contains("\"$@\"") || SHELL_WRAPPERS.contains(&script))
         {
-            return self.resolve(None, &argv[4..]);
+            return self.resolve(None, argv.get(4..).unwrap_or_default());
         }
 
         // Windows PowerShell wrapper: `pwsh -NoExit -Command "& 'codex' ..."`.
@@ -141,7 +141,7 @@ impl ProgramTable {
 
         let program = executable_name(first);
         if self.interpreters.iter().any(|i| i == &program) {
-            for arg in &argv[1..] {
+            for arg in argv.get(1..).unwrap_or_default() {
                 if arg.starts_with('-') {
                     continue;
                 }
@@ -225,8 +225,7 @@ fn powershell_words(line: &str) -> Option<Vec<String>> {
     let chars: Vec<char> = rest.chars().collect();
     let mut words = Vec::new();
     let mut idx = 0usize;
-    while idx < chars.len() {
-        let ch = chars[idx];
+    while let Some(&ch) = chars.get(idx) {
         idx += 1;
         if ch == ' ' {
             continue;
@@ -235,8 +234,7 @@ fn powershell_words(line: &str) -> Option<Vec<String>> {
             return None;
         }
         let mut word = String::new();
-        while idx < chars.len() {
-            let next = chars[idx];
+        while let Some(&next) = chars.get(idx) {
             idx += 1;
             if is_ps_quote(next) {
                 if let Some(&following) = chars.get(idx)

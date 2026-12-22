@@ -139,9 +139,9 @@ fn choose_document<'a>(
         .iter()
         .filter(|entry| entry.title.to_lowercase() == title)
         .collect();
-    match matches.len() {
-        1 => Ok(matches[0]),
-        n if n > 1 => Err(CliError::new(
+    match matches.as_slice() {
+        &[only] => Ok(only),
+        [_, _, ..] => Err(CliError::new(
             ErrorCode::Usage,
             "More than one Document has that title. Use its ID.",
             "sigo document list",

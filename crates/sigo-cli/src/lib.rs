@@ -60,7 +60,7 @@ pub fn run_env(runner: &dyn ProcessCommandRunner) -> i32 {
 pub fn run_args(args: &[String], runner: &dyn ProcessCommandRunner) -> i32 {
     if args.first().map(String::as_str) == Some("__complete") {
         let mut stdout = std::io::stdout().lock();
-        return completion::run(&args[1..], &mut stdout);
+        return completion::run(args.get(1..).unwrap_or_default(), &mut stdout);
     }
 
     let no_color = std::env::var_os("NO_COLOR").is_some();
@@ -89,7 +89,7 @@ pub fn run_with_io(
     runner: &dyn ProcessCommandRunner,
 ) -> i32 {
     if args.first().map(String::as_str) == Some("__complete") {
-        return completion::run(&args[1..], stdout);
+        return completion::run(args.get(1..).unwrap_or_default(), stdout);
     }
     let (json, normalized) = cli::preprocess_args(args);
     let mut output = OutputWriter::new(json, stderr_is_tty, no_color, stdout, stderr);

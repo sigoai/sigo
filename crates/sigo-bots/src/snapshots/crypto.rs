@@ -281,18 +281,17 @@ pub(crate) fn decrypt_e2e_json(
     let packed = URL_SAFE_NO_PAD
         .decode(ciphertext)
         .map_err(|_| SnapshotCryptoError::Invalid("Invalid base64url ciphertext."))?;
+    let truncated = || SnapshotCryptoError::Invalid("Encrypted E2E payload is truncated.");
     if packed.len() < 1 + IV_BYTES + TAG_BYTES {
-        return Err(SnapshotCryptoError::Invalid(
-            "Encrypted E2E payload is truncated.",
-        ));
+        return Err(truncated());
     }
-    if packed[0] != PAYLOAD_VERSION {
-        return Err(SnapshotCryptoError::UnsupportedVersion(packed[0]));
+    let (&version, rest) = packed.split_first().ok_or_else(truncated)?;
+    if version != PAYLOAD_VERSION {
+        return Err(SnapshotCryptoError::UnsupportedVersion(version));
     }
-    let iv: [u8; IV_BYTES] = packed[1..1 + IV_BYTES]
-        .try_into()
-        .map_err(|_| SnapshotCryptoError::Invalid("Invalid IV length."))?;
-    let mut body = packed[1 + IV_BYTES..].to_vec();
+    let (iv, body) = rest.split_first_chunk::<IV_BYTES>().ok_or_else(truncated)?;
+    let iv: [u8; IV_BYTES] = *iv;
+    let mut body = body.to_vec();
 
     let unbound = UnboundKey::new(&AES_256_GCM, key_bytes.expose_secret())
         .map_err(|_| SnapshotCryptoError::Invalid("Invalid AES-256-GCM key length."))?;

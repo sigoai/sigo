@@ -23,9 +23,16 @@ fn random_base62(len: usize) -> String {
     let bytes = *Uuid::new_v4().as_bytes();
     let mut out = String::with_capacity(len);
     for &b in bytes.iter().take(len) {
-        out.push(BASE62[(b as usize) % BASE62_LEN] as char);
+        out.push(base62_char(usize::from(b) % BASE62_LEN));
     }
     out
+}
+
+/// The base62 digit at `index`; callers pass indexes below `BASE62_LEN`.
+fn base62_char(index: usize) -> char {
+    BASE62
+        .get(index)
+        .map_or(LAST_CHAR, |&digit| char::from(digit))
 }
 
 fn char_index(value: &str, pos: usize, fallback: usize) -> usize {
@@ -45,23 +52,23 @@ fn midpoint_between(before: &str, after: &str) -> String {
         let lo = char_index(before, pos, 0);
         let hi = char_index(after, pos, BASE62_LEN);
         if lo == hi {
-            prefix.push(BASE62[lo] as char);
+            prefix.push(base62_char(lo));
             pos += 1;
             continue;
         }
         if hi > lo + 1 {
             let mid = (lo + hi) / 2;
-            prefix.push(BASE62[mid] as char);
+            prefix.push(base62_char(mid));
             return prefix;
         }
         // Adjacent digits: keep `lo` and find a digit strictly greater than `before[pos + 1]`.
-        prefix.push(BASE62[lo] as char);
+        prefix.push(base62_char(lo));
         pos += 1;
         loop {
             let next_lo = char_index(before, pos, 0);
             if next_lo < BASE62_LEN - 1 {
                 let mid = (next_lo + BASE62_LEN) / 2;
-                prefix.push(BASE62[mid] as char);
+                prefix.push(base62_char(mid));
                 return prefix;
             }
             prefix.push(LAST_CHAR);
@@ -118,7 +125,7 @@ pub fn generate_sort_key_between(
     } else if hi.is_empty() {
         let head = char_index(lo, 0, 0);
         if head < BASE62_LEN - 2 {
-            (BASE62[head + 1] as char).to_string()
+            base62_char(head + 1).to_string()
         } else {
             format!("{lo}{MID_CHAR}")
         }

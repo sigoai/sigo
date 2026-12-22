@@ -447,8 +447,12 @@ fn parse_restore_closed(rc: RestoreClosedIntent) -> Result<ParsedRestoreClosed, 
     let closed_space: Value = serde_json::from_str(&rc.closed_space_json).map_err(|_| invalid())?;
     validate_layout_document(&serde_json::json!({ "spaces": [&closed_space] }))
         .map_err(|_| invalid())?;
-    let root = match closed_space["tabs"].as_array().map(Vec::as_slice) {
-        Some([tab]) => &tab["root"],
+    let root = match closed_space
+        .get("tabs")
+        .and_then(Value::as_array)
+        .map(Vec::as_slice)
+    {
+        Some([tab]) => tab.get("root").unwrap_or(&Value::Null),
         _ => return Err(invalid()),
     };
     let mut terminals = Vec::new();
@@ -558,10 +562,10 @@ pub(super) fn validate_absolute_file_path(value: &str) -> Result<(), Trailer> {
     }
     let is_posix = value.starts_with('/');
     let is_unc = value.starts_with("\\\\");
-    let is_drive = value.len() >= 3
-        && value.as_bytes()[0].is_ascii_alphabetic()
-        && value.as_bytes()[1] == b':'
-        && matches!(value.as_bytes()[2], b'\\' | b'/');
+    let is_drive = matches!(
+        value.as_bytes(),
+        [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()
+    );
     if !is_posix && !is_unc && !is_drive {
         return Err(invalid_req("Expected an absolute file path."));
     }
@@ -1017,9 +1021,10 @@ async fn has_child_process(pid: u32) -> Option<bool> {
 
 /// A shell started with a command or script (`-c`, or any operand) is running that, not waiting.
 fn is_interactive_shell_argv(argv: &[String]) -> bool {
-    !argv.is_empty()
-        && argv[1..].iter().all(|arg| match arg.strip_prefix("--") {
+    argv.split_first().is_some_and(|(_, args)| {
+        args.iter().all(|arg| match arg.strip_prefix("--") {
             Some(long) => !long.starts_with("command"),
             None => arg.len() > 1 && arg.starts_with('-') && !arg.contains('c'),
         })
+    })
 }

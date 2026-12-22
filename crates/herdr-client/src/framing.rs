@@ -87,20 +87,23 @@ pub fn encode_frame(
 pub fn drain_frames(buffer: &mut Vec<u8>) -> Result<Vec<CoreFrame>, CoreProtocolError> {
     let mut frames = Vec::new();
     let mut offset = 0usize;
-    while buffer.len() - offset >= HEADER_BYTES {
-        let header = &buffer[offset..offset + HEADER_BYTES];
-        let channel = u32::from_le_bytes([header[0], header[1], header[2], header[3]]);
-        let kind = FrameKind::from_u8(header[4]);
-        let length = u32::from_le_bytes([header[5], header[6], header[7], header[8]]) as usize;
+    while let Some((header, rest)) = buffer
+        .get(offset..)
+        .and_then(<[u8]>::split_first_chunk::<HEADER_BYTES>)
+    {
+        let [c0, c1, c2, c3, kind, l0, l1, l2, l3] = *header;
+        let channel = u32::from_le_bytes([c0, c1, c2, c3]);
+        let kind = FrameKind::from_u8(kind);
+        let length = u32::from_le_bytes([l0, l1, l2, l3]) as usize;
         if length > MAX_MESSAGE_BYTES {
             buffer.drain(..offset);
             return Err(CoreProtocolError::new("Core frame exceeds limit."));
         }
-        let total = HEADER_BYTES + length;
-        if buffer.len() - offset < total {
+        let Some(payload) = rest.get(..length) else {
             break;
-        }
-        let payload = buffer[offset + HEADER_BYTES..offset + total].to_vec();
+        };
+        let total = HEADER_BYTES + length;
+        let payload = payload.to_vec();
         frames.push(CoreFrame {
             channel,
             kind,
@@ -119,8 +122,11 @@ pub fn drain_frames(buffer: &mut Vec<u8>) -> Result<Vec<CoreFrame>, CoreProtocol
 pub fn drain_lines(buffer: &mut Vec<u8>) -> Result<Vec<Vec<u8>>, CoreProtocolError> {
     let mut lines = Vec::new();
     let mut offset = 0usize;
-    while let Some(rel) = buffer[offset..].iter().position(|&b| b == b'\n') {
-        let line = &buffer[offset..offset + rel];
+    while let Some(line) = buffer.get(offset..).and_then(|rest| {
+        let rel = rest.iter().position(|&b| b == b'\n')?;
+        rest.get(..rel)
+    }) {
+        let rel = line.len();
         if line.len() > MAX_MESSAGE_BYTES {
             buffer.drain(..offset);
             return Err(CoreProtocolError::new("Core line exceeds limit."));
@@ -179,15 +185,13 @@ pub fn encode_credit_payload(bytes: u32) -> [u8; 4] {
 
 /// Decode a 4-byte little-endian `CREDIT` frame payload.
 pub fn decode_credit_payload(payload: &[u8]) -> Result<u32, CoreProtocolError> {
-    if payload.len() != 4 {
+    let Ok(bytes) = <[u8; 4]>::try_from(payload) else {
         return Err(CoreProtocolError::new(format!(
             "Invalid CREDIT frame length {}.",
             payload.len()
         )));
-    }
-    Ok(u32::from_le_bytes([
-        payload[0], payload[1], payload[2], payload[3],
-    ]))
+    };
+    Ok(u32::from_le_bytes(bytes))
 }
 
 /// Encode a 4-byte little-endian `RESIZE` frame payload (`[cols: u16 LE][rows: u16 LE]`).
@@ -199,14 +203,14 @@ pub fn encode_resize_payload(grid: Grid) -> [u8; 4] {
 
 /// Decode a 4-byte little-endian `RESIZE` frame payload.
 pub fn decode_resize_payload(payload: &[u8]) -> Result<Grid, CoreProtocolError> {
-    if payload.len() != 4 {
+    let &[c0, c1, r0, r1] = payload else {
         return Err(CoreProtocolError::new(format!(
             "Invalid RESIZE frame length {}.",
             payload.len()
         )));
-    }
-    let cols = u16::from_le_bytes([payload[0], payload[1]]);
-    let rows = u16::from_le_bytes([payload[2], payload[3]]);
+    };
+    let cols = u16::from_le_bytes([c0, c1]);
+    let rows = u16::from_le_bytes([r0, r1]);
     if cols == 0 || rows == 0 {
         return Err(CoreProtocolError::new("Invalid core grid."));
     }
@@ -222,15 +226,15 @@ pub fn encode_size_control_payload(grid: Grid, active: bool) -> [u8; 5] {
 
 /// Decode a 5-byte little-endian `SIZE_CONTROL` frame payload.
 pub fn decode_size_control_payload(payload: &[u8]) -> Result<(Grid, bool), CoreProtocolError> {
-    if payload.len() != 5 || (payload[4] != 0 && payload[4] != 1) {
+    let &[c0, c1, r0, r1, flag @ (0 | 1)] = payload else {
         return Err(CoreProtocolError::new("Invalid SIZE_CONTROL frame."));
-    }
-    let cols = u16::from_le_bytes([payload[0], payload[1]]);
-    let rows = u16::from_le_bytes([payload[2], payload[3]]);
+    };
+    let cols = u16::from_le_bytes([c0, c1]);
+    let rows = u16::from_le_bytes([r0, r1]);
     if cols == 0 || rows == 0 {
         return Err(CoreProtocolError::new("Invalid core grid."));
     }
-    Ok((Grid { cols, rows }, payload[4] == 1))
+    Ok((Grid { cols, rows }, flag == 1))
 }
 
 /// Encode a `FACTS` display payload as JSON.
@@ -448,6 +452,40 @@ mod tests {
         buf.push(FrameKind::Data.to_u8());
         buf.extend_from_slice(&((MAX_MESSAGE_BYTES as u32) + 1).to_le_bytes());
         assert!(drain_frames(&mut buf).is_err());
+    }
+
+    #[test]
+    fn malformed_control_payloads_fail_without_panicking() {
+        for payload in [&[][..], &[1, 0, 0], &[1, 0, 0, 0, 0]] {
+            assert!(decode_credit_payload(payload).is_err(), "{payload:?}");
+            assert!(decode_resize_payload(payload).is_err(), "{payload:?}");
+        }
+        for payload in [
+            &[][..],
+            &[80, 0, 24, 0],
+            &[80, 0, 24, 0, 2],
+            &[80, 0, 24, 0, 1, 0],
+        ] {
+            assert!(decode_size_control_payload(payload).is_err(), "{payload:?}");
+        }
+        assert_eq!(
+            decode_size_control_payload(&[80, 0, 24, 0, 1]).unwrap(),
+            (Grid { cols: 80, rows: 24 }, true)
+        );
+    }
+
+    #[test]
+    fn truncated_frame_stays_buffered_until_its_payload_arrives() {
+        let frame = encode_frame(3, FrameKind::Data, b"abc").unwrap();
+        let (head, tail) = frame.split_at(frame.len() - 1);
+        let mut buf = head.to_vec();
+        assert!(drain_frames(&mut buf).unwrap().is_empty());
+        assert_eq!(buf, head);
+        buf.extend_from_slice(tail);
+        let frames = drain_frames(&mut buf).unwrap();
+        assert_eq!(frames.len(), 1);
+        assert_eq!(frames[0].payload, b"abc");
+        assert!(buf.is_empty());
     }
 
     #[test]

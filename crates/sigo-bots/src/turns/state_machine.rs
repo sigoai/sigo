@@ -388,11 +388,9 @@ impl TurnEngine {
                     Ok(CliCursorResolution::Resume {
                         cli_session_id,
                         delta_start_index,
-                    }) => (
-                        true,
-                        Some(cli_session_id),
-                        messages[delta_start_index..].to_vec(),
-                    ),
+                    }) if let Some(delta) = messages.get(delta_start_index..) => {
+                        (true, Some(cli_session_id), delta.to_vec())
+                    }
                     _ => (false, None, messages.clone()),
                 },
                 ResolvedBrainTarget::HttpApi { .. } => (false, None, messages.clone()),

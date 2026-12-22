@@ -101,18 +101,12 @@ fn rollout_filename_timestamp(path: &Path) -> Option<String> {
     let name = path.file_name()?.to_str()?;
     let rest = name.strip_prefix("rollout-")?;
     let ts = rest.get(..19)?;
-    let b = ts.as_bytes();
-    let valid = b[0..4].iter().all(u8::is_ascii_digit)
-        && b[4] == b'-'
-        && b[5..7].iter().all(u8::is_ascii_digit)
-        && b[7] == b'-'
-        && b[8..10].iter().all(u8::is_ascii_digit)
-        && b[10] == b'T'
-        && b[11..13].iter().all(u8::is_ascii_digit)
-        && b[13] == b'-'
-        && b[14..16].iter().all(u8::is_ascii_digit)
-        && b[16] == b'-'
-        && b[17..19].iter().all(u8::is_ascii_digit);
+    // `YYYY-MM-DDTHH-MM-SS`: digits everywhere except the fixed separators.
+    let valid = ts.bytes().enumerate().all(|(idx, byte)| match idx {
+        4 | 7 | 13 | 16 => byte == b'-',
+        10 => byte == b'T',
+        _ => byte.is_ascii_digit(),
+    });
     valid.then(|| ts.to_owned())
 }
 
@@ -477,8 +471,8 @@ pub(crate) fn codex_base_history(transcript_path: &Path, depth: usize) -> Vec<Co
     };
     let mut buf = vec![0u8; base.end_byte_offset];
     let mut read_total = 0usize;
-    while read_total < buf.len() {
-        match file.read(&mut buf[read_total..]) {
+    while let Some(unread) = buf.get_mut(read_total..).filter(|rest| !rest.is_empty()) {
+        match file.read(unread) {
             Ok(0) => break,
             Ok(n) => read_total += n,
             Err(_) => break,
@@ -813,8 +807,8 @@ fn parse_codex_item(
                 };
                 cmd.push(s);
             }
-            let text = if cmd.len() == 3 && matches!(cmd[1], "-c" | "-lc") {
-                cmd[2].to_owned()
+            let text = if let [_, "-c" | "-lc", script] = cmd.as_slice() {
+                (*script).to_owned()
             } else {
                 cmd.join(" ")
             };

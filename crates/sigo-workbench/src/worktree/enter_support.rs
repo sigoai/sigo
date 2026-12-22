@@ -187,14 +187,13 @@ pub(super) async fn recover_worktree_terminal(
     if matches.is_empty() {
         return Ok(None);
     }
-    if matches.len() != 1 {
+    let &[matched] = matches.as_slice() else {
         return Err(Trailer::error(
             StatusCode::DeadlineExceeded,
             codes::OUTCOME_UNKNOWN,
             "Ambiguous worktree terminal recovery state.",
         ));
-    }
-    let matched = matches[0];
+    };
     let shown = doc.is_some_and(|d| layout_shows_terminal(d, &matched.address));
     if matched.state != TerminalState::Live || matched.cwd != cwd || shown {
         return Err(Trailer::error(

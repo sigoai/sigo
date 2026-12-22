@@ -226,14 +226,21 @@ const X25519_PKCS8_PREFIX: [u8; 16] = [
 
 fn encode_x25519_pkcs8(raw_private_key: &[u8; 32]) -> Zeroizing<[u8; 48]> {
     let mut der = Zeroizing::new([0u8; 48]);
-    der[..16].copy_from_slice(&X25519_PKCS8_PREFIX);
-    der[16..].copy_from_slice(raw_private_key);
+    for (slot, &byte) in der
+        .iter_mut()
+        .zip(X25519_PKCS8_PREFIX.iter().chain(raw_private_key))
+    {
+        *slot = byte;
+    }
     der
 }
 
 fn import_x25519_private_key(pkcs8_der: &[u8]) -> Result<PrivateKey, RoutineCryptoError> {
-    if pkcs8_der.len() == 48 && pkcs8_der[..16] == X25519_PKCS8_PREFIX {
-        return PrivateKey::from_private_key(&X25519, &pkcs8_der[16..48])
+    if pkcs8_der.len() == 48
+        && let Some((&prefix, raw_private_key)) = pkcs8_der.split_first_chunk::<16>()
+        && prefix == X25519_PKCS8_PREFIX
+    {
+        return PrivateKey::from_private_key(&X25519, raw_private_key)
             .map_err(|_| RoutineCryptoError::Invalid("invalid X25519 raw key in PKCS#8"));
     }
     if pkcs8_der.len() == 32 {
@@ -332,10 +339,10 @@ fn derive_box_key_iv_aad(
     okm.fill(derived.as_mut_slice())
         .map_err(|_| RoutineCryptoError::Operation("HKDF fill failed"))?;
 
-    let aes_key = SecretKey32::try_from(&derived[..32])
-        .map_err(|_| RoutineCryptoError::Operation("HKDF output has the wrong length"))?;
-    let mut iv = [0u8; 12];
-    iv.copy_from_slice(&derived[32..44]);
+    let wrong_length = || RoutineCryptoError::Operation("HKDF output has the wrong length");
+    let (aes_bytes, iv_bytes) = derived.split_first_chunk::<32>().ok_or_else(wrong_length)?;
+    let aes_key = SecretKey32::try_from(aes_bytes.as_slice()).map_err(|_| wrong_length())?;
+    let iv: [u8; 12] = iv_bytes.try_into().map_err(|_| wrong_length())?;
 
     let mut aad = Vec::with_capacity(1 + 32 + 32 + route_id.len());
     aad.push(1u8);
@@ -593,17 +600,18 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
     let bytes = text.as_bytes();
     let mut i = 0;
     while i < bytes.len() {
-        let is_scheme = (bytes[i..].starts_with(b"https://") || bytes[i..].starts_with(b"http://"))
-            && (i == 0 || !bytes[i - 1].is_ascii_alphanumeric());
+        let here = bytes.get(i..).unwrap_or_default();
+        let is_scheme = (here.starts_with(b"https://") || here.starts_with(b"http://"))
+            && previous_byte(bytes, i).is_none_or(|b| !b.is_ascii_alphanumeric());
         if is_scheme {
-            let mut end = i;
-            while end < bytes.len() && is_url_char(bytes[end]) {
-                end += 1;
-            }
+            let end = i + here.iter().take_while(|&&b| is_url_char(b)).count();
             let slice = &text[i..end];
             if let Some(wh_pos) = slice.find("/wh/") {
                 let tok_start = wh_pos + 4;
-                let tok_len = slice.as_bytes()[tok_start..]
+                let tok_len = slice
+                    .as_bytes()
+                    .get(tok_start..)
+                    .unwrap_or_default()
                     .iter()
                     .take_while(|&&b| is_token_char(b))
                     .count();
@@ -629,14 +637,12 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
     let bytes2 = pass1.as_bytes();
     let mut j = 0;
     while j < bytes2.len() {
-        let valid_prev = j == 0
-            || bytes2[j - 1].is_ascii_whitespace()
-            || matches!(bytes2[j - 1], b'"' | b'\'' | b'`' | b'(');
-        if valid_prev && bytes2[j..].starts_with(b"/wh/") {
-            let tok_len = bytes2[j + 4..]
-                .iter()
-                .take_while(|&&b| is_token_char(b))
-                .count();
+        let valid_prev = previous_byte(bytes2, j)
+            .is_none_or(|b| b.is_ascii_whitespace() || matches!(b, b'"' | b'\'' | b'`' | b'('));
+        if let Some(after) = bytes2.get(j..).and_then(|here| here.strip_prefix(b"/wh/"))
+            && valid_prev
+        {
+            let tok_len = after.iter().take_while(|&&b| is_token_char(b)).count();
             if tok_len >= 12 {
                 pass2.push_str("[redacted webhook path]");
                 redacted += 1;
@@ -656,16 +662,14 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
     let bytes3 = pass2.as_bytes();
     let mut k = 0;
     while k < bytes3.len() {
-        let word_start =
-            k == 0 || !(bytes3[k - 1].is_ascii_alphanumeric() || bytes3[k - 1] == b'_');
-        if word_start && bytes3[k..].starts_with(b"wh_") {
-            let tok_len = bytes3[k + 3..]
-                .iter()
-                .take_while(|&&b| is_token_char(b))
-                .count();
+        let is_word_byte = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let word_start = previous_byte(bytes3, k).is_none_or(|b| !is_word_byte(b));
+        if let Some(after) = bytes3.get(k..).and_then(|here| here.strip_prefix(b"wh_"))
+            && word_start
+        {
+            let tok_len = after.iter().take_while(|&&b| is_token_char(b)).count();
             let end = k + 3 + tok_len;
-            let word_end = end == bytes3.len()
-                || !(bytes3[end].is_ascii_alphanumeric() || bytes3[end] == b'_');
+            let word_end = bytes3.get(end).is_none_or(|&b| !is_word_byte(b));
             if tok_len >= 16 && word_end {
                 pass3.push_str("[redacted webhook token]");
                 redacted += 1;
@@ -683,6 +687,11 @@ pub fn scrub_webhook_tokens(text: &str) -> (String, usize) {
     (pass3, redacted)
 }
 
+/// The byte before `index`, or `None` at the start of `bytes`.
+fn previous_byte(bytes: &[u8], index: usize) -> Option<u8> {
+    bytes.get(index.checked_sub(1)?).copied()
+}
+
 pub(crate) fn sha256_hex(data: &[u8]) -> String {
     let digest = Sha256::digest(data);
     let mut out = String::with_capacity(64);
@@ -697,10 +706,8 @@ fn decode_hex_32(hex: &str) -> Option<[u8; 32]> {
         return None;
     }
     let mut out = [0u8; 32];
-    for (idx, chunk) in hex.as_bytes().as_chunks::<2>().0.iter().enumerate() {
-        let hi = hex_nibble(chunk[0])?;
-        let lo = hex_nibble(chunk[1])?;
-        out[idx] = (hi << 4) | lo;
+    for (slot, &[hi, lo]) in out.iter_mut().zip(hex.as_bytes().as_chunks::<2>().0) {
+        *slot = (hex_nibble(hi)? << 4) | hex_nibble(lo)?;
     }
     Some(out)
 }

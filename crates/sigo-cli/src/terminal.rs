@@ -583,10 +583,9 @@ pub fn run_exec(args: Vec<String>, output: &mut OutputWriter<'_>) -> ExitCode {
             "sigo terminal exec --help",
         ));
     };
-    let argv = if rest.first().map(String::as_str) == Some("--") {
-        &rest[1..]
-    } else {
-        rest
+    let argv = match rest.split_first() {
+        Some((separator, argv)) if separator == "--" => argv,
+        _ => rest,
     };
     if argv.is_empty() {
         return output.failure(&CliError::new(

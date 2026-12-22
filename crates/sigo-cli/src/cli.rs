@@ -638,7 +638,7 @@ struct HelpRecord<'a> {
 pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
     let separator = raw.iter().position(|arg| arg == "--");
     let (before_sep, after_sep) = match separator {
-        Some(idx) => (&raw[..idx], &raw[idx..]),
+        Some(idx) => raw.split_at_checked(idx).unwrap_or((raw, &[])),
         None => (raw, &[][..]),
     };
 
@@ -652,26 +652,30 @@ pub fn preprocess_args(raw: &[String]) -> (bool, Vec<String>) {
         .cloned()
         .collect();
 
-    if filtered.is_empty() {
-        filtered.push("overview".to_owned());
-    } else if filtered[0] == "help" {
-        "--help".clone_into(&mut filtered[0]);
-    } else if filtered[0] == "device" || filtered[0] == "devices" {
-        "device".clone_into(&mut filtered[0]);
-        if filtered.len() == 1 {
-            filtered.push("list".to_owned());
-        }
-    } else if filtered[0] == "login"
-        || (filtered[0] == "computer" && filtered.get(1).map(String::as_str) == Some("link"))
-    {
-        for idx in 1..filtered.len() {
-            let flag = filtered[idx].as_str();
-            let next = filtered.get(idx + 1).map(String::as_str);
-            if flag == "--token=" || (flag == "--token" && next.is_none_or(|n| n.starts_with('-')))
-            {
-                "--token-stdin".clone_into(&mut filtered[idx]);
+    let second_is_link = filtered.get(1).is_some_and(|second| second == "link");
+    match filtered.first_mut() {
+        None => filtered.push("overview".to_owned()),
+        Some(first) if first == "help" => "--help".clone_into(first),
+        Some(first) if first == "device" || first == "devices" => {
+            "device".clone_into(first);
+            if filtered.len() == 1 {
+                filtered.push("list".to_owned());
             }
         }
+        Some(first) if first == "login" || (first == "computer" && second_is_link) => {
+            for idx in 1..filtered.len() {
+                let next_is_value = filtered
+                    .get(idx + 1)
+                    .is_some_and(|next| !next.starts_with('-'));
+                let Some(flag) = filtered.get_mut(idx) else {
+                    break;
+                };
+                if flag == "--token=" || (flag == "--token" && !next_is_value) {
+                    "--token-stdin".clone_into(flag);
+                }
+            }
+        }
+        Some(_) => {}
     }
 
     for arg in filtered {

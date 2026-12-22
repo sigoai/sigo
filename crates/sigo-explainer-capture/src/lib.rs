@@ -63,7 +63,9 @@ impl<S: ResourceSource> Capture<'_, S> {
             }
             self.resources.insert(url.clone(), resource);
         }
-        Ok(&self.resources[url])
+        self.resources
+            .get(url)
+            .ok_or_else(|| resource_error(url.as_str(), "resource cache lost an entry"))
     }
 
     async fn embed(

@@ -96,10 +96,10 @@ impl WorkspaceReplicaStore {
             let projects =
                 read_projected_project_rows(conn, &scope_id, &account_id, &workspace, seq, None)?;
             let matches = matching_workspace_projects(&projects, &reference);
-            if matches.len() != 1 {
+            let [project] = matches.as_slice() else {
                 return Ok(Err(ReadContentError::ProjectNotFound));
-            }
-            let project = matches[0].clone();
+            };
+            let project = (*project).clone();
 
             let overlay = if workspace.role == WorkspaceRole::Guest {
                 Vec::new()

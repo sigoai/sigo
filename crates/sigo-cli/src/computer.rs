@@ -476,19 +476,17 @@ fn decode_computer_selector(raw: &str) -> Option<String> {
 fn percent_decode_utf8(input: &str) -> Option<String> {
     let bytes = input.as_bytes();
     let mut out = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' {
-            if i + 2 >= bytes.len() {
+    let mut rest = bytes;
+    while let Some((&byte, tail)) = rest.split_first() {
+        if byte == b'%' {
+            let &[hi, lo, ref after @ ..] = tail else {
                 return None;
-            }
-            let hi = hex_nibble(bytes[i + 1])?;
-            let lo = hex_nibble(bytes[i + 2])?;
-            out.push((hi << 4) | lo);
-            i += 3;
+            };
+            out.push((hex_nibble(hi)? << 4) | hex_nibble(lo)?);
+            rest = after;
         } else {
-            out.push(bytes[i]);
-            i += 1;
+            out.push(byte);
+            rest = tail;
         }
     }
     String::from_utf8(out).ok()
@@ -560,13 +558,15 @@ pub(crate) fn select_computer<'a>(
         }
     }
 
+    if let &[only] = best.as_slice() {
+        return Ok(only);
+    }
     match best.len() {
         0 => Err(CliError::new(
             ErrorCode::Usage,
             format!("No Computer matches {}.", serde_json::json!(value)),
             next,
         )),
-        1 => Ok(best[0]),
         _ => {
             best.sort_by(|a, b| a.computer.id.cmp(&b.computer.id));
             let list = best

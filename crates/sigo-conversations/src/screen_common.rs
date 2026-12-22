@@ -12,7 +12,7 @@ pub(crate) fn trailing_non_empty_lines(screen_text: &str, max_lines: usize) -> V
         .filter(|line| !line.trim().is_empty())
         .collect();
     let start = non_empty.len().saturating_sub(max_lines);
-    non_empty[start..].to_vec()
+    non_empty.get(start..).unwrap_or_default().to_vec()
 }
 
 /// Joins up to `max_lines` trailing non-empty lines from `screen_text` with `\n`.

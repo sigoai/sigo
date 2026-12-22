@@ -122,8 +122,9 @@ fn parse_probe_lines(output: &str) -> HashMap<String, ProbeLine> {
 /// or times out so callers preserve their previously persisted discovery snapshot.
 pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
     let argv = target_login_argv(&build_discovery_command());
-    let mut cmd = Command::new(&argv[0]);
-    cmd.args(&argv[1..])
+    let (program, args) = argv.split_first()?;
+    let mut cmd = Command::new(program);
+    cmd.args(args)
         .env_clear()
         .envs(login_shell_environment())
         .stdin(Stdio::null())
@@ -154,7 +155,7 @@ pub(crate) async fn probe_host_runtimes() -> Option<Vec<DetectedCliAgent>> {
                         .copied()
                         .find(|name| entry.executable_path.ends_with(&format!("/{name}")))
                 })
-                .unwrap_or(setup.binaries[0]);
+                .unwrap_or_else(|| setup.primary_binary());
             DetectedCliAgent {
                 id: setup.id.to_owned(),
                 binary: binary.to_owned(),

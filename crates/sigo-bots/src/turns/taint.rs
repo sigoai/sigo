@@ -72,7 +72,9 @@ fn generate_hex_nonce(byte_count: usize) -> String {
         let mut fallback = Vec::with_capacity(32);
         fallback.extend_from_slice(u1.as_bytes());
         fallback.extend_from_slice(u2.as_bytes());
-        bytes.copy_from_slice(&fallback[..count.min(32)]);
+        for (slot, &byte) in bytes.iter_mut().zip(&fallback) {
+            *slot = byte;
+        }
     }
     let mut out = String::with_capacity(bytes.len() * 2);
     for b in bytes {

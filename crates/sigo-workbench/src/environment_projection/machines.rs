@@ -61,11 +61,14 @@ pub(super) fn reconcile_host_machines(
     let mut seen_ids: HashSet<String> = HashSet::new();
     for (id, entries) in grouped_by_id {
         seen_ids.insert(id.clone());
-        let chosen = entries
+        let Some(chosen) = entries
             .iter()
             .copied()
             .find(|m| m.state == MachineState::Connected)
-            .unwrap_or(entries[0]);
+            .or_else(|| entries.first().copied())
+        else {
+            continue;
+        };
         for entry in &entries {
             host.name_bindings.insert(entry.name.clone(), id.clone());
             if !mismatched_names.contains(&entry.name) {

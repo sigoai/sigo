@@ -160,7 +160,11 @@ pub(crate) fn extract_p256_scalar_from_pkcs8(
         ));
     }
     SecretKey32::try_init(|scalar| {
-        scalar[32 - scalar_bytes.len()..].copy_from_slice(scalar_bytes);
+        // Left-pad: the checks above bound `scalar_bytes` to 1..=32 bytes.
+        let start = scalar.len().saturating_sub(scalar_bytes.len());
+        for (slot, &byte) in scalar.iter_mut().skip(start).zip(scalar_bytes) {
+            *slot = byte;
+        }
         Ok(())
     })
 }
@@ -176,19 +180,21 @@ fn read_der_tlv(input: &[u8]) -> Result<(u8, &[u8], &[u8]), ChannelKeyError> {
         (usize::from(first_len), rest)
     } else {
         let num_bytes = usize::from(first_len & 0x7f);
-        if num_bytes == 0 || num_bytes > 4 || rest.len() < num_bytes {
-            return Err(ChannelKeyError::Pkcs8("unsupported DER length encoding"));
+        let unsupported = ChannelKeyError::Pkcs8("unsupported DER length encoding");
+        if num_bytes == 0 || num_bytes > 4 {
+            return Err(unsupported);
         }
+        let (len_bytes, rest) = rest.split_at_checked(num_bytes).ok_or(unsupported)?;
         let mut len = 0usize;
-        for &b in &rest[..num_bytes] {
+        for &b in len_bytes {
             len = (len << 8) | usize::from(b);
         }
-        (len, &rest[num_bytes..])
+        (len, rest)
     };
-    if rest.len() < len {
-        return Err(ChannelKeyError::Pkcs8("truncated DER value"));
-    }
-    Ok((tag, &rest[..len], &rest[len..]))
+    let (value, rest) = rest
+        .split_at_checked(len)
+        .ok_or(ChannelKeyError::Pkcs8("truncated DER value"))?;
+    Ok((tag, value, rest))
 }
 
 fn restore_channel_key(

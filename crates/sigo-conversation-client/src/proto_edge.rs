@@ -158,10 +158,10 @@ impl ConversationTransportPort for EnvironmentConversationTransport {
     ) -> BoxFuture<'_, Result<InboxReplyOutcome, ConversationClientError>> {
         let env = self.env.clone();
         Box::pin(async move {
-            let input = if keys.len() == 1 {
+            let input = if let [key] = keys.as_slice() {
                 InboxQuickReplyInput {
                     kind: InboxQuickReplyInputKind::Key as i32,
-                    value: keys[0].clone(),
+                    value: key.clone(),
                     keys: Vec::new(),
                 }
             } else {

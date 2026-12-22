@@ -489,8 +489,10 @@ impl ConnectorHttpClient {
                             "base": read_string_arg(args, "base")?,
                             "body": read_optional_string_arg(args, "body").unwrap_or_default(),
                         });
-                        if let Some(draft) = args.get("draft").and_then(Value::as_bool) {
-                            body["draft"] = Value::Bool(draft);
+                        if let Some(draft) = args.get("draft").and_then(Value::as_bool)
+                            && let Some(fields) = body.as_object_mut()
+                        {
+                            fields.insert("draft".to_owned(), Value::Bool(draft));
                         }
                         self.http
                             .post(format!("{base}/repos/{owner}/{repo}/pulls"))
@@ -677,8 +679,10 @@ impl ConnectorHttpClient {
                             "channel": read_string_arg(args, "channel")?,
                             "text": read_string_arg(args, "text")?,
                         });
-                        if let Some(ts) = read_optional_string_arg(args, "threadTs") {
-                            body["thread_ts"] = Value::String(ts);
+                        if let Some(ts) = read_optional_string_arg(args, "threadTs")
+                            && let Some(fields) = body.as_object_mut()
+                        {
+                            fields.insert("thread_ts".to_owned(), Value::String(ts));
                         }
                         self.http
                             .post(format!("{base}/chat.postMessage"))

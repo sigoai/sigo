@@ -1343,11 +1343,10 @@ async fn run_channel_coordinator(
                                     if let Some(perm) = guard.get_mut(&id)
                                         && perm.entry_id == answer_req.entry
                                     {
-                                        let key_allowed = answer_req.keys.len() == 1
-                                            && perm
-                                                .allowed_keys
-                                                .iter()
-                                                .any(|k| k == &answer_req.keys[0]);
+                                        let key_allowed = matches!(
+                                            answer_req.keys.as_slice(),
+                                            [key] if perm.allowed_keys.iter().any(|k| k == key)
+                                        );
                                         if perm.answered || !key_allowed {
                                             ScreenAnswerClaim::Stale
                                         } else {

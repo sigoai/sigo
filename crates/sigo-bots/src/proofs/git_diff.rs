@@ -160,7 +160,7 @@ async fn run_readonly_git(cwd: &Path, args: &[&str], timeout_ms: u64) -> GitRunO
 
 fn is_binary_buffer(buf: &[u8]) -> bool {
     let sample_len = buf.len().min(BINARY_SNIFF_BYTES);
-    buf[..sample_len].contains(&0)
+    buf.get(..sample_len).unwrap_or(buf).contains(&0)
 }
 
 fn count_lines(text: &str) -> u32 {
@@ -331,12 +331,14 @@ pub(crate) async fn capture_worktree_diff(
             continue;
         }
         let parts: Vec<&str> = line.split('\t').collect();
-        if parts.len() < 3 {
+        let [raw_add, raw_del, path_parts @ ..] = parts.as_slice() else {
+            continue;
+        };
+        if path_parts.is_empty() {
             continue;
         }
-        let raw_add = parts[0];
-        let raw_del = parts[1];
-        let path = parts[2..].join("\t");
+        let (raw_add, raw_del) = (*raw_add, *raw_del);
+        let path = path_parts.join("\t");
         let binary = raw_add == "-" || raw_del == "-";
         let add = if binary {
             0

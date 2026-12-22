@@ -81,6 +81,13 @@ pub(crate) struct CodingPlanSetup {
     pub brain_adapter_kind: &'static str,
 }
 
+impl CodingPlanSetup {
+    /// The binary named first in `binaries`, falling back to the setup id when none is listed.
+    pub(crate) fn primary_binary(&self) -> &'static str {
+        self.binaries.first().copied().unwrap_or(self.id)
+    }
+}
+
 pub(crate) const CODING_PLAN_SETUPS: &[CodingPlanSetup] = &[
     CodingPlanSetup {
         id: "claude-code",
@@ -255,7 +262,11 @@ pub(crate) fn extract_key_last4(raw_key: &str) -> String {
     if chars.len() <= 4 {
         trimmed.to_owned()
     } else {
-        chars[chars.len() - 4..].iter().collect()
+        chars
+            .get(chars.len() - 4..)
+            .unwrap_or_default()
+            .iter()
+            .collect()
     }
 }
 
@@ -282,14 +293,14 @@ pub(crate) fn undiscovered_host_runtimes(now_ms: i64) -> Vec<DetectedCliAgent> {
         .iter()
         .map(|setup| DetectedCliAgent {
             id: setup.id.to_owned(),
-            binary: setup.binaries[0].to_owned(),
+            binary: setup.primary_binary().to_owned(),
             display_name: setup.display_name.to_owned(),
             detected: false,
             status: "not_found".to_owned(),
             executable_path: String::new(),
             version: String::new(),
             brain_adapter_kind: setup.brain_adapter_kind.to_owned(),
-            coding_run_command: setup.binaries[0].to_owned(),
+            coding_run_command: setup.primary_binary().to_owned(),
             updated_at: now_ms,
         })
         .collect()

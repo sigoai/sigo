@@ -369,7 +369,11 @@ impl OpenFeed {
 
     /// Returns the next older page of entries up to `count` and `FRAME_ENTRIES_BUDGET`.
     pub fn older(&mut self, count: usize) -> (Vec<ConversationEntry>, bool) {
-        let page = latest_within_budget(&self.history[..self.from], count, FRAME_ENTRIES_BUDGET);
+        let page = latest_within_budget(
+            self.history.get(..self.from).unwrap_or_default(),
+            count,
+            FRAME_ENTRIES_BUDGET,
+        );
         self.from = self.from.saturating_sub(page.len());
         (page, self.from > 0)
     }

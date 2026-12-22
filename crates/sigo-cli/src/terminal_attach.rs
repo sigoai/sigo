@@ -695,7 +695,10 @@ impl StdinReaderHandle {
                         Ok(None) => {}
                         Ok(Some(0)) | Err(_) => break,
                         Ok(Some(len)) => {
-                            if tx.send(buf[..len].to_vec()).is_err() {
+                            let Some(read) = buf.get(..len) else {
+                                break;
+                            };
+                            if tx.send(read.to_vec()).is_err() {
                                 break;
                             }
                         }
@@ -1161,12 +1164,10 @@ async fn run_single_connection(
             }
             recv_res = stream_rx.recv() => {
                 let Some(Ok(raw)) = recv_res else { break AttemptOutcome::Disconnected };
-                if raw.len() > ATTACH_NOTICE_SENTINEL.len()
-                    && raw[..ATTACH_NOTICE_SENTINEL.len()] == ATTACH_NOTICE_SENTINEL
+                if let Some(notice_json) = raw.strip_prefix(ATTACH_NOTICE_SENTINEL.as_slice())
+                    && !notice_json.is_empty()
                 {
-                    let Ok(notice) = serde_json::from_slice::<AttachDaemonNotice>(
-                        &raw[ATTACH_NOTICE_SENTINEL.len()..],
-                    ) else {
+                    let Ok(notice) = serde_json::from_slice::<AttachDaemonNotice>(notice_json) else {
                         break AttemptOutcome::Fatal(CliError::new(
                             ErrorCode::Failed,
                             "The Computer sent an invalid control notice.",

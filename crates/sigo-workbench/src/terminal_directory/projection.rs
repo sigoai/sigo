@@ -171,10 +171,10 @@ pub fn resolve_program(app: Option<&str>, argv: &[String]) -> ProjectedTerminalP
         };
     }
 
-    if argv.len() > 4 {
-        let first = executable_name(&argv[0]);
-        let flag = &argv[1];
-        let script = &argv[2];
+    if let [first, flag, script, _, command @ ..] = argv
+        && !command.is_empty()
+    {
+        let first = executable_name(first);
         if BUILT_IN_SHELLS.contains(&first.as_str())
             && flag.starts_with('-')
             && flag.ends_with('c')
@@ -182,17 +182,17 @@ pub fn resolve_program(app: Option<&str>, argv: &[String]) -> ProjectedTerminalP
                 || script == "command $argv[2..]; exec $argv[1] -i"
                 || script == "command $argv[2..]; exec $argv[1] -li")
         {
-            return resolve_program(None, &argv[4..]);
+            return resolve_program(None, command);
         }
     }
 
-    if argv.is_empty() {
+    let Some((first, args)) = argv.split_first() else {
         return program_shown("shell", named_spec("shell"), false, None);
-    }
+    };
 
-    let program = executable_name(&argv[0]);
+    let program = executable_name(first);
     if BUILT_IN_INTERPRETERS.contains(&program.as_str()) {
-        for arg in &argv[1..] {
+        for arg in args {
             if arg.starts_with('-') {
                 continue;
             }
@@ -229,9 +229,9 @@ pub fn trim_preview_screen(text: &str, max_lines: usize) -> String {
         .iter()
         .position(|l| !l.is_empty())
         .unwrap_or(lines.len());
-    let trimmed = &lines[start_non_empty..];
+    let trimmed = lines.get(start_non_empty..).unwrap_or_default();
     let slice_start = trimmed.len().saturating_sub(max_lines);
-    let joined = trimmed[slice_start..].join("\n");
+    let joined = trimmed.get(slice_start..).unwrap_or_default().join("\n");
     let char_count = joined.chars().count();
     if char_count <= MAX_PREVIEW_CHARS {
         joined

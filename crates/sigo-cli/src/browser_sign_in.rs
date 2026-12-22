@@ -214,7 +214,8 @@ async fn handle_connection(
         if n == 0 {
             return None;
         }
-        buf.extend_from_slice(&chunk[..n]);
+        // `read` never reports more bytes than the buffer holds.
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if let Some(pos) = find_header_end(&buf) {
             break pos;
         }
@@ -224,7 +225,7 @@ async fn handle_connection(
         }
     };
 
-    let header_text = std::str::from_utf8(&buf[..header_end]).ok()?;
+    let header_text = std::str::from_utf8(buf.get(..header_end)?).ok()?;
     let mut lines = header_text.split("\r\n");
     let request_line = lines.next()?;
     let mut parts = request_line.split_whitespace();
@@ -282,7 +283,7 @@ async fn handle_connection(
     }
 
     let body_start = header_end + 4;
-    let mut body = buf[body_start..].to_vec();
+    let mut body = buf.get(body_start..).unwrap_or_default().to_vec();
     while body.len() < content_length {
         let n = tokio::time::timeout(Duration::from_secs(5), stream.read(&mut chunk))
             .await
@@ -291,7 +292,7 @@ async fn handle_connection(
         if n == 0 {
             break;
         }
-        body.extend_from_slice(&chunk[..n]);
+        body.extend_from_slice(chunk.get(..n).unwrap_or_default());
         if body.len() > MAX_CALLBACK_BODY_BYTES {
             let _ = write_response(stream, 400, "Bad Request", &[], &[]).await;
             return None;

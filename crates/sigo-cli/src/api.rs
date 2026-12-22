@@ -76,7 +76,8 @@ fn read_stdin_json(mut reader: impl Read, is_tty: bool) -> Result<Value, CliErro
                 API_HELP,
             ));
         }
-        buf.extend_from_slice(&chunk[..n]);
+        // `read` never reports more bytes than the buffer holds.
+        buf.extend_from_slice(chunk.get(..n).unwrap_or_default());
     }
 
     if buf.is_empty() {

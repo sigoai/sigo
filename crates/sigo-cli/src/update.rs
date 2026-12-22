@@ -947,12 +947,16 @@ pub fn maybe_register_remote_updater(
 
 /// Hidden internal command: `sigo --internal-runtime-cutover <version> [previousTarget]`.
 pub fn run_internal_runtime_cutover(args: &[String]) -> i32 {
-    if args.is_empty() || args.len() > 2 {
-        crate::output::error_line("Usage: --internal-runtime-cutover <version> [previousTarget]");
-        return 1;
-    }
-    let version = &args[0];
-    let previous = args.get(1).map(String::as_str);
+    let (version, previous) = match args {
+        [version] => (version, None),
+        [version, previous] => (version, Some(previous.as_str())),
+        _ => {
+            crate::output::error_line(
+                "Usage: --internal-runtime-cutover <version> [previousTarget]",
+            );
+            return 1;
+        }
+    };
     let Ok(home) = std::env::var("HOME").map(PathBuf::from) else {
         crate::output::error_line("HOME is not set.");
         return 1;

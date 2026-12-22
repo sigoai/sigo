@@ -363,6 +363,10 @@ impl InboxService {
             hash = hash.wrapping_mul(31).wrapping_add(u64::from(byte));
         }
         let index = (hash as usize) % self.seen_locks.len();
+        #[expect(
+            clippy::indexing_slicing,
+            reason = "`index` is reduced modulo `seen_locks.len()`, which is the nonzero `SEEN_LOCK_STRIPES`"
+        )]
         &self.seen_locks[index]
     }
 

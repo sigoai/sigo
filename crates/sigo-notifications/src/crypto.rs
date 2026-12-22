@@ -510,20 +510,22 @@ pub(crate) fn build_push_message(
 /// Validates a canonical hyphenated UUID (matches Zod `z.uuid()`).
 pub fn is_valid_uuid(raw: &str) -> bool {
     raw.len() == 36
-        && raw.as_bytes()[8] == b'-'
-        && raw.as_bytes()[13] == b'-'
-        && raw.as_bytes()[18] == b'-'
-        && raw.as_bytes()[23] == b'-'
+        && [8, 13, 18, 23]
+            .iter()
+            .all(|&idx| raw.as_bytes().get(idx) == Some(&b'-'))
         && uuid::Uuid::parse_str(raw).is_ok()
 }
 
 /// Validates a 32-byte AES-256 key encoded as standard base64 (`/^[A-Za-z0-9+/]{43}=$/`).
 pub fn is_valid_aes256_b64_key(raw: &str) -> bool {
     let bytes = raw.as_bytes();
-    if bytes.len() != 44 || bytes[43] != b'=' {
+    let Some((b'=', body)) = bytes.split_last() else {
+        return false;
+    };
+    if bytes.len() != 44 {
         return false;
     }
-    if !bytes[..43]
+    if !body
         .iter()
         .all(|b| b.is_ascii_alphanumeric() || *b == b'+' || *b == b'/')
     {

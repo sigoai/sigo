@@ -203,10 +203,9 @@ pub fn classify_lineage(
     if matching.iter().any(|pane| pane_is_bot_owned(pane, panes)) {
         return AgentContext::Bot;
     }
-    if matching.len() != 1 {
+    let &[pane] = matching.as_slice() else {
         return AgentContext::Unknown;
-    }
-    let pane = matching[0];
+    };
     if !pane.reported {
         return AgentContext::Ordinary;
     }

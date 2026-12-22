@@ -128,12 +128,16 @@ pub fn verification_code(
         device_key.x, device_key.y
     );
     let digest = Sha256::digest(message.as_bytes());
-    format_verification_code(&digest)
+    let mut prefix = [0u8; 5];
+    for (slot, &byte) in prefix.iter_mut().zip(digest.iter()) {
+        *slot = byte;
+    }
+    format_verification_code(&prefix)
 }
 
-fn format_verification_code(digest: &[u8]) -> String {
+fn format_verification_code(prefix: &[u8; 5]) -> String {
     let mut bits: u64 = 0;
-    for &byte in &digest[..5] {
+    for &byte in prefix {
         bits = (bits << 8) | u64::from(byte);
     }
     let mut code = String::with_capacity(9);
@@ -142,7 +146,12 @@ fn format_verification_code(digest: &[u8]) -> String {
             code.push('-');
         }
         let shift = 35 - (idx * 5);
-        code.push(char::from(CODE_ALPHABET[((bits >> shift) & 0x1f) as usize]));
+        // The 5-bit mask keeps the index inside the 32-symbol alphabet, so the fallback never shows.
+        let symbol = CODE_ALPHABET
+            .get(((bits >> shift) & 0x1f) as usize)
+            .copied()
+            .unwrap_or(b'?');
+        code.push(char::from(symbol));
     }
     code
 }

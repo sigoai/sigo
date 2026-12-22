@@ -133,11 +133,15 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
         SqliteStore, StoreConfig, StoreError, rehearse_and_apply, verify_existing_wal_database,
     };
 
-    if args.len() != 1 || args[0].is_empty() {
+    let [copy_dir] = args else {
+        output::error_line("Migration rehearsal requires a single copy directory path.");
+        return 1;
+    };
+    if copy_dir.is_empty() {
         output::error_line("Migration rehearsal requires a single copy directory path.");
         return 1;
     }
-    let copy_dir = Path::new(&args[0]);
+    let copy_dir = Path::new(copy_dir);
     if !copy_dir.is_dir() {
         output::error_line(format_args!(
             "Migration rehearsal directory does not exist: {}",
@@ -219,14 +223,13 @@ fn run_internal_rehearse_migrations(args: &[String]) -> i32 {
 
 fn run() -> i32 {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    let rest = args.get(1..).unwrap_or_default();
     match args.first().map(String::as_str) {
         Some("__complete") => sigo_cli::run_args(&args, &ProcessRunner),
-        Some("--internal-runtime") => sigo_runtime::run_internal_runtime(&args[1..]),
-        Some(sigo_host_core::INTERNAL_MIGRATE_ARGUMENT) => {
-            run_internal_rehearse_migrations(&args[1..])
-        }
+        Some("--internal-runtime") => sigo_runtime::run_internal_runtime(rest),
+        Some(sigo_host_core::INTERNAL_MIGRATE_ARGUMENT) => run_internal_rehearse_migrations(rest),
         Some(sigo_host_core::INTERNAL_CUTOVER_ARGUMENT) => {
-            sigo_cli::update::run_internal_runtime_cutover(&args[1..])
+            sigo_cli::update::run_internal_runtime_cutover(rest)
         }
         _ => sigo_cli::run_args(&args, &ProcessRunner),
     }

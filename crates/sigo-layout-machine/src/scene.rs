@@ -187,8 +187,14 @@ impl DividerDragSession {
         if total <= f64::EPSILON {
             return;
         }
-        let init_left = normalize_weight(self.initial_weights[left_idx].1);
-        let init_right = normalize_weight(self.initial_weights[right_idx].1);
+        let (Some((_, left_weight)), Some((_, right_weight))) = (
+            self.initial_weights.get(left_idx),
+            self.initial_weights.get(right_idx),
+        ) else {
+            return;
+        };
+        let init_left = normalize_weight(*left_weight);
+        let init_right = normalize_weight(*right_weight);
         let pair_sum = init_left + init_right;
         let min_side = pair_sum * MIN_SPLIT_FRACTION;
         let max_side = (pair_sum - min_side).max(min_side);
@@ -474,7 +480,7 @@ impl WorkbenchSceneMachine {
             .unwrap_or(0);
         let len = available.len() as isize;
         let next_pos = ((current_pos as isize + delta).rem_euclid(len)) as usize;
-        let next_tab_id = available[next_pos].id.clone();
+        let next_tab_id = available.get(next_pos)?.id.clone();
         self.select_tab(&space_id, &next_tab_id);
         self.focused_pane_id().map(str::to_owned)
     }
@@ -558,7 +564,7 @@ impl WorkbenchSceneMachine {
             .and_then(|id| panes.iter().position(|p| p == id))
             .unwrap_or(0);
         let next = ((current as isize + delta).rem_euclid(panes.len() as isize)) as usize;
-        let target = panes[next].clone();
+        let target = panes.get(next)?.clone();
         self.focus_pane(&target).then_some(target)
     }
 
@@ -903,32 +909,32 @@ impl WorkbenchSceneMachine {
 
     fn reconcile_selection(&mut self) {
         let spaces = &self.document.model.spaces;
-        if spaces.is_empty() {
+        let Some(active_space) = self
+            .active_space_id
+            .as_deref()
+            .and_then(|id| spaces.iter().find(|s| s.id == id))
+            .or_else(|| spaces.first())
+        else {
             self.active_space_id = None;
             self.zoomed_pane_id = None;
             self.divider_drag = None;
             return;
-        }
-        let active_space = self
-            .active_space_id
-            .as_deref()
-            .and_then(|id| spaces.iter().find(|s| s.id == id))
-            .unwrap_or(&spaces[0]);
+        };
         let active_space_id = active_space.id.clone();
         self.active_space_id = Some(active_space_id.clone());
 
-        if active_space.tabs.is_empty() {
-            self.active_tab_by_space.remove(&active_space_id);
-            self.zoomed_pane_id = None;
-            self.divider_drag = None;
-            return;
-        }
-        let chosen_tab = self
+        let Some(chosen_tab) = self
             .active_tab_by_space
             .get(&active_space_id)
             .and_then(|tid| active_space.tabs.iter().find(|t| t.id == *tid))
             .or_else(|| active_space.tabs.iter().find(|t| t.is_available()))
-            .unwrap_or(&active_space.tabs[0]);
+            .or_else(|| active_space.tabs.first())
+        else {
+            self.active_tab_by_space.remove(&active_space_id);
+            self.zoomed_pane_id = None;
+            self.divider_drag = None;
+            return;
+        };
         let chosen_tab_id = chosen_tab.id.clone();
         self.active_tab_by_space
             .insert(active_space_id, chosen_tab_id.clone());

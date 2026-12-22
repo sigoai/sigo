@@ -753,7 +753,7 @@ fn pick_next_needs_you(
             .map_or(0, |idx| (idx + 1) % needs_you.len()),
         None => 0,
     };
-    let chosen = needs_you[chosen_idx];
+    let chosen = needs_you.get(chosen_idx)?;
     Some((chosen.core_id.clone(), chosen.terminal_id.clone()))
 }
 

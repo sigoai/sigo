@@ -369,7 +369,7 @@ impl AgyLogTailer {
         let Some(last_nl) = buf.iter().rposition(|&b| b == b'\n') else {
             return false;
         };
-        let complete = &buf[..=last_nl];
+        let complete = buf.get(..=last_nl).unwrap_or_default();
         self.offset = self.offset.saturating_add(complete.len() as u64);
         let text = String::from_utf8_lossy(complete);
         let mut changed = false;

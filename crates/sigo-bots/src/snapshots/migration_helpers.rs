@@ -21,10 +21,9 @@ pub(super) fn short_hex_12() -> String {
 
 pub(super) fn is_valid_uuid(raw: &str) -> bool {
     raw.len() == 36
-        && raw.as_bytes()[8] == b'-'
-        && raw.as_bytes()[13] == b'-'
-        && raw.as_bytes()[18] == b'-'
-        && raw.as_bytes()[23] == b'-'
+        && [8, 13, 18, 23]
+            .iter()
+            .all(|&idx| raw.as_bytes().get(idx) == Some(&b'-'))
         && Uuid::parse_str(raw).is_ok()
 }
 

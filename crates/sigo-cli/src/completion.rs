@@ -184,11 +184,9 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
     let noun = words.first()?.as_str();
     let verb = words.get(1).map(String::as_str);
     let rest = if noun == "inbox" {
-        &words[1..]
-    } else if words.len() >= 2 {
-        &words[2..]
+        words.get(1..).unwrap_or_default()
     } else {
-        &[]
+        words.get(2..).unwrap_or_default()
     };
     let accepts_computer = matches!(
         noun,
@@ -201,8 +199,8 @@ fn parse_target(words: &[String]) -> Option<TargetRequest> {
     let mut options = true;
     let mut index = 0usize;
 
-    while index < rest.len() {
-        let word = rest[index].as_str();
+    while let Some(word) = rest.get(index) {
+        let word = word.as_str();
         if word == "--" {
             options = false;
             index += 1;
