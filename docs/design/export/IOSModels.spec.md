@@ -3,7 +3,7 @@
 # iOS · Models (IOSModels)
 
 - Source: [IOSModels.dc.html](../IOSModels.dc.html)
-- Source hash: `sha256:86f949af285abc64`
+- Source hash: `sha256:5645253debce8284`
 - Page title: iOS · Models
 - Group: iOS
 - Preview size: 390 × 844
@@ -75,7 +75,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{r.status}}”
         - if `{{r.hasAction}}`
           - button type=“button” “{{r.action}}”
-        - svg
+        - if `{{r.opens}}`
+          - svg
     - if `{{c.isBare}}`
       - p “{{c.bare}}”
     - if `{{c.online}}`
@@ -107,6 +108,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z”
 - “M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z”
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
+- “Key”
 - “Codex”
 - “Plan”
 - “Ready · used by Juno”
@@ -114,7 +116,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Sign in required”
 - “Sign in”
 - “Anthropic”
-- “Key”
 - “Key rejected · ••••4f2a”
 - “Replace”
 - “Working · ••••4f2a · Iris, Atlas”

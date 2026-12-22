@@ -11,8 +11,9 @@ import {
   buildManageCredentialFacts,
   getProviderProbeErrorPresentation,
 } from "@sigo/model-access/headless";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { openLink } from "../../platform/open-link.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, Spinner } from "../../ui/index.ts";
 import { ProviderMarkTile } from "./provider-marks.tsx";
@@ -153,7 +154,7 @@ export function AddProviderManageStep({
             accessibilityRole="link"
             accessibilityLabel={`Check usage on ${usageHost}`}
             disabled={rechecking}
-            onPress={() => void Linking.openURL(usageUrl)}
+            onPress={() => void openLink(usageUrl)}
             style={[
               styles.actionRow,
               {

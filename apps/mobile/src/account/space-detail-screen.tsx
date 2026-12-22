@@ -217,18 +217,21 @@ export function SpaceDetailScreen({
           {
             title: "New tab",
             onPress: () => handleNewTab({ kind: "shell" }),
+            disabled: creatingTerminal,
             testID: "space-more-new-tab",
           },
           {
             title: "Start Claude in tab",
             onPress: () =>
               handleAddTerminalToTab(currentTab.id, { kind: "agent-preset", preset: "claude" }),
+            disabled: creatingTerminal,
             testID: "space-more-claude",
           },
           {
             title: "Start Codex in tab",
             onPress: () =>
               handleAddTerminalToTab(currentTab.id, { kind: "agent-preset", preset: "codex" }),
+            disabled: creatingTerminal,
             testID: "space-more-codex",
           },
         ]

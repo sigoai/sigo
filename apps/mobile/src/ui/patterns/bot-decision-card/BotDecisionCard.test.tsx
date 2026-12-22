@@ -243,6 +243,27 @@ describe("BotDecisionCard (mobile)", () => {
   });
 });
 
+describe("BotDecisionCard typed answers", () => {
+  it("gives the text back when it was not delivered and clears it when it was", async () => {
+    const onAnswer = vi.fn(async () => false);
+    const root = createRoot();
+    act(() => root.render(<BotDecisionCard card={guardrailCard()} onAnswer={onAnswer} />));
+    const id = `bot-decision-card-${guardrailCard().id}`;
+    act(() => byTestId(root, `${id}-decline`).props.onPress());
+    act(() => byTestId(root, `${id}-compose-input`).props.onChangeText("Not on a Friday"));
+    await act(async () => byTestId(root, `${id}-compose-submit`).props.onPress());
+    expect(onAnswer).toHaveBeenCalledWith({ decision: "reject", note: "Not on a Friday" });
+    expect(byTestId(root, `${id}-compose-input`).props.value).toBe("Not on a Friday");
+
+    onAnswer.mockResolvedValueOnce(true);
+    await act(async () => byTestId(root, `${id}-compose-submit`).props.onPress());
+    expect(
+      root.container.queryAll((node) => node.props.testID === `${id}-compose-input`),
+    ).toHaveLength(0);
+    act(() => root.unmount());
+  });
+});
+
 describe("BotDecisionCard turn Error cards (mobile, decision 0122)", () => {
   function turnErrorCard(
     payload: Omit<ErrorDecisionPayload, "tried" | "turnId" | "retryItemId">,

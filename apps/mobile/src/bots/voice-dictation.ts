@@ -75,11 +75,17 @@ export function createSystemVoiceDictationBackend(): VoiceDictationBackend {
   };
 }
 
+/** Whether this build can dictate on the device; the Dictation setting has nothing to control otherwise. */
+export function systemDictationAvailable(): boolean {
+  return createSystemVoiceDictationBackend().isAvailable();
+}
+
 export interface VoiceDictationState {
   readonly phase: VoiceDictationPhase;
   readonly elapsedSeconds: number;
   readonly canceling: boolean;
   readonly notice: string | null;
+  /** Whether hold-to-talk can record now; the mic button is drawn only when it can. */
   readonly available: boolean;
   readonly pressIn: () => Promise<void>;
   readonly moveDragY: (deltaY: number) => void;
@@ -104,6 +110,7 @@ export function useVoiceDictation({
     createSystemVoiceDictationBackend(),
   );
   const activeBackend = backend ?? defaultBackend;
+  const available = dictationMode === "on_device" && activeBackend.isAvailable();
   const [phase, setPhase] = useState<VoiceDictationPhase>("idle");
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [canceling, setCanceling] = useState(false);
@@ -121,36 +128,16 @@ export function useVoiceDictation({
   }, [phase]);
 
   async function pressIn() {
-    if (recordingRef.current) return;
+    if (recordingRef.current || !available) return;
     setNotice(null);
     partialRef.current = "";
     cancelingRef.current = false;
     setCanceling(false);
     setElapsedSeconds(0);
-    const engine = activeBackend;
-    if (dictationMode === "off") {
-      setPhase("idle");
-      setNotice("Dictation is off. Turn it on in Settings > Input > Dictation.");
-      return;
-    }
-    if (dictationMode === "keyboard") {
-      setPhase("idle");
-      setNotice(
-        "Dictation is set to system keyboard. Use the keyboard microphone, or switch to on-device in Settings.",
-      );
-      return;
-    }
-    if (!engine.isAvailable()) {
-      setPhase("idle");
-      setNotice(
-        "System dictation is unavailable on this device. Use the keyboard microphone instead.",
-      );
-      return;
-    }
     recordingRef.current = true;
     setPhase("recording");
     try {
-      await engine.start((partial) => {
+      await activeBackend.start((partial) => {
         partialRef.current = partial;
       });
     } catch {
@@ -210,7 +197,7 @@ export function useVoiceDictation({
     elapsedSeconds,
     canceling,
     notice,
-    available: dictationMode === "on_device" && activeBackend.isAvailable(),
+    available,
     pressIn,
     moveDragY,
     release,
