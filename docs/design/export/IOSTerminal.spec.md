@@ -3,7 +3,7 @@
 # iOS · Terminal (IOSTerminal)
 
 - Source: [IOSTerminal.dc.html](../IOSTerminal.dc.html)
-- Source hash: `sha256:8f47575c7c7a3d7d`
+- Source hash: `sha256:fad871e2573134d4`
 - Page title: Sigo iOS Terminal
 - Group: iOS
 - Preview size: 390 × 844
@@ -190,7 +190,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - “This shell did not report command positions”
 - if `{{showBar}}`
   - if `{{showChips}}`
-    - div role=“group” aria-label=“Answer the question”
+    - div role=“group” aria-label=“Options”
       - each `{{chips}}` as `c`
         - button type=“button”
           - “{{c.num}}”
@@ -318,7 +318,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “13 pt”
 - “This phone only”
 - “This shell did not report command positions”
-- “Answer the question”
+- “Options”
 - “Motion note”
 - “Switching the way of typing”
 - “The message box and the switch glyph crossfade (about 200 ms, ease-in-out). The keyboard stays up and the key bar does not move; the terminal viewport takes up or gives back the message box row once the fade ends.”
@@ -349,8 +349,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 ### Script (default data and state-switched copy)
 
 - “⇧tab”
-- “Mark unverified”
-- “Wait”
+- “Mark as unverified, move to done”
+- “Wait for me to finish Android testing”
 - “Other reply…”
 - “ABC”
 - “~/repos/sigo (main) ❯”

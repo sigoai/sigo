@@ -3,7 +3,7 @@
 # iOS · Quick reply (IOSQuickReply)
 
 - Source: [IOSQuickReply.dc.html](../IOSQuickReply.dc.html)
-- Source hash: `sha256:0b957f3ebbe1a4c7`
+- Source hash: `sha256:94917abdc0b44f41`
 - Page title: Sigo iOS Quick reply
 - Group: iOS
 - Preview size: 390 × 844
@@ -38,7 +38,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--line-glass`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-menu`, `--surface-terminal`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-hair`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-menu`, `--surface-terminal`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-key`, `--fill-key-active`, `--line-glass`, `--line-hair`, `--surface-canvas`, `--surface-card`, `--surface-menu`, `--surface-terminal`
 
 ## Structure
 
@@ -108,3 +108,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M3.5 4.5h17v15h-17zM12 4.5v15M12 12h8.5”
 - “Mute this terminal”
 - “M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM4 4l16 16”
+- “t-light si-light”
+- “t-dark si-dark”

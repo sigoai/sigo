@@ -14,7 +14,9 @@ jobs:
     # ADR-0087 section 7: drive the packaged Apple Silicon NSH app through its test-only automation
     # endpoint and prove release builds strip the automation endpoint.
     runs-on: macos-15
-    timeout-minutes: 30
+    # A cold setup-nsh compiles the NSH CLI for about 28 minutes and saves it only when it finishes,
+    # so a shorter limit would cancel every run before the cache exists.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:

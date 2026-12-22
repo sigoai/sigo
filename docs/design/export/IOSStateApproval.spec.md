@@ -3,7 +3,7 @@
 # State · Waiting for approval (IOSStateApproval)
 
 - Source: [IOSStateApproval.dc.html](../IOSStateApproval.dc.html)
-- Source hash: `sha256:8158b89b1b31119e`
+- Source hash: `sha256:0518dc55e83b93e1`
 - Page title: Sigo iOS Waiting for approval
 - Group: iOS states
 - Preview size: 390 × 844
@@ -38,7 +38,7 @@ Does not reference shared components.
 
 `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-hair`, `--status-attention`, `--status-attention-dim`, `--surface-canvas`, `--surface-card`
 
-Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-hair`, `--status-attention`, `--status-attention-dim`, `--surface-canvas`, `--surface-card`
+Variables defined in the board itself (should move into design-tokens): `--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-key`, `--line-hair`, `--surface-canvas`, `--surface-card`
 
 ## Structure
 
@@ -83,4 +83,5 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “t-light si-light”
+- “t-dark si-dark”
