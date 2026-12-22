@@ -1078,6 +1078,13 @@
       "h": 900,
       "x": 0,
       "y": 14400
+    },
+    "DeskLivePreview.dc.html": {
+      "title": "Desktop · Live preview window",
+      "w": 1120,
+      "h": 760,
+      "x": 1256,
+      "y": 14400
     }
   },
   "createdOnFiles": {

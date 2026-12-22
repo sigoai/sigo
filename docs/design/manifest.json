@@ -129,6 +129,15 @@
       "status": "implemented"
     },
     {
+      "board": "DeskLivePreview",
+      "state": {
+        "state": "ready|opening|slow|waking|reconnecting|offline|offlineAtOpen|serverStopped|expired|unavailable"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "Foundations",
       "state": {},
       "platform": "desktop",

@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Desktop · Live preview window</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+/* Live preview window (decision 0172). The frame is Sigo's and the page is the user's: the page is a card inside the frame and can never draw over it */
+.lp{position:relative;width:100%;height:760px;box-sizing:border-box;display:flex;flex-direction:column;padding:0 8px 8px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.lp *{box-sizing:border-box}
+.lp button{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit}
+.lp h1,.lp h2,.lp p,.lp dl,.lp dd{margin:0}
+.lp svg{flex:none}
+.lp-top{height:44px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px 0 10px}
+.lp-lights{display:flex;gap:8px;margin-right:14px}
+.lp-lights span{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.lp .lp-ib{width:28px;height:28px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.lp .lp-ib:hover{background:var(--fill-hover)}
+.lp .lp-ib:disabled{opacity:.4}
+.lp-name{min-width:0;display:flex;gap:8px;margin-left:8px;white-space:nowrap}
+.lp-name h1{overflow:hidden;text-overflow:ellipsis;font-size:13px;line-height:18px;font-weight:500}
+.lp-name span{color:var(--fg-subtle)}
+.lp-status{display:flex;align-items:center;gap:6px;margin:0 8px 0 auto;color:var(--fg-subtle);white-space:nowrap}
+.lp-card{position:relative;flex:1;min-height:0;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.lp-mid{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0 24px 44px;text-align:center}
+.lp-mid h2{font-size:15px;line-height:20px;font-weight:600}
+.lp-mid p{max-width:400px;color:var(--fg-muted);text-wrap:balance}
+.lp-mid svg{margin-bottom:8px;color:var(--fg-subtle)}
+.lp-actions{display:flex;gap:8px;margin-top:14px}
+.lp .lp-btn{height:32px;padding:0 14px;border-radius:var(--radius-row);background:var(--fill-regular);font-weight:500}
+.lp .lp-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.lp-notice{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:10px 14px;border-radius:var(--radius-card);background:var(--surface-popover);color:var(--fg-on-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);white-space:nowrap}
+.lp-notice span{color:var(--fg-muted)}
+/* Sample page: stands for the user's own site. It keeps its own colors in both Sigo themes and is not part of the design */
+.pg{flex:1;display:flex;flex-direction:column;background:var(--surface-canvas);color:var(--fg);font:14px/20px var(--font-sans)}
+.pg-nav{height:60px;flex:none;display:flex;align-items:center;gap:28px;padding:0 56px;border-bottom:1px solid var(--line-hair);color:var(--fg-muted)}
+.pg-nav b{margin-right:auto;font-size:17px;font-weight:600;color:var(--fg)}
+.pg-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:64px;padding:44px 56px}
+.pg h2{font-size:24px;line-height:30px;font-weight:600}
+.pg-form{display:flex;flex-direction:column;gap:18px}
+.pg .pg-pay{height:46px;border-radius:var(--radius-row);background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500;text-align:center}
+.pg-or{display:flex;align-items:center;gap:12px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.pg-or::before,.pg-or::after{content:"";flex:1;height:1px;background:var(--line)}
+.pg-field{display:flex;flex-direction:column;gap:6px;font-size:13px;line-height:18px;color:var(--fg-muted)}
+.pg-field span{height:42px;display:flex;align-items:center;padding:0 14px;border:1px solid var(--line);border-radius:var(--radius-row);font-size:14px;color:var(--fg)}
+.pg-two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pg-sum{align-self:start;display:flex;flex-direction:column;gap:18px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-pane-dim)}
+.pg-item{display:flex;align-items:center;gap:14px}
+.pg-pic{width:56px;height:56px;flex:none;display:grid;place-items:center;border-radius:var(--radius-card)}
+.pg-item div{flex:1}
+.pg-item small{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.pg-sum dl{display:grid;grid-template-columns:1fr auto;gap:8px;padding-top:18px;border-top:1px solid var(--line);color:var(--fg-muted)}
+.pg-sum dd{text-align:right}
+.pg-sum .total{padding-top:6px;font-size:16px;line-height:22px;font-weight:600;color:var(--fg)}
+</style>
+</helmet>
+<!-- One native window for each preview. The title row says what this is and which computer it runs on, and is the only place for window status: nothing moves the page -->
+<div class="{{themeClass}} lp" role="group" aria-label="Live preview window">
+  <header class="lp-top">
+    <div class="lp-lights" aria-hidden="true"><span></span><span></span><span></span></div>
+    <button type="button" class="lp-ib" aria-label="Back" title="Back ⌘[" disabled="{{noBack}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+    <button type="button" class="lp-ib" aria-label="Forward" title="Forward ⌘]" disabled><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button>
+    <div class="lp-name"><h1>Apple Pay checkout</h1><span>{{computer}}</span></div>
+    <div class="lp-status" role="status">
+      <sc-if value="{{reconnecting}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>Reconnecting…</sc-if>
+      <sc-if value="{{offline}}">Offline</sc-if>
+    </div>
+    <button type="button" class="lp-ib" aria-label="Reload" title="Reload ⌘R" disabled="{{noReload}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.3"></path><path d="M20 5v6h-6"></path></svg></button>
+  </header>
+  <main class="lp-card">
+    <sc-if value="{{hasPage}}">
+      <div class="sd-light pg" aria-label="Sample page">
+        <div class="pg-nav"><b>Fernway</b><span>Shop</span><span>Journal</span><span>Bag (2)</span></div>
+        <div class="pg-body">
+          <div class="pg-form">
+            <h2>Checkout</h2>
+            <button type="button" class="pg-pay">Pay with Apple Pay</button>
+            <div class="pg-or">or pay by card</div>
+            <div class="pg-field">Email<span>mei@example.com</span></div>
+            <div class="pg-field">Card number<span>4242 4242 4242 4242</span></div>
+            <div class="pg-two"><div class="pg-field">Expires<span>08 / 29</span></div><div class="pg-field">Security code<span>•••</span></div></div>
+            <button type="button" class="pg-pay">Pay $124.00</button>
+          </div>
+          <div class="pg-sum">
+            <div class="pg-item"><span class="pg-pic" style="background:var(--tile-1);color:var(--fg-on-tile-1)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14h10l-1.2 7H8.2z"></path><path d="M12 14V8M12 9C12 5 9 3 5 3c0 4 3 6 7 6zM12 11c0-3 2-5 6-5 0 3-2 5-6 5z"></path></svg></span><div>Potted fern<small>Medium</small></div>$86.00</div>
+            <div class="pg-item"><span class="pg-pic" style="background:var(--tile-4);color:var(--fg-on-tile-4)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 9h11v7a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4z"></path><path d="M16 11h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3"></path></svg></span><div>Clay mug<small>Set of two</small></div>$32.00</div>
+            <dl><dt>Subtotal</dt><dd>$118.00</dd><dt>Shipping</dt><dd>$6.00</dd><dt class="total">Total</dt><dd class="total">$124.00</dd></dl>
+          </div>
+        </div>
+      </div>
+    </sc-if>
+    <!-- The page stays readable while its computer is away -->
+    <sc-if value="{{offline}}">
+      <div class="lp-notice" role="status">{{computer}} is offline.<span>Wake it to keep using this preview.</span></div>
+    </sc-if>
+    <sc-if value="{{isWaiting}}">
+      <div class="lp-mid" role="status">
+        <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>
+        <h2>{{title}}</h2>
+        <sc-if value="{{hasDetail}}"><p>{{detail}}</p></sc-if>
+        <sc-if value="{{isSlow}}"><div class="lp-actions"><button type="button" class="lp-btn">Try again</button></div></sc-if>
+      </div>
+    </sc-if>
+    <sc-if value="{{isStopped}}">
+      <div class="lp-mid" role="alert">
+        <h2>{{title}}</h2>
+        <p>{{detail}}</p>
+        <div class="lp-actions">
+          <sc-if value="{{hasSecond}}"><button type="button" class="lp-btn">Try again</button></sc-if>
+          <button type="button" class="lp-btn main">{{action}}</button>
+        </div>
+      </div>
+    </sc-if>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","opening","slow","waking","reconnecting","offline","offlineAtOpen","serverStopped","expired","unavailable"],"default":"ready"},"$preview":{"width":1120,"height":760}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const theme = this.props.theme ?? 'dark';
+    const state = this.props.state ?? 'ready';
+    const computer = state === 'waking' ? 'Cloud computer' : "zio's MacBook Air";
+    const waiting = {
+      opening: ['Opening preview…', ''],
+      slow: ['Opening preview…', 'This is taking longer than usual.'],
+      waking: ['Waking Cloud computer…', 'This usually takes about 5 seconds.'],
+    }[state];
+    // Each one ends by itself when its cause goes away, except expired and unavailable
+    const stopped = {
+      offlineAtOpen: [computer + ' is offline', "Wake it and check its internet connection. The preview opens by itself when it's back.", 'Try again'],
+      serverStopped: ['The preview server stopped', 'Start it again in its terminal. The preview comes back by itself.', 'Open terminal'],
+      expired: ['This preview has ended', 'Sigo could not renew it. Reopen it to go back to the page you were on.', 'Reopen preview'],
+      unavailable: ['This preview is no longer available', 'Its delivery was removed or has nothing to show. Go back to the Bot to see what changed.', 'Go to Bot'],
+    }[state];
+    const text = waiting ?? stopped ?? ['', ''];
+    const hasPage = !waiting && !stopped;
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', computer, hasPage,
+      noBack: !hasPage, noReload: Boolean(waiting) || state === 'expired' || state === 'unavailable',
+      reconnecting: state === 'reconnecting', offline: state === 'offline',
+      isWaiting: Boolean(waiting), isSlow: state === 'slow', isStopped: Boolean(stopped), hasSecond: state === 'serverStopped',
+      title: text[0], detail: text[1], hasDetail: text[1] !== '', action: stopped ? stopped[2] : '',
+    };
+  }
+}
+</script>
+</body>
+</html>
