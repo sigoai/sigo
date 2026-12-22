@@ -1138,3 +1138,59 @@ async fn service_failures() {
     .await;
     assert_contract("service.txt", &actual);
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn refused_sync_contract_version_asks_for_an_update() {
+    let refusal = json!({ "type": "upgrade_required", "requiredVersion": 9 });
+    let refused = || {
+        let mut routes = working_routes();
+        for operation in ["pull", "query", "mutate"] {
+            routes.insert(workspace_rpc(operation), (426, refusal.clone()));
+        }
+        routes
+    };
+    let error = r#"{"schemaVersion":1,"type":"error","error":{"code":"sync_contract_mismatch","message":"This Sigo build is out of date. Run `sigo update`.","next":"sigo update","requiredVersion":9}}"#;
+    let text = "This Sigo build is out of date. Run `sigo update`.\\nNext: sigo update";
+
+    let commands: [&[&str]; 4] = [
+        &["task", "list"],
+        &["task", "view", "PAY-1"],
+        &["document", "list"],
+        &["task", "create", "Pay"],
+    ];
+    for args in commands {
+        let fixture = Fixture::new().service(refused()).await;
+        let args: Vec<&str> = [args, &["--workspace", "PAY"]].concat();
+        let (plain, structured) = tokio::task::spawn_blocking(move || {
+            let structured: Vec<&str> = [args.as_slice(), &["--json"]].concat();
+            (
+                fixture.run("plain", &args, ""),
+                fixture.run("json", &structured, ""),
+            )
+        })
+        .await
+        .unwrap();
+        assert_eq!(plain, format!("plain | 1 |  | {text}\n"));
+        assert_eq!(structured, format!("json | 1 | {error} | \n"));
+    }
+
+    // The same failure reported by the Host daemon that owns the replica.
+    let trailer = Trailer::error(
+        StatusCode::FailedPrecondition,
+        "sync_contract_mismatch",
+        "This Sigo build is out of date. Run `sigo update`.",
+    )
+    .with_details(HashMap::from([(
+        "required_version".to_owned(),
+        "9".to_owned(),
+    )]));
+    let fixture = Fixture::new()
+        .service(working_routes())
+        .await
+        .held()
+        .daemon(Daemon::failing(trailer))
+        .linked();
+    let reported =
+        on_worker(move || fixture.run("daemon", &["workspace", "list", "--json"], "")).await;
+    assert_eq!(reported, format!("daemon | 1 | {error} | \n"));
+}

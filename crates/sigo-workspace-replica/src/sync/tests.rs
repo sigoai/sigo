@@ -1,17 +1,38 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use futures_util::SinkExt;
 use serde_json::{Value, json};
-use sigo_service_client::workspaces::{WORKSPACE_SYNC_REQUIRED_FIELDS, Workspace, WorkspaceRole};
+use sigo_protocol::workspaces::v1::{
+    CatalogRequest, ListTasksRequest, MutateRequest, ReplicaScopeCredential,
+};
+use sigo_service_client::workspaces::{
+    WORKSPACE_SYNC_CONTRACT_VERSION, WORKSPACE_SYNC_PROTOCOL, WORKSPACE_SYNC_REQUIRED_FIELDS,
+    Workspace, WorkspaceRole,
+};
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
 use sigo_types::time::{FakeClock, UnixMs};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
+use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::handshake::server::{ErrorResponse, Request, Response};
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
+use tokio_util::task::TaskTracker;
 
-use super::{PullOutcome, ReplicaCredential, pull_workspace_replica};
-use crate::mutations::{ReplicaValidationError, WorkspaceSyncMetadata, parse_replica_entity};
+use super::{PullOutcome, ReplicaCredential, pull_workspace_replica, sync_workspace_replica};
+use crate::config::{
+    ActiveAccountLink, ActiveAccountLinkPort, Config, ReplicaCredentialPort,
+    StoredReplicaCredential,
+};
+use crate::error::SyncContractMismatch;
+use crate::manager::WorkspaceReplicaManager;
+use crate::mutations::{
+    ReplicaMutation, ReplicaValidationError, WorkspaceSyncMetadata, parse_replica_entity,
+};
+use crate::sender::run_workspace_outbox;
 use crate::store::WorkspaceReplicaStore;
 use crate::types::{TASKS_COLLECTION, WorkspaceReplicaScope, is_replica_collection};
 
@@ -87,7 +108,7 @@ fn rows_without_a_contract_field_are_errors_instead_of_defaults() {
     );
 }
 
-pub(super) fn credential(service: String) -> ReplicaCredential {
+fn credential(service: String) -> ReplicaCredential {
     ReplicaCredential {
         scope: WorkspaceReplicaScope {
             service,
@@ -99,7 +120,7 @@ pub(super) fn credential(service: String) -> ReplicaCredential {
 }
 
 /// A replica that already synced one valid Task at sequence 1.
-pub(super) fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
+fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaStore {
     let clock = Arc::new(FakeClock::new(UnixMs(1_700_000_000_000)));
     let store = WorkspaceReplicaStore::open_in_memory(clock).unwrap();
     let workspace = Workspace {
@@ -130,7 +151,7 @@ pub(super) fn seeded_store(scope: &WorkspaceReplicaScope) -> WorkspaceReplicaSto
 }
 
 /// Answers one HTTP request with `status` and `body`, returning the service origin and the request.
-pub(super) async fn serve_http_once(
+async fn serve_http_once(
     status: &'static str,
     body: String,
 ) -> (String, tokio::task::JoinHandle<String>) {
@@ -154,10 +175,7 @@ pub(super) async fn serve_http_once(
     (origin, server)
 }
 
-pub(super) async fn pull(
-    store: &WorkspaceReplicaStore,
-    credential: &ReplicaCredential,
-) -> PullOutcome {
+async fn pull(store: &WorkspaceReplicaStore, credential: &ReplicaCredential) -> PullOutcome {
     let (_cancel, cancelled) = watch::channel(false);
     pull_workspace_replica(
         store,
@@ -197,4 +215,244 @@ async fn an_unreadable_pull_fails_and_keeps_the_last_valid_rows() {
             "the cursor stays before the unreadable row"
         );
     }
+}
+
+/// Refuses every WebSocket as the Service does, counting the attempts. `frame` is sent before the
+/// close frame when present.
+async fn refuse_websockets(frame: Option<String>) -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&attempts);
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            counter.fetch_add(1, Ordering::SeqCst);
+            let select =
+                |request: &Request, mut response: Response| -> Result<Response, ErrorResponse> {
+                    let offered = request.headers()["sec-websocket-protocol"]
+                        .to_str()
+                        .unwrap();
+                    assert!(offered.starts_with(&format!("{WORKSPACE_SYNC_PROTOCOL}, ")));
+                    response.headers_mut().insert(
+                        "sec-websocket-protocol",
+                        WORKSPACE_SYNC_PROTOCOL.parse().unwrap(),
+                    );
+                    Ok(response)
+                };
+            let mut socket = tokio_tungstenite::accept_hdr_async(stream, select)
+                .await
+                .unwrap();
+            if let Some(frame) = &frame {
+                socket
+                    .send(Message::Text(frame.clone().into()))
+                    .await
+                    .unwrap();
+            }
+            let _ = socket
+                .close(Some(CloseFrame {
+                    code: 4426.into(),
+                    reason: "sync_contract_mismatch".into(),
+                }))
+                .await;
+        }
+    });
+    (origin, attempts)
+}
+
+#[tokio::test]
+async fn a_refused_contract_version_ends_the_sync_loop_without_retrying() {
+    let refusal = json!({ "type": "upgrade_required", "requiredVersion": 9 }).to_string();
+    for (frame, required_version) in [(Some(refusal), Some(9)), (None, None)] {
+        let (origin, attempts) = refuse_websockets(frame).await;
+        let credential = credential(origin);
+        let store = seeded_store(&credential.scope);
+        let (_cancel, cancelled) = watch::channel(false);
+        let ended = tokio::time::timeout(
+            Duration::from_secs(5),
+            sync_workspace_replica(
+                store.clone(),
+                credential.clone(),
+                WORKSPACE_ID.to_owned(),
+                cancelled,
+                || {},
+                || panic!("never caught up"),
+                || panic!("access was not revoked"),
+            ),
+        )
+        .await
+        .expect("the loop must end by itself");
+        assert_eq!(ended, Err(SyncContractMismatch { required_version }));
+        assert_eq!(attempts.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            store.checkpoint(&credential.scope, WORKSPACE_ID).unwrap(),
+            Some(1),
+            "the replica stays readable"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_refused_rpc_reports_the_required_version_and_keeps_the_outbox() {
+    let refusal = json!({ "type": "upgrade_required", "requiredVersion": 9 }).to_string();
+    let mismatch = SyncContractMismatch {
+        required_version: Some(9),
+    };
+
+    let (origin, server) = serve_http_once("426 Upgrade Required", refusal.clone()).await;
+    let pulling = credential(origin);
+    let store = seeded_store(&pulling.scope);
+    assert_eq!(
+        pull(&store, &pulling).await,
+        PullOutcome::ContractMismatch(mismatch)
+    );
+    let request = server.await.unwrap().to_ascii_lowercase();
+    assert!(request.contains(&format!(
+        "sigo-sync-contract: {WORKSPACE_SYNC_CONTRACT_VERSION}\r\n"
+    )));
+
+    let (origin, server) = serve_http_once("426 Upgrade Required", refusal).await;
+    let sending = credential(origin);
+    let store = seeded_store(&sending.scope);
+    let mutation = ReplicaMutation {
+        mutation_id: uuid::Uuid::new_v4().to_string(),
+        mutation_type: "tasks.update".to_owned(),
+        payload: json!({ "id": "task-1", "title": "Queued" }),
+    };
+    store
+        .enqueue(&sending.scope, WORKSPACE_ID, mutation.clone())
+        .unwrap();
+    let (_cancel, cancelled) = watch::channel(false);
+    let drained = run_workspace_outbox(
+        store.clone(),
+        sending.clone(),
+        cancelled,
+        Arc::new(Notify::new()),
+        || true,
+    )
+    .await;
+    server.await.unwrap();
+    assert_eq!(drained, Err(mismatch));
+    let kept = store.next_mutation(&sending.scope).unwrap().unwrap();
+    assert_eq!(kept.mutation, mutation);
+}
+
+struct LinkedAccount(String);
+
+impl ReplicaCredentialPort for LinkedAccount {
+    fn read(&self, service: &str) -> Option<StoredReplicaCredential> {
+        (service == self.0).then(|| StoredReplicaCredential {
+            bearer: SecretString::new("fixture-bearer".to_owned()),
+            account_id: "acct-1".to_owned(),
+            receipt_id: "receipt-1".to_owned(),
+        })
+    }
+}
+
+impl ActiveAccountLinkPort for LinkedAccount {
+    fn active_account_link(&self) -> Option<ActiveAccountLink> {
+        Some(ActiveAccountLink {
+            service: self.0.clone(),
+            account_id: AccountId::try_from("acct-1".to_owned()).unwrap(),
+        })
+    }
+}
+
+/// Lists one Workspace but refuses every sync RPC, counting the refusals.
+async fn serve_updated_service() -> (String, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let origin = format!("http://{}", listener.local_addr().unwrap());
+    let refused = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&refused);
+    tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let mut request = vec![0_u8; 16 * 1024];
+            let read = stream.read(&mut request).await.unwrap_or(0);
+            let (status, body) = if request[..read].starts_with(b"GET /v1/workspaces ") {
+                let workspace = json!([{
+                    "id": WORKSPACE_ID, "name": "Payments", "key": "PAY", "color": "tile-1",
+                    "version": 1, "role": "owner", "memberCount": 1, "membersCanInvite": true,
+                    "canInvite": true, "createdAt": 1, "updatedAt": 1
+                }]);
+                ("200 OK", workspace)
+            } else {
+                counter.fetch_add(1, Ordering::SeqCst);
+                let refusal = json!({ "type": "upgrade_required", "requiredVersion": 9 });
+                ("426 Upgrade Required", refusal)
+            };
+            let body = body.to_string();
+            let response = format!(
+                "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                body.len()
+            );
+            let _ = stream.write_all(response.as_bytes()).await;
+        }
+    });
+    (origin, refused)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_manager_reports_the_mismatch_and_refuses_writes_without_spinning() {
+    let (origin, refused) = serve_updated_service().await;
+    let dir = std::env::temp_dir().join(format!("sigo-contract-{}", uuid::Uuid::new_v4()));
+    sigo_store::ensure_private_dir(&dir).unwrap();
+    let port = Arc::new(LinkedAccount(origin.clone()));
+    let manager = WorkspaceReplicaManager::new(
+        Config::new(dir.clone(), TaskTracker::new())
+            .with_credential_port(Arc::<LinkedAccount>::clone(&port))
+            .with_account_link_port(port),
+    );
+    let credential = Some(ReplicaScopeCredential {
+        service: origin.clone(),
+        token: String::new(),
+    });
+    let mutate = |wait| MutateRequest {
+        credential: credential.clone(),
+        workspace_id: WORKSPACE_ID.to_owned(),
+        mutation_id: uuid::Uuid::new_v4().to_string(),
+        mutation_type: "tasks.create".to_owned(),
+        payload_json: json!({ "id": "task-9", "title": "Refused" }).to_string(),
+        wait,
+    };
+    manager
+        .handle_catalog(CatalogRequest {
+            credential: credential.clone(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(manager.contract_mismatch(&origin), None);
+
+    // The first write discovers the mismatch. It is withdrawn, because it was reported as failed.
+    let error = manager.handle_mutate(mutate(true)).await.unwrap_err();
+    assert_eq!(error.code, "sync_contract_mismatch");
+    assert_eq!(error.required_version, Some(9));
+    let expected = SyncContractMismatch {
+        required_version: Some(9),
+    };
+    assert_eq!(manager.contract_mismatch(&origin), Some(expected));
+
+    let attempts = refused.load(Ordering::SeqCst);
+    let error = manager.handle_mutate(mutate(false)).await.unwrap_err();
+    assert_eq!(error.code, "sync_contract_mismatch");
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    assert_eq!(
+        refused.load(Ordering::SeqCst),
+        attempts,
+        "a refused outbox must not keep sending"
+    );
+
+    let error = manager
+        .handle_list_tasks(ListTasksRequest {
+            credential,
+            workspace_id: WORKSPACE_ID.to_owned(),
+            filters: None,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, "sync_contract_mismatch");
+    manager.shutdown().await;
+
+    let store = WorkspaceReplicaStore::open(&dir).unwrap();
+    assert_eq!(store.pending_services().unwrap(), Vec::<String>::new());
+    store.close();
+    let _ = std::fs::remove_dir_all(&dir);
 }

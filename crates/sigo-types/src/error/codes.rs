@@ -116,6 +116,7 @@ pub const STORE_CLOSED: &str = "store_closed";
 pub const STORE_CORRUPT: &str = "store_corrupt";
 pub const STORE_MIGRATION_FAILED: &str = "store_migration_failed";
 pub const STORE_PERMISSIONS_INVALID: &str = "store_permissions_invalid";
+pub const SYNC_CONTRACT_MISMATCH: &str = "sync_contract_mismatch";
 pub const SYNC_PENDING: &str = "sync_pending";
 pub const TASK_NOT_FOUND: &str = "task_not_found";
 pub const TERMINAL_NOT_FOUND: &str = "terminal_not_found";
@@ -263,6 +264,7 @@ pub const ALL: &[&str] = &[
     STORE_CORRUPT,
     STORE_MIGRATION_FAILED,
     STORE_PERMISSIONS_INVALID,
+    SYNC_CONTRACT_MISMATCH,
     SYNC_PENDING,
     TASK_NOT_FOUND,
     TERMINAL_NOT_FOUND,

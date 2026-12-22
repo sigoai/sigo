@@ -1,5 +1,6 @@
 //! Domain error and its `DomainError` projection.
 
+use sigo_service_client::error::{DETAIL_REQUIRED_VERSION, ServiceError};
 use sigo_types::error::{DomainError, ErrorKind, IntoDomainError, codes};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -8,6 +9,30 @@ pub struct ReplicaError {
     pub kind: ErrorKind,
     pub code: &'static str,
     pub message: String,
+    /// Contract version the Service requires, set with `sync_contract_mismatch` when known.
+    pub required_version: Option<u32>,
+}
+
+/// The Service refused this build's Workspace sync contract version (ADR-0090). Syncing stays
+/// stopped until Sigo is updated; the replica and its queued changes stay on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SyncContractMismatch {
+    /// Absent when only the refusal itself was seen.
+    pub required_version: Option<u32>,
+}
+
+impl From<SyncContractMismatch> for ReplicaError {
+    fn from(mismatch: SyncContractMismatch) -> Self {
+        let SyncContractMismatch { required_version } = mismatch;
+        Self {
+            required_version,
+            ..Self::new(
+                ErrorKind::FailedPrecondition,
+                codes::SYNC_CONTRACT_MISMATCH,
+                ServiceError::SyncContractMismatch { required_version }.to_string(),
+            )
+        }
+    }
 }
 
 impl ReplicaError {
@@ -16,6 +41,7 @@ impl ReplicaError {
             kind,
             code,
             message: message.into(),
+            required_version: None,
         }
     }
 
@@ -70,6 +96,10 @@ impl ReplicaError {
 
 impl IntoDomainError for ReplicaError {
     fn into_domain_error(self) -> DomainError {
-        DomainError::new(self.kind, self.code, self.message)
+        let error = DomainError::new(self.kind, self.code, self.message);
+        match self.required_version {
+            Some(version) => error.with_detail(DETAIL_REQUIRED_VERSION, version.to_string()),
+            None => error,
+        }
     }
 }

@@ -14,6 +14,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::secret::SecretString;
 use tokio::sync::watch;
 
+use crate::error::SyncContractMismatch;
 use crate::model::SyncResult;
 use crate::mutations::{
     ReplicaChange, ReplicaEntity, ReplicaValidationError, WorkspaceSyncMetadata,
@@ -45,6 +46,7 @@ pub(crate) enum PullOutcome {
     Offline,
     /// The Service sent a row this build cannot read. The replica keeps its last valid rows.
     InvalidRow,
+    ContractMismatch(SyncContractMismatch),
 }
 
 /// Logs a row that failed validation. Rows are never skipped or completed with defaults, because a
@@ -214,6 +216,9 @@ pub(crate) async fn pull_workspace_replica(
                 }
                 return PullOutcome::Revoked;
             }
+            Err(ServiceError::SyncContractMismatch { required_version }) => {
+                return PullOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             Err(_) => {
                 if staging_started {
                     let _ = store.abort_snapshot_staging(&credential.scope, workspace_id);
@@ -350,12 +355,13 @@ enum StreamOutcome {
     Closed,
     /// Reconnecting would only receive the same unreadable row again.
     InvalidRow,
+    ContractMismatch(SyncContractMismatch),
     Gap,
     Revoked,
 }
 
-/// Runs a persistent live WebSocket sync loop for one Workspace until
-/// cancelled or revoked, streaming snapshot chunks directly into SQLite staging.
+/// Runs a persistent live WebSocket sync loop for one Workspace until cancelled, revoked, or refused
+/// for its contract version (the only `Err`; retrying cannot succeed before an update), streaming snapshot chunks directly into SQLite staging.
 pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
@@ -364,16 +370,17 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
     on_roster_changed: F1,
     on_caught_up: F2,
     on_revoked: F3,
-) where
+) -> Result<(), SyncContractMismatch>
+where
     F1: Fn() + Send + Sync,
     F2: Fn() + Send + Sync,
     F3: Fn() + Send + Sync,
 {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
-        return;
+        return Ok(());
     };
     let Ok(client) = ServiceClient::new(origin) else {
-        return;
+        return Ok(());
     };
 
     let mut retry_ms = INITIAL_RETRY_MS;
@@ -407,27 +414,29 @@ pub(crate) async fn sync_workspace_replica<F1, F2, F3>(
         .await;
 
         if *cancel.borrow() {
-            return;
+            return Ok(());
         }
 
         match outcome {
             StreamOutcome::Revoked => {
                 on_revoked();
-                return;
+                return Ok(());
             }
             StreamOutcome::Gap => {
                 require_snapshot = true;
             }
-            StreamOutcome::InvalidRow => return,
+            StreamOutcome::InvalidRow => return Ok(()),
+            StreamOutcome::ContractMismatch(mismatch) => return Err(mismatch),
             StreamOutcome::Closed => {}
         }
 
         tokio::select! {
             () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
-            _ = cancel.wait_for(|&v| v) => return,
+            _ = cancel.wait_for(|&v| v) => return Ok(()),
         }
         retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
     }
+    Ok(())
 }
 
 #[expect(
@@ -457,6 +466,9 @@ where
             Ok(Err(ServiceError::Forbidden { .. } | ServiceError::NotFound)) => {
                 return StreamOutcome::Revoked;
             }
+            Ok(Err(ServiceError::SyncContractMismatch { required_version })) => {
+                return StreamOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             _ => return StreamOutcome::Closed,
         },
         _ = cancel.wait_for(|&v| v) => return StreamOutcome::Closed,
@@ -485,10 +497,14 @@ where
             Err(ServiceError::Forbidden { .. } | ServiceError::NotFound) => {
                 break StreamOutcome::Revoked;
             }
+            Err(ServiceError::SyncContractMismatch { required_version }) => {
+                break StreamOutcome::ContractMismatch(SyncContractMismatch { required_version });
+            }
             Ok(None) | Err(_) => break StreamOutcome::Closed,
         };
 
         match event {
+            WorkspaceSyncEvent::Unknown => {}
             WorkspaceSyncEvent::SnapshotStart {
                 seq,
                 workspace_key,

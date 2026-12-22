@@ -6,7 +6,7 @@ use std::time::Duration;
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use futures_util::{SinkExt, StreamExt};
-use http::HeaderValue;
+use http::{HeaderValue, StatusCode};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use thiserror::Error;
@@ -448,6 +448,9 @@ pub enum WorkspaceSyncEvent {
         workspace_key: String,
         role: WorkspaceRole,
     },
+    /// An event type added after this build, which keeps the contract version (ADR-0090).
+    #[serde(other)]
+    Unknown,
 }
 
 #[derive(Serialize)]
@@ -480,6 +483,24 @@ struct PullInput {
 #[derive(Serialize)]
 struct DeleteWorkspaceBody {
     version: i64,
+}
+
+/// The refusal is tiny, so large snapshot frames are never parsed twice.
+const MAX_UPGRADE_REQUIRED_BYTES: usize = 256;
+
+/// Reads the required version from the Service's `upgrade_required` message.
+fn parse_upgrade_required(text: &str) -> Option<u32> {
+    #[derive(Deserialize)]
+    #[serde(tag = "type", rename_all = "snake_case")]
+    enum Refusal {
+        #[serde(rename_all = "camelCase")]
+        UpgradeRequired { required_version: u32 },
+    }
+    if text.len() > MAX_UPGRADE_REQUIRED_BYTES {
+        return None;
+    }
+    let Refusal::UpgradeRequired { required_version } = serde_json::from_str(text).ok()?;
+    Some(required_version)
 }
 
 /// Encodes an Account token for `Sec-WebSocket-Protocol` matching `encodeWebSocketSubprotocolToken`.
@@ -718,6 +739,39 @@ impl ServiceClient {
         Ok(())
     }
 
+    /// Posts one sync RPC call with this build's contract version, and recognizes its refusal.
+    async fn send_sync_rpc<T: Serialize + Sync>(
+        &self,
+        bearer: &str,
+        workspace_id: &str,
+        operation: &str,
+        input: &T,
+    ) -> ServiceResult<reqwest::Response> {
+        let url = self.endpoint(&format!(
+            "{WORKSPACES_PATH}/{workspace_id}/sync/rpc/{operation}"
+        ))?;
+        let response = self
+            .http()
+            .post(url)
+            .bearer_auth(bearer)
+            .header(
+                WORKSPACE_SYNC_CONTRACT_HEADER,
+                WORKSPACE_SYNC_CONTRACT_VERSION,
+            )
+            .json(&OrpcEnvelope { json: input })
+            .send()
+            .await?;
+        if response.status() != StatusCode::UPGRADE_REQUIRED {
+            return Ok(response);
+        }
+        let required_version = response
+            .text()
+            .await
+            .ok()
+            .and_then(|body| parse_upgrade_required(&body));
+        Err(ServiceError::SyncContractMismatch { required_version })
+    }
+
     /// Calls `POST /v1/workspaces/:id/sync/rpc/pull` using the oRPC JSON envelope.
     pub async fn pull_workspace(
         &self,
@@ -725,15 +779,8 @@ impl ServiceClient {
         workspace_id: &str,
         since_seq: i64,
     ) -> ServiceResult<WorkspacePullOutput> {
-        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/pull"))?;
         let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(&OrpcEnvelope {
-                json: PullInput { since_seq },
-            })
-            .send()
+            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
             .await?;
         parse_orpc_response(response).await
     }
@@ -751,15 +798,8 @@ impl ServiceClient {
     where
         F: FnMut(&str, Value) -> Result<(), SnapshotItemError>,
     {
-        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/pull"))?;
         let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(&OrpcEnvelope {
-                json: PullInput { since_seq },
-            })
-            .send()
+            .send_sync_rpc(bearer, workspace_id, "pull", &PullInput { since_seq })
             .await?;
         let status = response.status().as_u16();
         if status == 401 {
@@ -797,13 +837,8 @@ impl ServiceClient {
         workspace_id: &str,
         input: &WorkspaceMutateInput,
     ) -> ServiceResult<WorkspaceMutateOutput> {
-        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/mutate"))?;
         let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(&OrpcEnvelope { json: input })
-            .send()
+            .send_sync_rpc(bearer, workspace_id, "mutate", input)
             .await?;
         parse_orpc_mutate_response(response).await
     }
@@ -855,13 +890,8 @@ impl ServiceClient {
         workspace_id: &str,
         input: &WorkspaceQueryInput,
     ) -> ServiceResult<WorkspaceQueryOutput> {
-        let url = self.endpoint(&format!("{WORKSPACES_PATH}/{workspace_id}/sync/rpc/query"))?;
         let response = self
-            .http()
-            .post(url)
-            .bearer_auth(bearer)
-            .json(&OrpcEnvelope { json: input })
-            .send()
+            .send_sync_rpc(bearer, workspace_id, "query", input)
             .await?;
         parse_orpc_response(response).await
     }
@@ -979,6 +1009,12 @@ impl WorkspaceSyncStream {
         while let Some(frame) = self.stream.next().await {
             match frame.map_err(|err| ServiceError::WebSocket(err.to_string()))? {
                 Message::Text(text) => {
+                    // Sent outside the RPC stream, before the socket closes.
+                    if let Some(version) = parse_upgrade_required(&text) {
+                        return Err(ServiceError::SyncContractMismatch {
+                            required_version: Some(version),
+                        });
+                    }
                     let parsed: OrpcPeerFrame = serde_json::from_str(&text)
                         .map_err(|err| ServiceError::InvalidResponse(err.to_string()))?;
                     if parsed.i != self.stream_id {
@@ -1074,6 +1110,11 @@ impl WorkspaceSyncStream {
                         if raw_code == 4403 {
                             return Err(ServiceError::Forbidden {
                                 code: Some("REVOKED".to_owned()),
+                            });
+                        }
+                        if raw_code == WORKSPACE_SYNC_MISMATCH_CLOSE_CODE {
+                            return Err(ServiceError::SyncContractMismatch {
+                                required_version: None,
                             });
                         }
                         if raw_code == 4404 {
