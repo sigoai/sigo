@@ -146,7 +146,7 @@ export function BotChatScreen({
     try {
       await conv.stopTurn(state.activeTurn.turnId);
     } catch (error) {
-      if (error instanceof Error) setStopNotice(error.message);
+      setStopNotice(error instanceof Error ? error.message : "Could not stop the Bot. Try again.");
     }
   }
 
@@ -166,6 +166,15 @@ export function BotChatScreen({
       setNotice("Could not send message. Please check your connection and try again.");
     }
   }
+
+  const cardIdsInTimeline = new Set(
+    state.items.flatMap((item) => (item.kind === "decision_card" ? [item.cardId] : [])),
+  );
+  const openableTaskIds = new Set(
+    state.decisionCards.flatMap((card) =>
+      card.taskId !== undefined && cardIdsInTimeline.has(card.id) ? [card.taskId] : [],
+    ),
+  );
 
   function scrollToTask(taskId: string) {
     const matchingCard = state.decisionCards.reduce<
@@ -390,6 +399,7 @@ export function BotChatScreen({
                 modelSettings,
                 bot,
                 tasks: state.tasks,
+                openableTaskIds,
                 documents: state.documents,
                 proofs: state.proofs,
                 onSelectTask: handleSelectTaskFromHome,

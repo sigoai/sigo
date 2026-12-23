@@ -344,6 +344,7 @@ async fn write_project(
             message: "Could not confirm the Workspace write.".to_owned(),
             next: "sigo project list".to_owned(),
             request_id: Some(mutation_id),
+            required_version: None,
         });
     };
 
@@ -357,6 +358,7 @@ async fn write_project(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             output.result(
@@ -382,6 +384,7 @@ async fn write_project(
                     message: "Could not confirm the Workspace write.".to_owned(),
                     next: "sigo project list".to_owned(),
                     request_id: Some(mutation_id),
+                    required_version: None,
                 });
             }
             let project: WorkspaceProject = result

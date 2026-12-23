@@ -19,14 +19,12 @@ export const storedMetaStateSchema: z.ZodObject<{
   key: z.ZodLiteral<"state">;
   scopeKey: z.ZodString;
   seq: z.ZodNumber;
-  replicaVersion: z.ZodOptional<z.ZodNumber>;
   role: z.ZodOptional<z.ZodNullable<typeof syncRoleSchema>>;
   updatedAt: z.ZodNumber;
 }> = z.object({
   key: z.literal(META_STATE_KEY),
   scopeKey: z.string(),
   seq: z.number().int().min(0),
-  replicaVersion: z.number().int().positive().optional(),
   role: syncRoleSchema.nullable().optional(),
   updatedAt: z.number().int(),
 });
@@ -45,14 +43,6 @@ export const recordSchema: z.ZodRecord<z.ZodString, z.ZodUnknown> = z.record(
   z.string(),
   z.unknown(),
 );
-
-export const storedSnapshotRecordSchema: z.ZodObject<{
-  key: z.ZodLiteral<"snapshot">;
-  collections: z.ZodRecord<z.ZodString, z.ZodArray<typeof recordSchema>>;
-}> = z.object({
-  key: z.literal(META_SNAPSHOT_KEY),
-  collections: z.record(z.string(), z.array(recordSchema)),
-});
 
 export const storedRowRecordSchema: z.ZodObject<{
   pk: z.ZodString;

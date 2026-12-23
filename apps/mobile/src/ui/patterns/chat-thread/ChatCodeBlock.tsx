@@ -80,7 +80,7 @@ export function ChatCodeBlock({
             )
           }
         >
-          <Text accessibilityLiveRegion="polite" className="text-label text-accent">
+          <Text accessibilityLiveRegion="polite" className="text-label text-accent underline">
             {copy?.text === text ? copy.label : "Copy"}
           </Text>
         </Pressable>

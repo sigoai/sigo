@@ -16,6 +16,7 @@ import {
 // Reusable zero-computer onboarding view (IOSStateNoMachine, decision 0110).
 // Shared by InboxScreen and ComputersScreen whenever a signed-in account has 0 Computers.
 
+const LINK_COMMAND = "sigo computer link --device-code";
 const DOWNLOAD_SHARE_MESSAGE = "Download Sigo Desktop";
 
 function phoneName(): "iPhone" | "phone" {
@@ -42,9 +43,9 @@ export interface NoComputerGuideProps {
 }
 
 export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps) {
-  const { copy, isCopied } = useCopy();
+  const { copy, isCopied, error } = useCopy();
   const copiedLink = isCopied(DESKTOP_DOWNLOAD_URL);
-  const copiedCommand = isCopied("sigo computer link --device-code");
+  const copiedCommand = isCopied(LINK_COMMAND);
   return (
     <View style={styles.empty} testID="no-computer">
       <IconHero
@@ -62,18 +63,16 @@ export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps)
           label="Send the download link to your computer"
           sub="macOS · Windows · Linux desktop"
           leading={<RowIcon name="download-outline" tone="accent" />}
-          {...(copiedLink && { value: "Copied link" })}
+          {...(copiedLink
+            ? { value: "Copied link" }
+            : error === DESKTOP_DOWNLOAD_URL && { value: "Copy failed" })}
           accessibilityRole="button"
           onPress={() => void shareDesktopDownloadLink(copy)}
           testID="share-download-link"
         />
         <SettingsRow
           label="Server has no GUI"
-          sub={
-            <Text className="font-mono text-label text-fg-muted">
-              sigo computer link --device-code
-            </Text>
-          }
+          sub={<Text className="font-mono text-label text-fg-muted">{LINK_COMMAND}</Text>}
           leading={<RowIcon name="terminal-outline" />}
           control={
             <Button
@@ -82,9 +81,9 @@ export function NoComputerGuide({ name, onConfirmDevice }: NoComputerGuideProps)
               leftIcon={copiedCommand ? "checkmark" : "copy-outline"}
               accessibilityLabel="Copy command"
               testID="copy-sigo-login"
-              onPress={() => copy("sigo computer link --device-code")}
+              onPress={() => copy(LINK_COMMAND)}
             >
-              {copiedCommand ? "Copied" : "Copy"}
+              {copiedCommand ? "Copied" : error === LINK_COMMAND ? "Copy failed" : "Copy"}
             </Button>
           }
         />

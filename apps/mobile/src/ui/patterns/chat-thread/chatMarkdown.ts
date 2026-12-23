@@ -1,6 +1,8 @@
 // Agent prose on the phone (decision 0094): reads the Markdown agents write into blocks the Chat view draws natively.
 // The agent Chat uses its existing line-based Markdown subset.
 
+import { linkTarget } from "./linkTarget.ts";
+
 export type ChatInline = {
   readonly kind: "text" | "code" | "bold" | "em" | "link";
   readonly text: string;
@@ -36,19 +38,21 @@ const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/;
 const QUOTE = /^\s*>\s?(.*)$/;
 const TABLE_DIVIDER = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
 const INLINE =
-  /(`+)(.+?)\1|\*\*(.+?)\*\*|__(.+?)__|\[([^\]]+)\]\([^)]*\)|\*([^*\s][^*]*?)\*|_([^_\s][^_]*?)_/g;
+  /(`+)(.+?)\1|\*\*(.+?)\*\*|__(.+?)__|\[([^\]]+)\]\(\s*<?([^\s)>]*)[^)]*\)|\*([^*\s][^*]*?)\*|_([^_\s][^_]*?)_/g;
 
 export function parseInlines(text: string): ChatInline[] {
   const inlines: ChatInline[] = [];
   let last = 0;
   for (const match of text.matchAll(INLINE)) {
     if (match.index > last) inlines.push({ kind: "text", text: text.slice(last, match.index) });
-    const [, , code, bold, boldAlt, link, em, emAlt] = match;
+    const [, , code, bold, boldAlt, link, target, em, emAlt] = match;
     if (code !== undefined) inlines.push({ kind: "code", text: code.trim() || code });
     else if (bold !== undefined || boldAlt !== undefined)
       inlines.push({ kind: "bold", text: bold ?? boldAlt ?? "" });
-    else if (link !== undefined) inlines.push({ kind: "link", text: link });
-    else inlines.push({ kind: "em", text: em ?? emAlt ?? "" });
+    else if (link !== undefined) {
+      const href = linkTarget(target ?? "");
+      inlines.push(href ? { kind: "link", text: link, href } : { kind: "text", text: link });
+    } else inlines.push({ kind: "em", text: em ?? emAlt ?? "" });
     last = match.index + match[0].length;
   }
   if (last < text.length) inlines.push({ kind: "text", text: text.slice(last) });

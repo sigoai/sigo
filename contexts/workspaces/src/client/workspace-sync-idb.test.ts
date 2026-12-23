@@ -2,6 +2,7 @@ import "fake-indexeddb/auto";
 import { IDBFactory } from "fake-indexeddb";
 import { describe, expect, it } from "vitest";
 
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
 import {
   createIndexedDbWorkspaceStorage,
   deleteWorkspaceSyncReplica,
@@ -73,7 +74,6 @@ describe("createIndexedDbWorkspaceStorage", () => {
     expect(loaded).toEqual({
       snapshotCollections: ["tasks"],
       seq: 7,
-      replicaVersion: 6,
       workspaceKey: "PAY",
       role: "owner",
       collections: {
@@ -97,7 +97,9 @@ describe("createIndexedDbWorkspaceStorage", () => {
       serviceOrigin: "https://api.test",
       indexedDB: idb,
     });
-    expect(dbName).toBe("sigo-workspace-sync:v1:https%3A%2F%2Fapi.test:ws-1");
+    expect(dbName).toBe(
+      `sigo-workspace-sync:v${String(WORKSPACE_SYNC_CONTRACT_VERSION)}:https%3A%2F%2Fapi.test:ws-1`,
+    );
   });
 
   it("serializes multi-tab leader lease acquisition and handover atomically", async () => {

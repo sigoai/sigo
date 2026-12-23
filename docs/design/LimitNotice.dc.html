@@ -13,83 +13,57 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.ground{padding:24px;background:var(--surface-float)}
+.limit{box-sizing:border-box;width:100%;color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.limit p{margin:0}
+.limit .what{font-weight:600}
+.limit .why{color:var(--fg-muted)}
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.limit .actions{justify-content:flex-start;margin-top:12px}
+.limit .btn.plain{margin-left:-4px}
 </style>
 </helmet>
-<!-- Plan limit notice (pricing decision 2026-12-09, ADR-0052): one line where the blocked action is (new Workspace, join, new Bot, new Task, upload).
-     Sigo charges people, never Workspaces: Workspaces have no member limit and guests are free on every plan. A person's own quota (owning,
-     joining as a Member) shows Upgrade plus a quiet Compare plans link. Member-facing variants never show the Owner's plan and get
-     "Ask Mei" only. Routines and custom MCP limits use the same pattern as Bots.
-     kind="all" shows every variant. -->
-<div class="{{themeClass}}" style="box-sizing: border-box; width: 100%; min-height: {{minH}}; display: flex; flex-direction: column; gap: 18px; padding: {{pad}}; background: {{ground}}; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{items}}" as="n" hint-placeholder-count="4">
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <span style="{{n.captionStyle}}">{{n.caption}}</span>
-      <div role="status" style="display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: var(--radius-card); background: var(--fill-regular); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-        <sc-if value="{{n.isLimit}}" hint-placeholder-val="{{ true }}">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="var(--status-attention)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><path d="M2.5 11.5a5.5 5.5 0 1 1 11 0"></path><path d="M8 11.5l3-3.5"></path><circle cx="8" cy="11.5" r=".9" fill="var(--status-attention)" stroke="none"></circle></svg>
-        </sc-if>
-        <sc-if value="{{n.isInfo}}" hint-placeholder-val="{{ false }}">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M8 7.25v3.75"></path><circle cx="8" cy="5" r=".9" fill="var(--fg-muted)" stroke="none"></circle></svg>
-        </sc-if>
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-          <span style="font-weight: 600">{{n.title}}</span>
-          <span style="font-size: 12px; line-height: 17px; color: var(--fg-muted)">{{n.body}}</span>
-        </span>
-        <sc-if value="{{n.canBuy}}" hint-placeholder-val="{{ true }}">
-          <a href="DeskPlans.dc.html" style="{{linkBtn}}">Compare plans</a>
-          <a href="DeskPlans.dc.html" style="{{upgradeBtn}}">{{n.cta}}</a>
-        </sc-if>
-        <sc-if value="{{n.hasAsk}}" hint-placeholder-val="{{ false }}">
-          <button type="button" style="{{secondaryBtn}}">{{n.ask}}</button>
-        </sc-if>
-      </div>
-    </div>
-  </sc-for>
+<!-- What the plan has no room for (ADR-0052). It stands where the blocked action is, in place of that form's button, and the form stays as it was typed.
+     One bold sentence says what is blocked, one line why and what else can be done, then the way on (rule M7). No icon, no tint, no meter.
+     Sigo charges people, never Workspaces: a member never sees the Owner's plan, only whom to ask -->
+<div class="{{themeClass}} ground"><!-- The ground is the dialog or page it stands on; only the block inside is the component -->
+<div class="limit" role="status">
+  <p class="what">{{title}}</p>
+  <p class="why">{{body}}</p>
+  <div class="actions"><button type="button" class="btn {{tone}}">{{action}}</button><sc-if value="{{second}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn plain">{{second}}</button></sc-if></div>
+</div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["all","workspaces","join","bots","needsMax","guests","storage","history","tasksMember"],"default":"all"},"$preview":{"width":720,"height":1060}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["workspaces","join","bots","needsMax","storage","history","tasksMember","readOnlyOwner","readOnlyJoined","readOnlyMember"],"default":"bots"},"$preview":{"width":528,"height":160}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const kind = this.props.kind ?? 'all';
-    const capsule = 'height: 28px; flex: none; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; text-decoration: none;';
 
-    // who: owner = your account or a Workspace you own; member = a Workspace someone else owns
-    const all = {
-      workspaces: { caption: 'New Workspace · on Free', who: 'owner', title: 'You own 1 of 1 Workspaces',
-        body: 'Free includes one Workspace you own. Delete one you’re done with, or upgrade for unlimited Workspaces.', cta: 'Upgrade to Pro' },
-      join: { caption: 'Join a Workspace as a Member · your account on Free', who: 'owner', title: 'You’ve joined 1 of 1 Workspaces',
-        body: 'On Free, you can join one other Workspace as a Member. Upgrade to join more. Joining as a Guest is always free.', cta: 'Upgrade to Pro' },
-      bots: { caption: 'New Bot · on Free', who: 'owner', title: 'Free includes 1 Bot',
-        body: 'Iris is your Bot on Free. Pro adds up to 5 Bots and a cloud computer for when this Mac sleeps.', cta: 'Upgrade to Pro' },
-      needsMax: { caption: 'New Bot · on Pro (Routines and MCP servers read the same)', who: 'owner', title: 'You have 5 of 5 Bots',
-        body: 'Max fits up to 20 Bots, 200 Routines and 4 hours of cloud computer a day.', cta: 'Upgrade to Max' },
-      guests: { caption: 'Invite a guest · every plan (note, no upgrade)', who: 'info', title: 'Guests are free',
-        body: 'Guests can view, comment, and review, but can’t edit. Inviting guests is free on every plan.' },
-      storage: { caption: 'Upload · on Free', who: 'owner', title: 'Storage is full: 1 GB of 1 GB',
-        body: 'Remove large attachments to make room, or upgrade for 50 GB. Nothing you saved is removed.', cta: 'Upgrade to Pro' },
-      history: { caption: 'Version history · on Free', who: 'owner', title: 'Free shows the last 7 days',
-        body: 'Older versions are kept, not deleted. Pro shows 90 days, Max shows everything.', cta: 'Upgrade to Pro' },
-      tasksMember: { caption: 'New Task · member of someone else’s Workspace', who: 'member', title: 'Payments has 250 of 250 active Tasks',
-        body: 'Archive finished Tasks to make room, or ask Mei, who owns this Workspace.' }
-    };
-    const keys = kind === 'all' ? Object.keys(all) : [kind];
-    const items = keys.map((k) => {
-      const n = all[k];
-      return { ...n, canBuy: n.who === 'owner', hasAsk: n.who === 'member', isInfo: n.who === 'info', isLimit: n.who !== 'info', ask: 'Ask Mei',
-        captionStyle: kind === 'all' ? 'font-size: 11px; line-height: 14px; font-weight: 600; letter-spacing: .02em; color: var(--fg-muted);' : 'display: none;' };
-    });
-
-    return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      pad: kind === 'all' ? '32px' : '0',
-      minH: kind === 'all' ? '1060px' : '0',
-      ground: kind === 'all' ? 'var(--surface-card)' : 'transparent',
-      items,
-      linkBtn: 'flex: none; padding: 0 4px; font-size: 12px; font-weight: 500; color: var(--fg-muted); text-decoration: none;',
-      secondaryBtn: capsule + ' font-weight: 500; background: var(--fill-strong); color: var(--fg);',
-      upgradeBtn: capsule + ' font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);'
-    };
+    const kind = this.props.kind ?? 'bots';
+    const [title, body, action, second] = {
+      workspaces: ['Free has room for one Workspace you own', 'Delete that one, or upgrade to have as many as you like. What you typed stays here.', 'Upgrade to Pro', 'Compare plans'],
+      join: ['Free has room for one joined Workspace', 'Leave the other one, upgrade, or ask to come in as a guest, which is always free.', 'Upgrade to Pro', 'Compare plans'],
+      bots: ['Free has room for one Bot, and that is Iris', 'Pro has five, and a cloud computer that keeps them going while yours sleep. What you typed stays here.', 'Upgrade to Pro', 'Compare plans'],
+      needsMax: ['All five of your Bots are taken', 'Delete one, or upgrade to Max for twenty. What you typed stays here.', 'Upgrade to Max', 'Compare plans'],
+      storage: ['There is no room for this file', 'Your 1 GB is full. Delete some files, or upgrade for 50 GB. Nothing you have is removed.', 'Upgrade to Pro', 'Compare plans'],
+      history: ['Free shows the last 7 days', 'Older versions are kept. Pro shows 90 days, Max shows all of them.', 'Upgrade to Pro', 'Compare plans'],
+      tasksMember: ['Payments has no room for another Task', 'All 250 are taken. Archive some that are done, or ask Leen, who owns it. What you typed stays here.', 'Ask Leen', ''],
+      readOnlyOwner: ['Home lab can only be read', 'Free has room for one Workspace you own, and Side project has it. Everything here is still yours.', 'Upgrade to Pro', 'Swap Workspaces'],
+      readOnlyJoined: ['You can only read Design Crit', 'Free has room for one joined Workspace, and Payments has it. The others here can still edit.', 'Upgrade to Pro', 'Swap Workspaces'],
+      readOnlyMember: ['Design Crit can only be read for now', 'Everything is still here. Ana, who owns it, can open it again.', 'Ask Ana', '']
+    }[kind];
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title, body, action, second, tone: action.startsWith('Ask') ? '' : 'primary' };
   }
 }
 </script>

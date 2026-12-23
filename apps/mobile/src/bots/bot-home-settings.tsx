@@ -6,13 +6,15 @@ import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Icon, Toggle } from "../ui/index.ts";
+import { Button, Callout, Icon, Toggle } from "../ui/index.ts";
 
 const AUTONOMY_LABELS: Record<BotAutonomyLevel, string> = {
   ask_everything: "Ask everything",
   routine_questions: "Routine questions",
   all_except_guardrails: "All except guardrails",
 };
+
+type FailurePlace = "autonomy" | "guardrails" | "actions";
 
 export function BotHomeSettings({
   bot,
@@ -31,6 +33,27 @@ export function BotHomeSettings({
 }) {
   const colors = useThemeColors();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [failure, setFailure] = useState<{ readonly at: FailurePlace; readonly text: string }>();
+
+  async function change(at: FailurePlace, what: string, action: () => Promise<void>) {
+    setFailure(undefined);
+    try {
+      await action();
+    } catch {
+      setFailure({
+        at,
+        text: `Could not ${what}. Check the connection to this Bot and try again.`,
+      });
+    }
+  }
+
+  // Shown under the group that was tapped, so it is on screen next to the control that did not change.
+  const failureAt = (at: FailurePlace) =>
+    failure?.at === at && (
+      <Callout tone="destructive" alert testID="bot-home-settings-error">
+        {failure.text}
+      </Callout>
+    );
   return (
     <View testID="bot-home-settings" className="gap-3">
       {modelSettings}
@@ -42,7 +65,9 @@ export function BotHomeSettings({
             testID={`bot-autonomy-${level}`}
             accessibilityRole="radio"
             accessibilityState={{ selected: bot.autonomyLevel === level }}
-            onPress={() => void onUpdateAutonomy(level)}
+            onPress={() =>
+              void change("autonomy", "change the autonomy level", () => onUpdateAutonomy(level))
+            }
             className="min-h-[40px] flex-row items-center justify-between rounded-xl px-2"
           >
             <Text className="text-body text-fg">{AUTONOMY_LABELS[level]}</Text>
@@ -52,6 +77,7 @@ export function BotHomeSettings({
           </Pressable>
         ))}
       </View>
+      {failureAt("autonomy")}
 
       <View className="gap-2 rounded-card bg-surface-card p-3.5">
         <Text className="text-label font-semibold text-fg-muted">Guardrails</Text>
@@ -61,18 +87,29 @@ export function BotHomeSettings({
             <Toggle
               on={rule.enabled}
               accessibilityLabel={rule.label}
-              onChange={(next) => void onToggleGuardrail(rule.id, next)}
+              onChange={(next) =>
+                void change("guardrails", "change this guardrail", () =>
+                  onToggleGuardrail(rule.id, next),
+                )
+              }
             />
           </View>
         ))}
       </View>
+      {failureAt("guardrails")}
 
       <View className="gap-2">
         <Button
           variant="secondary"
           full
           testID="bot-home-pause-toggle"
-          onPress={() => void onTogglePause()}
+          onPress={() =>
+            void change(
+              "actions",
+              `${bot.status === "paused" ? "resume" : "pause"} ${bot.name}`,
+              onTogglePause,
+            )
+          }
         >
           {bot.status === "paused" ? "Resume Bot" : "Pause Bot"}
         </Button>
@@ -85,7 +122,7 @@ export function BotHomeSettings({
               variant="destructive"
               full
               testID="bot-home-delete-confirm"
-              onPress={() => void onDeleteBot()}
+              onPress={() => void change("actions", `delete ${bot.name}`, onDeleteBot)}
             >
               Confirm delete
             </Button>
@@ -100,6 +137,7 @@ export function BotHomeSettings({
             Delete Bot
           </Button>
         )}
+        {failureAt("actions")}
       </View>
     </View>
   );

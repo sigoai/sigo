@@ -2,28 +2,32 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Update complete</title>
+<title>Desktop · After an update</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
-<helmet><style>body{margin:0}</style></helmet>
-<section class="{{themeClass}}" style="box-sizing:border-box;position:relative;background:var(--surface-card);color:var(--fg);border:1px solid var(--line);border-radius:var(--radius-card);padding:16px;width:308px;height:87px;font:13px/22px var(--font-sans);display:grid;grid-template-columns:22px 1fr;align-items:start;column-gap:8px">
-  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="margin-left:-3px"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
-  <div>
-    <div role="status" style="font-weight:500">Updated to 0.2.0</div>
-    <button type="button" style="font:500 12px/18px var(--font-sans);margin-top:6px;padding:4px 6px;border:0;border-radius:var(--radius-capsule);background:var(--fg);color:var(--surface-canvas)">Release notes</button>
-  </div>
-  <button type="button" aria-label="Close notification" style="position:absolute;right:11px;top:11px;width:26px;height:26px;display:grid;place-items:center;border:none;background:transparent;padding:0;color:var(--fg-muted)">
-    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M6 18 18 6"/></svg>
-  </button>
-</section>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+</style>
+</helmet>
+<!-- Sigo updates itself while nobody uses it. The next time you look, one notice says so, once, and leaves by itself after ten seconds (rule M8) -->
+<div class="{{themeClass}} page">
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" toast="{{toast}}" hint-size="100%,900px"></dc-import></div>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":308,"height":87}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: this.props.theme === "light" ? "sd-light" : "sd-dark" };
+    const theme = this.props.theme ?? 'dark';
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', toast: { text: 'Sigo is updated to 0.2.0', detail: 'Your agents kept running', action: 'Release notes', kbd: '' } };
   }
 }
 </script>

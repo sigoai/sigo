@@ -19,6 +19,8 @@ import {
 import {
   workspaceInviteLinkSchema,
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
@@ -35,7 +37,10 @@ async function mutateTask(
 ) {
   return service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
     method: "POST",
-    headers,
+    headers: {
+      ...headers,
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
     body: JSON.stringify({ json: { mutationId, type, payload } }),
   });
 }

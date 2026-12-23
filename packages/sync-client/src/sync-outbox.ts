@@ -143,6 +143,7 @@ const outboxMetadataSchema = z.object({
   type: z.string().min(1),
   payload: z.unknown(),
   optimistic: z.array(syncOptimisticOpSchema),
+  contractVersion: z.number().int().positive().optional(),
   archivedRejection: syncMutationRejectionSchema.optional(),
 });
 
@@ -151,6 +152,8 @@ export interface PersistedOutboxEntry {
   readonly type: string;
   readonly payload: unknown;
   readonly optimistic: readonly SyncOptimisticOp[];
+  /** Contract version this change was written against; absent before versions were recorded. */
+  readonly contractVersion?: number | undefined;
   readonly enqueueSeq: number;
   readonly createdAtMs: number;
   readonly retryCount: number;
@@ -201,6 +204,7 @@ function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | 
     type: parsed.data.type,
     payload: parsed.data.payload,
     optimistic: parsed.data.optimistic,
+    contractVersion: parsed.data.contractVersion,
     enqueueSeq: parsed.data.enqueueSeq,
     createdAtMs: tx.createdAt.getTime(),
     retryCount: tx.retryCount,
@@ -214,7 +218,10 @@ function toPersistedOutboxEntry(tx: OfflineTransaction): PersistedOutboxEntry | 
  */
 export function createSyncOutboxStore(
   storage: SyncOutboxStorageAdapter,
-  options?: { readonly jitter?: boolean | undefined },
+  options?: {
+    readonly jitter?: boolean | undefined;
+    readonly contractVersion?: number | undefined;
+  },
 ): SyncOutboxStore {
   const manager = new OutboxManager(storage, {});
   const retryPolicy = new DefaultRetryPolicy(Number.POSITIVE_INFINITY, options?.jitter ?? false);
@@ -244,6 +251,9 @@ export function createSyncOutboxStore(
           type: input.type,
           payload: input.payload,
           optimistic,
+          ...(options?.contractVersion !== undefined && {
+            contractVersion: options.contractVersion,
+          }),
         },
         version: 1,
       };

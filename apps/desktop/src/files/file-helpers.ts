@@ -99,6 +99,7 @@ export function formatFileInfoFooter(peek: FilePeekSliceVm): string {
     return `${inferLanguageLabel(peek.name)} · ${formatFileSize(peek.sizeBytes)}`;
   }
   const lang = inferLanguageLabel(peek.name);
+  if (peek.kind === "error") return lang;
   const lines = peek.totalLineCount > 0 ? peek.totalLineCount : peek.lineCount;
   if (lines > 0) {
     return `${lang} · ${lines} ${lines === 1 ? "line" : "lines"} · Read-only`;

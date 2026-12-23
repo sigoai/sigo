@@ -17,7 +17,7 @@ import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-370 end-to-end verification against an isolated herdr-core and real Host daemon
-// (bots.sqlite + pi-engine.sqlite + on-disk SOUL.md/MEMORY.md).
+// (bots.sqlite + on-disk SOUL.md/MEMORY.md).
 // Covers:
 // - DeskShell sidebar Bots empty state, single-line rows, Paused N folding, Hide from sidebar, and Cmd+K restore
 // - DeskBotNew single-screen dialog via sidebar `+` and Cmd+K -> New Bot, 4 presets, halftone avatar cycling, file imports

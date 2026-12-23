@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Join a Workspace</title>
+<title>Web · Join a Workspace</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,176 +13,72 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* A page on the Web is the Desktop's: one raised card on the ground with a 44px title row (rules M1, M2) */
+.page{position:relative;width:100%;min-height:900px;box-sizing:border-box;display:flex;padding:8px;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.card{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 14px;font-size:14px;font-weight:600}
+.page h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+
+/* One question on the whole page. Its buttons are 40px: this page is opened on phones too */
+.one{flex:1;box-sizing:border-box;width:100%;max-width:392px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;padding:24px 16px 96px;text-align:center}
+.one h1,.one p{text-wrap:balance}
+.one p{margin:6px 0 0;font-size:14px;line-height:21px;color:var(--fg-muted)}
+.stack{display:flex;flex-direction:column;gap:8px;margin-top:28px}
+.stack .btn{position:relative;height:40px;gap:10px;font-size:14px}
+.end{flex:none;display:flex;justify-content:center;padding:0 0 16px}
+
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.account{margin-left:auto;font-size:13px;font-weight:400;color:var(--fg-subtle)}
+.one .problem{margin-top:24px;font-size:13px;line-height:20px;color:var(--danger)}
+.problem + .stack{margin-top:12px}
 </style>
 </helmet>
-<!-- Invitation and Invite link preview (decision 0105, ADR-0052). Same page chrome as WebDesktopConnected (decision 0104); Desktop opens this page through the deep link -->
-<div class="{{themeClass}}" style="width: 100%; min-height: 900px; display: flex; flex-direction: column; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <header style="height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 24px">
-    <span style="display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px">
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.5l1.5-4 2 7 1.5-3H15" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-      Sigo
-    </span>
-    <span style="flex: 1"></span>
-    <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
-      <a href="#" aria-label="{{accountLabel}}" style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted); text-decoration: none">
-        <span aria-hidden="true" style="width: 24px; height: 24px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); display: grid; place-items: center; font-size: 11px; font-weight: 600">M</span>
-        <span>{{accountEmail}}</span>
-      </a>
-    </sc-if>
-  </header>
-
-  <main style="flex: 1; display: flex; align-items: flex-start; justify-content: center; padding: 88px 16px 48px">
-    <section aria-label="{{heading}}" style="width: 100%; max-width: 420px; box-sizing: border-box; padding: 32px 28px 28px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); display: flex; flex-direction: column; align-items: center; gap: 24px; text-align: center">
-
-      <div style="display: flex; flex-direction: column; align-items: center; gap: 14px">
-        <!-- Workspace tile and name; the dead-token states (expired, revoked, linkOff) show a glyph instead and name no Workspace -->
-        <sc-if value="{{showWorkspace}}" hint-placeholder-val="{{ true }}">
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 8px">
-            <span style="position: relative; width: 52px; height: 52px; display: inline-grid; place-items: center">
-              <span aria-hidden="true" style="width: 52px; height: 52px; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); display: grid; place-items: center; font-size: 22px; font-weight: 700">P</span>
-              <sc-if value="{{isJoined}}" hint-placeholder-val="{{ false }}">
-                <span aria-hidden="true" style="position: absolute; right: -4px; bottom: -4px; width: 20px; height: 20px; border-radius: var(--radius-capsule); background: var(--status-done); color: var(--fg-on-primary); box-shadow: 0 0 0 2px var(--surface-card); display: grid; place-items: center">
-                  <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-                </span>
-              </sc-if>
-            </span>
-            <span style="font-size: 14px; line-height: 20px; font-weight: 600">Payments</span>
-          </div>
-        </sc-if>
-        <sc-if value="{{showGlyph}}" hint-placeholder-val="{{ false }}">
-          <span aria-hidden="true" style="width: 48px; height: 48px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); display: grid; place-items: center">
-            <sc-if value="{{isExpired}}" hint-placeholder-val="{{ false }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5V12l3 2"></path></svg>
-            </sc-if>
-            <sc-if value="{{isRevoked}}" hint-placeholder-val="{{ false }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="6" width="17" height="12.5" rx="2"></rect><path d="M4 7l8 6 8-6"></path><path d="M3 3l18 18"></path></svg>
-            </sc-if>
-            <sc-if value="{{isLinkOff}}" hint-placeholder-val="{{ false }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 14.5l-1 1a3.5 3.5 0 0 1-5-5l3-3a3.5 3.5 0 0 1 4.6-.3"></path><path d="M14.5 9.5l1-1a3.5 3.5 0 0 1 5 5l-3 3a3.5 3.5 0 0 1-4.6.3"></path><path d="M3 3l18 18"></path></svg>
-            </sc-if>
-          </span>
-        </sc-if>
-        <div style="display: flex; flex-direction: column; gap: 6px">
-          <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600; letter-spacing: -0.01em">{{heading}}</h1>
-          <sc-if value="{{hasSub}}" hint-placeholder-val="{{ false }}">
-            <p style="margin: 0; font-size: 14px; line-height: 20px; color: var(--fg-muted)">{{sub}}</p>
-          </sc-if>
-        </div>
-      </div>
-
-      <!-- People already here: up to 4 avatars plus +N, Owner first -->
-      <sc-if value="{{showPeople}}" hint-placeholder-val="{{ true }}">
-        <div style="display: flex; align-items: center; gap: 10px">
-          <span aria-hidden="true" style="display: flex">
-            <sc-for list="{{avatars}}" as="p" hint-placeholder-count="4">
-              <span style="{{p.style}}">{{p.letter}}</span>
-            </sc-for>
-          </span>
-          <span style="font-size: 13px; line-height: 18px; color: var(--fg-muted)">Leen, Ken, and 3 others are here</span>
-        </div>
-      </sc-if>
-
-      <sc-if value="{{showNotice}}" hint-placeholder-val="{{ false }}">
-        <div role="status" style="{{noticeStyle}}">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="{{noticeIcon}}" stroke-width="1.5" stroke-linecap="round" style="flex: none; margin-top: 1px" aria-hidden="true"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 5v3.5M8 11v.1"></path></svg>
-          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg)">{{notice}}</p>
-        </div>
-      </sc-if>
-
-      <sc-if value="{{showActions}}" hint-placeholder-val="{{ true }}">
-        <div style="align-self: stretch; display: flex; flex-direction: column; gap: 4px">
-          <button type="button" style="height: 40px; display: flex; align-items: center; justify-content: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 14px; font-weight: 600">{{primary}}</button>
-          <sc-if value="{{hasSecondary}}" hint-placeholder-val="{{ true }}">
-            <button type="button" style="height: 36px; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px; font-weight: 500">{{secondary}}</button>
-          </sc-if>
-        </div>
-      </sc-if>
-
-      <!-- Signed out: the preview is public by token; joining needs an account. Providers match WebPair; the Google mark is drawn single-color because boards take no literal colors -->
-      <sc-if value="{{isSignedOut}}" hint-placeholder-val="{{ false }}">
-        <div style="align-self: stretch; display: flex; flex-direction: column; gap: 10px">
-          <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg)">Sign in to join</h2>
-          <div style="display: flex; flex-direction: column; gap: 8px">
-            <button type="button" style="height: 40px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 14px; font-weight: 600">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>
-              <span>Continue with GitHub</span>
-            </button>
-            <button type="button" style="height: 40px; padding: 0 14px; display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 14px; font-weight: 500">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 12h-7.5"></path></svg>
-              <span>Continue with Google</span>
-            </button>
-          </div>
-          <sc-if value="{{isInvitation}}" hint-placeholder-val="{{ true }}">
-            <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Invitation for mei@example.com</p>
-          </sc-if>
-        </div>
-      </sc-if>
-
-      <sc-if value="{{isJoined}}" hint-placeholder-val="{{ false }}">
-        <p role="status" style="margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>
-          Opening Payments…
-        </p>
-      </sc-if>
-
-      <!-- Disclosure line (decision 0105), worded for the invitee: shown wherever joining is still possible -->
-      <sc-if value="{{showDisclosure}}" hint-placeholder-val="{{ true }}">
-        <p style="align-self: stretch; margin: 0; padding-top: 16px; border-top: .5px solid var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-subtle)">You'll see every Task, Document, Design, and published evidence here, including what already exists.</p>
-      </sc-if>
-    </section>
-  </main>
-
-  <footer style="display: flex; justify-content: center; gap: 6px; padding: 20px; font-size: 12px; color: var(--fg-subtle)">
-    Server · Official
-  </footer>
-</div>
+<!-- What an invitation or an invite link opens: one question, answered with one button. The words are those of the card on Home.
+     Someone who is already in goes straight to the Workspace, and so does everyone after joining, so neither has a page -->
+<div class="{{themeClass}} page"><main class="card">
+  <header class="top"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.05 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 9.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M10.95 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 14.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M21.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 22.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M0.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 1.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z"></path></svg>Sigo<sc-if value="{{account}}" hint-placeholder-val="{{ true }}"><span class="account">{{account}}</span></sc-if></header>
+  <div class="one">
+    <h1>{{title}}</h1>
+    <p>{{body}}</p>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p class="problem" role="alert">{{problem}}</p></sc-if>
+    <sc-if value="{{signIn}}" hint-placeholder-val="{{ false }}"><div class="stack"><button type="button" class="btn primary"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"></path></svg>Continue with GitHub</button><button type="button" class="btn"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.34-5.66"></path><path d="M20 12h-7.5"></path></svg>Continue with Google</button></div></sc-if>
+    <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><div class="stack"><button type="button" class="{{actionCls}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg class="spin" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg></sc-if>{{action}}</button><sc-if value="{{second}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn plain">{{second}}</button></sc-if></div></sc-if>
+  </div>
+</main></div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["signedOut","ready","otherAccount","upgrade","expired","revoked","linkOff","alreadyMember","joined"],"default":"ready"},"source":{"editor":"enum","options":["invitation","link"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["invitation","link","signedOut","otherAccount","upgrade","joining","failed","ended","asked"],"default":"invitation"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const theme = this.props.theme ?? 'dark';
-    const state = this.props.state ?? 'ready';
-    // source: invitation = emailed secret link (addressed to mei@example.com); link = the Workspace's Invite link.
-    // Only signedOut, ready, upgrade, alreadyMember and joined differ by source; otherAccount, expired and revoked are invitation-only, linkOff is link-only
-    const source = state === 'linkOff' ? 'link' : (state === 'otherAccount' || state === 'expired' || state === 'revoked') ? 'invitation' : (this.props.source ?? 'invitation');
-    const isInvitation = source === 'invitation';
-    const invite = isInvitation ? 'Leen invited you to join Payments as a Member' : "You're invited to join Payments";
-    const dead = state === 'expired' || state === 'revoked' || state === 'linkOff';
-    const H = {
-      signedOut: invite, ready: invite, otherAccount: invite, upgrade: invite,
-      expired: 'This invitation expired', revoked: 'This invitation is no longer valid', linkOff: 'This invite link no longer works',
-      alreadyMember: "You're already in Payments", joined: 'You joined Payments'
-    };
-    const SUB = { expired: 'Ask Leen for a new one.' };
-    const NOTICE = {
-      otherAccount: "This invitation was sent to mei@example.com. You're signed in as mei.w@gmail.com.",
-      upgrade: "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member."
-    };
-    const PRIMARY = {
-      ready: 'Join Payments', otherAccount: 'Join as mei.w@gmail.com', upgrade: 'Upgrade to join',
-      expired: 'Request access', revoked: 'Request access', linkOff: 'Request access', alreadyMember: 'Open Payments'
-    };
-    const SECONDARY = { ready: 'Decline', otherAccount: 'Use another account', upgrade: 'Not now' };
-    const attention = state === 'upgrade';
-    const av = (letter, i) => ({ letter, style: 'width: 26px; height: 26px; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 11px; font-weight: 600; box-shadow: 0 0 0 2px var(--surface-card);' + (i ? ' margin-left: -6px;' : '') + (letter.startsWith('+') ? ' background: var(--fill-regular); color: var(--fg-muted);' : ' background: var(--fill-strong); color: var(--fg);') });
-    return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      signedIn: state !== 'signedOut',
-      accountEmail: state === 'otherAccount' ? 'mei.w@gmail.com' : 'mei@example.com',
-      accountLabel: 'Signed in as ' + (state === 'otherAccount' ? 'mei.w@gmail.com' : 'mei@example.com'),
-      heading: H[state], sub: SUB[state] || '', hasSub: !!SUB[state],
-      showWorkspace: !dead, showGlyph: dead,
-      isExpired: state === 'expired', isRevoked: state === 'revoked', isLinkOff: state === 'linkOff',
-      isJoined: state === 'joined', isSignedOut: state === 'signedOut', isInvitation,
-      showPeople: state === 'signedOut' || state === 'ready' || state === 'otherAccount' || state === 'upgrade',
-      avatars: [av('L', 0), av('K', 1), av('A', 2), av('+2', 3)],
-      showNotice: !!NOTICE[state], notice: NOTICE[state] || '',
-      noticeStyle: 'align-self: stretch; display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: var(--radius-card); text-align: left; background: ' + (attention ? 'var(--accent-dim)' : 'var(--status-active-dim)') + ';',
-      noticeIcon: attention ? 'var(--accent)' : 'var(--status-active)',
-      showActions: !!PRIMARY[state], primary: PRIMARY[state] || '',
-      hasSecondary: !!SECONDARY[state], secondary: SECONDARY[state] || '',
-      showDisclosure: state === 'signedOut' || state === 'ready' || state === 'otherAccount' || state === 'upgrade'
-    };
+    const theme = this.props.theme ?? 'light';
+    const state = this.props.state ?? 'invitation';
+    const is = (...names) => names.includes(state);
+    const sees = 'You will see its Tasks, Projects and Documents.';
+    const invited = { title: 'Join Payments?', body: 'Leen invited you as a Member. ' + sees, action: 'Join Payments', second: 'Decline' };
+    const page = {
+      invitation: invited,
+      link: { ...invited, body: 'This link lets you in as a Member. ' + sees, second: '' },
+      signedOut: { ...invited, body: 'Leen invited zio@example.com. Sign in to join.', action: '', account: '', signIn: true },
+      // The person may well have two accounts: joining with this one is one press
+      otherAccount: { ...invited, body: 'Leen invited zio@example.com, and you are signed in as zio.work@example.com.', action: 'Join as zio.work@example.com', second: 'Use another account', account: 'zio.work@example.com' },
+      upgrade: { ...invited, body: 'Free includes one shared Workspace, and you are already in Design Crit.', action: 'Upgrade to join' },
+      joining: { ...invited, action: 'Joining…', second: '', busy: true },
+      failed: { ...invited, problem: 'You have not joined yet. Sigo could not be reached. Try again.' },
+      // Used, taken back, too old, or a link that was turned off: the person can do the same about each, so there is one page
+      ended: { title: 'This invitation has ended', body: 'Ask to join, and someone in the Workspace will answer.', action: 'Ask to join', second: '' },
+      asked: { title: 'You asked to join', body: 'When someone answers, you get an email and see it on Home.', action: 'Go to Home', second: 'Take it back' }
+    }[state];
+    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', account: 'zio@example.com', signIn: false, busy: false, problem: '', actionCls: 'btn primary', ...page };
   }
 }
 </script>

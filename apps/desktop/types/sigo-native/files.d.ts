@@ -90,17 +90,29 @@ export interface FilePeekSliceVm {
 }
 
 export interface SigoFilesModule {
-  setRailOpen(open: boolean, environmentId: string, spaceId: string): void;
+  setRailOpen(open: boolean, spaceId: string): void;
   setRailTab(tab: string): void;
   togglePin(): void;
   selectPath(path: string | null): void;
   setFilter(open: boolean, query: string): void;
   toggleDir(path: string): void;
   openFilePeek(path: string, mode: string | null): void;
-  openFileFromChat(path: string, diffPatch: string | null): void;
+  /** `environmentId` and `coreId` are those of the pane that shows the card. */
+  openFileFromChat(
+    environmentId: string,
+    coreId: string,
+    path: string,
+    diffPatch: string | null,
+  ): void;
+  retryFilePeek(): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;
   openFilePeekExternally(): string;
   revealInFinder(path: string): void;
-  readFileForPane(path: string): Promise<Accessor<FilePeekSliceVm>>;
+  /** `environmentId` and `coreId` are those of the scene that holds the pane. */
+  readFileForPane(
+    environmentId: string,
+    coreId: string,
+    path: string,
+  ): Promise<Accessor<FilePeekSliceVm>>;
 }

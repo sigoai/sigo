@@ -163,6 +163,8 @@ export function PaneChrome(props: PaneChromeProps) {
   const hiddenByStage = computed(() => Boolean(props.stageHidden?.()));
   const paneVisible = computed(() => !hiddenByStage() && slice().visible);
   const filePath = computed(() => slice().filePath ?? "");
+  const environmentId = computed(() => slice().environmentId);
+  const coreId = computed(() => slice().coreId);
   const isFilePane = computed(() => filePath().length > 0);
   const showTerminal = computed(() => paneVisible() && !isFilePane() && viewMode() === "terminal");
   const showChat = computed(() => paneVisible() && !isFilePane() && viewMode() === "chat");
@@ -413,6 +415,8 @@ export function PaneChrome(props: PaneChromeProps) {
         surface={focusSurface}
         isFilePane={isFilePane}
         filePath={filePath}
+        environmentId={environmentId}
+        coreId={coreId}
         showTerminal={showTerminal}
         showChat={showChat}
         focused={focused}

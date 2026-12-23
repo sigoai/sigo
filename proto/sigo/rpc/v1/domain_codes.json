@@ -113,6 +113,7 @@
     "store_corrupt",
     "store_migration_failed",
     "store_permissions_invalid",
+    "sync_contract_mismatch",
     "sync_pending",
     "task_not_found",
     "terminal_not_found",

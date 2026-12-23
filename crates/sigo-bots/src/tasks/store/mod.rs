@@ -1,5 +1,5 @@
 //! SQLite WAL persistence for Bot Tasks, Runs, DelegatedAnswers, Bot Policy,
-//! and Bot Inbox projection (parity with `contexts/bots/src/infrastructure/bot-task-store*.ts`).
+//! and Bot Inbox projection.
 
 mod helpers;
 mod runs;

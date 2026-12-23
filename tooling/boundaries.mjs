@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
 
 const tiers = new Set(["apps", "contexts", "packages", "tooling"]);
 const allowedTiers = {
@@ -123,13 +123,6 @@ export function checkBoundary(root, file, specifier) {
     return "Shared React bindings must stay free of DOM and React Native imports.";
   }
 
-  // ADR-0031 & ADR-0032: quarantine Pi engine packages, Chord, and subscription CLI SDKs inside @sigo/pi-brain-adapter.
-  if (
-    !(source.tier === "packages" && source.name === "pi-brain-adapter") &&
-    quarantinedBrainSdks.test(specifier)
-  ) {
-    return "Pi engine packages, Chord, and subscription CLI SDKs may only be imported inside @sigo/pi-brain-adapter (ADR-0031).";
-  }
   // ADR-0059: keep TanStack DB inside the shared client and the Workspace React binding.
   if (
     quarantinedSyncDb.test(specifier) &&
@@ -200,7 +193,7 @@ export function checkBoundary(root, file, specifier) {
     botEnvironmentContexts.has(name) &&
     name !== source.name
   ) {
-    return "Environment Bot contexts must not import one another; declare narrow ports and wire them in the Host daemon composition root (ADR-0031).";
+    return "Environment Bot contexts must not import one another; each owns its own client contract (ADR-0031).";
   }
   // ADR-0031: @sigo/cloud-environments depends unidirectionally only on @sigo/accounts/contract, @sigo/relay/contract, and foundation packages.
   if (
@@ -221,22 +214,6 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Other contexts must not depend on @sigo/files; only client shells and Host daemon may import it (ADR-0038).";
   }
-  // ADR-0038: inside @sigo/files, only the server layer may import @sigo/environment/server (shared hardened Git runner & CoreMachineTarget port).
-  if (
-    source.tier === "contexts" &&
-    source.name === "files" &&
-    specifier === "@sigo/environment/server"
-  ) {
-    const rel = relative(source.path, file);
-    const isServerFile =
-      rel === join("src", "server.ts") ||
-      rel.startsWith(`src${sep}server${sep}`) ||
-      rel.endsWith(".server.test.ts") ||
-      rel === join("src", "server.test.ts");
-    if (!isServerFile) {
-      return "Only @sigo/files/server may import @sigo/environment/server (ADR-0038).";
-    }
-  }
   // ADR-0069: enforce the Workspace context DAG (workspaces <- tasks <- documents).
   if (
     source.tier === "contexts" &&
@@ -247,20 +224,10 @@ export function checkBoundary(root, file, specifier) {
   ) {
     return "Workspace contexts must follow the DAG: workspaces <- tasks <- documents (ADR-0069).";
   }
-  // ADR-0031: enforce the Bot foundation package DAG (sqlite-store <- decision-protocol <- bot-tooling <- pi-brain-adapter).
-  if (
-    source.tier === "packages" &&
-    destination.tier === "packages" &&
-    botFoundationRank.has(source.name) &&
-    botFoundationRank.has(name) &&
-    botFoundationRank.get(name) >= botFoundationRank.get(source.name)
-  ) {
-    return "Bot foundation packages must follow the DAG: sqlite-store <- decision-protocol <- bot-tooling <- pi-brain-adapter (ADR-0031).";
-  }
   if (
     source.tier === "apps" &&
     ["web", "mobile"].includes(source.name) &&
-    (entry === "/server" || entry === "/room" || specifier === "@sigo/pi-brain-adapter")
+    (entry === "/server" || entry === "/room")
   ) {
     return "Client code may import the contract entry, not the server entry.";
   }
@@ -290,10 +257,6 @@ const reactState = {
   },
 };
 
-/** Quarantined brain runtime & subscription CLI SDK packages allowed only inside @sigo/pi-brain-adapter (ADR-0031, ADR-0032). */
-const quarantinedBrainSdks =
-  /^(?:@earendil-works\/(?:pi-[^/]+|chord)|@anthropic-ai\/(?:claude-agent-sdk|claude-code)|@openai\/codex(?:-sdk)?|@agentclientprotocol\/[^/]+)(?:\/|$)/;
-
 /** The five Environment Bot contexts that must have zero horizontal sibling imports (ADR-0031). */
 const botEnvironmentContexts = new Set([
   "bots",
@@ -314,14 +277,6 @@ const workspaceContextRank = new Map([
   ["workspaces", 0],
   ["tasks", 1],
   ["documents", 2],
-]);
-
-/** Dependency rank for the four Bot foundation packages (lower rank may not import higher rank). */
-const botFoundationRank = new Map([
-  ["sqlite-store", 0],
-  ["decision-protocol", 1],
-  ["bot-tooling", 2],
-  ["pi-brain-adapter", 3],
 ]);
 
 export const boundaryRule = {

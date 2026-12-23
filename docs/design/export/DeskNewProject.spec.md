@@ -3,7 +3,7 @@
 # Desktop · New Project (DeskNewProject)
 
 - Source: [DeskNewProject.dc.html](../DeskNewProject.dc.html)
-- Source hash: `sha256:35e41cfb8db112a2`
+- Source hash: `sha256:229c0dd553a32ce9`
 - Page title: Desktop · New Project
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -50,127 +50,132 @@ State screenshots (run `pnpm design:render DeskNewProject` into `docs/design/exp
 ## Shared components
 
 - **DeskProjectList** (theme={{theme}}, platform={{platform}}, state=list)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-`, `--tile-1`
+`--accent`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskProjectList**
-- div role=“dialog” aria-label=“New Project”
-  - “Payments”
-  - svg
-  - “New Project”
-  - button aria-label=“Close” type=“button”
+- div role=“dialog” aria-label=“New Project” aria-modal=“true”
+  - header
+    - h1 “New Project”
+    - button aria-label=“Workspace: Payments” type=“button”
+      - “in Payments”
+      - svg
+  - button aria-label=“Icon and color” aria-expanded=“{{lookOpen}}” type=“button”
     - svg
-  - button aria-label=“Project icon and color” aria-expanded=“{{appearanceExpanded}}” type=“button”
-    - svg
-  - input aria-label=“Project name” type=“text” placeholder=“Project name”
-  - if `{{appearanceOpen}}`
-    - div role=“dialog” aria-label=“Project appearance”
-      - div role=“group” aria-label=“Icon”
-        - “Icon”
-        - each `{{icons}}` as `icon`
-          - button aria-label=“{{icon.label}}” aria-pressed=“{{icon.selected}}” type=“button”
-            - svg
-      - div role=“group” aria-label=“Color”
-        - “Color”
-        - each `{{colors}}` as `color`
-          - button aria-label=“{{color.label}}” aria-pressed=“{{color.selected}}” type=“button”
-            - svg
-  - input aria-label=“Summary” type=“text” placeholder=“Add a short summary…”
-  - if `{{briefFolded}}`
-    - button type=“button”
-      - svg
-      - “Write a brief: the goal, context, and what is out of scope”
-  - if `{{briefOpen}}`
-    - div role=“textbox” aria-label=“Brief”
-      - “Goal”
-      - “Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect.”
-      - “Bots working this Project's Tasks read this brief.”
-  - div role=“group” aria-label=“Properties”
-    - button aria-label=“Status: Planned” type=“button”
-      - svg
-      - “Planned”
-    - button aria-label=“Lead: zio-314” type=“button”
-      - “Z”
-      - “zio-314”
-    - button aria-label=“Target date” type=“button”
-      - svg
-      - “{{dateText}}”
-  - “Repositories”
-  - “Where Bots work on this Project's Tasks”
-  - each `{{repos}}` as `r`
-    - “{{r.name}}”
-    - if `{{r.isDefault}}` “Default”
-    - button aria-label=“{{r.removeLabel}}” type=“button”
-      - svg
-  - “{{repoInput}}”
-  - if `{{suggestOpen}}`
-    - div role=“listbox” aria-label=“Repository suggestions”
-      - each `{{suggestions}}` as `s`
-        - div role=“option” aria-selected=“{{s.selected}}”
+  - span role=“textbox” aria-label=“Name”
+    - “{{name}}”
+    - if `{{blank}}` “Name”
+  - if `{{looks}}`
+    - div role=“dialog” aria-label=“Icon and color”
+      - each `{{looks}}` as `k`
+        - div role=“radiogroup” aria-label=“{{k.name}}”
+          - each `{{k.items}}` as `i`
+            - button role=“radio” aria-label=“{{i.name}}” aria-checked=“{{i.on}}” type=“button”
+              - if `{{i.icon}}`
+                - svg
+              - if `{{i.dot}}`
+  - div role=“textbox” aria-label=“Goal in one line” “{{about}}”
+  - div role=“textbox” aria-label=“Brief” “{{brief}}”
+  - div role=“group” aria-label=“Facts”
+    - each `{{facts}}` as `f`
+      - button aria-label=“{{f.label}}” type=“button”
+        - if `{{f.who}}`
+          - component **MarkIcon**
+        - if `{{f.s}}`
           - svg
-          - “{{s.name}}”
-          - “{{s.meta}}”
-  - button type=“button”
-    - “Create Project”
-    - kbd “⌘↵”
+        - if `{{f.icon}}`
+          - svg
+        - “{{f.name}}”
+  - “Repositories”
+  - div role=“combobox” aria-expanded=“{{reposOpen}}”
+    - each `{{repos}}` as `r`
+      - “{{r}}”
+      - button aria-label=“Remove {{r}}” type=“button”
+        - svg
+    - “{{typed}}”
+    - if `{{suggested}}`
+  - if `{{suggested}}`
+    - div role=“listbox” aria-label=“Repositories”
+      - each `{{suggested}}` as `m`
+        - button role=“option” aria-selected=“{{m.on}}” type=“button”
+          - “{{m.name}}”
+          - “{{m.note}}”
+  - p “Bots work in the first one unless a Task names another.”
+  - footer
+    - button type=“button” “Cancel”
+    - button type=“button”
+      - “{{submit}}”
+      - if `{{submitKey}}` “⌘⏎”
 
 ## Copy
 
 ### Template
 
 - “New Project”
-- “Payments”
-- “Close”
-- “Project icon and color”
-- “Project name”
-- “Project appearance”
-- “Icon”
-- “Color”
-- “Summary”
-- “Add a short summary…”
-- “Write a brief: the goal, context, and what is out of scope”
+- “Workspace: Payments”
+- “in Payments”
+- “Icon and color”
+- “Name”
+- “Goal in one line”
 - “Brief”
-- “Goal”
-- “Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect.”
-- “Bots working this Project's Tasks read this brief.”
-- “Properties”
-- “Status: Planned”
-- “Planned”
-- “Lead: zio-314”
-- “Z”
-- “zio-314”
-- “Target date”
+- “Facts”
 - “Repositories”
-- “Where Bots work on this Project's Tasks”
-- “Default”
-- “Repository suggestions”
-- “Create Project”
-- “⌘↵”
+- “Remove {{r}}”
+- “Bots work in the first one unless a Task names another.”
+- “Cancel”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
-- “M2.5 4.5h11v7h-11zM2.5 7h11”
-- “Card”
-- “Bolt”
-- “M9 1.75L4 9h4l-1 5.25L12 7H8z”
-- “Flag”
-- “M3.5 14.25V2.25M3.5 2.75h8l-1.75 3 1.75 3h-8”
-- “Forest”
-- “Lagoon”
-- “Rose”
-- “Amber”
-- “Remove”
-- “Used by Instant payouts”
-- “Used by Fraud rules engine”
-- “Used by 2 Projects”
-- “Payments v2”
-- “Move card checkout to the new ledger and 3DS2”
+- “M”
+- “0Z”
+- “M8 8L8”
+- “A”
+- “Z”
+- “Backlog”
+- “Planned”
+- “Next up”
+- “In progress”
+- “In review”
+- “Changes requested”
+- “Staging”
+- “Accepted”
+- “Canceled”
+- “Duplicate”
+- “M5.2 8.3l1.9 1.9 3.7-4.1”
+- “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
+- “You”
+- “Sentry on-call”
+- “PR acceptance”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “M9 1.750L4 9h4l-1 5.250L12 7H8z”
+- “M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z”
+- “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
+- “M4 14V2.500M4 3h8l-2 2.750L12 8.500H4”
+- “M3 4h10M3 8h10M3 12h10”
+- “Tap to Pay”
+- “What is it for, in one line”
+- “Shops take cards on an iPhone, without a reader”
+- “The goal, what to know, and what is left out. Bots read this before every Task.”
+- “A shop with an iPhone XS or later takes a card payment in the app. It uses the ledger of Payments v2. Refunds stay on the web for now.”
+- “Status”
+- “Lead”
 - “Target date”
-- “Dec 19”
-- “Paste a repository, like github.com/acme/pay”
+- “Mar 31”
+- “M3.500 3.500h9a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zM2.500 7h11M5.500 2v3M10.500 2v3”
+- “Icon”
+- “Color”
+- “Color 1”
+- “Color 2”
+- “Color 3”
+- “Color 4”
+- “Paste a link, or type a name”
+- “in Payments v2”
+- “Create Project”

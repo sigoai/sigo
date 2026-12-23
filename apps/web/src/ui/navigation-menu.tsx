@@ -122,7 +122,7 @@ function NavigationMenuLink({
     <NavigationMenuPrimitive.Link
       data-slot="navigation-menu-link"
       className={cn(
-        "flex flex-col gap-1 rounded-inner p-2 text-body transition-all outline-none hover:bg-fill-strong hover:text-fg focus:bg-fill-strong focus:text-fg focus-visible:ring-[3px] focus-visible:ring-line-focus/50 focus-visible:outline-1 data-[active=true]:bg-fill-strong/50 data-[active=true]:text-fg data-[active=true]:hover:bg-fill-strong data-[active=true]:focus:bg-fill-strong [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-fg-muted",
+        "flex flex-col gap-1 rounded-inner p-2 text-body no-underline transition-all outline-none hover:bg-fill-strong hover:text-fg focus:bg-fill-strong focus:text-fg focus-visible:ring-[3px] focus-visible:ring-line-focus/50 focus-visible:outline-1 data-[active=true]:bg-fill-strong/50 data-[active=true]:text-fg data-[active=true]:hover:bg-fill-strong data-[active=true]:focus:bg-fill-strong [&_svg:not([class*='size-'])]:size-4 [&_svg:not([class*='text-'])]:text-fg-muted",
         className,
       )}
       {...props}

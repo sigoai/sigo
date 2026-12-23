@@ -174,7 +174,7 @@ impl WorkspaceReplicaManager {
             let key_revoked = key_clone.clone();
             let roster_revoked = Arc::clone(&roster_revision);
 
-            sync_workspace_replica(
+            let ended = sync_workspace_replica(
                 store_clone.clone(),
                 cred_clone.clone(),
                 ws_id.clone(),
@@ -200,6 +200,9 @@ impl WorkspaceReplicaManager {
                 },
             )
             .await;
+            if let Err(mismatch) = ended {
+                mgr.set_contract_mismatch(&cred_clone.scope.service, Some(mismatch));
+            }
 
             // Remove finished stream entry if still ours.
             let mut guard = mgr.inner.state.lock_unpoisoned();
@@ -266,7 +269,7 @@ impl WorkspaceReplicaManager {
             let mgr_can = mgr.clone();
             let store_can = store_clone.clone();
             let scope_can = cred_clone.scope.clone();
-            run_workspace_outbox(
+            let drained = run_workspace_outbox(
                 store_clone.clone(),
                 cred_clone.clone(),
                 cancel_rx.clone(),
@@ -278,6 +281,9 @@ impl WorkspaceReplicaManager {
                 },
             )
             .await;
+            if let Err(mismatch) = drained {
+                mgr.set_contract_mismatch(&cred_clone.scope.service, Some(mismatch));
+            }
 
             let mut restart_cred: Option<ReplicaCredential> = None;
             {
@@ -289,7 +295,9 @@ impl WorkspaceReplicaManager {
                         .is_some_and(|o| Arc::ptr_eq(&o.wake, &wake));
                     if is_same {
                         scope.outbox = None;
-                        if !*mgr.inner.shutdown_rx.borrow()
+                        // A refused contract version stays refused, so restarting would only spin.
+                        if drained.is_ok()
+                            && !*mgr.inner.shutdown_rx.borrow()
                             && !*cancel_rx.borrow()
                             && mgr.link_matches(&scope.credential.scope)
                             && !store_clone
@@ -538,9 +546,15 @@ impl WorkspaceReplicaManager {
                     let _ = store.remove_workspace(&credential.scope, workspace_id);
                     return Err(ReplicaError::unavailable_workspace());
                 }
+                PullOutcome::ContractMismatch(mismatch) => {
+                    self.set_contract_mismatch(&credential.scope.service, Some(mismatch));
+                    return Err(mismatch.into());
+                }
                 PullOutcome::Synced { .. } => {
+                    self.set_contract_mismatch(&credential.scope.service, None);
                     self.ensure_workspace_stream(store, credential, workspace_id);
                 }
+                PullOutcome::InvalidRow => return Err(ReplicaError::unreadable_sync_data()),
                 PullOutcome::Unavailable | PullOutcome::Offline => {}
             }
         }

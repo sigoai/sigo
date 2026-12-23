@@ -13,15 +13,16 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
 - 48px header with file icon, title + directory subtitle, `+N -M` diff counts, segmented `File | Diff` (or `Preview | Source` for Markdown) tablist, `Open as pane` button, native `NSMenu` More actions, and `Close peek` (`Esc`).
 - Optional 28px status strip for live agent writes, deleted (`gone`) notice, oversized truncation notice, or terminal link origin (`Opened from ... · Line N`).
 - Body (`FilePeekBody`) renders syntax-highlighted line-numbered code with line-range selection toolbar (`Send to <terminal>` + `Copy`), NSH `DiffView`, Markdown preview, fitted image preview, binary fallback, and loading skeleton.
+- A failed read shows `FileReadError` (`role="alert"`) in the peek and in file panes: the failure, the next step, and `Try again` for the same request. It never shows empty code, and never reads this Mac in place of the computer that owns the file.
 - Pinned `PaneContent::File` panes render `FilePaneContent` inside `PaneChrome` instead of an empty terminal canvas.
 
 ## Variants
 
-- `peek`: `file` / `diff` / `markdown` / `selection` / `loading` / `gone` / `image` / `binary` / `oversized` / `fromTerminal` / `pane`
+- `peek`: `file` / `diff` / `markdown` / `selection` / `loading` / `gone` / `image` / `binary` / `oversized` / `fromTerminal` / `pane` / `error` / `paneError`
 
 ## States
 
-- `peek`: file / diff / markdown / selection / loading / gone / image / binary / oversized / fromTerminal / pane
+- `peek`: file / diff / markdown / selection / loading / gone / failed / image / binary / oversized / fromTerminal / pane / error / paneError
 
 ## Props mapping
 

@@ -25,7 +25,7 @@ Each agent keeps its choices and current values on disk, and has its own command
 | Permissions    | Modes change only with ⇧Tab, which cycles through the modes the session allows. No command takes a mode                                                                                                   | Profiles Read Only, Default and Full Access, plus profiles defined in Codex's config                                                    |
 | Commands       | `/model <name>` (also saved as the default for new sessions) and `/effort <level>` (this session only), both confirmed in its record at once                                                              | `/model <model> --reasoning=<level>` and `/permissions <profile>`, both for this session only. Its record notes them with the next turn |
 
-Separately, the pane menu's Font size changes only the terminal. In Chat view the item is still there and changes nothing visible. Boards: [ChatAgentSettings](../ChatAgentSettings.dc.html), [ChatTextSize](../ChatTextSize.dc.html).
+Separately, the pane menu's Font size changes only the terminal. In Chat view the item is still there and changes nothing visible. Boards: ChatAgentSettings, ChatTextSize.
 
 ## Decision
 
