@@ -1,4 +1,4 @@
-import type { ShortcutOverride } from "@sigo/keymap";
+import type { ShortcutOverride, ShortcutPress } from "@sigo/keymap";
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot } from "sigo-native";
 
@@ -21,7 +21,11 @@ import {
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { checkDesktopOverride } from "./override-check.ts";
-import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
+import {
+  type DiagnosticPreviewContext,
+  evaluateShortcutDiagnostic,
+  previewKeyboardBackupImport,
+} from "./shortcut-diagnostics.ts";
 
 test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
   expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
@@ -356,4 +360,45 @@ test("a keyboard backup keeps changed terminal editing keys", () => {
   );
   expect(preview.unknownActions).toEqual([]);
   expect(preview.preferences?.bindings.map(({ action }) => action)).toEqual(["word-left"]);
+});
+
+test("Test a shortcut names the keys that a terminal takes itself", () => {
+  const press = (key: string, held: Partial<ShortcutPress> = {}): ShortcutPress => ({
+    key,
+    code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ...held,
+  });
+  const say = (
+    pressed: ShortcutPress,
+    context: DiagnosticPreviewContext,
+    effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+  ) => {
+    const result = evaluateShortcutDiagnostic(pressed, context, effective);
+    return [result?.owner, result?.actionTitle, result?.executable];
+  };
+  const wordLeft = press("ArrowLeft", { altKey: true });
+  const nextMatch = press("g", { metaKey: true });
+
+  expect(say(wordLeft, "terminal-input")).toEqual(["app", "Move back one word", true]);
+  expect(say(wordLeft, "terminal-output")).toEqual(["app", "Move back one word", false]);
+  expect(say(nextMatch, "terminal-output")).toEqual(["app", "Next match", true]);
+  expect(say(nextMatch, "workbench")).toEqual(["app", "Next match", false]);
+  // Enter belongs to the program while the person types.
+  expect(say(press("Enter"), "terminal-output")).toEqual(["app", "Enter terminal input", true]);
+  expect(say(press("Enter"), "terminal-input")).toEqual(["terminal", "Passed to terminal", true]);
+
+  // A key that a person cleared goes to the program.
+  const cleared = resolveDesktopBindings({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ action: "word-left", scope: "terminal", kind: "unbound" }],
+  });
+  expect(say(wordLeft, "terminal-input", cleared)).toEqual([
+    "terminal",
+    "Passed to terminal",
+    true,
+  ]);
 });
