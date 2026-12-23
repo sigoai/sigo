@@ -20,9 +20,6 @@ use sigo_conversation_client::{
     LoadOlderOutcome, SendFailureKind, SendMessageOutcome, SetConfigOutcome, StopFailureKind,
     StopTurnOutcome, UploadImageOutcome,
 };
-use sigo_environment_client::{
-    OperationApprovalDecisionKind, OperationApprovalInfo, OperationApprovalStateKind,
-};
 use tokio::sync::watch;
 
 use crate::runtime::ShellRuntime;
@@ -72,41 +69,6 @@ struct ChatControllerInner {
     view_modes_tx: watch::Sender<ChatViewModesSnapshot>,
     next_session_id: AtomicU64,
     view_mode_revision: AtomicU64,
-}
-
-/// JSON-serializable result returned from `SigoChat.decideOperationApproval`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct OperationApprovalDecisionResult {
-    pub id: String,
-    pub action: String,
-    pub agent: String,
-    pub target: String,
-    pub state: String,
-    pub decided_by: Option<String>,
-}
-
-impl From<OperationApprovalInfo> for OperationApprovalDecisionResult {
-    fn from(info: OperationApprovalInfo) -> Self {
-        let state = match info.state {
-            OperationApprovalStateKind::Pending => "pending",
-            OperationApprovalStateKind::Executing => "executing",
-            OperationApprovalStateKind::Approved => "approved",
-            OperationApprovalStateKind::Declined => "declined",
-            OperationApprovalStateKind::Expired => "expired",
-            OperationApprovalStateKind::Unavailable => "unavailable",
-            OperationApprovalStateKind::OutcomeUnknown => "outcome_unknown",
-            OperationApprovalStateKind::Unspecified => "unspecified",
-        };
-        Self {
-            id: info.id,
-            action: info.action,
-            agent: info.agent,
-            target: info.target,
-            state: String::from(state),
-            decided_by: info.decided_by,
-        }
-    }
 }
 
 /// Process-wide native Chat controller owned by `CompositionRoot`.
@@ -431,30 +393,6 @@ impl ChatController {
         rec.session.answer_permission(entry_id, keys, label).await
     }
 
-    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
-    pub async fn decide_operation_approval(
-        &self,
-        request_id: String,
-        raw_decision: &str,
-    ) -> Result<OperationApprovalDecisionResult, ShellError> {
-        let decision = parse_operation_approval_decision(raw_decision)?;
-        let trimmed = request_id.trim();
-        if trimmed.is_empty() {
-            return Err(ShellError::InvalidIntent(String::from(
-                "missing operation approval request_id",
-            )));
-        }
-        let connected = self.inner.workbench.connected_core().ok_or_else(|| {
-            ShellError::Workbench(String::from("local environment not connected"))
-        })?;
-        connected
-            .env
-            .decide_operation_approval(trimmed, decision)
-            .await
-            .map(OperationApprovalDecisionResult::from)
-            .map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
     /// Requests stopping the agent's active turn.
     pub async fn stop_turn(&self, session_or_pane: &str) -> StopTurnOutcome {
         let Ok(rec) = self.resolve_session(session_or_pane) else {
@@ -739,18 +677,6 @@ impl ChatController {
     }
 }
 
-fn parse_operation_approval_decision(
-    raw: &str,
-) -> Result<OperationApprovalDecisionKind, ShellError> {
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "approve" | "approved" => Ok(OperationApprovalDecisionKind::Approve),
-        "decline" | "declined" | "deny" => Ok(OperationApprovalDecisionKind::Decline),
-        other => Err(ShellError::InvalidIntent(format!(
-            "unsupported operation approval decision '{other}' (expected 'approve' or 'decline')"
-        ))),
-    }
-}
-
 fn infer_agent_name(label: &str) -> String {
     let lower = label.to_ascii_lowercase();
     if lower.contains("codex") {
@@ -880,17 +806,6 @@ pub async fn handle_automation_method(
             let outcome = chat.answer_permission(&key, entry_id, keys, label).await;
             Ok(json!(outcome))
         }
-        "chat.decideOperationApproval" => {
-            let request_id =
-                opt_str("requestId").ok_or_else(|| (-32602, String::from("missing requestId")))?;
-            let decision =
-                opt_str("decision").ok_or_else(|| (-32602, String::from("missing decision")))?;
-            let approval = chat
-                .decide_operation_approval(request_id, &decision)
-                .await
-                .map_err(|err| (-32000, err.to_string()))?;
-            Ok(json!(approval))
-        }
         "chat.stopTurn" => {
             let key = target_key()?;
             let outcome = chat.stop_turn(&key).await;
@@ -1016,17 +931,6 @@ mod tests {
         // Invalid view mode is rejected with typed error.
         let err = controller.set_pane_view_mode("pane-0", Some("t1"), "invalid");
         assert!(err.is_err());
-
-        // Operation approval decision parsing accepts approve/decline and rejects invalid inputs.
-        assert_eq!(
-            parse_operation_approval_decision("approve").unwrap(),
-            OperationApprovalDecisionKind::Approve
-        );
-        assert_eq!(
-            parse_operation_approval_decision("decline").unwrap(),
-            OperationApprovalDecisionKind::Decline
-        );
-        assert!(parse_operation_approval_decision("maybe").is_err());
 
         let _ = std::fs::remove_dir_all(&tmp);
     }

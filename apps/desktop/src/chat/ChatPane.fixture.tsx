@@ -259,6 +259,7 @@ const APPROVAL_SNAPSHOT: ConversationSnapshotVm = {
   activePermission: null,
   activeApproval: {
     id: "op-99",
+    environmentId: "local",
     action: "Restart Computer service",
     agent: "Claude Code",
     fromComputer: "MacBook Pro",

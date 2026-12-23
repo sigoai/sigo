@@ -1,5 +1,6 @@
 import { type Accessor, computed, type Signal, signal } from "nsh";
 
+import type { OperationApprovalDecision, OperationApprovalVm } from "../inbox/index.ts";
 import { toast } from "../ui/index.ts";
 import { type ChatActions, createChatActions } from "./chat-actions.ts";
 import {
@@ -9,7 +10,7 @@ import {
 } from "./chat-attachments.ts";
 import type { ChatNoticeVm } from "./ChatNotice.tsx";
 import { joinSentMessage, splitSentMessage } from "./sent-images.ts";
-import type { ConversationSnapshotVm, OperationApprovalVm, PermissionPromptVm } from "./types.ts";
+import type { ConversationSnapshotVm, PermissionPromptVm } from "./types.ts";
 
 export interface ChatOutboxInput {
   readonly terminalId: Accessor<string>;
@@ -52,7 +53,7 @@ export interface ChatOutbox extends Pick<
   /** Sends these words and leaves the draft alone. */
   readonly say: (words: string) => void;
   readonly answer: (entryId: string, keys: readonly string[], label: string) => void;
-  readonly decide: (requestId: string, decision: "approve" | "decline") => void;
+  readonly decide: (approval: OperationApprovalVm, decision: OperationApprovalDecision) => void;
 }
 
 /** What was typed after the sent words, which the field still holds until the send is confirmed. */
@@ -200,16 +201,14 @@ export function createChatOutbox(input: ChatOutboxInput): ChatOutbox {
         if (done) answeredTerminal.set(terminalId);
       });
     },
-    decide: (requestId, decision) => {
+    decide: (request, decision) => {
       if (answering()) return;
       if (input.fixtureSend) {
-        const current = approval();
-        if (!current) return;
         const state = decision === "approve" ? "approved" : "declined";
-        fixtureApproval.set({ ...current, state, decidedBy: "This computer" });
+        fixtureApproval.set({ ...request, state, decidedBy: "This computer" });
         return;
       }
-      actions.decideApproval(requestId, decision);
+      actions.decideApproval(request, decision);
     },
   };
 }

@@ -1,16 +1,21 @@
 import {
   type AgentAvailabilityVm,
   type InboxTargetVm,
-  SigoChat,
+  type OperationApprovalSliceVm,
   SigoInbox,
   SigoLayout,
   SigoShell,
 } from "sigo-native";
 
+import {
+  ASK_FOR_ANOTHER_REQUEST,
+  DECISION_NOT_CONFIRMED,
+  type OperationApprovalDecision,
+} from "../inbox/index.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import type { AgentPreset } from "./agent-presets.ts";
 import { type HomeAnswer, type HomeCard, type HomeCardSource, targetOf } from "./home-stack.ts";
-import type { HomeSendResult } from "./home-store.ts";
+import { ANSWERED_ELSEWHERE, type HomeSendResult, REQUEST_EXPIRED } from "./home-store.ts";
 
 export interface HomeStartRequest {
   readonly agent: AgentPreset;
@@ -30,7 +35,8 @@ export interface HomeActions {
 }
 
 const SENT: HomeSendResult = { status: "sent" };
-const ELSEWHERE: HomeSendResult = { status: "elsewhere" };
+const over = (text: string): HomeSendResult => ({ status: "over", text });
+const ELSEWHERE = over(ANSWERED_ELSEWHERE);
 const problem = (text: string): HomeSendResult => ({ status: "problem", text });
 
 /** Says what became of a reply, in the words of the Host. Only `Sent` pressed a key. */
@@ -50,20 +56,36 @@ function replyResult(status: string): HomeSendResult {
   }
 }
 
-function approvalResult(raw: string): HomeSendResult {
-  const parsed: unknown = JSON.parse(raw);
-  const state =
-    typeof parsed === "object" && parsed !== null && "state" in parsed ? parsed.state : "";
+/**
+ * What a decision came to, from the state the Host reports. The first decision counts, so the
+ * state can be the opposite of the one given here.
+ */
+export function decisionResult(state: string, decision: OperationApprovalDecision): HomeSendResult {
   switch (state) {
     case "approved":
-    case "declined":
     case "executing":
-      return SENT;
+      return decision === "approve" ? SENT : ELSEWHERE;
+    case "declined":
+      return decision === "decline" ? SENT : ELSEWHERE;
     case "expired":
+      return over(REQUEST_EXPIRED);
     case "unavailable":
-      return problem("Not sent. This request has ended. Ask the agent to send another one.");
+      return over(`Unavailable. ${ASK_FOR_ANOTHER_REQUEST}`);
     default:
-      return problem("This may not have arrived. Open it to check before you answer again.");
+      return problem(DECISION_NOT_CONFIRMED);
+  }
+}
+
+async function decide(
+  { environmentId, id }: OperationApprovalSliceVm,
+  decision: OperationApprovalDecision,
+): Promise<HomeSendResult> {
+  try {
+    const state = await SigoInbox.decideOperationApproval(environmentId, id, decision);
+    return decisionResult(state, decision);
+  } catch {
+    // It may have arrived before the connection was lost, so nothing sends it again.
+    return problem(DECISION_NOT_CONFIRMED);
   }
 }
 
@@ -82,11 +104,7 @@ async function deliver({ source }: HomeCard, { send }: HomeAnswer): Promise<Home
       ),
     );
   }
-  if (source.kind === "operation") {
-    return approvalResult(
-      await SigoChat.decideOperationApproval(source.approval.id, send.decision),
-    );
-  }
+  if (source.kind === "operation") return decide(source.approval, send.decision);
   if (source.kind !== "device") return ELSEWHERE;
   const { environmentId, deviceId, code, expiresAtMs } = source.request;
   return (await SigoInbox.approveDevice(environmentId, deviceId, code, expiresAtMs))

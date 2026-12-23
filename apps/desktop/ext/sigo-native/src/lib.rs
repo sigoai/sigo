@@ -41,6 +41,7 @@ pub mod menu_probe;
 pub mod models;
 pub mod native_metrics;
 mod numeric;
+mod operation_approvals;
 pub mod owner_devices;
 pub mod page_zoom;
 pub mod power;
@@ -2291,19 +2292,6 @@ impl SigoChat {
         serde_json::to_string(&outcome).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
-    /// Decides a pending operation approval via `InboxService/DecideOperationApproval` (SIGO-1102).
-    pub async fn decide_operation_approval(
-        request_id: String,
-        decision: String,
-    ) -> Result<String, ShellError> {
-        let active = root()?;
-        let approval = active
-            .chat
-            .decide_operation_approval(request_id, &decision)
-            .await?;
-        serde_json::to_string(&approval).map_err(|err| ShellError::Workbench(err.to_string()))
-    }
-
     /// Requests stopping the agent's active turn.
     pub async fn stop_turn(session_id: String) -> Result<String, ShellError> {
         let active = root()?;
@@ -2441,6 +2429,25 @@ impl SigoInbox {
                 inbox
                     .approve_device(environment_id, device_id, code, expires_at_ms)
                     .await
+            })
+            .await?
+    }
+
+    /// Decides an operation approval on the Computer that asked, and returns the state its Host
+    /// reports. Fails without sending anything when that Computer is not connected.
+    pub async fn decide_operation_approval(
+        environment_id: String,
+        request_id: String,
+        decision: String,
+    ) -> Result<String, ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                operation_approvals::decide(&computers, &environment_id, &request_id, &decision)
+                    .await
+                    .map(str::to_owned)
             })
             .await?
     }

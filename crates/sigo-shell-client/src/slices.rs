@@ -445,7 +445,8 @@ pub struct InboxHandoffSlice {
 pub struct SidebarInboxSlice {
     pub connected: bool,
     pub inbox_collapsed: bool,
-    /// Non-muted, non-snoozed count of `Needs you` (including `Error`) entries.
+    /// Everything that waits for the person: `Needs you` and `Error` entries that are not snoozed
+    /// and whose Computer is online, and pending operation approvals.
     pub needs_you_count: u32,
     pub has_fallback: bool,
     pub fallback: Vec<InboxFallbackSlice>,

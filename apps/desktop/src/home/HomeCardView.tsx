@@ -1,5 +1,6 @@
 import { type Accessor, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 
+import { ApprovalFacts, mapOperationApprovalSlice } from "../inbox/index.ts";
 import { bindOptionArrows } from "../shortcuts/answer-keys.ts";
 import { AgentMark, BotMark, CapsuleButton, Icon, QuietButton } from "../ui/index.ts";
 import type { HomeAnswer, HomeCard } from "./home-stack.ts";
@@ -144,10 +145,10 @@ export function HomeCardView(props: HomeCardViewProps) {
             </Text>
           </View>
         ) : null}
-        {card.facts ? (
-          <Text class="mt-2 text-(--text-label) leading-[16px] text-fg-subtle select-none">
-            {card.facts}
-          </Text>
+        {card.source.kind === "operation" ? (
+          <View class="mt-2">
+            <ApprovalFacts approval={mapOperationApprovalSlice(card.source.approval)} />
+          </View>
         ) : null}
         {card.rows ? (
           <View role="group" accessibilityLabel="Options" class="mt-3 -mx-2.5 flex-col gap-0.5">

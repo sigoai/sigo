@@ -1,19 +1,23 @@
 import { type Accessor, cleanup, computed, effect, signal, untracked } from "nsh";
 import type { InboxDeviceApproval, SidebarInboxSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
+import { ASK_FOR_ANOTHER_REQUEST } from "../inbox/index.ts";
 import { buildHomeStack, type HomeAnswer, type HomeCard } from "./home-stack.ts";
 
-/** What became of an answer. A `problem` says why it did not arrive. */
+/**
+ * What became of an answer. A `problem` says why it did not arrive, and its card comes back. When
+ * it is `over`, the question takes no answer any more.
+ */
 export type HomeSendResult =
   | { readonly status: "sent" }
-  | { readonly status: "elsewhere" }
-  | { readonly status: "problem"; readonly text: string };
+  | { readonly status: "over" | "problem"; readonly text: string };
 
-export interface HomeNotice {
-  readonly kind: "held" | "elsewhere";
-  readonly name: string;
-  readonly answer: string;
-}
+export type HomeNotice =
+  | { readonly kind: "held"; readonly name: string; readonly answer: string }
+  | { readonly kind: "told"; readonly name: string; readonly text: string };
+
+export const ANSWERED_ELSEWHERE = "Already answered on another device";
+export const REQUEST_EXPIRED = `Expired. ${ASK_FOR_ANOTHER_REQUEST}`;
 
 export interface HomeStoreInput {
   readonly inbox?: Accessor<SidebarInboxSliceVm> | undefined;
@@ -68,7 +72,6 @@ export function createHomeStore(input: HomeStoreInput): HomeStore {
       inbox: input.inbox?.(),
       devices: input.devices(),
       selfEnvironmentId: spaces?.computers.find((computer) => computer.isSelf)?.environmentId ?? "",
-      activeEnvironmentId: spaces?.activeEnvironmentId ?? "",
     });
   });
 
@@ -91,8 +94,11 @@ export function createHomeStore(input: HomeStoreInput): HomeStore {
     const approvals = new Set(
       done.flatMap(({ source }) => (source.kind === "operation" ? [source.approval] : [])),
     );
+    // The projection counts neither devices nor results.
+    const counted = done.filter((card) => card.kind === "ask" && card.source.kind !== "device");
     return {
       ...slice,
+      needsYouCount: slice.needsYouCount - counted.length,
       entries: slice.entries.map((entry) =>
         entries.has(entry) ? { ...entry, state: "In progress" } : entry,
       ),
@@ -113,16 +119,29 @@ export function createHomeStore(input: HomeStoreInput): HomeStore {
     returned.set(key);
   };
 
-  const showElsewhere = (card: HomeCard, answer: HomeAnswer) => {
+  const tell = (card: HomeCard, text: string) => {
     clearTimeout(noticeTimer);
-    notice.set({ kind: "elsewhere", name: card.name, answer: answer.label });
+    notice.set({ kind: "told", name: card.name, text });
     noticeTimer = setTimeout(() => notice.set(null), ANSWER_HOLD_MS);
+  };
+
+  /** Why a question went away before its answer left. */
+  const whyGone = ({ source }: HomeCard): string => {
+    if (source.kind !== "operation") return ANSWERED_ELSEWHERE;
+    const { id, environmentId } = source.approval;
+    const now = input
+      .inbox?.()
+      .approvals.find((one) => one.id === id && one.environmentId === environmentId);
+    return now?.decidedBy ? ANSWERED_ELSEWHERE : REQUEST_EXPIRED;
   };
 
   const deliver = async (card: HomeCard, answer: HomeAnswer) => {
     const result = await input.send(card, answer);
-    if (result.status === "problem") bringBack(card.key, result.text);
-    if (result.status === "elsewhere") showElsewhere(card, answer);
+    if (result.status === "over") tell(card, result.text);
+    if (result.status === "problem") {
+      if (stillWaits(card.key)) bringBack(card.key, result.text);
+      else tell(card, result.text);
+    }
     if (result.status !== "sent" || card.source.kind === "device") return;
     const timer = setTimeout(() => {
       settleTimers.delete(timer);
@@ -150,7 +169,7 @@ export function createHomeStore(input: HomeStoreInput): HomeStore {
     untracked(() => {
       if (!held || open.has(held.card.key)) return;
       const dropped = release();
-      if (dropped) showElsewhere(dropped.card, dropped.answer);
+      if (dropped) tell(dropped.card, whyGone(dropped.card));
     });
   });
 

@@ -21,6 +21,8 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 - Answers are buttons when there are at most three of at most 28 characters, else rows.
 - Options of an agent or a Bot all look the same. What Sigo names itself, such as `Approve` and `Open`, has one filled button.
 - A guardrail card has `Approve` and `Decline` without number keys.
+- An operation that a coding agent asks approval for is a guardrail. It shows `Agent`, `From` and `Target` (`ApprovalFacts`, shared with Chat) and is a card only while it is pending, also when no agent has reported. The decision goes to the Computer that asked. When that Computer is not connected, the card says to decide there and has only `Open`.
+- A decision nobody can confirm brings the card back with the reason. An expired or unavailable Request does not come back; the notice says so.
 
 ## States
 
@@ -56,6 +58,7 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 ## Do not
 
 - Do not show a list of everything that waits; one card is in front.
-- Do not send an answer for a computer whose Host this window is not connected to: such a card has only `Open`.
+- Do not send an answer for a computer whose Host this window is not connected to, and never to another one: such a card has only `Open`.
+- Do not count what waits in TSX: the number on Home comes from the native projection.
 - Do not give the keyboard to a new card unless the person just dealt with the one before.
 - Do not make one option of an agent stand out.

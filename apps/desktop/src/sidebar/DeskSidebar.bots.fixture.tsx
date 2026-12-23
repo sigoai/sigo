@@ -15,14 +15,13 @@ const task = (taskId: string, over: Parameters<typeof makeFixtureInboxEntry>[0])
     state: "Done",
     ...over,
   });
-const inbox = {
-  ...makeFixtureSidebarInbox(),
+const inbox = makeFixtureSidebarInbox({
   entries: [
     task("waiting", { group: "Needs you", state: "Needs you" }),
     task("seen", { unread: false }),
     task("finished", {}),
   ],
-};
+});
 
 // The live sidebar over whatever `SigoWebSurface` the test supplies: no replaced actions.
 mount(() => (

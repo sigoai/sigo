@@ -3,6 +3,8 @@
  * `sigo-conversation-client` via `SigoChat` (ADR-0086, ADR-0087, SIGO-1108).
  */
 
+import type { OperationApprovalVm } from "../inbox/index.ts";
+
 export {
   parseConversationSnapshot,
   parseViewModeMap,
@@ -75,23 +77,6 @@ export interface LiveActivityVm {
 export interface QueuedMessageVm {
   readonly id: string;
   readonly text: string;
-}
-
-export type OperationApprovalState =
-  | "pending"
-  | "approved"
-  | "declined"
-  | "expired"
-  | "unavailable";
-
-export interface OperationApprovalVm {
-  readonly id: string;
-  readonly action: string;
-  readonly agent: string;
-  readonly fromComputer: string;
-  readonly targetComputer: string;
-  readonly state: OperationApprovalState;
-  readonly decidedBy: string | null;
 }
 
 export interface ComposerAttachmentVm {

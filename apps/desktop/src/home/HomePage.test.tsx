@@ -67,6 +67,60 @@ test("a guardrail takes Command-Return on the card, and no number key", async ()
   await app.waitFor("Answered “Approve”");
 });
 
+test("a request says what it does, for whom, and where, with or without agents", async () => {
+  for (const [state, title] of [
+    ["guardrail", "4 things need you"],
+    ["approvalAlone", "1 thing needs you"],
+    ["approvalFallback", "1 thing needs you"],
+  ] as const) {
+    const app = await openHome(state);
+    await app.waitFor("Add an index to the orders table");
+    expect(app.shows(title)).toBe(true);
+    for (const text of ["Agent", "claude", "From", "MacBook Pro", "Target", "cloud-1"]) {
+      expect(app.texts()).toContain(text);
+    }
+    expect(app.shows("id:home-answer-approve")).toBe(true);
+    expect(app.shows("id:home-answer-decline")).toBe(true);
+  }
+});
+
+test("a decision takes the keyboard, and cannot be given twice while it is sent", async () => {
+  const app = await openHome("guardrailSlow");
+  await app.waitFor("id:home-answer-approve");
+  // From the card to Approve, then to Decline.
+  await app.keyboard.press("Tab");
+  await app.keyboard.press("Tab");
+  await app.keyboard.press("Enter");
+  await app.waitFor("Answered “Decline”");
+  await app.wait(HELD);
+  expect(log(app)).toBe("send Claude Code: Decline");
+  expect(app.shows("id:home-answer-approve")).toBe(false);
+  expect(app.shows("id:home-answer-decline")).toBe(false);
+  expect(app.shows("3 things need you")).toBe(true);
+});
+
+test("a decision nobody can confirm keeps its card and is not sent again", async () => {
+  const app = await openHome("guardrailLost");
+  await app.press("id:home-answer-approve");
+  await app.wait(HELD);
+  await app.waitFor("id:home-card-problem");
+  expect(app.shows("Could not confirm the decision. Check the Request before trying again.")).toBe(
+    true,
+  );
+  expect(app.shows("Add an index to the orders table")).toBe(true);
+  expect(app.shows("id:home-answer-approve")).toBe(true);
+  expect(app.shows("4 things need you")).toBe(true);
+  await app.wait(HELD);
+  expect(log(app)).toBe("send Claude Code: Approve");
+});
+
+test("a request of a computer that is not connected says where to decide", async () => {
+  const app = await openHome("approvalOffline");
+  await app.waitFor("Mac mini is not connected. Approve or decline on that computer.");
+  expect(app.shows("id:home-answer-approve")).toBe(false);
+  expect(app.shows("id:home-answer-decline")).toBe(false);
+});
+
 test("the message field keeps its keys, says where it runs, and starts the chosen agent", async () => {
   const app = await openHome("needsYou");
   await app.waitFor("id:home-message-input");

@@ -7,7 +7,7 @@ import type {
   SidebarInboxSliceVm,
 } from "sigo-native";
 
-import { inboxTargetKey, sameDestination } from "../inbox/index.ts";
+import { inboxTargetKey, isPending, sameDestination } from "../inbox/index.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { formatApprovalCode } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
@@ -47,7 +47,6 @@ export interface HomeCard {
   readonly title: string;
   readonly note: string;
   readonly command: string;
-  readonly facts: string;
   /** Long answers are rows, so no word is cut. */
   readonly rows: boolean;
   /** Empty when Sigo cannot give the answer from here: the card then has `Open`. */
@@ -59,8 +58,6 @@ export interface HomeStackInput {
   readonly devices: readonly InboxDeviceApproval[];
   /** This computer. Only its Host takes an answer from here. */
   readonly selfEnvironmentId: string;
-  /** The computer in front, whose Host decides on operations. */
-  readonly activeEnvironmentId: string;
 }
 
 /** Short enough for a row of buttons (decision 0169). */
@@ -128,27 +125,22 @@ class StackBuilder {
       title,
       note: headline || message === title ? "" : message,
       command: kind === "ask" ? (entry.permission?.command ?? "") : "",
-      facts: "",
       rows: !hasShortAnswers(answers.map((answer) => answer.label)),
       answers,
     };
   }
 
   #operation(approval: OperationApprovalSliceVm): HomeCard {
-    const { inbox, activeEnvironmentId } = this.#input;
-    const asker = inbox?.entries.find(
+    const asker = this.#input.inbox?.entries.find(
       ({ target }) =>
         target.kind === "terminal" &&
+        target.environmentId === approval.environmentId &&
         target.coreId === approval.coreId &&
         target.terminalId === approval.terminalId,
     );
-    const answerable =
-      approval.action.trim() !== "" &&
-      approval.state === "pending" &&
-      !approval.computerOffline &&
-      approval.environmentId === activeEnvironmentId;
+    const answerable = approval.action.trim() !== "" && !approval.computerOffline;
     return {
-      key: `operation:${approval.id}`,
+      key: `operation:${approval.environmentId}:${approval.id}`,
       kind: "ask",
       source: { kind: "operation", approval },
       program: approval.agent,
@@ -158,9 +150,10 @@ class StackBuilder {
       since: approval.createdAt,
       guardrail: true,
       title: approval.action || "Something needs your approval",
-      note: "",
+      note: approval.computerOffline
+        ? `${approval.computerName} is not connected. Approve or decline on that computer.`
+        : "",
       command: "",
-      facts: approval.target ? `On ${approval.target}` : "",
       rows: false,
       answers: answerable
         ? [
@@ -185,7 +178,6 @@ class StackBuilder {
       title: "Let this device in?",
       note: `Verification code ${formatApprovalCode(request.code) ?? ""}. Approve only when the device shows the same code.`,
       command: "",
-      facts: "",
       rows: false,
       answers: [{ label: "Approve", key: "", send: { kind: "decide", decision: "approve" } }],
     };
@@ -198,7 +190,7 @@ class StackBuilder {
       milliseconds(one.since) - milliseconds(other.since);
     const asks = [
       ...devices.map((request) => this.#device(request)),
-      ...(inbox?.approvals ?? []).map((approval) => this.#operation(approval)),
+      ...(inbox?.approvals ?? []).filter(isPending).map((approval) => this.#operation(approval)),
       ...entries.filter(entryNeedsYou).map((entry) => this.#agent(entry, "ask")),
     ];
     const results = entries

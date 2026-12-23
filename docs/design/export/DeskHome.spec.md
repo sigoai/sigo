@@ -23,7 +23,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / terminalOnly / writing, width=wide | desktop | partial | 1 |
+| state=needsYou / longOptions / guardrail / answered / answeredElsewhere / notSent / terminalOnly / writing, width=wide | desktop | partial | 2 |
 | state=delivery / many / invitation / overQuota / accessRequest / transfer / explainerRequest / pastDue, width=wide | desktop | not-started | 0 |
 | state=result / calm / agents / target / offline / firstUse, width=wide | desktop | partial | 2 |
 | state=update / loading / noAgent, width=wide | desktop | not-started | 0 |

@@ -88,6 +88,15 @@ export interface SigoInboxModule {
     code: string,
     expiresAtMs: number,
   ): Promise<boolean>;
+  /**
+   * Decides on the Computer that asked, and gives the state its Host reports. Rejects without
+   * sending anything when that Computer is not connected.
+   */
+  decideOperationApproval(
+    environmentId: string,
+    requestId: string,
+    decision: "approve" | "decline",
+  ): Promise<string>;
   refresh(): Promise<InboxSnapshotVm>;
   openEntry(target: InboxTargetVm): Promise<InboxJumpResultVm>;
   markTerminal(target: TerminalTargetVm, action: string): Promise<InboxSnapshotVm>;
