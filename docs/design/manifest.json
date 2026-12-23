@@ -3504,18 +3504,8 @@
         "step": "localDrop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
-          "ticket": "SIGO-600"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
@@ -3523,18 +3513,8 @@
         "step": "observingDrop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay reuses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the existing Files rail overlay for native file drops.",
-          "ticket": "SIGO-600"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
@@ -3542,18 +3522,8 @@
         "step": "drop"
       },
       "platform": "desktop",
-      "target": {
-        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
-      },
-      "fixture": "e2e:tooling/tests/desktop-native-terminal-interactions.spec.ts#NT-03/06/08/09 & DP-080/081/085/086/087/089/092..102: clipboard paste, Ctrl+V, mouse reporting, font resize across panes, Option-as-Alt, keyboard access, file drop & upload",
-      "status": "partial",
-      "legacyDeviations": [
-        {
-          "what": "The overlay uses the existing Files rail drop surface, tokens, inset, and upload icon.",
-          "reason": "Decision 0111 uses the Files rail overlay for OS file drops.",
-          "ticket": "SIGO-602"
-        }
-      ]
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "MainInsertFile",
