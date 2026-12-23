@@ -19,12 +19,12 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreLogEntryInfo, CorePowerEvent,
-    CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot, DaemonEvent, DaemonHolder,
-    DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, DegradedCapabilityInfo,
-    EnvironmentClient, EnvironmentClientError, EnvironmentConnectionSnapshot,
-    EnvironmentStreamEvent, HostDaemonStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo,
-    StartupHealthSummary, resolve_local_socket_endpoint,
+    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthSnapshot, CoreLogEntryInfo,
+    CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot, DaemonEvent,
+    DaemonHolder, DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot,
+    DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
+    EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
+    LocalEnvironmentInfo, PrepareRestartInfo, StartupHealthSummary, resolve_local_socket_endpoint,
 };
 use sigo_host_core::{
     daemon_registration, desktop_daemon_pid, read_startup_health, uninstall_service,
@@ -1053,17 +1053,32 @@ impl ComputerController {
     ) -> Result<ComputerSnapshot, ShellError> {
         if let Some(env) = self.workbench.active_environment() {
             env.apply_core_health_event(event).await;
-            let core_snap = env.core_health_snapshot().await;
-            let mut guard = self
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
-            core_snap
-                .directory_freshness
-                .clone_into(&mut guard.snapshot.directory_freshness);
+            let _ = self.project_core_health(&env.subscribe_core_health().await, |_| true);
         }
         Ok(self.refresh_projection())
+    }
+
+    /// Copies the core health of the client into the snapshot when `accept` takes it, and returns it
+    /// with the phase it replaced. The health is read under the write lock, so a slow caller cannot
+    /// put an older phase back over a newer one.
+    fn project_core_health(
+        &self,
+        health: &watch::Receiver<CoreHealthSnapshot>,
+        accept: impl FnOnce(&CoreHealthSnapshot) -> bool,
+    ) -> Option<(String, CoreHealthSnapshot)> {
+        let mut guard = self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let current = health.borrow().clone();
+        if !accept(&current) {
+            return None;
+        }
+        let previous = std::mem::replace(&mut guard.snapshot.core_phase, current.phase.to_owned());
+        current
+            .directory_freshness
+            .clone_into(&mut guard.snapshot.directory_freshness);
+        Some((previous, current))
     }
 
     /// Projects a core loss as it escalates on time alone. Recovery stays with the stream reader,
@@ -1081,19 +1096,13 @@ impl ComputerController {
                 () = shutdown.cancelled() => return,
                 changed = health.changed() => if changed.is_err() { return },
             }
+            let loss =
+                |health: &CoreHealthSnapshot| matches!(health.phase, "reconnecting" | "warning");
+            if self
+                .project_core_health(&health, loss)
+                .is_none_or(|(previous, current)| previous == current.phase)
             {
-                // Read under the write lock, so a phase older than a recovery cannot replace it.
-                let mut guard = self
-                    .inner
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                let phase = health.borrow_and_update().phase;
-                if !matches!(phase, "reconnecting" | "warning")
-                    || guard.snapshot.core_phase == phase
-                {
-                    continue;
-                }
-                phase.clone_into(&mut guard.snapshot.core_phase);
+                continue;
             }
             let _ = self.refresh_projection();
         }
@@ -1853,7 +1862,7 @@ impl ComputerController {
                                     }
                                     break;
                                 }
-                                let core_snap = env.core_health_snapshot().await;
+                                let health = env.subscribe_core_health().await;
                                 if !controller
                                     .workbench
                                     .active_environment()
@@ -1864,22 +1873,16 @@ impl ComputerController {
                                     }
                                     return;
                                 }
-                                let previous_core_phase = {
-                                    let guard = controller
-                                        .inner
-                                        .read()
-                                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    guard.snapshot.core_phase.clone()
+                                let Some((previous_core_phase, core_snap)) =
+                                    controller.project_core_health(&health, |_| true)
+                                else {
+                                    continue;
                                 };
                                 {
                                     let mut guard = controller
                                         .inner
                                         .write()
                                         .unwrap_or_else(std::sync::PoisonError::into_inner);
-                                    core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
-                                    core_snap
-                                        .directory_freshness
-                                        .clone_into(&mut guard.snapshot.directory_freshness);
                                     guard.snapshot.directory_event_count =
                                         guard.snapshot.directory_event_count.saturating_add(1);
                                     guard.connection_history.push(format!(
@@ -2118,15 +2121,7 @@ async fn apply_coordinator_transition(
                 cause: CoreDisconnectCause::HostDaemonUnavailable,
             })
             .await;
-            let core_snap = env.core_health_snapshot().await;
-            let mut guard = controller
-                .inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
-            core_snap
-                .directory_freshness
-                .clone_into(&mut guard.snapshot.directory_freshness);
+            let _ = controller.project_core_health(&env.subscribe_core_health().await, |_| true);
         }
     }
     if next_pid.is_some() && next_pid != previous_pid {
@@ -2242,15 +2237,8 @@ async fn handle_supervisor_environment_snapshot(
                     cause: CoreDisconnectCause::HostDaemonUnavailable,
                 })
                 .await;
-                let core_snap = env.core_health_snapshot().await;
-                let mut guard = controller
-                    .inner
-                    .write()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                core_snap.phase.clone_into(&mut guard.snapshot.core_phase);
-                core_snap
-                    .directory_freshness
-                    .clone_into(&mut guard.snapshot.directory_freshness);
+                let _ =
+                    controller.project_core_health(&env.subscribe_core_health().await, |_| true);
             }
         }
     }
@@ -2355,5 +2343,36 @@ mod tests {
         assert_eq!(snapshot.startup_failure_code, "runtime_rejected");
         assert!(snapshot.startup_failure_message.contains("Reinstall Sigo"));
         assert!(!snapshot.input_allowed);
+    }
+
+    #[test]
+    fn a_core_phase_read_before_a_newer_one_is_not_projected() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
+        let workbench = WorkbenchManager::new(store.clone());
+        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+            .expect("account");
+        let controller = ComputerController::from_env(workbench, account, store);
+        let health = |phase| CoreHealthSnapshot {
+            phase,
+            ..CoreHealthSnapshot::default()
+        };
+        let (tx, rx) = watch::channel(health("warning"));
+
+        let guard = controller.inner.write().unwrap();
+        let slow = std::thread::spawn({
+            let controller = controller.clone();
+            move || controller.project_core_health(&rx, |_| true)
+        });
+        // The slow caller waits for the lock while the core recovers.
+        std::thread::sleep(Duration::from_millis(50));
+        tx.send_replace(health("connected"));
+        drop(guard);
+        let (_, projected) = slow.join().unwrap().expect("accepted");
+        assert_eq!(projected.phase, "connected");
+        assert_eq!(
+            controller.inner.read().unwrap().snapshot.core_phase,
+            "connected"
+        );
     }
 }
