@@ -31,6 +31,7 @@ pub(crate) async fn send_window_key(
     key_code: u16,
     expected_pane: String,
     modifiers: NSEventModifierFlags,
+    repeat: bool,
 ) -> Option<String> {
     let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
@@ -45,7 +46,7 @@ pub(crate) async fn send_window_key(
                 })
             }).or_else(|| {
                 crate::appkit::webview::contains_responder(first_responder).then(|| String::from("webview"))
-            })?;
+            }).unwrap_or_else(|| String::from("shell"));
             if focused != expected_pane {
                 return None;
             }
@@ -59,7 +60,7 @@ pub(crate) async fn send_window_key(
                 None,
                 &text,
                 &text,
-                false,
+                repeat,
                 key_code,
             )?;
             if command {
@@ -70,6 +71,31 @@ pub(crate) async fn send_window_key(
             Some(focused)
         })();
         let _ = tx.send(result);
+    });
+    rx.await.ok().flatten()
+}
+
+/// Whether the application menu item at `path` is enabled, or `None` when there is none. A chosen
+/// item runs its action as a click on it does.
+pub(crate) async fn application_menu_item(path: Vec<String>, choose: bool) -> Option<bool> {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let enabled = (|| {
+            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
+            let mut menu = app.mainMenu()?;
+            let (title, parents) = path.split_last()?;
+            for parent in parents {
+                menu = menu.itemWithTitle(&NSString::from_str(parent))?.submenu()?;
+            }
+            menu.update();
+            let item = menu.itemWithTitle(&NSString::from_str(title))?;
+            let enabled = item.isEnabled();
+            if choose && enabled {
+                menu.performActionForItemAtIndex(menu.indexOfItem(&item));
+            }
+            Some(enabled)
+        })();
+        let _ = tx.send(enabled);
     });
     rx.await.ok().flatten()
 }

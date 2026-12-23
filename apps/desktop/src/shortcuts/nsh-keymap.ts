@@ -3,6 +3,7 @@
 import { desktopMenuOf } from "@sigo/commands";
 import {
   DESKTOP_COMMAND_IDS,
+  desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
   isTerminalEditShortcut,
@@ -19,6 +20,7 @@ import {
   type ShortcutId,
   type ShortcutTrigger,
 } from "@sigo/keymap";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
@@ -317,6 +319,28 @@ export function buildNshKeymapSpecs(
     });
   }
   return specs;
+}
+
+/**
+ * The page zoom a pressed binding asks for while Web content is visible. A binding that fires in
+ * every focus (`"always"`) keeps its own command, because a terminal may have the keyboard.
+ */
+export function pageZoomForBinding(
+  spec: Pick<NshKeymapSpec, "keystroke" | "when">,
+): DesktopPageZoom | undefined {
+  if (spec.when === "always") return undefined;
+  const parts = spec.keystroke.split("+");
+  const key = parts.at(-1) ?? "";
+  return desktopPageZoomAction(
+    {
+      key: key === "plus" ? "+" : key,
+      altKey: parts.includes("alt"),
+      ctrlKey: parts.includes("ctrl"),
+      metaKey: parts.includes("cmd"),
+      shiftKey: parts.includes("shift"),
+    },
+    true,
+  );
 }
 
 /** Line-editing chords only a focused terminal takes; NSH never binds them, so text fields keep them. */

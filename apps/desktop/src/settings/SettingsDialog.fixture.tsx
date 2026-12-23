@@ -198,7 +198,6 @@ const shortcutsSnap = signal<ShortcutsSnapshot>({
   scratchOpen: false,
   newTerminalDialogOpen: false,
   newTerminalTargetSpaceId: "",
-  pageZoomSteps: 0,
   diagnosticOpen: false,
   diagnosticFocused: false,
   diagnosticContext: "",

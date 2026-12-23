@@ -1,4 +1,5 @@
 import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import { type Accessor, computed, effect, keymap, untracked } from "nsh";
 import { focusedWindow, Menu } from "nsh/desktop";
 import {
@@ -10,7 +11,9 @@ import {
   SigoScratch,
   SigoShortcuts,
   SigoShell,
+  SigoWebSurface,
   type TerminalCommandQueue,
+  type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
@@ -29,6 +32,7 @@ import {
   buildNshKeymapSpecs,
   buildTerminalEditBindings,
   buildTerminalPassKeystrokes,
+  pageZoomForBinding,
   parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
   toRegisteredBindingVm,
@@ -38,6 +42,7 @@ export interface DesktopShortcutsBootstrapProps {
   readonly shortcuts: Accessor<ShortcutsSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
+  readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   /** Workbench commands pressed while a native terminal owned the keyboard. */
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
@@ -229,6 +234,11 @@ export function runDesktopCommand(
   }
 }
 
+/** Zooms the visible Web content. Settings has none, so it ignores the request. */
+function zoomPage(action: DesktopPageZoom): void {
+  if (focusedWindow()?.id !== SETTINGS_WINDOW_ID) SigoWebSurface.zoomPage(action);
+}
+
 /**
  * Headless native bootstrap component mounted in `DesktopShell`:
  * - Generates NSH `keymap.bind(...)` registrations from `@sigo/commands` + `@sigo/keymap`
@@ -259,6 +269,10 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   );
   const specs = computed(() => buildNshKeymapSpecs(effective()));
 
+  const webContentVisible = computed(
+    () => (props.webSurface?.().presentation.kind ?? "workbench") !== "workbench",
+  );
+
   const recording = computed(() => props.shortcuts().diagnosticFocused);
 
   // Rebind only when preferences change. NSH reports a press by binding id and runs the handler
@@ -267,12 +281,18 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const disposers: Array<() => void> = [];
     // A bound key never reaches the focused view, so nothing is bound while Settings records one.
     for (const spec of recording() ? [] : specs()) {
+      const zoom = pageZoomForBinding(spec);
       try {
         const unbind = keymap.bind(
           spec.keystroke,
           () => {
             const currentShortcuts = props.shortcuts();
             if (currentShortcuts.diagnosticFocused) return;
+            // The Web content covers the terminals, so its zoom replaces their font size.
+            if (zoom && webContentVisible()) {
+              zoomPage(zoom);
+              return;
+            }
             runDesktopCommand(spec.action, props.layout?.(), props.scratch?.());
           },
           { when: spec.when, repeat: spec.repeat, overFocused: spec.when === "always" },
@@ -310,9 +330,13 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     // Update native macOS application menu immediately.
     try {
       Menu.setApplicationMenu(
-        buildApplicationMenuTree(menuItems, (action) => {
-          runDesktopCommand(action, props.layout?.(), props.scratch?.());
-        }),
+        buildApplicationMenuTree(
+          menuItems,
+          (action) => {
+            runDesktopCommand(action, props.layout?.(), props.scratch?.());
+          },
+          { enabled: webContentVisible(), onZoom: zoomPage },
+        ),
       );
     } catch {
       // Headless NSH test runner without a native menu bar ignores setApplicationMenu safely.

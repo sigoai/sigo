@@ -1,4 +1,5 @@
 import type { DesktopCommandId } from "@sigo/keymap";
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import type { MenuItem } from "nsh/desktop";
 import type { NativeMenuItemVm } from "sigo-native";
 
@@ -19,10 +20,27 @@ function toApplicationMenuItem(
   };
 }
 
+export interface PageZoomMenu {
+  /** A Web page or Peek is visible. */
+  readonly enabled: boolean;
+  readonly onZoom: (action: DesktopPageZoom) => void;
+}
+
+/** The shortcut is text only: the focused view decides who owns the key. */
+function pageZoomMenuItems(zoom: PageZoomMenu): MenuItem[] {
+  const item = (label: string, action: DesktopPageZoom): MenuItem => ({
+    label,
+    disabled: !zoom.enabled,
+    onSelect: () => zoom.onZoom(action),
+  });
+  return [item("Actual Size  ⌘0", "reset"), item("Zoom In  ⌘+", "in"), item("Zoom Out  ⌘-", "out")];
+}
+
 /** Builds the macOS application `NSMenu` tree from synchronized native menu item view-models. */
 export function buildApplicationMenuTree(
   items: readonly NativeMenuItemVm[],
   onInvoke: (action: DesktopCommandId) => void,
+  pageZoom: PageZoomMenu,
 ): MenuItem[] {
   const byMenu = (section: string): MenuItem[] =>
     items
@@ -59,7 +77,13 @@ export function buildApplicationMenuTree(
     },
     {
       label: "View",
-      submenu: [...byMenu("view"), { type: "separator" }, { role: "toggleFullScreen" }],
+      submenu: [
+        ...byMenu("view"),
+        { type: "separator" },
+        ...pageZoomMenuItems(pageZoom),
+        { type: "separator" },
+        { role: "toggleFullScreen" },
+      ],
     },
     {
       label: "Terminal",

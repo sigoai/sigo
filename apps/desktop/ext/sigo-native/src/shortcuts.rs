@@ -15,6 +15,7 @@ use thiserror::Error;
 use tokio::sync::watch;
 
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::page_zoom::PageZoom;
 use crate::scratch::ScratchController;
 use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
@@ -144,7 +145,6 @@ pub struct ShortcutsSnapshot {
     pub scratch_open: bool,
     pub new_terminal_dialog_open: bool,
     pub new_terminal_target_space_id: String,
-    pub page_zoom_steps: i32,
     pub diagnostic_open: bool,
     pub diagnostic_focused: bool,
     pub diagnostic_context: String,
@@ -185,7 +185,6 @@ impl Default for ShortcutsSnapshot {
             scratch_open: false,
             new_terminal_dialog_open: false,
             new_terminal_target_space_id: String::new(),
-            page_zoom_steps: 0,
             diagnostic_open: false,
             diagnostic_focused: false,
             diagnostic_context: String::from("terminal-input"),
@@ -776,18 +775,6 @@ impl ShortcutsController {
         })
     }
 
-    /// Steps desktop page zoom outside terminal viewport and outside diagnostic focus (`DP-117`).
-    pub fn step_page_zoom(&self, delta: i32) -> ShortcutsSnapshot {
-        self.commit(|inner| {
-            if delta == 0 {
-                inner.snapshot.page_zoom_steps = 0;
-            } else {
-                inner.snapshot.page_zoom_steps =
-                    inner.snapshot.page_zoom_steps.saturating_add(delta);
-            }
-        })
-    }
-
     /// Dismisses the New Terminal dialog state.
     pub fn close_new_terminal_dialog(&self) -> ShortcutsSnapshot {
         self.set_new_terminal_dialog_state(false, "")
@@ -989,22 +976,7 @@ impl ShortcutsController {
             }
         }
 
-        // 5. Desktop page zoom outside terminal viewport and outside diagnostic (`DP-117`).
-        if event.focus != "terminal"
-            && let Some(delta) = macos_page_zoom_delta(&event)
-        {
-            let updated = self.step_page_zoom(delta);
-            return Ok(KeyDispatchOutcome {
-                handled_by: String::from("host"),
-                action: String::from("page-zoom"),
-                keystroke,
-                consumed: true,
-                sent_to_pty: false,
-                snapshot: updated,
-            });
-        }
-
-        // 6. Match against live registered NSH `keymap.bind(...)` entries.
+        // 5. Match against live registered NSH `keymap.bind(...)` entries.
         let is_editing = matches!(
             event.focus.as_str(),
             "editor" | "textInput" | "webviewEditor" | "paletteSearch"
@@ -1050,7 +1022,7 @@ impl ShortcutsController {
             });
         }
 
-        // 7. Editor focus keeps non-matching / `notEditing` keys (e.g. TipTap `Cmd+B` bold, Gate 4).
+        // 6. Editor focus keeps non-matching / `notEditing` keys (e.g. TipTap `Cmd+B` bold, Gate 4).
         if is_editing {
             return Ok(KeyDispatchOutcome {
                 handled_by: String::from("editor"),
@@ -1062,7 +1034,7 @@ impl ShortcutsController {
             });
         }
 
-        // 8. Terminal focus: pass unbound or explicitly passed-to-terminal chords straight through
+        // 7. Terminal focus: pass unbound or explicitly passed-to-terminal chords straight through
         //    canonical `sigo-vt::KeyEncoder` into the real `herdr-core` PTY (`DP-114`).
         if event.focus == "terminal" {
             let target_pane = event
@@ -1429,7 +1401,7 @@ impl ShortcutsController {
                 )
             } else if is_macos_reserved_keystroke(keystroke)
                 || (snap.diagnostic_context != "terminal-input"
-                    && macos_page_zoom_delta(event).is_some())
+                    && PageZoom::from_keystroke(keystroke).is_some())
             {
                 (String::from("host"), String::from("Handled by host"), false)
             } else if let Some(binding) = snap
@@ -1861,19 +1833,6 @@ fn event_to_canonical_keystroke(event: &ShortcutKeyEvent) -> String {
     };
     out.push_str(&key);
     normalize_keystroke(&out)
-}
-
-fn macos_page_zoom_delta(event: &ShortcutKeyEvent) -> Option<i32> {
-    if !event.meta || event.ctrl || event.alt {
-        return None;
-    }
-    match event.key.as_str() {
-        "+" => Some(1),
-        "=" if !event.shift => Some(1),
-        "-" if !event.shift => Some(-1),
-        "0" if !event.shift => Some(0),
-        _ => None,
-    }
 }
 
 fn find_matching_binding(
@@ -2356,7 +2315,7 @@ mod tests {
         assert!(!stale.executed);
         assert!(!controller.snapshot().new_terminal_dialog_open);
 
-        // Diagnostic focus records `Cmd+=` without zooming; leaving focus zooms once.
+        // Diagnostic focus records `Cmd+=` and clears the record on blur.
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
             focused: true,
@@ -2387,7 +2346,6 @@ mod tests {
             .unwrap();
         assert_eq!(diag_outcome.handled_by, "diagnostic");
         assert_eq!(diag_outcome.snapshot.diagnostic_last_owner, "host");
-        assert_eq!(diag_outcome.snapshot.page_zoom_steps, 0);
 
         let _ = controller.sync_diagnostic_state(DiagnosticStateUpdate {
             open: true,
@@ -2399,28 +2357,6 @@ mod tests {
             last_executable: false,
         });
         assert_eq!(controller.snapshot().diagnostic_last_chord, "");
-
-        let zoomed = rt
-            .block_on(controller.dispatch_key_event(
-                ShortcutKeyEvent {
-                    phase: String::from("keyDown"),
-                    key: String::from("="),
-                    code: String::from("Equal"),
-                    ctrl: false,
-                    alt: false,
-                    shift: false,
-                    meta: true,
-                    repeat: false,
-                    composing: false,
-                    focus: String::from("settings"),
-                    pane_id: None,
-                },
-                &layout,
-                &workbench,
-            ))
-            .unwrap();
-        assert_eq!(zoomed.handled_by, "host");
-        assert_eq!(zoomed.snapshot.page_zoom_steps, 1);
 
         let _ = std::fs::remove_dir_all(&dir);
     }

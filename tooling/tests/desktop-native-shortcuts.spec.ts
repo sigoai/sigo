@@ -49,7 +49,6 @@ const shortcutsSnapshotSchema = z.object({
   scratchOpen: z.boolean(),
   newTerminalDialogOpen: z.boolean(),
   newTerminalTargetSpaceId: z.string(),
-  pageZoomSteps: z.number(),
   diagnosticOpen: z.boolean(),
   diagnosticFocused: z.boolean(),
   diagnosticContext: z.string(),
@@ -641,8 +640,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
         },
       });
 
-    // DP-117: Shortcut Diagnostic records `Shift+Escape`, `Ctrl+Tab`, and `Cmd+=` without zooming
-    // or navigating; blurring clears result; leaving focus executes `Cmd+=` zoom exactly once!
+    // DP-117: Shortcut Diagnostic records `Shift+Escape` and `Cmd+=` without running them.
     await session.client.call("shortcuts.syncDiagnosticState", {
       open: true,
       focused: true,
@@ -656,7 +654,6 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(diagExit.handledBy).toBe("diagnostic");
     expect(diagExit.snapshot.diagnosticLastAction).toBe("Back to output area");
-    expect(diagExit.snapshot.pageZoomSteps).toBe(0);
 
     await session.client.call("shortcuts.syncDiagnosticState", {
       open: true,
@@ -672,9 +669,9 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     expect(diagZoom.handledBy).toBe("diagnostic");
     expect(diagZoom.snapshot.diagnosticLastOwner).toBe("host");
     expect(diagZoom.snapshot.diagnosticLastAction).toBe("Handled by host");
-    expect(diagZoom.snapshot.pageZoomSteps).toBe(0);
 
-    // Blur clears diagnostic result immediately; subsequent `Cmd+=` outside diagnostic zooms once.
+    // Blur clears the diagnostic result immediately. `desktop-native-page-zoom.spec.ts` presses the
+    // real key during and after capture.
     const blurredDiag = shortcutsSnapshotSchema.parse(
       await session.client.call("shortcuts.syncDiagnosticState", {
         open: true,
@@ -683,15 +680,5 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       }),
     );
     expect(blurredDiag.diagnosticLastChord).toBe("");
-
-    const zoomedOnce = await dispatchShortcutKey(session, {
-      key: "=",
-      code: "Equal",
-      meta: true,
-      focus: "settings",
-    });
-    expect(zoomedOnce.handledBy).toBe("host");
-    expect(zoomedOnce.action).toBe("page-zoom");
-    expect(zoomedOnce.snapshot.pageZoomSteps).toBe(1);
   });
 });

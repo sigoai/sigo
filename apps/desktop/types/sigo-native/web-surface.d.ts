@@ -1,3 +1,5 @@
+import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
+
 import type { Accessor } from "../nsh/index.d.ts";
 
 export interface WebTabVm {
@@ -32,6 +34,8 @@ export interface WebSurfaceSnapshot {
   readonly theme: string;
   readonly resolvedTheme: string;
   readonly density: string;
+  /** Zoom of all Web content, from 50 to 200. */
+  readonly pageZoomPercent: number;
   readonly reducedMotion: boolean;
   readonly serviceOrigin: string;
   readonly accountId: string;
@@ -47,6 +51,8 @@ export interface WebSurfaceSnapshot {
 export interface SigoWebSurfaceModule {
   snapshot(): Promise<Accessor<WebSurfaceSnapshot>>;
   retryLoad(): void;
+  /** Zooms the Web content a page or Peek shows. */
+  zoomPage(action: DesktopPageZoom): void;
   openTab(tabId: string, route: string, title: string): Promise<WebSurfaceSnapshot>;
   selectTab(tabId: string): Promise<WebSurfaceSnapshot>;
   closeTab(tabId: string): Promise<WebSurfaceSnapshot>;

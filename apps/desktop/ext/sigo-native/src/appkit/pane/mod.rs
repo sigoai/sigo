@@ -33,13 +33,14 @@ use dispatch2::DispatchQueue;
 use nsh_core::{FocusDirection, JsonValue};
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2::rc::Retained;
-use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView};
+use nsh_platform_macos::objc2_app_kit::{NSAutoresizingMaskOptions, NSResponder, NSView, NSWindow};
 use nsh_platform_macos::{ComponentContext, Components, NativeComponent};
 use sigo_terminal_client::DefaultColors;
 use tokio::sync::oneshot;
 
 use crate::appkit::pane::ime::SigoPaneImeView;
 use crate::appkit::pane::input::SigoPaneInputView;
+pub(crate) use crate::appkit::pane::keys::keystroke;
 use crate::appkit::pane::layer::SigoPaneSurfaceView;
 use crate::appkit::pane::render_thread::{
     LayerHandle, PaneRenderHandle, PaneRenderShared, parse_default_colors,
@@ -151,6 +152,13 @@ pub(crate) async fn focus_pane_by_id(pane_id: String) -> bool {
         let _ = tx.send(focused);
     });
     rx.await.unwrap_or(false)
+}
+
+/// Whether a terminal, or Scratch while it opens, is `window`'s first responder.
+pub(crate) fn terminal_has_keyboard(window: &NSWindow) -> bool {
+    window
+        .firstResponder()
+        .is_some_and(|first| first.downcast::<SigoPaneImeView>().is_ok())
 }
 
 pub(crate) async fn has_focused_terminal() -> bool {

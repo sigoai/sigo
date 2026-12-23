@@ -12,6 +12,7 @@ import {
   buildNshKeymapSpecs,
   buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  pageZoomForBinding,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 
@@ -161,4 +162,17 @@ test("a component command runs in the component that owns the target", () => {
   dispose();
   expect(runComponentCommand("rename-pane")).toBe(false);
   disposeOther();
+});
+
+test("the default font chords zoom visible Web content", () => {
+  const specs = buildNshKeymapSpecs(resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES));
+  const zoomOf = (action: string) => [
+    ...new Set(specs.filter((spec) => spec.action === action).map(pageZoomForBinding)),
+  ];
+  expect(zoomOf("font-increase")).toEqual(["in"]);
+  expect(zoomOf("font-decrease")).toEqual(["out"]);
+  expect(zoomOf("font-reset")).toEqual(["reset"]);
+  expect(zoomOf("toggle-sidebar")).toEqual([undefined]);
+  // A binding that also fires in a focused terminal keeps its own command.
+  expect(pageZoomForBinding({ keystroke: "cmd+0", when: "always" })).toBe(undefined);
 });
