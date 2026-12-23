@@ -17,6 +17,8 @@ What holds **now** for every word, number and state mark on every platform. The 
 | Error            | The word itself in `danger`     | `Error`       |
 | Offline          | None; the row turns `fg-subtle` | `Offline`     |
 
+A computer whose version cannot work with this app looks like one that is offline, and its word is what to do: `Needs an update` when it is the old one, `Update Sigo` when this app is.
+
 The status of a Task is something else: a circle in its own color, set by the Workspace. It is never used for an agent.
 
 ## Rules

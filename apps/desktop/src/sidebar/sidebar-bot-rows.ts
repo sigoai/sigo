@@ -16,6 +16,7 @@ const BOT_ROW = {
   expanded: null,
   addLabel: "",
   addOff: false,
+  retryLabel: "",
   last: false,
 } as const;
 

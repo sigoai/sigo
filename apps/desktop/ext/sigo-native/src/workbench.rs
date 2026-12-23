@@ -1834,7 +1834,7 @@ impl WorkbenchManager {
         .await
         {
             Ok(client) => return Ok(client),
-            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                 return Err(self.record_local_mismatch(&err));
             }
             Err(
@@ -1866,7 +1866,7 @@ impl WorkbenchManager {
                     .await
                 {
                     Ok(client) => return Ok(client),
-                    Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+                    Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                         return Err(self.record_local_mismatch(&err));
                     }
                     Err(EnvironmentClientError::SocketMissing) => refused = false,
@@ -1903,7 +1903,7 @@ impl WorkbenchManager {
             .await
         {
             Ok(_) => Ok(env),
-            Err(err @ EnvironmentClientError::LocalProtocolMismatch { .. }) => {
+            Err(err @ EnvironmentClientError::VersionMismatch { .. }) => {
                 env.shutdown().await;
                 Err(self.record_local_mismatch(&err))
             }
@@ -1921,7 +1921,7 @@ impl WorkbenchManager {
     }
 
     fn record_local_mismatch(&self, err: &EnvironmentClientError) -> ShellError {
-        if let EnvironmentClientError::LocalProtocolMismatch {
+        if let EnvironmentClientError::VersionMismatch {
             update_desktop,
             daemon_version,
         } = &err

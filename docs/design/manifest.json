@@ -640,6 +640,19 @@
     {
       "board": "DeskShell",
       "state": {
+        "computerUpdate": "none|computer|app",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-computer-update.spec.ts#a remote computer of another version says which side to update in its row, and connects after its update",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
         "workspaces": "solo|shared",
         "bots": "populated",
         "platform": "desktop"

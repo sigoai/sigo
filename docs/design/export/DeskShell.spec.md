@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:7f8829e80a9bbbb5`
+- Source hash: `sha256:9c3a6d5ac8ce8446`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -31,6 +31,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `scratchRunning` | data | — | — |
 | `bots` | enum | signedOut / empty / populated / localOffline / quotaExhausted | "populated" |
 | `machines` | enum | none / online / offline / empty | "none" |
+| `computerUpdate` | enum | none / computer / app | "none" |
 | `workspaces` | enum | off / solo / shared | "solo" |
 | `workspacesActive` | data | — | — |
 | `current` | data | — | — |
@@ -66,6 +67,7 @@ Manifest records (`docs/design/manifest.json`):
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
 | machines=none / online / offline / empty, platform=desktop | desktop | partial | 0 |
+| computerUpdate=none / computer / app, platform=desktop | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
 | tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
@@ -132,6 +134,12 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 | platform=desktop, machines=offline | light | `DeskShell/platform-desktop__machines-offline.light.png` |
 | platform=desktop, machines=empty | dark | `DeskShell/platform-desktop__machines-empty.dark.png` |
 | platform=desktop, machines=empty | light | `DeskShell/platform-desktop__machines-empty.light.png` |
+| platform=desktop, computerUpdate=none | dark | `DeskShell/platform-desktop__computerUpdate-none.dark.png` |
+| platform=desktop, computerUpdate=none | light | `DeskShell/platform-desktop__computerUpdate-none.light.png` |
+| platform=desktop, computerUpdate=computer | dark | `DeskShell/platform-desktop__computerUpdate-computer.dark.png` |
+| platform=desktop, computerUpdate=computer | light | `DeskShell/platform-desktop__computerUpdate-computer.light.png` |
+| platform=desktop, computerUpdate=app | dark | `DeskShell/platform-desktop__computerUpdate-app.dark.png` |
+| platform=desktop, computerUpdate=app | light | `DeskShell/platform-desktop__computerUpdate-app.light.png` |
 | platform=desktop, bots=populated, workspaces=solo | dark | `DeskShell/platform-desktop__bots-populated__workspaces-solo.dark.png` |
 | platform=desktop, bots=populated, workspaces=solo | light | `DeskShell/platform-desktop__bots-populated__workspaces-solo.light.png` |
 | platform=desktop, bots=populated, workspaces=shared | dark | `DeskShell/platform-desktop__bots-populated__workspaces-shared.dark.png` |
@@ -212,6 +220,9 @@ Only semantic elements, control flow (if / each) and component references are ke
                     - “{{rm.note}}”
             - if `{{r.hasAdd}}`
               - button aria-label=“{{r.addLabel}}” aria-expanded=“{{r.addExpanded}}” type=“button” title=“{{r.addLabel}}”
+                - svg
+            - if `{{r.retry}}`
+              - button aria-label=“{{r.retry}}” type=“button” title=“{{r.retry}}”
                 - svg
             - if `{{r.hasCreate}}`
               - div role=“menu” aria-label=“{{r.addLabel}}”
@@ -314,6 +325,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 ### Script (default data and state-switched copy)
 
+- “M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5”
 - “m21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0”
 - “m12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5”
 - “M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6”
@@ -398,6 +410,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “New Space on”
 - “Offline”
 - “No Spaces”
+- “Needs an update”
+- “Update Sigo on vps-tokyo”
+- “Update Sigo”
+- “vps-tokyo has a newer Sigo. Update Sigo on this computer”
+- “Try”
 - “New in”
 - “Paused”
 - “New Bot”

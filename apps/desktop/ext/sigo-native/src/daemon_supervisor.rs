@@ -597,7 +597,7 @@ impl ComputerController {
             return Ok(self.refresh_projection());
         };
         let env_snapshot = env.snapshot();
-        if let Some(mismatch) = &env_snapshot.local_protocol_mismatch {
+        if let Some(mismatch) = &env_snapshot.version_mismatch {
             self.workbench.observe_local_protocol_mismatch(Some((
                 mismatch.update_desktop,
                 mismatch.daemon_version.clone(),
@@ -1239,7 +1239,7 @@ impl ComputerController {
             !env.connected
                 && !env.planned_restart
                 && !env.suppress_interruption_notice()
-                && env.local_protocol_mismatch.is_none()
+                && env.version_mismatch.is_none()
                 && matches!(
                     env.state_label,
                     "reconnecting" | "connecting" | "handshaking"
@@ -2227,7 +2227,7 @@ async fn handle_supervisor_environment_snapshot(
     snap: &EnvironmentConnectionSnapshot,
 ) {
     state.env_snapshot = Some(snap.clone());
-    if let Some(mismatch) = &snap.local_protocol_mismatch {
+    if let Some(mismatch) = &snap.version_mismatch {
         controller.workbench.observe_local_protocol_mismatch(Some((
             mismatch.update_desktop,
             mismatch.daemon_version.clone(),
@@ -2284,7 +2284,7 @@ async fn handle_supervisor_environment_snapshot(
                     state.persistent_deadline = Some(Instant::now() + STARTUP_RECOVERY_DELAY);
                 }
             }
-            if snap.state_label == "failed" && snap.local_protocol_mismatch.is_none() {
+            if snap.state_label == "failed" && snap.version_mismatch.is_none() {
                 controller.set_persistent_failure(true);
                 state.persistent_deadline = None;
             }

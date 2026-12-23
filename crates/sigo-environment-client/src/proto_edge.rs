@@ -58,13 +58,13 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
             EnvironmentClientError::PermissionDenied(String::from("permission denied by daemon"))
         }
         LocalClientError::UpdateClient { daemon_version } => {
-            EnvironmentClientError::LocalProtocolMismatch {
+            EnvironmentClientError::VersionMismatch {
                 update_desktop: true,
                 daemon_version,
             }
         }
         LocalClientError::UpdateDaemon { daemon_version } => {
-            EnvironmentClientError::LocalProtocolMismatch {
+            EnvironmentClientError::VersionMismatch {
                 update_desktop: false,
                 daemon_version,
             }
@@ -138,8 +138,8 @@ pub(crate) fn map_rpc_error(err: RpcError) -> EnvironmentClientError {
     }
 }
 
-/// Local Hello preserves the version negotiation direction and the reported daemon version.
-pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
+/// A refused Hello keeps the direction of the version negotiation and the reported daemon version.
+pub(crate) fn map_hello_error(err: RpcError) -> EnvironmentClientError {
     if let RpcError::Status {
         domain_code,
         status,
@@ -150,7 +150,7 @@ pub(crate) fn map_local_hello_error(err: RpcError) -> EnvironmentClientError {
             || domain_code == codes::UPDATE_DAEMON
             || *status == StatusCode::Unimplemented as i32)
     {
-        return EnvironmentClientError::LocalProtocolMismatch {
+        return EnvironmentClientError::VersionMismatch {
             update_desktop: domain_code == codes::UPDATE_CLIENT,
             daemon_version: details
                 .get("daemon_version")

@@ -56,6 +56,8 @@ export interface SidebarRow {
   readonly addLabel: string;
   /** The `+` cannot be used; its name says why. */
   readonly addOff: boolean;
+  /** Name of the button that tries a computer again; empty when the row has none. */
+  readonly retryLabel: string;
   /** Last row of a branch, followed by a little room. */
   readonly last: boolean;
   readonly tip: string;

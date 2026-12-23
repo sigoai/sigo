@@ -15,7 +15,7 @@ use sigo_protocol::environment::v1::{
     PrepareRestartResponse, RefreshLinkRequest, RefreshLinkResponse, StatusRequest, StatusResponse,
     StreamEnvironmentRequest, StreamEnvironmentResponse, stream_environment_response,
 };
-use sigo_protocol::{SUPPORTED_PROTOCOL_VERSIONS, negotiate_hello};
+use sigo_protocol::negotiate_hello;
 use sigo_rpc::{ResponseSink, StatusCode, Trailer};
 use sigo_types::error::{DomainError, codes};
 use sigo_types::time::{Clock, SystemClock};
@@ -41,6 +41,7 @@ pub(crate) struct EnvironmentDeps {
     pub host: String,
     pub pid: u64,
     pub started_at_ms: i64,
+    pub protocol_versions: &'static [u32],
     pub features: Vec<String>,
     pub workbench_origin: String,
     pub relay_state: RelayState,
@@ -66,7 +67,7 @@ impl EnvironmentDeps {
         DaemonDescriptor {
             environment_id: self.environment_id(),
             app_version: self.app_version.clone(),
-            protocol_versions: SUPPORTED_PROTOCOL_VERSIONS.to_vec(),
+            protocol_versions: self.protocol_versions.to_vec(),
             features: self.features.clone(),
             pid: self.pid,
             started_at_ms: self.started_at_ms,
@@ -96,7 +97,7 @@ impl EnvironmentService<DaemonAuthorizer> for Environment {
             match negotiate_hello(
                 &request.protocol_versions,
                 &request.features,
-                SUPPORTED_PROTOCOL_VERSIONS,
+                state.protocol_versions,
                 &state.features,
             ) {
                 Ok((protocol_version, features)) => Ok(HelloResponse {

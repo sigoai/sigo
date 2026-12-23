@@ -55,3 +55,28 @@ test("Show hidden Bots brings every Bot back, also when all of them are hidden",
   await chooseFromMenu(app, BOTS_LABEL, "Show hidden Bots");
   for (const bot of bots) expect(app.shows(bot)).toBe(true);
 });
+
+test("the row of a Computer says which side needs an update, and tries again", async () => {
+  const app = await openSidebar();
+  const row = (status: string) => `id:sidebar-row-computer:${status}`;
+  const says = (status: string) => app.accessibility(row(status))?.label;
+  expect(says("update_computer")).toBe("vps, Needs an update");
+  expect(says("update_app")).toBe("vps, Update Sigo");
+  expect(says("connecting")).toBe("vps, Syncing");
+  expect(says("refused")).toBe("vps, Unable to access");
+  expect(says("offline")).toBe("vps, Offline");
+
+  for (const status of ["update_computer", "update_app"]) {
+    await app.hover(row(status));
+    await app.press(`id:sidebar-retry-computer:${status}`);
+  }
+  expect(app.shows("Retried: update_computer update_app")).toBe(true);
+  expect(app.shows("Settings: general")).toBe(false);
+
+  // This app is the old one, so its row goes to its update.
+  await app.press(row("update_app"));
+  expect(app.shows("Settings: general")).toBe(true);
+
+  await app.hover(row("connecting"));
+  expect(app.shows("id:sidebar-retry-computer:connecting")).toBe(false);
+});

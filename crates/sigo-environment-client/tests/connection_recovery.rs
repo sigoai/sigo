@@ -64,7 +64,7 @@ impl EnvironmentConnectionPort for FakeConn {
         let pid = self.inner.pid;
         Box::pin(async move {
             if let Some((update_desktop, daemon_version)) = mismatch {
-                return Err(EnvironmentClientError::LocalProtocolMismatch {
+                return Err(EnvironmentClientError::VersionMismatch {
                     update_desktop,
                     daemon_version,
                 });
@@ -544,7 +544,7 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     let result = client.wait_connected(Duration::from_secs(1)).await;
     assert!(matches!(
         result,
-        Err(EnvironmentClientError::LocalProtocolMismatch {
+        Err(EnvironmentClientError::VersionMismatch {
             update_desktop: true,
             ..
         })
@@ -552,7 +552,7 @@ async fn protocol_mismatch_snapshot_is_typed_and_non_retryable() {
     let snap = client.snapshot();
     assert_eq!(snap.state_label, "failed");
     let mismatch = snap
-        .local_protocol_mismatch
+        .version_mismatch
         .as_ref()
         .expect("snapshot carries protocol mismatch details");
     assert!(mismatch.update_desktop);

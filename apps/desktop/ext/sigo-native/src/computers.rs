@@ -82,7 +82,8 @@ pub struct ComputerEntrySnapshot {
     pub environment_id: String,
     pub name: String,
     pub is_self: bool,
-    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`.
+    /// `"online"` | `"offline"` | `"pending_approval"` | `"refused"` | `"connecting"`
+    /// | `"update_computer"` (it is too old for this app) | `"update_app"` (this app is too old).
     pub status: String,
     /// Whether Service reports the computer connected to the Relay.
     pub service_online: bool,
@@ -2174,6 +2175,16 @@ fn apply_connection_snapshot(
         "Online".clone_into(&mut entry.status_message);
         entry.verification_code.clear();
         entry.pending_expires_at_ms = 0;
+    } else if let Some(mismatch) = &snap.version_mismatch {
+        let (status, message) = if mismatch.update_desktop {
+            ("update_app", "Update Sigo on this computer")
+        } else {
+            ("update_computer", "Needs an update")
+        };
+        status.clone_into(&mut entry.status);
+        message.clone_into(&mut entry.status_message);
+        entry.verification_code.clear();
+        entry.pending_expires_at_ms = 0;
     } else if snap.relay_access == RelayAccessInfo::Revoked {
         "refused".clone_into(&mut entry.status);
         "This computer refused access".clone_into(&mut entry.status_message);
@@ -2206,6 +2217,12 @@ fn unreachable_computer(name: &str, status: &str) -> String {
         }
         "refused" => {
             format!("{name} refused access. Ask for access again in My computers, then try again.")
+        }
+        "update_computer" => {
+            format!("{name} needs an update. Update Sigo on {name}, then try again.")
+        }
+        "update_app" => {
+            format!("{name} has a newer Sigo. Update Sigo on this computer, then try again.")
         }
         "connecting" => format!("{name} is still connecting. Try again in a moment."),
         _ => computer_offline(name),
@@ -2262,6 +2279,8 @@ fn resolve_space_and_terminal(
 
 #[cfg(test)]
 mod tests {
+    use sigo_environment_client::VersionMismatchInfo;
+
     use super::*;
 
     #[test]
@@ -2349,5 +2368,47 @@ mod tests {
         };
         assert!(!offline_remote.can_create());
         assert!(offline_remote.can_remove());
+    }
+
+    #[test]
+    fn an_incompatible_computer_says_which_side_to_update_and_is_not_connecting() {
+        let mut entry = ComputerSessionEntry {
+            environment_id: "env-tokyo".to_owned(),
+            name: "vps-tokyo".to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: "g1".to_owned(),
+            status: "connecting".to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: "Connecting...".to_owned(),
+            client: None,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        let refused = |update_desktop| EnvironmentConnectionSnapshot {
+            state_label: "failed",
+            version_mismatch: Some(VersionMismatchInfo {
+                update_desktop,
+                daemon_version: None,
+            }),
+            ..Default::default()
+        };
+        apply_connection_snapshot(&mut entry, &refused(false));
+        assert_eq!(entry.status, "update_computer");
+        assert_eq!(
+            unreachable_computer(&entry.name, &entry.status),
+            "vps-tokyo needs an update. Update Sigo on vps-tokyo, then try again."
+        );
+        apply_connection_snapshot(&mut entry, &refused(true));
+        assert_eq!(entry.status, "update_app");
+        assert!(!entry.can_create());
+        // Its update restarts it, and then it connects as before.
+        apply_connection_snapshot(&mut entry, &EnvironmentConnectionSnapshot::default());
+        assert_eq!(entry.status, "connecting");
     }
 }
