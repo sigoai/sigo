@@ -1,6 +1,6 @@
 // Playwright fixture driving the packaged native NSH Desktop app over its feature-gated
 // Unix-socket automation endpoint (`sigo.automation.v1`, ADR-0087 section 7).
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import { createConnection, type Socket } from "node:net";
