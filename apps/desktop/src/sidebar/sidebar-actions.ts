@@ -13,6 +13,7 @@ import {
 
 import { openInFinder } from "../files/local-file-actions.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
+import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
 import { toast } from "../ui/index.ts";
 import {
   openWorktreePicker,
@@ -27,13 +28,13 @@ export interface SidebarActions {
   readonly openTarget: (target: InboxTargetVm) => void;
   readonly markAgent: (target: TerminalTargetVm, mark: InboxMark) => void;
   /** Goes to a Space, then runs `next` there. */
-  readonly openSpace: (spaceId: string, next?: () => void) => void;
-  readonly renameSpace: (spaceId: string, name: string) => void;
+  readonly openSpace: (space: SpaceRef, next?: () => void) => void;
+  readonly renameSpace: (space: SpaceRef, name: string) => void;
   readonly createSpace: (environmentId: string, machineId?: string) => void;
-  readonly createTerminal: (spaceId: string) => void;
+  readonly createTerminal: (space: SpaceRef) => void;
   readonly toggleScratch: () => void;
   /** Opens the worktree picker on a Space without going there. */
-  readonly pickWorktree: (mode: WorktreePickerMode, spaceId: string) => void;
+  readonly pickWorktree: (mode: WorktreePickerMode, space: SpaceRef) => void;
   readonly openMachine: (environmentId: string, machineId: string, name: string) => void;
   readonly retryComputer: (environmentId: string) => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
@@ -55,7 +56,18 @@ function failed(title: string) {
   };
 }
 
-const spaceFailed = failed("Could not open this Space. Check its Computer and try again.");
+/** For actions on a target, whose error names the reason and the next step. */
+function refused(title: string) {
+  return (error: unknown) => {
+    toast({
+      title,
+      description: error instanceof Error ? error.message : "Check its Computer and try again.",
+      tone: "danger",
+    });
+  };
+}
+
+const spaceFailed = refused("Could not open this Space");
 const targetFailed: Readonly<Record<InboxTargetVm["kind"], () => void>> = {
   terminal: failed("Could not open the terminal. Check its Computer and try again."),
   botTask: failed("Could not open the Bot. Check its Computer and try again."),
@@ -73,36 +85,32 @@ export const nativeSidebarActions: SidebarActions = {
     void SigoInbox.markTerminal(target, mark).catch(
       failed("Could not save this. Check the Computer and try again."),
     ),
-  openSpace: (spaceId, next) =>
-    void layout({ type: "selectSpace", spaceId }).then((snapshot) => {
-      if (snapshot.connected && snapshot.activeSpaceId === spaceId) next?.();
-      else spaceFailed();
+  openSpace: (space, next) =>
+    void layout({ type: "selectSpace", ...spaceIntent(space) }).then((snapshot) => {
+      if (isInFront(snapshot, space)) next?.();
+      else spaceFailed(null);
     }, spaceFailed),
-  renameSpace: (spaceId, name) =>
-    void layout({ type: "renameSpace", spaceId, name }).catch(
-      failed("Could not rename this Space. Try again."),
+  renameSpace: (space, name) =>
+    void layout({ type: "renameSpace", ...spaceIntent(space), name }).catch(
+      refused("Could not rename this Space"),
     ),
   createSpace: (environmentId, machineId) =>
     void layout({
       type: "createSpace",
       environmentId,
       ...(machineId !== undefined && { machineId }),
-    }).catch(failed("Could not create a Space. Check the Computer and try again.")),
-  createTerminal: (spaceId) =>
-    void layout({ type: "createTab", spaceId }).catch(
-      failed("Could not open a terminal. Check the Computer and try again."),
+    }).catch(refused("Could not create a Space")),
+  createTerminal: (space) =>
+    void layout({ type: "createTab", ...spaceIntent(space) }).catch(
+      refused("Could not open a terminal"),
     ),
   toggleScratch: () =>
     void SigoScratch.toggle().catch(failed("Could not open Scratch. Try again.")),
   pickWorktree: openWorktreePicker,
   openMachine: (environmentId, machineId, name) =>
-    void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(() => {
-      toast({
-        tone: "danger",
-        title: `Could not open ${name}`,
-        description: "Check the remote machine connection, then select it again.",
-      });
-    }),
+    void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(
+      refused(`Could not open ${name}`),
+    ),
   retryComputer: (environmentId) =>
     void SigoComputers.retryComputer(environmentId).catch(() => {
       // The row keeps saying Offline, which is the answer.

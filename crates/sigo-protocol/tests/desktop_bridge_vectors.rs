@@ -3,9 +3,9 @@ use base64::engine::general_purpose::STANDARD as BASE64_STD;
 use prost::Message as _;
 use serde_json::Value;
 use sigo_protocol::desktop_bridge::v1::{
-    AccountTokenStatus, NativeToWeb, SensitiveActionErrorCode, WebToNative, native_to_web,
-    owner_access_action_request, owner_access_action_response, sensitive_account_action_request,
-    sensitive_account_action_response, web_to_native,
+    AccountTokenStatus, NativeToWeb, PaletteSearchItemKind, SensitiveActionErrorCode, WebToNative,
+    native_to_web, owner_access_action_request, owner_access_action_response,
+    sensitive_account_action_request, sensitive_account_action_response, web_to_native,
 };
 
 fn decode_hex(hex: &str) -> Vec<u8> {
@@ -36,7 +36,7 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
     let web_cases = vectors["webToNative"]
         .as_array()
         .expect("webToNative array");
-    assert_eq!(web_cases.len(), 21);
+    assert_eq!(web_cases.len(), 22);
     for case in web_cases {
         let name = case["name"].as_str().expect("name");
         let wire = decode_hex(case["wireHex"].as_str().expect("wireHex"));
@@ -183,6 +183,21 @@ fn replays_all_desktop_bridge_golden_vectors_byte_for_byte() {
                         req.mounted_tabs,
                         u32::try_from(expected["mountedTabs"].as_u64().unwrap()).unwrap()
                     );
+                }
+                other => panic!("unexpected payload for {name}: {other:?}"),
+            },
+            "paletteSearchResponse" => match &decoded.payload {
+                Some(web_to_native::Payload::PaletteSearchResponse(resp)) => {
+                    assert_eq!(resp.query, expected["query"].as_str().unwrap());
+                    let [item] = resp.items.as_slice() else {
+                        panic!("one item in {name}: {resp:?}");
+                    };
+                    assert_eq!(
+                        PaletteSearchItemKind::try_from(item.kind).map(|kind| kind.as_str_name()),
+                        Ok(expected["itemKind"].as_str().unwrap())
+                    );
+                    assert_eq!(item.id, expected["itemId"].as_str().unwrap());
+                    assert_eq!(item.route, expected["itemRoute"].as_str().unwrap());
                 }
                 other => panic!("unexpected payload for {name}: {other:?}"),
             },

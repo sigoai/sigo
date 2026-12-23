@@ -532,6 +532,10 @@ pub struct ConversationStats {
 }
 
 /// Complete, acyclic, pure-data view-model snapshot for one native Chat pane.
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "independent facts that the snapshot serializes for the Chat view"
+)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ConversationSnapshot {

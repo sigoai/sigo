@@ -140,10 +140,14 @@ export function DeskSidebar(props: DeskSidebarProps) {
     }
     return true;
   });
-  handleTargetedCommand("rename-space", (spaceId) => {
-    const { activeEnvironmentId, activeSpaceId } = props.spaces();
-    if (activeSpaceId !== spaceId) return false;
-    const key = spaceKey(activeEnvironmentId, spaceId);
+  handleTargetedCommand("rename-space", (targetKey) => {
+    const { activeEnvironmentId, activeCoreId, activeSpaceId } = props.spaces();
+    const key = spaceKey({
+      environmentId: activeEnvironmentId,
+      coreId: activeCoreId,
+      spaceId: activeSpaceId,
+    });
+    if (key !== targetKey) return false;
     untracked(() => {
       revealRow({ key, focus: false }, activeEnvironmentId);
       renamingKey.set(key);
@@ -183,22 +187,28 @@ export function DeskSidebar(props: DeskSidebarProps) {
         setFold(row, row.expanded !== true);
         return;
       case "space": {
-        const { activeEnvironmentId, activeSpaceId } = props.spaces();
+        const { activeEnvironmentId, activeCoreId, activeSpaceId } = props.spaces();
         const inFront =
           props.stageMode() === "workbench" &&
           target.computer.environmentId === activeEnvironmentId &&
-          target.openSpaceId === activeSpaceId;
+          target.openSpace.coreId === activeCoreId &&
+          target.openSpace.spaceId === activeSpaceId;
         // The Space in front folds and unfolds; any other one is gone to, which opens it.
         if (inFront) {
           setFold(row, row.expanded !== true);
           return;
         }
-        if (!target.computer.online) {
-          toast({ title: `${target.computer.name} is offline.`, tone: "danger" });
+        if (!target.computer.online || !target.space.online) {
+          const place = target.computer.online ? target.space.machineName : target.computer.name;
+          toast({
+            title: `${place ?? target.computer.name} is offline`,
+            description: "Check that it is on and connected, then try again.",
+            tone: "danger",
+          });
           return;
         }
-        folded.set(without(folded(), spaceKey(target.space.environmentId, target.space.spaceId)));
-        actions.openSpace(target.openSpaceId);
+        folded.set(without(folded(), spaceKey(target.space)));
+        actions.openSpace(target.openSpace);
       }
     }
   };
@@ -309,7 +319,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
           onRename={(current, name) => {
             renamingKey.set("");
             if (current.target.kind === "space") {
-              actions.renameSpace(current.target.space.spaceId, name);
+              actions.renameSpace(current.target.space, name);
             }
           }}
           onCancelRename={() => renamingKey.set("")}

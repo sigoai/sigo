@@ -69,7 +69,8 @@ async function startSidebarApp(root: string) {
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 20_000 })
       .toBe("sp-a");
     const environmentId = (await client.daemonHello()).daemon!.environmentId;
-    const rowOf = (spaceId: string) => `sidebar-row-space:${environmentId}:${spaceId}`;
+    const { coreId } = await client.layoutSnapshot();
+    const rowOf = (spaceId: string) => `sidebar-row-space:${environmentId}:${coreId}:${spaceId}`;
     await expectViewVisible(client, rowOf("sp-b"));
     return { client, socket, repoA, repoB, environmentId, rowOf, stop };
   } catch (error) {

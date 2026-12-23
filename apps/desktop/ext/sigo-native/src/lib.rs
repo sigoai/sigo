@@ -21,6 +21,7 @@ mod automation_terminal;
 mod bundled_runtime;
 pub mod carrier_bridge;
 pub mod chat;
+mod computer_watch;
 pub mod computers;
 pub mod confirm_dialog;
 pub mod core_log;
@@ -238,6 +239,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         }
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
         computers.start_background(&runtime);
+        layout.attach_computers(computers.clone());
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
         let computer = ComputerController::from_env(
             workbench.clone(),
@@ -850,9 +852,9 @@ async fn dispatch_desktop_layout_intent(
         | CreateAgentTab { .. }
         | EnterWorktree { .. }
         | EnterWorktreeBranch { .. } => Some(Target::Created),
-        SelectSpace { space_id } => Some(Target::Space(space_id.clone())),
+        SelectSpace { space_id, .. } => Some(Target::Space(space_id.clone())),
         SelectTab { tab_id, .. } => Some(Target::Tab(tab_id.clone())),
-        FocusTerminal { terminal_id } => Some(Target::Terminal(terminal_id.clone())),
+        FocusTerminal { terminal_id, .. } => Some(Target::Terminal(terminal_id.clone())),
         OpenPeek { terminal_id, .. } => Some(Target::Peek(terminal_id.clone())),
         _ => None,
     }
@@ -927,7 +929,10 @@ impl SigoLayout {
         active
             .runtime
             .run_tracked(async move {
-                let intent = LayoutShellIntent::FocusTerminal { terminal_id };
+                let intent = LayoutShellIntent::FocusTerminal {
+                    target: None,
+                    terminal_id,
+                };
                 dispatch_desktop_layout_intent(&layout, &web_surface, intent).await
             })
             .await??;
