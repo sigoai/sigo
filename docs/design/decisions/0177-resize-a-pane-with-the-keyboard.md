@@ -36,7 +36,7 @@ A split could only be resized with the mouse. The Electron app had a dialog that
 
 ### Command palette
 
-- A Command that cannot run now stays in the list, disabled, and says what it needs in place of its target: `Requires a resizable split`.
+- A Command that cannot run now stays in the list, disabled, and says what it needs in place of its target: `Resize pane` says `Requires a resizable split`.
 
 ## Rationale
 
