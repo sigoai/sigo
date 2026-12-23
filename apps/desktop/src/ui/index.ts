@@ -1,14 +1,15 @@
-export { AgentMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
+export { AgentMark, BotMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
 export type { AgentMarkProps, AgentMarkSize, BrandMarkId } from "./AgentMark.tsx";
-export { Button, ExternalLink, IconButton } from "./Button.tsx";
+export { Button, CapsuleButton, ExternalLink, IconButton, QuietButton } from "./Button.tsx";
 export type {
   ButtonProps,
   ButtonSize,
   ButtonVariant,
+  CapsuleButtonProps,
   ExternalLinkProps,
   IconButtonProps,
 } from "./Button.tsx";
-export { Tab, Tabs, TitleBar } from "./Chrome.tsx";
+export { CARD_CLASS, Tab, Tabs, TitleBar } from "./Chrome.tsx";
 export type {
   TabProps,
   TabSize,
@@ -25,6 +26,7 @@ export {
   confirmAlert,
   ensureMenuProbeBridge,
   getLastPopupMenuSnapshot,
+  menuLabel,
   popupMenu,
   resetApplicationMenuThrottle,
   selectLastPopupMenuItem,
@@ -75,6 +77,7 @@ export { StatusBadgeDot } from "./StatusBadge.tsx";
 export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
 export {
   acquireBrailleClock,
+  AttentionDot,
   BRAILLE_FRAMES,
   BRAILLE_TICK_MS,
   currentBrailleGlyph,

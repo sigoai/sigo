@@ -102,12 +102,17 @@ export function SelectionOverlay({
           className="flex gap-1 rounded-capsule bg-surface-popover p-1 text-fg-on-popover shadow-overlay ring-1 ring-line-overlay"
         >
           {ask && (
-            <Button type="button" size="small" variant="accent" onClick={ask}>
+            <Button type="button" size="small" variant="primary" onClick={ask}>
               Ask
             </Button>
           )}
           {comment && (
-            <Button type="button" size="small" variant={ask ? "ghost" : "accent"} onClick={comment}>
+            <Button
+              type="button"
+              size="small"
+              variant={ask ? "ghost" : "primary"}
+              onClick={comment}
+            >
               Comment
             </Button>
           )}
@@ -347,7 +352,7 @@ export function FollowUpComposer({
         <Button
           type="submit"
           size="small"
-          variant="accent"
+          variant="primary"
           iconOnly
           aria-label="Send"
           disabled={!allowed}

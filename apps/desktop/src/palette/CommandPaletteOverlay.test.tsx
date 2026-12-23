@@ -59,7 +59,7 @@ test("renders spaces-switching, inside, actions, and labels-empty views", async 
     },
   });
   await actions.waitFor("Open in new window");
-  expect(actions.shows("New tab here")).toBe(true);
+  expect(actions.shows("New terminal here")).toBe(true);
   expect(actions.shows("Add to Favorites")).toBe(true);
   expect(actions.shows("↵ Choose")).toBe(true);
 

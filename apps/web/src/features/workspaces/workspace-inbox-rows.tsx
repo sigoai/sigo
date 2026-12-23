@@ -183,7 +183,7 @@ export function WorkspaceInboxItemRow({
                 type="button"
                 disabled={pending}
                 onClick={() => onJoin(item.id)}
-                className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-accent px-2.25 text-label font-semibold text-fg-on-accent transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+                className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-2.25 text-label font-semibold text-fg-on-primary transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
               >
                 Join
               </button>
@@ -192,7 +192,7 @@ export function WorkspaceInboxItemRow({
                 type="button"
                 disabled={pending}
                 onClick={onUpgrade}
-                className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-accent px-2.25 text-label font-semibold text-fg-on-accent transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+                className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-2.25 text-label font-semibold text-fg-on-primary transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
               >
                 Upgrade to join
               </button>
@@ -275,7 +275,7 @@ export function WorkspaceInboxItemRow({
               type="button"
               disabled={pending}
               onClick={() => onApproveRequest?.(item, requestRole)}
-              className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-accent px-2.25 text-label font-semibold text-fg-on-accent transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
+              className="inline-flex h-6 cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-2.25 text-label font-semibold text-fg-on-primary transition-opacity outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:cursor-default disabled:opacity-50"
             >
               Approve
             </button>

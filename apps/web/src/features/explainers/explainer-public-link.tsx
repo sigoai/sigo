@@ -368,7 +368,7 @@ function PublicReview({
             {preview && (
               <Button
                 type="button"
-                variant={preview.blocked ? "secondary" : "accent"}
+                variant={preview.blocked ? "secondary" : "primary"}
                 className="grow"
                 aria-describedby={preview.blocked ? blockerDescription : undefined}
                 disabled={

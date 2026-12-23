@@ -198,7 +198,7 @@ export function TerminalExitCalibration({
           {(phase === "received" || phase === "saving" || phase === "storage-error") && (
             <Button
               type="button"
-              variant="accent"
+              variant="primary"
               disabled={conflicts.length > 0}
               loading={phase === "saving"}
               onClick={() => void save()}

@@ -377,7 +377,7 @@ pub struct LayoutShellSnapshot {
     /// Flat Rust-solved divider rectangles for the active Tab (`SIGO-1117`).
     #[serde(default)]
     pub stage_dividers: Vec<StageDividerRectVm>,
-    /// Inter-pane gap in points (`6.0` for `<= 4` panes, `4.0` for `> 4` panes).
+    /// Inter-pane gap in points (`PANE_GAP`).
     #[serde(default)]
     pub stage_gap: f64,
     pub peek: PeekSnapshotVm,
@@ -419,7 +419,7 @@ impl Default for LayoutShellSnapshot {
             active_tree_json: String::new(),
             stage_panes: Vec::new(),
             stage_dividers: Vec::new(),
-            stage_gap: 6.0,
+            stage_gap: sigo_layout_client::PANE_GAP,
             peek: PeekSnapshotVm::default(),
             undo_toast: UndoToastVm::default(),
             worktree_picker: WorktreePickerVm::default(),
@@ -469,7 +469,12 @@ pub enum LayoutShellIntent {
         name: Option<String>,
     },
     CreateAgentTab {
+        #[serde(rename = "spaceId")]
+        space_id: Option<String>,
         preset: AgentPreset,
+        /// First message for the agent.
+        #[serde(default)]
+        prompt: String,
         name: Option<String>,
     },
     CreateSplit {
@@ -1259,6 +1264,24 @@ impl LayoutController {
         }
     }
 
+    /// The terminal at `position` (from 1) of the active Space, or its last one for `0`. The order
+    /// is the one of the sidebar and the title menu.
+    pub(crate) fn space_terminal_id(&self, position: usize) -> Option<String> {
+        let scene = self.current_client()?.snapshot();
+        let active = scene.active_space_id.as_deref()?;
+        let space = scene.model.spaces.iter().find(|space| space.id == active)?;
+        let mut terminals = space
+            .tabs
+            .iter()
+            .flat_map(|tab| tab.panes())
+            .filter_map(|pane| pane.terminal_id());
+        match position.checked_sub(1) {
+            Some(index) => terminals.nth(index),
+            None => terminals.next_back(),
+        }
+        .map(str::to_owned)
+    }
+
     pub(crate) fn can_split_focused_terminal(&self) -> bool {
         let Some(client) = self.current_client() else {
             return false;
@@ -1597,9 +1620,14 @@ impl LayoutController {
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CreateAgentTab { preset, name } => {
+            LayoutShellIntent::CreateAgentTab {
+                space_id,
+                preset,
+                prompt,
+                name,
+            } => {
                 let _ = client
-                    .create_agent_tab(preset, name)
+                    .create_agent_tab(space_id, preset, prompt, name)
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)

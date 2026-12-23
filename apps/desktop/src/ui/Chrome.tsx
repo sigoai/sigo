@@ -1,6 +1,10 @@
 import type { JSX } from "nsh";
 import { Tab as NshTab, Tabs as NshTabs, TitleBar as NshTitleBar, type Axis } from "nsh/base";
 
+/** One pane or page of the work area: a card on the ground with a hairline ring (decision 0168). */
+export const CARD_CLASS =
+  "rounded-(--radius-card) corner-squircle overflow-hidden border-[0.5px] border-line";
+
 export type TitleBarVariant = "ground" | "transparent";
 
 export interface TitleBarProps {

@@ -1,18 +1,39 @@
-import type { ComputerGroupSliceVm, SidebarSpaceSliceVm } from "sigo-native";
+import type { ComputerGroupSliceVm, ScratchSnapshot } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
+import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
 import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-picker.ts";
+import type { SidebarActions } from "./sidebar-actions.ts";
+import type { SidebarAgentTarget, SidebarRowTarget } from "./sidebar-row.ts";
 import { resolveSpacePath } from "./space-path.ts";
 import { formatOfflineDuration, isGitCheckoutSpace } from "./spaces-model.ts";
 
-const NOT_A_GIT_REPOSITORY = "Not a Git repository";
-// removed by SIGO-1214, which routes New Space to other Computers.
-const ONLY_ON_THIS_COMPUTER = "Only available on this computer";
+type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
+type SpaceTarget = Extract<SidebarRowTarget, { kind: "space" }>;
 
-/** Why a Computer cannot be used now, or `null` when it is online. */
-export function computerUnavailableReason(computer: ComputerGroupSliceVm): string | null {
-  if (computer.online) return null;
-  switch (computer.status.trim().toLowerCase()) {
+/** The line under a menu: what the row does not have room to say. */
+function footer(text: string): readonly DesktopMenuEntry[] {
+  return text ? [{ type: "separator" }, { id: "footer", label: text, disabled: true }] : [];
+}
+
+type MenuRow = Exclude<DesktopMenuEntry, null | undefined | false | { type: "separator" }>;
+
+/** A row that stays when it cannot be used, and then says why. */
+function row(
+  { label, onSelect, ...rest }: MenuRow & { readonly label: string },
+  unavailableReason: string | null,
+): DesktopMenuEntry {
+  return {
+    ...rest,
+    label: menuLabel(label, unavailableReason),
+    ...(unavailableReason === null ? { ...(onSelect && { onSelect }) } : { disabled: true }),
+  };
+}
+
+/** Why a computer cannot be used now, or `null` when it is online. */
+function computerUnavailableReason({ online, status }: ComputerGroupSliceVm): string | null {
+  if (online) return null;
+  switch (status.trim().toLowerCase()) {
     case "refused":
       return "Unable to access";
     case "pending_approval":
@@ -30,161 +51,235 @@ export function computerUnavailableReason(computer: ComputerGroupSliceVm): strin
   }
 }
 
-/** Why `New Space` cannot be used on a Computer, or `null` when it can. */
+/** Why `New Space` cannot be used on a computer, or `null` when it can. */
 export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
   const unavailable = computerUnavailableReason(computer);
   if (unavailable) return unavailable;
-  if (!computer.isSelf) return ONLY_ON_THIS_COMPUTER;
+  // removed by SIGO-1214, which creates Spaces on other computers.
+  if (!computer.isSelf) return "Only available on this computer";
   return computer.canCreate ? null : "Unavailable";
 }
 
-/** Why the worktree actions cannot be used on a Space, or `null` when they can. */
-export function worktreeUnavailableReason(
-  space: SidebarSpaceSliceVm | undefined,
-  computer: ComputerGroupSliceVm,
-): string | null {
-  return (
-    computerUnavailableReason(computer) ?? (isGitCheckoutSpace(space) ? null : NOT_A_GIT_REPOSITORY)
-  );
-}
-
-/**
- * A native menu row that stays in place when it cannot be used. `NSMenu` has no trailing note
- * (Decision 0156), so the reason is part of the label.
- */
-function menuRow(
-  row: {
-    readonly id: string;
-    readonly label: string;
-    readonly icon:
-      | "copy"
-      | "folder-open"
-      | "git-branch"
-      | "laptop"
-      | "pencil"
-      | "plus"
-      | "settings";
-    readonly onSelect: () => void;
-  },
-  unavailableReason: string | null = null,
-): DesktopMenuEntry {
-  if (unavailableReason === null) return row;
-  const { id, label, icon } = row;
-  return { id, label: `${label} - ${unavailableReason}`, icon, disabled: true };
-}
-
-/** A fact about the object under a separator: a disabled row, because `NSMenu` has no footer. */
-function menuFooter(id: string, facts: readonly (string | null)[]): DesktopMenuEntry[] {
-  const label = facts.filter((fact) => fact !== null).join(" \u00b7 ");
-  return label.length > 0 ? [{ type: "separator" }, { id, label, disabled: true }] : [];
-}
-
-function behindRemoteLabel(behind: number | null | undefined): string | null {
-  if (!behind || behind < 0) return null;
-  return `${behind} ${behind === 1 ? "commit" : "commits"} behind remote`;
-}
-
-/**
- * Builds the native menu of a Computer row (Decision 0168). `Computer settings...` describes this
- * computer only, so other Computers do not offer it.
- */
-export function buildComputerContextMenuItems(
-  computer: ComputerGroupSliceVm,
-  nowMs: number,
-  actions: {
-    readonly onCreateSpace: () => void;
-    readonly onShowInMyComputers: () => void;
-    readonly onOpenComputerSettings: () => void;
-  },
-): DesktopMenuEntry[] {
-  const offline = computerUnavailableReason(computer) === "Offline";
+export function computerMenu(
+  { computer }: ComputerTarget,
+  actions: SidebarActions,
+  options: { readonly serviceOrigin: string; readonly nowMs: number },
+): readonly DesktopMenuEntry[] {
+  const { environmentId, isSelf } = computer;
   return [
-    menuRow(
+    row(
       {
         id: "computer-new-space",
         label: "New Space",
         icon: "plus",
-        onSelect: actions.onCreateSpace,
+        shortcut: "mod+shift+n",
+        onSelect: () => actions.createSpace(environmentId),
       },
       newSpaceUnavailableReason(computer),
     ),
     { type: "separator" },
-    menuRow({
-      id: "computer-show-in-my-computers",
-      label: "Show in My computers",
-      icon: "laptop",
-      onSelect: actions.onShowInMyComputers,
-    }),
-    computer.isSelf
-      ? menuRow({
-          id: "computer-settings",
-          label: "Computer settings...",
-          icon: "settings",
-          onSelect: actions.onOpenComputerSettings,
-        })
+    options.serviceOrigin
+      ? {
+          id: "computer-show",
+          label: "Show in My computers",
+          icon: "laptop",
+          onSelect: () =>
+            actions.openInBrowser(
+              `${options.serviceOrigin}/computers/${encodeURIComponent(environmentId)}`,
+            ),
+        }
       : null,
-    ...(offline
-      ? menuFooter("computer-footer", [formatOfflineDuration(computer.lastSeenAtMs, nowMs)])
-      : []),
+    // Computer settings describe this computer only.
+    isSelf
+      ? {
+          id: "computer-settings",
+          label: "Computer settings…",
+          icon: "settings",
+          onSelect: () => actions.openSettings("general"),
+        }
+      : null,
+    ...footer(
+      computerUnavailableReason(computer) === "Offline"
+        ? formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)
+        : "",
+    ),
   ];
 }
 
-/**
- * Builds the native menu of a Space row or an existing worktree row (Decision 0168). Worktree
- * rows do not offer the worktree actions. The offline duration belongs to the Computer menu.
- */
-export function buildSpaceContextMenuItems(
-  space: SidebarSpaceSliceVm,
-  computer: ComputerGroupSliceVm,
-  actions: {
-    readonly onRename: () => void;
-    readonly onOpenInFinder: (path: string) => void;
-    readonly onCopyPath: (path: string) => void;
-    readonly onOpenWorktreePicker: (spaceId: string, mode: WorktreePickerMode) => void;
-  },
-): DesktopMenuEntry[] {
-  const path = resolveSpacePath(space);
-  const worktreeReason = worktreeUnavailableReason(space, computer);
-  const worktreeRow = (mode: WorktreePickerMode, label: string) =>
-    menuRow(
+/** `New worktree…` and `Open worktree…` of the Space, which does not have to be in front. */
+function worktreeRows(
+  { space, computer }: SpaceTarget,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  const reason =
+    computerUnavailableReason(computer) ??
+    (isGitCheckoutSpace(space) ? null : "Not a Git repository");
+  const pick = (mode: WorktreePickerMode, label: string) =>
+    row(
       {
         id: `space-${mode}-worktree`,
         label,
-        icon: mode === "new" ? "git-branch" : "folder-open",
-        onSelect: () => actions.onOpenWorktreePicker(space.spaceId, mode),
+        icon: "git-branch",
+        onSelect: () => actions.pickWorktree(mode, space.spaceId),
       },
-      worktreeReason,
+      reason,
     );
+  return [{ type: "separator" }, pick("new", "New worktree…"), pick("open", "Open worktree…")];
+}
+
+export function spaceMenu(
+  target: SpaceTarget,
+  actions: SidebarActions,
+  options: { readonly onRename: () => void },
+): readonly DesktopMenuEntry[] {
+  const { space, computer } = target;
+  const path = resolveSpacePath(space);
+  const behind = space.behind ?? 0;
+  const branch = space.branch?.trim() ?? "";
+  const commits = behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
   return [
-    menuRow(
-      { id: "space-rename", label: "Rename", icon: "pencil", onSelect: actions.onRename },
+    row(
+      { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
       computerUnavailableReason(computer),
     ),
-    computer.isSelf && path !== null
-      ? menuRow({
+    computer.isSelf && path
+      ? {
           id: "space-open-in-finder",
           label: "Open in Finder",
           icon: "folder-open",
-          onSelect: () => actions.onOpenInFinder(path),
-        })
+          onSelect: () => actions.revealInFinder(path),
+        }
       : null,
-    path !== null
-      ? menuRow({
+    path
+      ? {
           id: "space-copy-path",
           label: "Copy path",
           icon: "copy",
-          onSelect: () => actions.onCopyPath(path),
-        })
+          onSelect: () => actions.copyPath(path),
+        }
       : null,
-    ...(space.nested
-      ? []
-      : [
-          { type: "separator" } as const,
-          worktreeRow("new", "New worktree..."),
-          worktreeRow("open", "Open worktree..."),
-        ]),
-    ...(computer.isSelf && isGitCheckoutSpace(space)
-      ? menuFooter("space-footer", [space.branch?.trim() || null, behindRemoteLabel(space.behind)])
-      : []),
+    ...worktreeRows(target, actions),
+    // How long a computer is offline is a fact of the computer, and stands in its own menu.
+    ...footer(
+      computer.isSelf ? [branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ") : "",
+    ),
+  ];
+}
+
+/** The `+` of a Space. */
+export function createInSpaceMenu(
+  target: SpaceTarget,
+  actions: SidebarActions,
+  options: {
+    readonly scratch: ScratchSnapshot | undefined;
+    readonly onOpenNewTerminal: () => void;
+  },
+): readonly DesktopMenuEntry[] {
+  const { openSpaceId } = target;
+  const { scratch } = options;
+  const scratchOff = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
+  return [
+    {
+      id: "create-agent",
+      label: "New agent",
+      icon: "pencil",
+      shortcut: "mod+n",
+      onSelect: () => actions.openSpace(openSpaceId, actions.openHome),
+    },
+    {
+      id: "create-terminal",
+      label: "Terminal",
+      icon: "terminal",
+      shortcut: "mod+t",
+      onSelect: () => actions.createTerminal(openSpaceId),
+    },
+    {
+      id: "open-new-terminal-dialog",
+      label: "New terminal…",
+      icon: "square",
+      onSelect: () => actions.openSpace(openSpaceId, options.onOpenNewTerminal),
+    },
+    {
+      id: "create-scratch",
+      label: menuLabel(
+        scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+        scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
+      ),
+      // The dot says that something still runs in the hidden Scratch, as in the View menu.
+      icon: scratch?.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
+      ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
+    },
+    ...worktreeRows(target, actions),
+  ];
+}
+
+/** An agent under a Space or in Pinned (decision 0166). No row of this menu affects another. */
+export function agentMenu(
+  { coreId, terminalId, entry }: SidebarAgentTarget,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  if (!entry) return [];
+  const mark = (name: Parameters<SidebarActions["markAgent"]>[2]) => () =>
+    actions.markAgent(coreId, terminalId, name);
+  return [
+    entry.pinned
+      ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
+      : { id: "agent-pin", label: "Pin", icon: "pin", onSelect: mark("pin") },
+    {
+      id: "agent-unread",
+      label: "Mark as unread",
+      icon: "check",
+      ...(entry.unread ? { disabled: true } : { onSelect: mark("unread") }),
+    },
+    entry.snoozed
+      ? {
+          id: "agent-unsnooze",
+          label: "Cancel reminder",
+          icon: "clock",
+          onSelect: mark("unsnooze"),
+        }
+      : { id: "agent-snooze", label: "Remind in 1 hour", icon: "clock", onSelect: mark("snooze") },
+    { type: "separator" },
+    {
+      id: "agent-mute",
+      label: entry.muted ? "Unmute" : "Mute (push only)",
+      icon: entry.muted ? "bell" : "bell-off",
+      onSelect: mark(entry.muted ? "unmute" : "mute"),
+    },
+  ];
+}
+
+export function accountMenu(
+  actions: SidebarActions,
+  options: {
+    readonly explainers: boolean;
+    readonly onSettings: () => void;
+    readonly onExplainers: () => void;
+  },
+): readonly DesktopMenuEntry[] {
+  return [
+    {
+      id: "account-settings",
+      label: "Settings",
+      icon: "settings",
+      shortcut: "mod+,",
+      onSelect: options.onSettings,
+    },
+    {
+      id: "account-add-phone",
+      label: "Add phone…",
+      icon: "smartphone",
+      onSelect: () => actions.openSettings("add-phone"),
+    },
+    options.explainers
+      ? {
+          id: "account-explainers",
+          label: "Explainers",
+          icon: "book-open",
+          onSelect: options.onExplainers,
+        }
+      : null,
+    { type: "separator" },
+    { id: "account-sign-out", label: "Sign out", icon: "log-out", onSelect: actions.signOut },
   ];
 }

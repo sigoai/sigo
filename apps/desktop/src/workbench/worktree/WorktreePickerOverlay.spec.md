@@ -33,7 +33,7 @@ Also surfaces inline `role="alert"` errors when checkout or branch creation fail
 
 ## Tokens
 
-- `surface-card`, `fill-scrim`, `fill-regular`, `fill-hover`, `accent`, `fg`, `fg-muted`, `fg-subtle`, `fg-on-accent`, `line`, `line-hair`, `line-focus`, `line-well-focus`, `danger`, `radius-panel`, `radius-capsule`, `radius-row`, `radius-inner`, `text-title-lg`, `text-body-lg`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
+- `surface-card`, `fill-scrim`, `fill-regular`, `fill-hover`, `fill-primary`, `fg`, `fg-muted`, `fg-subtle`, `fg-on-primary`, `line`, `line-hair`, `line-focus`, `line-well-focus`, `danger`, `radius-panel`, `radius-capsule`, `radius-row`, `radius-inner`, `text-title-lg`, `text-body-lg`, `text-body`, `text-body-sm`, `text-label`, `text-caption`.
 
 ## Accessibility
 

@@ -168,7 +168,7 @@ export function ReceiveTransferDialog({
               <Button
                 type="button"
                 size="small"
-                variant="accent"
+                variant="primary"
                 disabled={busy}
                 className="h-6.5 rounded-capsule px-3 text-label font-semibold"
                 onClick={() => {
@@ -225,7 +225,7 @@ export function ReceiveTransferDialog({
               <Button
                 type="button"
                 size="small"
-                variant="accent"
+                variant="primary"
                 disabled={busy}
                 loading={acceptTransfer.isPending}
                 className="h-7.5 rounded-capsule px-3.5 text-body font-semibold"

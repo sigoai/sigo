@@ -125,7 +125,7 @@ export function MemberList({
         {workspace.canInvite && (
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             aria-haspopup="dialog"
             leftIcon={<Plus className="size-3" strokeWidth={2} />}

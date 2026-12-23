@@ -4,6 +4,7 @@ import { Input } from "nsh/base";
 import { Icon, Popover } from "../ui/index.ts";
 import { ChatComposerBanners } from "./ChatComposerBanners.tsx";
 import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
+import { ChatNextStep } from "./ChatNextStep.tsx";
 import type { ChatNoticeVm } from "./ChatNotice.tsx";
 import { ChatRequestCard } from "./ChatRequestCard.tsx";
 import { ChatBackgroundStrip, ChatTaskBoard } from "./ChatTurnBlocks.tsx";
@@ -13,6 +14,7 @@ import {
   detectCompletionTrigger,
   filterCompletions,
 } from "./formatters.ts";
+import type { NextStep } from "./next-step.ts";
 import type {
   AgentConfigOptionVm,
   BackgroundWorkVm,
@@ -44,8 +46,17 @@ export interface ChatComposerProps {
   readonly fileCandidates?: Accessor<readonly string[]>;
   readonly attachments?: Accessor<readonly ComposerAttachmentVm[]>;
   readonly detailMode: Accessor<ChatDetailMode>;
+  /** What the row right above the message field offers (decision 0169). */
+  readonly nextStep: Accessor<NextStep>;
+  /** Whether this pane takes number and arrow keys while the message field has no focus. */
+  readonly takesKeys: Accessor<boolean>;
+  readonly nextName: Accessor<string>;
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (replaceDraft: boolean) => void;
+  /** Sends these words and leaves the draft alone. */
+  readonly onSay: (words: string) => void;
+  readonly onNext: () => void;
+  readonly onHome: () => void;
   readonly onDismissDraftConflict: () => void;
   readonly onDismissNotice: () => void;
   readonly onStop: () => void;
@@ -120,6 +131,24 @@ export function ChatComposer(props: ChatComposerProps) {
     () => (props.attachments?.() ?? []).filter((a) => a.uploading).length,
   );
 
+  const requestInBox = computed(
+    () =>
+      props.nextStep() !== "ask" &&
+      (props.activePermission() !== null || (props.activeApproval?.() ?? null) !== null),
+  );
+  const keysWork = computed(() => props.takesKeys() && !focused());
+  const request = () => (
+    <ChatRequestCard
+      permission={props.activePermission}
+      {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
+      answering={props.answering}
+      keysWork={keysWork}
+      onAnswer={props.onAnswerPermission}
+      {...(props.onDecideApproval !== undefined && { onDecideApproval: props.onDecideApproval })}
+      onOpenTerminal={props.onOpenTerminal}
+    />
+  );
+
   return (
     <View testID="chat-composer-container" class="w-full max-w-[720px] self-center pb-1.5 pt-1">
       <ChatTaskBoard
@@ -147,6 +176,17 @@ export function ChatComposer(props: ChatComposerProps) {
         onOpenTerminal={props.onOpenTerminal}
       />
 
+      <ChatNextStep
+        step={props.nextStep}
+        request={request}
+        nextName={props.nextName}
+        disabled={props.sending}
+        keysWork={keysWork}
+        onSay={props.onSay}
+        onNext={props.onNext}
+        onHome={props.onHome}
+      />
+
       <ChatCompletionMenu
         trigger={activeTrigger}
         items={completions}
@@ -163,16 +203,7 @@ export function ChatComposer(props: ChatComposerProps) {
               : "rounded-(--radius-panel) corner-squircle bg-surface-popover border border-line p-2 gap-2"
           }
         >
-          <ChatRequestCard
-            permission={props.activePermission}
-            {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
-            answering={props.answering}
-            onAnswer={props.onAnswerPermission}
-            {...(props.onDecideApproval !== undefined && {
-              onDecideApproval: props.onDecideApproval,
-            })}
-            onOpenTerminal={props.onOpenTerminal}
-          />
+          {() => (requestInBox() ? request() : null)}
 
           {() => {
             const attached = props.attachments?.() ?? [];

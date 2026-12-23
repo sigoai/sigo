@@ -704,14 +704,30 @@ impl LayoutClient {
     /// Starts an agent preset terminal from the Create menu (`DP-063`).
     pub async fn create_agent_tab(
         &self,
+        space_id: Option<String>,
         preset: AgentPreset,
+        prompt: String,
         name: Option<String>,
     ) -> Result<LayoutEditResult, LayoutClientError> {
-        self.create_tab(
-            None,
-            TerminalLaunch::AgentPreset { preset },
-            name.or_else(|| Some(preset.label().to_owned())),
-        )
+        let placement = match space_id.or_else(|| self.snapshot().active_space_id) {
+            // No source terminal: the agent works in the folder of the Space it was given.
+            Some(space_id) => CreateTerminalPlacement::TabCurrentDirectory {
+                space_id,
+                terminal: None,
+            },
+            None => CreateTerminalPlacement::Space {
+                name: None,
+                folder: None,
+            },
+        };
+        self.edit_cas(LayoutIntent::CreateTerminal {
+            id: Uuid::new_v4().to_string(),
+            placement,
+            run: TerminalLaunch::AgentPreset { preset, prompt },
+            worktree: None,
+            new_worktree: None,
+            name: name.or_else(|| Some(preset.label().to_owned())),
+        })
         .await
     }
 

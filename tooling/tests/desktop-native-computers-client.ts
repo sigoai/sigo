@@ -47,7 +47,6 @@ export type ComputerEntry = z.infer<typeof computerEntrySchema>;
 export const computersSnapshotSchema = z.object({
   signedIn: z.boolean(),
   quota: z.number(),
-  filter: z.string(),
   activeEnvironmentId: z.string(),
   activeSpaceId: z.string(),
   activePaneId: z.string(),
@@ -100,10 +99,6 @@ export class ComputersAutomationClient {
     return res.linked;
   }
 
-  async setFilter(filter: string): Promise<ComputersSnapshot> {
-    return computersSnapshotSchema.parse(await this.rpc.call("computers.setFilter", { filter }));
-  }
-
   async retry(environmentId: string): Promise<ComputersSnapshot> {
     return computersSnapshotSchema.parse(await this.rpc.call("computers.retry", { environmentId }));
   }
@@ -124,7 +119,8 @@ export class ComputersAutomationClient {
     waitForFirstFrameMs?: number;
   }): Promise<OpenComputerTerminalResult> {
     return openComputerTerminalResultSchema.parse(
-      await this.rpc.call("computers.openTerminal", params),
+      // No view measures this pane, and a take waits for a grid (ADR-0095).
+      await this.rpc.call("computers.openTerminal", { cols: 80, rows: 24, ...params }),
     );
   }
 

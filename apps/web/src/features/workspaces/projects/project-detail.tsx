@@ -71,7 +71,7 @@ export function ProjectDetail({
             {canMutate && tab === "tasks" && (
               <Button
                 size="small"
-                variant="accent"
+                variant="primary"
                 onClick={() => openNewTask(undefined, project.id)}
               >
                 <Plus aria-hidden="true" className="size-3" />

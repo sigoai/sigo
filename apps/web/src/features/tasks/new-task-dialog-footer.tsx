@@ -65,7 +65,7 @@ export function NewTaskDialogFooter({
         className={cn(
           "inline-flex h-8.5 items-center gap-2 rounded-capsule border-0 px-4 text-body font-semibold outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
           canSubmit
-            ? "cursor-pointer bg-accent text-fg-on-accent hover:opacity-90"
+            ? "cursor-pointer bg-fill-primary text-fg-on-primary hover:opacity-90"
             : "cursor-default bg-fill-regular text-fg-disabled",
         )}
       >

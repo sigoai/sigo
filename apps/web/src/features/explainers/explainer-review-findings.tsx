@@ -105,7 +105,7 @@ export function ExplainerReviewFindings({
                   <Button
                     type="button"
                     size="small"
-                    variant={finding.blocking ? "accent" : "secondary"}
+                    variant={finding.blocking ? "primary" : "secondary"}
                     onClick={() => startDraft(finding)}
                   >
                     Ask agent to remove

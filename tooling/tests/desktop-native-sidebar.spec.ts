@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:f
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
+import { z } from "zod";
 
 import { cleanUp, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
@@ -67,8 +68,10 @@ async function startSidebarApp(root: string) {
     await expect
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 20_000 })
       .toBe("sp-a");
-    await expectViewVisible(client, "workbench-space-sp-b");
-    return { app, client, socket, repoA, repoB, notes, stop };
+    const environmentId = (await client.daemonHello()).daemon!.environmentId;
+    const rowOf = (spaceId: string) => `sidebar-row-space:${environmentId}:${spaceId}`;
+    await expectViewVisible(client, rowOf("sp-b"));
+    return { client, socket, repoA, repoB, environmentId, rowOf, stop };
   } catch (error) {
     await stop();
     throw error;
@@ -117,16 +120,16 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
   });
 
   test("a Space menu copies the Space's folder path and explains what it cannot do", async () => {
-    const { client, repoB } = sidebar;
+    const { client, repoB, rowOf } = sidebar;
     const before = pasteboard();
     try {
-      expect(await openMenuFrom(client, "workbench-space-sp-b", "right")).toEqual([
+      expect(await openMenuFrom(client, rowOf("sp-b"), "right")).toEqual([
         "Rename",
         "Open in Finder",
         "Copy path",
         "---",
-        "New worktree...",
-        "Open worktree...",
+        "New worktree…",
+        "Open worktree…",
         "---",
         "main (off)",
       ]);
@@ -136,22 +139,22 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
       setPasteboard(before);
     }
 
-    expect(await openMenuFrom(client, "workbench-space-sp-notes", "right")).toEqual([
+    expect(await openMenuFrom(client, rowOf("sp-notes"), "right")).toEqual([
       "Rename",
       "Open in Finder",
       "Copy path",
       "---",
-      "New worktree... - Not a Git repository (off)",
-      "Open worktree... - Not a Git repository (off)",
+      "New worktree… - Not a Git repository (off)",
+      "Open worktree… - Not a Git repository (off)",
     ]);
     await chooseMenuItem(client, "Rename");
-    await expectViewVisible(client, "space-rename-input-sp-notes");
+    await expectViewVisible(client, "sidebar-rename-input");
   });
 
   test("New worktree on an unfocused Space keeps its repository when the active Space changes", async () => {
-    const { client, repoA, repoB } = sidebar;
-    await openMenuFrom(client, "workbench-space-sp-b", "right");
-    await chooseMenuItem(client, "New worktree...");
+    const { client, repoA, repoB, rowOf } = sidebar;
+    await openMenuFrom(client, rowOf("sp-b"), "right");
+    await chooseMenuItem(client, "New worktree…");
     await expect
       .poll(async () => (await client.layoutSnapshot()).worktreePicker?.sourceCheckout)
       .toBe(repoB.repo);
@@ -165,8 +168,14 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
 
   test("New worktree in the New terminal dialog uses the Space chosen in Where", async () => {
     const { client, repoA, repoB } = sidebar;
-    await openMenuFrom(client, "workbench-create-menu-button");
-    await chooseMenuItem(client, "New terminal...");
+    const { menuGeneration } = z
+      .object({ menuGeneration: z.number() })
+      .parse(await client.call("shortcuts.snapshot"));
+    await client.call("shortcuts.invokeMenuItem", {
+      id: "new-terminal",
+      expectedGeneration: menuGeneration,
+      expectedSpaceId: "sp-a",
+    });
     const choice = (await openMenuFrom(client, "desk-new-terminal-where")).find((row) =>
       row.endsWith("/ beta"),
     );
@@ -182,20 +191,15 @@ test.describe("native NSH desktop sidebar menus @desktop-native", () => {
     expect(existsSync(repoA.target("feat+from-dialog"))).toBe(false);
   });
 
-  test("the Computer menu opens General and Account and devices in Settings", async () => {
-    const { client } = sidebar;
-    const environmentId = (await client.daemonHello()).daemon?.environmentId;
-    const header = `spaces-computer-header-${environmentId}`;
-    expect(await openMenuFrom(client, header, "right")).toEqual([
+  test("the menu of this computer opens General in Settings", async () => {
+    const { client, environmentId } = sidebar;
+    // Signed out, there is no My computers page to show.
+    expect(await openMenuFrom(client, `sidebar-row-computer:${environmentId}`, "right")).toEqual([
       "New Space",
       "---",
-      "Show in My computers",
-      "Computer settings...",
+      "Computer settings…",
     ]);
-    await chooseMenuItem(client, "Computer settings...");
+    await chooseMenuItem(client, "Computer settings…");
     await expectViewVisible(client, "desk-settings-page-general");
-    await openMenuFrom(client, header, "right");
-    await chooseMenuItem(client, "Show in My computers");
-    await expectViewVisible(client, "desk-settings-page-account");
   });
 });

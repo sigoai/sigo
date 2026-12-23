@@ -1044,6 +1044,19 @@ pub enum InboxReplyStatus {
 }
 
 impl InboxReplyStatus {
+    /// Name that Home reads.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sent => "Sent",
+            Self::Handled => "Handled",
+            Self::Superseded => "Superseded",
+            Self::Unverifiable => "Unverifiable",
+            Self::TerminalUnavailable => "TerminalUnavailable",
+            Self::Unknown => "Unknown",
+        }
+    }
+
     /// Why an answer did not go in, or `None` when it did.
     #[must_use]
     pub const fn failure(self) -> Option<AnswerFailureKind> {
