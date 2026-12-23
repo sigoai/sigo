@@ -41,7 +41,7 @@ const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
 const VERIFY_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/verify-nsh-bundle.sh");
-const BUNDLED_RUNTIME_PATH = join(REPO_ROOT, "apps/desktop/ext/sigo-native/src/bundled_runtime.rs");
+const RUNTIME_TRUST_PATH = join(REPO_ROOT, "crates/sigo-host-core/src/service.rs");
 const PUBLISH_RELEASE_SCRIPT_PATH = join(
   REPO_ROOT,
   "apps/desktop/scripts/publish-desktop-release.sh",
@@ -498,9 +498,9 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
     );
     const verifyScript = readFileSync(VERIFY_SCRIPT_PATH, "utf8");
     assert.ok(verifyScript.includes('"SIGO_HOST_DAEMON_BIN"'));
-    const marker = "sigo.bundled-runtime.signature-enforced";
-    assert.ok(verifyScript.includes(marker));
-    assert.ok(readFileSync(BUNDLED_RUNTIME_PATH, "utf8").includes(marker));
+    const teamClause = "certificate leaf[subject.OU]";
+    assert.ok(verifyScript.includes(teamClause));
+    assert.ok(readFileSync(RUNTIME_TRUST_PATH, "utf8").includes(teamClause));
     assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
     assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
 

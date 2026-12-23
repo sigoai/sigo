@@ -168,9 +168,10 @@ verify_bundle_dir() {
         exit 1
       fi
     done
-    # A signed release must verify its bundled runtime before running it. The build decides that.
+    # A signed release must verify its bundled runtime before running it. The build decides that, and
+    # only such a build links the Team ID requirement from crates/sigo-host-core/src/service.rs.
     if [[ "$SIGNED" == "true" ]] &&
-      ! LC_ALL=C grep -qF "sigo.bundled-runtime.signature-enforced" "$main_bin"; then
+      ! LC_ALL=C grep -qF 'certificate leaf[subject.OU]' "$main_bin"; then
       echo "$label signed release does not verify its bundled Host daemon; build it with SIGO_DESKTOP_SIGNED=true." >&2
       exit 1
     fi

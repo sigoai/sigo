@@ -269,8 +269,6 @@ fn build_trust() -> Option<Trust> {
     if !SIGNED_RELEASE {
         return None;
     }
-    // verify-nsh-bundle.sh looks for this text to prove that a signed release enforces the check.
-    tracing::info!("sigo.bundled-runtime.signature-enforced");
     let app_team = std::sync::OnceLock::new();
     Some(Box::new(move |executable| {
         app_team

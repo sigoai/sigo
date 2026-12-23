@@ -467,6 +467,7 @@ pub fn verify_runtime_signature_for_team(
     executable: &Path,
     team: &TeamId,
 ) -> Result<(), ServiceError> {
+    // verify-nsh-bundle.sh looks for the team clause to prove that a signed Desktop runs this check.
     let requirement = format!(
         "{RUNTIME_CODE_REQUIREMENT} and certificate leaf[subject.OU] = \"{}\"",
         team.0
