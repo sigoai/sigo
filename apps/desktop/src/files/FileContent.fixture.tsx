@@ -2,7 +2,7 @@ import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { FilePeekSliceVm } from "sigo-native";
 
-import { Button } from "../ui/index.ts";
+import { Button, ToastViewport } from "../ui/index.ts";
 import { FilePaneContent } from "./FilePaneContent.tsx";
 import { FilePeekOverlay } from "./FilePeekOverlay.tsx";
 import { makeFixtureFilePeekSlice } from "./files-fixture-data.ts";
@@ -50,6 +50,7 @@ mount(() => (
           onSetViewMode={(viewMode) => file.set({ ...file(), viewMode })}
         />
       )}
+      <ToastViewport />
     </View>
   </Window>
 ));

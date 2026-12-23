@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:5aef786ad895c798`
+- Source hash: `sha256:20e27256c4b0c920`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `files` | enum | ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / error | "ready" |
+| `files` | enum | ready / changed / clean / nogit / filter / truncated / loading / drag / menu / offline / refused / error | "ready" |
 | `width` | enum | wide / narrow | "wide" |
 | `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
@@ -34,6 +34,7 @@ Manifest records (`docs/design/manifest.json`):
 | files=changed, titlebar=mac | desktop | partial | 0 |
 | files=filter / truncated, titlebar=mac | desktop | partial | 0 |
 | files=offline, titlebar=mac | desktop | partial | 0 |
+| files=refused, titlebar=mac, width=wide | desktop | partial | 0 |
 | files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
 | files=clean / nogit, titlebar=mac, width=wide | desktop | partial | 0 |
@@ -56,6 +57,8 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=truncated, titlebar=mac | light | `DeskFiles/files-truncated__titlebar-mac.light.png` |
 | files=offline, titlebar=mac | dark | `DeskFiles/files-offline__titlebar-mac.dark.png` |
 | files=offline, titlebar=mac | light | `DeskFiles/files-offline__titlebar-mac.light.png` |
+| files=refused, width=wide, titlebar=mac | dark | `DeskFiles/files-refused__width-wide__titlebar-mac.dark.png` |
+| files=refused, width=wide, titlebar=mac | light | `DeskFiles/files-refused__width-wide__titlebar-mac.light.png` |
 | files=drag, titlebar=mac | dark | `DeskFiles/files-drag__titlebar-mac.dark.png` |
 | files=drag, titlebar=mac | light | `DeskFiles/files-drag__titlebar-mac.light.png` |
 | files=menu, titlebar=mac | dark | `DeskFiles/files-menu__titlebar-mac.dark.png` |
@@ -152,6 +155,8 @@ Only semantic elements, control flow (if / each) and component references are ke
       - div role=“status”
         - “{{notice.title}}”
         - “{{notice.detail}}”
+        - if `{{notice.refused}}`
+          - span role=“alert” “{{notice.refused}}”
 - if `{{isWindows}}`
   - div role=“group” aria-label=“Window controls”
     - button aria-label=“Minimize” type=“button”
@@ -224,6 +229,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Files”
 - “vps-tokyo is offline”
 - “These are its files from 4 minutes ago. They open again when it is back.”
+- “Cannot open collect.rs while offline.”
 - “Preview”
 - “Space”
 - “Open as pane”

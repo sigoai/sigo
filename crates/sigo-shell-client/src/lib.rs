@@ -21,7 +21,8 @@ pub use coalesce::{
 pub use error::ShellClientError;
 pub use files::{
     FileLineRange, FileLink, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
-    FilesConnector, FilesProjection, FilesRailEntrySlice, FilesRailSlice, ShellFilesPort,
+    FilesConnector, FilesDirSnapshot, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
+    FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot, ShellFilesPort,
     build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
     parse_file_link,
 };

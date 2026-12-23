@@ -394,6 +394,7 @@ impl FilesProjection {
         }
         if guard.rail_root == Some(id) {
             guard.offline = false;
+            guard.as_of = None;
         }
         if let Some(root) = guard.roots.get_mut(&id) {
             root.online = true;
@@ -403,7 +404,7 @@ impl FilesProjection {
     }
 
     /// Keeps everything shown and says that it may be out of date.
-    fn mark_offline(&self, id: LiveRootId) {
+    fn mark_offline(self: &Arc<Self>, id: LiveRootId) {
         let mut guard = self.lock_state();
         let Some(root) = guard.roots.get_mut(&id) else {
             return;
@@ -418,9 +419,11 @@ impl FilesProjection {
             file.publish();
         }
         if guard.rail_root == Some(id) {
+            self.retire_tree(&mut guard);
             guard.offline = true;
         }
         self.publish_rail(&guard);
+        self.tree_changed.notify_one();
     }
 
     /// Host forgot the handle, for example because it restarted. Every user opens its folder or

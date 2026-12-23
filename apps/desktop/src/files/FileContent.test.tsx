@@ -6,7 +6,8 @@ const RUST = ["fn one() {}", "fn two() {}", "fn three() {}", "fn four() {}"].joi
 interface FileOptions {
   readonly file: Record<string, unknown>;
   readonly next?: Record<string, unknown>;
-  readonly native?: Record<string, (...args: never[]) => unknown>;
+  /** A function answers with a promise, a value at once like the real export. */
+  readonly native?: Record<string, string | ((...args: never[]) => unknown)>;
 }
 
 function openFile({ file, next = {}, native = {} }: FileOptions): Promise<App> {
@@ -108,6 +109,16 @@ for (const surface of ["peek", "pane"]) {
     ]);
   });
 }
+
+test("a link to a file of an offline computer says why it does not open", async () => {
+  const app = await openFile({
+    file: { name: "README.md", isMarkdown: true, viewMode: "preview", content: MARKDOWN },
+    native: { "SigoFiles.openFileLink": "/Users/dev/sigo/docs/GLOSSARY.md" },
+  });
+  await app.press("text:glossary");
+  await app.waitFor("Cannot open GLOSSARY.md while offline.");
+  expect(app.shows("id:file-peek-markdown")).toBe(true);
+});
 
 test("a pane switches Markdown between the article and its source", async () => {
   const app = await openFile({

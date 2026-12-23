@@ -188,6 +188,8 @@ pub struct ConnectedCoreHandle {
     /// Name of the Computer, for messages.
     pub computer_name: String,
     pub core_id: String,
+    /// Name of a Remote machine; empty for a core on the Computer itself.
+    pub core_name: String,
     pub state_dir: PathBuf,
     pub machine_target: bool,
     /// Monotonic connection epoch; increments whenever a new TerminalSession is installed.
@@ -711,6 +713,11 @@ impl WorkbenchManager {
                 computer_name: String::from("Test computer"),
                 env,
                 core_id: core_id.to_owned(),
+                core_name: if machine_target {
+                    String::from("box")
+                } else {
+                    String::new()
+                },
                 state_dir: self.state_dir(),
                 machine_target,
                 epoch: 1,
@@ -752,6 +759,7 @@ impl WorkbenchManager {
                 own_computer,
                 computer_name: catalog.name.clone(),
                 core_id: target.id.clone(),
+                core_name: target.name.clone(),
                 state_dir: self.state_dir(),
                 machine_target: target.socket_path.is_empty(),
                 epoch,
@@ -1790,6 +1798,7 @@ impl WorkbenchManager {
                     own_computer: true,
                     computer_name: catalog.name.clone(),
                     core_id: target.id.clone(),
+                    core_name: target.name.clone(),
                     state_dir: state_dir.clone(),
                     machine_target: target.socket_path.is_empty(),
                     epoch: self

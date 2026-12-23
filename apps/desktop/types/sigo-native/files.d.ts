@@ -46,6 +46,9 @@ export interface FilesRailSliceVm {
   readonly isLocal: boolean;
   readonly pinned: boolean;
   readonly offline: boolean;
+  /** Names the computer that is away; empty unless `offline`. */
+  readonly offlineTitle: string;
+  /** Says how old the shown files are; empty unless `offline`. */
   readonly offlineDetail: string;
   readonly loading: boolean;
   readonly filterOpen: boolean;
@@ -130,8 +133,9 @@ export interface SigoFilesModule {
   /**
    * Follows `href` as written in the file `path`: a web page or an email address opens in its app,
    * another file on the same computer in File Peek. Every other link does nothing.
+   * Returns the path of a file that does not open because its computer is offline, else `null`.
    */
-  openFileLink(environmentId: string, coreId: string, path: string, href: string): void;
+  openFileLink(environmentId: string, coreId: string, path: string, href: string): string | null;
   /** The bytes of an image that an open file shows, `null` once no open file does. */
   fileImage(imageId: number): Uint8Array | null;
   retryFilePeek(): void;

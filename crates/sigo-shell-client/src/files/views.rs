@@ -157,12 +157,29 @@ struct ReadPlan {
     with_diff: bool,
 }
 
+impl FilesState {
+    /// The root of the rail. A restored one has no handle until the computer opens it again, so
+    /// nothing can be read from it.
+    fn opened_root(&self) -> Option<FilesRootInfo> {
+        self.root.clone().filter(|root| !root.handle.is_empty())
+    }
+
+    /// Whether the rail or an open file shows that the computer of `target` is offline.
+    fn is_away(&self, target: &FilesTarget) -> bool {
+        let rail = self.open && self.offline && self.target.as_ref() == Some(target);
+        rail || self.files.values().any(|file| {
+            file.slice.freshness == OFFLINE
+                && file.request.as_ref().map(FileRequest::target) == Some(target)
+        })
+    }
+}
+
 impl FilesProjection {
     /// Opens `FilePeek` for a path inside the root of the rail.
     pub fn open_file_peek(self: &Arc<Self>, path: &str, mode: Option<&str>) {
         let mut guard = self.lock_state();
         let mut slice = build_loading_file_slice("rail", path, guard.is_local);
-        let Some((target, root)) = guard.target.clone().zip(guard.root.clone()) else {
+        let Some((target, root)) = guard.target.clone().zip(guard.opened_root()) else {
             let failed =
                 build_failed_file_slice("rail", path, &EnvironmentClientError::NotConnected);
             self.replace_peek(&mut guard, None, failed, None);
@@ -220,14 +237,21 @@ impl FilesProjection {
         self.replace_peek(&mut self.lock_state(), Some(request), slice, Some(mode));
     }
 
-    /// Opens `FilePeek` for a file that another file links to by its absolute path.
-    pub fn open_linked_file(self: &Arc<Self>, target: FilesTarget, path: &str) {
+    /// Opens `FilePeek` for a file that another file links to by its absolute path. Returns `false`
+    /// and keeps what is open while the computer is away: it cannot read the file.
+    #[must_use]
+    pub fn open_linked_file(self: &Arc<Self>, target: FilesTarget, path: &str) -> bool {
+        let mut guard = self.lock_state();
+        if guard.is_away(&target) {
+            return false;
+        }
         let slice = build_loading_file_slice("link", path, false);
         let request = FileRequest::Absolute {
             target,
             path: path.to_owned(),
         };
-        self.replace_peek(&mut self.lock_state(), Some(request), slice, None);
+        self.replace_peek(&mut guard, Some(request), slice, None);
+        true
     }
 
     /// The bytes of an image that an open file shows, by the `image_id` of its slice.

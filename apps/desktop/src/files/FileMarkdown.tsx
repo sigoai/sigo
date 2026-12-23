@@ -2,7 +2,7 @@ import type { Accessor } from "nsh";
 import { TextView, type TextViewClasses } from "nsh/base";
 import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
-import { Scroll } from "../ui/index.ts";
+import { Scroll, toast } from "../ui/index.ts";
 
 /** The type scale of the article in `FilePeek.dc.html` (`peek=markdown`). */
 const ARTICLE_CLASSES: TextViewClasses = {
@@ -21,11 +21,19 @@ export function FileMarkdown(props: {
 }) {
   const followLink = (href: string) => {
     const { environmentId, coreId, resolvedPath } = props.file();
+    let refused: string | null;
     try {
-      SigoFiles.openFileLink(environmentId, coreId, resolvedPath, href);
+      refused = SigoFiles.openFileLink(environmentId, coreId, resolvedPath, href);
     } catch {
       // The native side refused the address, so there is nowhere to go.
+      return;
     }
+    if (typeof refused !== "string") return;
+    toast({
+      title: `Cannot open ${refused.split("/").at(-1) ?? refused} while offline.`,
+      description: "Open it again when the computer is back.",
+      tone: "danger",
+    });
   };
   return (
     <Scroll testID={props.testID} class="flex-1" contentClass="px-7 pt-3 pb-7">

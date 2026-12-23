@@ -8008,6 +8008,20 @@
     {
       "board": "DeskFiles",
       "state": {
+        "files": "refused",
+        "titlebar": "mac",
+        "width": "wide"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/files/FilesRail.tsx#FilesRail"
+      },
+      "fixture": "desktop-native:apps/desktop/src/files/DeskFiles.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskFiles",
+      "state": {
         "files": "drag|menu",
         "titlebar": "mac"
       },

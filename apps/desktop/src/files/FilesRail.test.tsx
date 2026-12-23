@@ -217,3 +217,16 @@ test("the filter counts every match and says when the list stops early", async (
   await empty.waitFor("id:files-filter-input");
   expect(empty.shows("id:files-filter-count")).toBe(false);
 });
+
+test("an offline computer shows its files with their age and says why one does not open", async () => {
+  const app = await openRail("offline");
+  expect(app.shows("vps-tokyo is offline")).toBe(true);
+  expect(
+    app.shows("These are its files from 4 minutes ago. They open again when it is back."),
+  ).toBe(true);
+  expect(app.shows("id:files-offline-refused")).toBe(false);
+
+  await app.press("id:files-tree-row-AGENTS.md");
+  await app.waitFor("id:files-offline-refused");
+  expect(app.shows("Cannot open AGENTS.md while offline.")).toBe(true);
+});

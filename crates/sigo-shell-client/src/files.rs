@@ -7,6 +7,7 @@
 
 mod links;
 mod live;
+mod snapshot;
 mod views;
 mod written_lines;
 
@@ -25,10 +26,15 @@ use sigo_environment_client::{
     OpenRootForFileInfo, ResolveTerminalPathInfo,
 };
 use sigo_types::error::codes;
+use sigo_types::time::{Clock, UnixMs};
 use tokio_util::sync::CancellationToken;
 
 pub use self::links::{FileLink, parse_file_link};
 use self::live::{LiveRoot, LiveRootId};
+pub use self::snapshot::{
+    FILES_SNAPSHOT_MAX_ROWS, FilesDirSnapshot, FilesSnapshotCache, FilesSnapshotQuery,
+    FilesTreeSnapshot,
+};
 use self::views::OpenFile;
 pub use self::views::{FileRequest, FileViewId};
 pub use self::written_lines::FileLineRange;
@@ -106,6 +112,9 @@ pub struct FilesRailSlice {
     pub is_local: bool,
     pub pinned: bool,
     pub offline: bool,
+    /// Names the computer that is away. Empty unless `offline`.
+    pub offline_title: String,
+    /// Says how old the shown files are. Empty unless `offline`.
     pub offline_detail: String,
     pub loading: bool,
     pub filter_open: bool,
@@ -141,6 +150,7 @@ impl Default for FilesRailSlice {
             is_local: true,
             pinned: false,
             offline: false,
+            offline_title: String::new(),
             offline_detail: String::new(),
             loading: false,
             filter_open: false,
@@ -387,6 +397,8 @@ impl Backoff {
 /// An open connection to the computer of one [`FilesTarget`].
 pub struct FilesConnection {
     pub port: Arc<dyn ShellFilesPort>,
+    /// Name of the Computer or Remote machine; empty when it is not known.
+    pub computer_name: String,
     /// `true` only for files confirmed to be on this Mac.
     pub is_local: bool,
 }
@@ -498,7 +510,13 @@ struct FilesState {
     is_local: bool,
     pinned: bool,
     offline: bool,
-    offline_detail: String,
+    computer_name: String,
+    /// When the shown tree was last right; `None` while it follows the computer.
+    as_of: Option<UnixMs>,
+    /// Account whose snapshots may be used, `None` until it is known.
+    snapshot_scope: Option<String>,
+    /// Changes when snapshots are deleted, so a write that started before is dropped.
+    snapshot_epoch: u64,
     loading: bool,
     filter_open: bool,
     filter_query: String,
@@ -527,6 +545,7 @@ impl FilesState {
         self.loading_dirs.clear();
         self.changes = None;
         self.search = None;
+        self.as_of = None;
     }
 
     /// Keeps a listing unless a later one already answered.
@@ -564,8 +583,14 @@ struct CachedDir {
 pub struct FilesProjection {
     session_id: String,
     connector: Arc<dyn FilesConnector>,
+    snapshots: Arc<dyn FilesSnapshotCache>,
+    clock: Arc<dyn Clock>,
     shutdown: CancellationToken,
     next_id: AtomicU64,
+    /// Held over one write or deletion, so the last one asked for wins.
+    snapshot_io: tokio::sync::Mutex<()>,
+    /// Something in the rail changed, or it went offline.
+    tree_changed: tokio::sync::Notify,
     state: Mutex<FilesState>,
     rail_slot: SliceSlot<FilesRailSlice>,
     peek_slot: Arc<SliceSlot<FilePeekSlice>>,
@@ -578,6 +603,8 @@ impl FilesProjection {
     pub fn new(
         session_id: impl Into<String>,
         connector: Arc<dyn FilesConnector>,
+        snapshots: Arc<dyn FilesSnapshotCache>,
+        clock: Arc<dyn Clock>,
         shutdown: CancellationToken,
     ) -> Self {
         let initial_state = FilesState {
@@ -588,8 +615,12 @@ impl FilesProjection {
         Self {
             session_id: session_id.into(),
             connector,
+            snapshots,
+            clock,
             shutdown,
             next_id: AtomicU64::new(1),
+            snapshot_io: tokio::sync::Mutex::new(()),
+            tree_changed: tokio::sync::Notify::new(),
             state: Mutex::new(initial_state),
             rail_slot: SliceSlot::new(FilesRailSlice::default()),
             peek_slot: Arc::new(SliceSlot::new(FilePeekSlice::default())),
@@ -635,18 +666,17 @@ impl FilesProjection {
     /// `Changes` live until the rail closes. While the computer is away it keeps trying.
     pub fn open_rail(self: &Arc<Self>, target: &FilesTarget, space_id: &str) {
         let mut guard = self.lock_state();
+        self.retire_tree(&mut guard);
         guard.leave_rail_root();
         guard.open = true;
         if guard.target.as_ref() != Some(target) || guard.space_id != space_id {
             // Never show the tree of one computer or Space under another one's error.
-            guard.root = None;
-            guard.clear_tree();
+            guard.forget_root();
         }
         guard.target = Some(target.clone());
         space_id.clone_into(&mut guard.space_id);
         guard.loading = true;
         guard.offline = false;
-        guard.offline_detail.clear();
         guard.error = None;
         self.start_rail(&mut guard);
         self.publish_rail(&guard);
@@ -675,16 +705,36 @@ impl FilesProjection {
     ) {
         let load = async {
             let mut backoff = Backoff::new();
+            let mut restored = false;
             while let Err(err) = self.try_load_rail(&cancel, &target, &space_id).await {
+                if matches!(err, EnvironmentClientError::DeviceRevoked) {
+                    let mut guard = self.lock_state();
+                    if !cancel.is_cancelled() {
+                        self.delete_environment(&mut guard, target.environment_id());
+                    }
+                } else if is_retryable(&err) && !std::mem::replace(&mut restored, true) {
+                    let query = FilesSnapshotQuery {
+                        target: Some(target.clone()),
+                        space_id: Some(space_id.clone()),
+                    };
+                    self.restore_tree(&cancel, query).await;
+                }
                 {
                     let mut guard = self.lock_state();
                     if cancel.is_cancelled() {
                         return;
                     }
+                    // A Remote machine that is away is offline too, once there is a tree to show.
+                    let away = is_offline(&err)
+                        || (is_retryable(&err) && guard.dir_cache.contains_key(""));
+                    if away {
+                        self.retire_tree(&mut guard);
+                    }
                     guard.loading = false;
-                    guard.offline = is_offline(&err);
-                    guard.error = (!guard.offline).then(|| files_error_message(&err));
+                    guard.offline = away;
+                    guard.error = (!away).then(|| files_error_message(&err));
                     self.publish_rail(&guard);
+                    self.tree_changed.notify_one();
                 }
                 // A Host that just restarted can refuse a folder it will serve a moment later.
                 if !is_retryable(&err) && self.lock_state().dir_cache.is_empty() {
@@ -697,7 +747,7 @@ impl FilesProjection {
         tokio::select! {
             biased;
             () = cancel.cancelled() => {}
-            () = load => {}
+            _ = async { tokio::join!(load, self.keep_snapshot()) } => {}
         }
     }
 
@@ -725,6 +775,7 @@ impl FilesProjection {
                 guard.clear_tree();
             }
             guard.is_local = connection.is_local;
+            guard.computer_name.clone_from(&connection.computer_name);
             self.join_rail_root(&mut guard, target, &root);
             guard.root = Some(root.clone());
         }
@@ -737,6 +788,7 @@ impl FilesProjection {
             guard.store_dir("", ticket, dir.entries);
             guard.loading = false;
             guard.offline = false;
+            guard.as_of = None;
             guard.error = None;
             self.publish_rail(&guard);
         }
@@ -745,8 +797,9 @@ impl FilesProjection {
 
     /// Closes the `Files` right rail. Its `WatchChanges` ends now; its `Watch` ends unless an
     /// open file still uses the root.
-    pub fn close_rail(&self) {
+    pub fn close_rail(self: &Arc<Self>) {
         let mut guard = self.lock_state();
+        self.retire_tree(&mut guard);
         if let Some(token) = guard.rail_cancel.take() {
             token.cancel();
         }
@@ -778,26 +831,59 @@ impl FilesProjection {
         self.publish_rail(&guard);
     }
 
-    /// Opens the rail offline: no computer is selected, so only the last known tree can be shown.
-    pub fn open_rail_offline(&self) {
-        self.open_rail_without_target(true);
+    /// Opens the rail offline: no Space can be asked, so only the last known tree can be shown,
+    /// that of `target` when it is known.
+    pub fn open_rail_offline(self: &Arc<Self>, target: Option<&FilesTarget>) {
+        let cancel = {
+            let mut guard = self.lock_state();
+            self.open_rail_without_target(&mut guard);
+            if target.is_some_and(|target| guard.target.as_ref() != Some(target)) {
+                guard.forget_root();
+                guard.target = target.cloned();
+                guard.space_id.clear();
+            }
+            guard.offline = true;
+            guard.loading = false;
+            guard.error = None;
+            self.publish_rail(&guard);
+            let cancel = self.shutdown.child_token();
+            guard.rail_cancel = Some(cancel.clone());
+            cancel
+        };
+        let this = Arc::clone(self);
+        let query = FilesSnapshotQuery {
+            target: target.cloned(),
+            space_id: None,
+        };
+        self.connector.spawn(Box::pin(async move {
+            let show = async {
+                this.restore_tree(&cancel, query).await;
+                this.keep_snapshot().await;
+            };
+            tokio::select! {
+                biased;
+                () = cancel.cancelled() => {}
+                () = show => {}
+            }
+        }));
     }
 
     /// Opens the rail before its Space is known: it shows that it loads.
-    pub fn open_rail_loading(&self) {
-        self.open_rail_without_target(false);
+    pub fn open_rail_loading(self: &Arc<Self>) {
+        let mut guard = self.lock_state();
+        self.open_rail_without_target(&mut guard);
+        guard.offline = false;
+        guard.loading = true;
+        self.publish_rail(&guard);
     }
 
-    fn open_rail_without_target(&self, offline: bool) {
-        let mut guard = self.lock_state();
+    fn open_rail_without_target(self: &Arc<Self>, guard: &mut FilesState) {
+        self.retire_tree(guard);
         if let Some(token) = guard.rail_cancel.take() {
             token.cancel();
         }
         guard.leave_rail_root();
         guard.open = true;
-        guard.offline = offline;
-        guard.loading = !offline;
-        self.publish_rail(&guard);
     }
 
     /// Opens or closes the inline file filter bar.
@@ -819,6 +905,8 @@ impl FilesProjection {
                 .target
                 .clone()
                 .zip(guard.root.as_ref().map(|root| root.handle.clone()))
+                // A restored root has no handle until the computer opens it again.
+                .filter(|(_, handle)| !handle.is_empty())
                 .ok_or(EnvironmentClientError::NotConnected)?
         };
         Ok((self.connector.connect(&target).await?, handle))
@@ -918,7 +1006,12 @@ impl FilesProjection {
 
     /// Publishes under the state lock, so an older slice never replaces a newer one.
     fn publish_rail(&self, state: &FilesState) {
-        let _ = self.rail_slot.publish(build_rail_slice(state));
+        let _ = self
+            .rail_slot
+            .publish(build_rail_slice(state, self.clock.now()));
+        if !state.offline {
+            self.tree_changed.notify_one();
+        }
     }
 
     fn lock_state(&self) -> MutexGuard<'_, FilesState> {
@@ -926,7 +1019,8 @@ impl FilesProjection {
     }
 }
 
-fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
+fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
+    let (offline_title, offline_detail) = state.offline_notice(now);
     let (root_handle, root_name, root_detail, root_path, is_git_repo, is_local) = match &state.root
     {
         Some(root) => (
@@ -1028,7 +1122,8 @@ fn build_rail_slice(state: &FilesState) -> FilesRailSlice {
         is_local,
         pinned: state.pinned,
         offline: state.offline,
-        offline_detail: state.offline_detail.clone(),
+        offline_title,
+        offline_detail,
         loading: state.loading,
         filter_open: state.filter_open,
         filter_query: state.filter_query.clone(),
