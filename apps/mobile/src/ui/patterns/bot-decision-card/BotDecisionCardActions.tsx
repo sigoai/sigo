@@ -98,7 +98,7 @@ export function BotDecisionCardFooter({
               full
               disabled={disabled}
               testID={`${testID}-approve`}
-              onPress={() => onAnswer?.({ decision: "approve" })}
+              onPress={() => void onAnswer?.({ decision: "approve" })}
             >
               Approve
             </Button>
@@ -121,7 +121,7 @@ export function BotDecisionCardFooter({
               full
               disabled={disabled}
               testID={`${testID}-approve-merge`}
-              onPress={() => onAnswer?.({ decision: "approve_merge" })}
+              onPress={() => void onAnswer?.({ decision: "approve_merge" })}
             >
               Approve merge
             </Button>
@@ -147,7 +147,7 @@ export function BotDecisionCardFooter({
                 full
                 disabled={disabled}
                 testID={`${testID}-retry`}
-                onPress={() => onAnswer?.({ decision: "retry" })}
+                onPress={() => void onAnswer?.({ decision: "retry" })}
               >
                 Retry
               </Button>
@@ -169,7 +169,7 @@ export function BotDecisionCardFooter({
                 full
                 disabled={disabled}
                 testID={`${testID}-dismiss`}
-                onPress={() => onAnswer?.({ decision: "dismiss" })}
+                onPress={() => void onAnswer?.({ decision: "dismiss" })}
               >
                 Dismiss
               </Button>
@@ -195,7 +195,7 @@ export function BotDecisionCardFooter({
               full
               disabled={disabled}
               testID={`${testID}-cancel-task`}
-              onPress={() => onAnswer?.({ decision: "cancel_task" })}
+              onPress={() => void onAnswer?.({ decision: "cancel_task" })}
             >
               Cancel task
             </Button>

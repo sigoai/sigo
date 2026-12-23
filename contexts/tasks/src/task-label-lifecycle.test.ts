@@ -18,6 +18,7 @@ async function fixture() {
   const broadcasts: unknown[] = [];
   const store = openNodeSqliteStore(":memory:");
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [createTasksWorkspaceModule()],
     now: () => now,

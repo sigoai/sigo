@@ -9,6 +9,8 @@ The final gate of the design harness. Automated Gallery Playwright tests catch u
 
 ## 1. Scope Affected Boards
 
+First go through the [experience checklist](../../../docs/design/checklist.md) with the running screen: a screen that matches a board with a gap still has the gap. Report a missing state or a rule broken by the board itself as a board problem, before comparing pixels.
+
 Identify affected entries in `docs/design/manifest.json` where `target` points to modified routes/components or where modified tokens are referenced in `docs/design/export/<Board>.spec.md`. Generate a review checklist:
 
 ```sh

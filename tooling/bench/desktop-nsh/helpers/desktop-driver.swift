@@ -30,6 +30,7 @@ func usage() -> Never {
       desktop-driver drag-divider <x0> <y0> <x1> <y1> <steps> <interval-ms> [--one-way]
       desktop-driver inertial-scroll <x> <y> <v0-pt-per-frame> <decay> <frames> <interval-ms>
       desktop-driver capture-frames <pid> <duration-ms> <fps> <outdir> [--display] [--timestamps-only]
+      desktop-driver watch-marker
       desktop-driver audit-resize <frames-dir> [--out report.json]
       desktop-driver audit-tear <frames-dir> [--out report.json]
     """, stderr)
@@ -605,33 +606,19 @@ func loadPngRGBA(_ url: URL) -> (Int, Int, [UInt8])? {
     return (w, h, buf)
 }
 
-/// Finds a narrow, contrasting vertical strip in the lower half of a two-pane workbench.
+/// Finds the gap between two panes: a narrow strip of the window ground, the color of the title bar's
+/// empty middle. Focused, unfocused and ground colors can differ by only a few levels, so the strip is
+/// matched against the ground itself instead of by its contrast to the panes.
 func dividerPosition(_ w: Int, _ h: Int, _ pixels: [UInt8]) -> Int? {
     let rows = Array(stride(from: h * 4 / 5, to: h * 9 / 10, by: max(1, h / 160)))
     let scale = max(1, w / 1200)
-    func terminalBackground(from start: Int, to end: Int) -> Int {
-        var histogram = [Int](repeating: 0, count: 256)
-        for x in stride(from: start, to: end, by: max(1, w / 80)) {
-            for y in rows {
-                histogram[Int(pixels[(y * w + x) * 4 + 1])] += 1
-            }
-        }
-        return histogram.indices.max(by: { histogram[$0] < histogram[$1] }) ?? 0
+    let ground = (3 * scale * w + w / 2) * 4
+    func isGround(_ x: Int, _ y: Int) -> Bool {
+        let offset = (y * w + x) * 4
+        return (0..<3).allSatisfy { abs(Int(pixels[offset + $0]) - Int(pixels[ground + $0])) <= 3 }
     }
-    let leftBackground = terminalBackground(from: w / 10, to: w / 5)
-    let rightBackground = terminalBackground(from: w * 4 / 5, to: w * 9 / 10)
-    var hits: [Int] = []
-    for x in (w / 5)..<(w * 4 / 5) {
-        let color = Int(pixels[(h * 4 / 5 * w + x) * 4 + 1])
-        if abs(color - leftBackground) < 18 || abs(color - rightBackground) < 18 {
-            continue
-        }
-        let matchingRows = rows.count {
-            abs(Int(pixels[($0 * w + x) * 4 + 1]) - color) <= 4
-        }
-        if matchingRows * 10 >= rows.count * 9 {
-            hits.append(x)
-        }
+    let hits = ((w / 5)..<(w * 4 / 5)).filter { x in
+        rows.count { isGround(x, $0) } * 10 >= rows.count * 9
     }
     guard let first = hits.first, let last = hits.last,
           hits.count >= 2 * scale, hits.count <= 10 * scale,
@@ -795,6 +782,122 @@ func cmdAuditTear(_ args: [String]) {
     writeJson(report, outPath: outFlagPath(args))
 }
 
+func printJsonLine(_ dict: [String: Any]) {
+    guard let data = try? JSONSerialization.data(withJSONObject: dict, options: [.sortedKeys]),
+          let text = String(data: data, encoding: .utf8)
+    else { return }
+    print(text)
+    fflush(stdout)
+}
+
+func hostTimeToUptimeNs(_ ticks: UInt64) -> UInt64 {
+    var timebase = mach_timebase_info_data_t()
+    mach_timebase_info(&timebase)
+    return ticks * UInt64(timebase.numer) / UInt64(timebase.denom)
+}
+
+/// Reports the display time of the first composited frame that contains the magenta startup marker.
+final class MarkerWatcher: NSObject, SCStreamOutput {
+    private let displayId: UInt32
+    private let onClear: @Sendable () -> Void
+    private var armed = false
+    private var reported = false
+
+    init(displayId: UInt32, onClear: @escaping @Sendable () -> Void) {
+        self.displayId = displayId
+        self.onClear = onClear
+    }
+
+    func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
+        guard type == .screen, !reported,
+              let attachments = CMSampleBufferGetSampleAttachmentsArray(sampleBuffer, createIfNecessary: false)
+              as? [[SCStreamFrameInfo: Any]],
+              let displayTime = attachments.first?[.displayTime] as? UInt64,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer)
+        else { return }
+        let visible = markerSamples(pixels) > 300
+        if !armed {
+            // A marker left on screen by something else must never count as this launch.
+            if !visible {
+                armed = true
+                onClear()
+            }
+            return
+        }
+        if visible {
+            reported = true
+            printJsonLine(["event": "marker", "display": displayId, "uptimeNs": hostTimeToUptimeNs(displayTime)])
+        }
+    }
+
+    private func markerSamples(_ pixels: CVPixelBuffer) -> Int {
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        guard let base = CVPixelBufferGetBaseAddress(pixels)?.assumingMemoryBound(to: UInt8.self) else { return 0 }
+        let stride = CVPixelBufferGetBytesPerRow(pixels)
+        var hits = 0
+        for y in Swift.stride(from: 0, to: CVPixelBufferGetHeight(pixels), by: 4) {
+            for x in Swift.stride(from: 0, to: CVPixelBufferGetWidth(pixels), by: 4) {
+                let offset = y * stride + x * 4
+                if base[offset] > 200, base[offset + 1] < 90, base[offset + 2] > 200 { hits += 1 }
+            }
+        }
+        return hits
+    }
+}
+
+/// Watches every display at up to 120 fps. Prints `ready` once each display is captured without the
+/// marker, answers each stdin line with the current uptime clock, and exits when stdin closes.
+func cmdWatchMarker() async {
+    _ = CGMainDisplayID()
+    do {
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let (cleared, clearedContinuation) = AsyncStream.makeStream(of: Void.self)
+        var streams: [SCStream] = []
+        var watchers: [MarkerWatcher] = []
+        for display in content.displays {
+            let cfg = SCStreamConfiguration()
+            cfg.width = display.width
+            cfg.height = display.height
+            cfg.minimumFrameInterval = CMTime(value: 1, timescale: 120)
+            cfg.pixelFormat = kCVPixelFormatType_32BGRA
+            cfg.queueDepth = 8
+            cfg.showsCursor = false
+            let watcher = MarkerWatcher(displayId: display.displayID) { clearedContinuation.yield() }
+            let stream = SCStream(
+                filter: SCContentFilter(display: display, excludingWindows: []), configuration: cfg, delegate: nil
+            )
+            let queue = DispatchQueue(label: "sh.sigo.bench.marker.\(display.displayID)", qos: .userInteractive)
+            try stream.addStreamOutput(watcher, type: .screen, sampleHandlerQueue: queue)
+            try await stream.startCapture()
+            streams.append(stream)
+            watchers.append(watcher)
+        }
+        guard !streams.isEmpty else {
+            fputs("watch-marker: no display found\n", stderr)
+            exit(1)
+        }
+        var remaining = streams.count
+        for await _ in cleared {
+            remaining -= 1
+            if remaining == 0 { break }
+        }
+        printJsonLine(["event": "ready"])
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            Thread.detachNewThread {
+                while readLine() != nil {
+                    printJsonLine(["event": "clock", "uptimeNs": clock_gettime_nsec_np(CLOCK_UPTIME_RAW)])
+                }
+                done.resume()
+            }
+        }
+        withExtendedLifetime((streams, watchers)) {}
+    } catch {
+        fputs("watch-marker error: \(error)\n", stderr)
+        exit(1)
+    }
+}
+
 @main
 struct DesktopDriver {
     static func main() async {
@@ -823,6 +926,7 @@ struct DesktopDriver {
         case "drag-divider": cmdDragDivider(rest)
         case "inertial-scroll": cmdInertialScroll(rest)
         case "capture-frames": await cmdCaptureFrames(rest)
+        case "watch-marker": await cmdWatchMarker()
         case "audit-resize": cmdAuditResize(rest)
         case "audit-tear": cmdAuditTear(rest)
         default: usage()

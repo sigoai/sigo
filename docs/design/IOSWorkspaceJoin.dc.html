@@ -16,7 +16,8 @@ body{margin:0}
 </style>
 </helmet>
 <!-- Join a Workspace sheet (decision 0105, ADR-0052): opened from push, a universal link, or Inbox. Viewer: Mei (mei@example.com), on Free and already a Member of Design Crit in the upgrade state.
-     Upgrade uses StoreKit (ADR-0046); after purchase the sheet returns here and joins in one tap -->
+     Upgrade uses StoreKit (ADR-0046); after purchase the sheet returns here and joins in one tap.
+     joinLimit: the same limit in a build that cannot sell a plan. No upgrade button; it names the way in that is always free (Guest) and who to ask. -->
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
   <!-- Presenting screen: Inbox, dimmed behind the page sheet -->
   <div aria-hidden="true" style="position: absolute; inset: 0">
@@ -93,23 +94,24 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","otherAccount","upgrade","expired","removed"],"default":"ready"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","otherAccount","upgrade","joinLimit","expired","removed"],"default":"ready"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'ready';
     const invite = 'Leen invited you to join Payments as a Member';
-    const live = state === 'ready' || state === 'otherAccount' || state === 'upgrade';
+    const live = state === 'ready' || state === 'otherAccount' || state === 'upgrade' || state === 'joinLimit';
     // removed: membership ended while open; like DeskWorkspaceNoAccess it does not say whether the person was removed or the Workspace was deleted
-    const H = { ready: invite, otherAccount: invite, upgrade: invite, expired: 'This invitation expired', removed: 'You no longer have access to Payments' };
+    const H = { ready: invite, otherAccount: invite, upgrade: invite, joinLimit: invite, expired: 'This invitation expired', removed: 'You no longer have access to Payments' };
     const SUB = { expired: 'Ask Leen for a new one.' };
     const NOTICE = {
       otherAccount: "This invitation was sent to mei@example.com. You're signed in as mei.w@gmail.com.",
-      upgrade: "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member."
+      upgrade: "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member.",
+      joinLimit: "You're already a member of Design Crit. On Free, you can join one other Workspace as a Member. You can't buy a plan yet. Ask Leen to invite you as a Guest instead, which is always free."
     };
-    const PRIMARY = { ready: 'Join Payments', otherAccount: 'Join as mei.w@gmail.com', upgrade: 'Upgrade to join', expired: 'Request access', removed: 'Go to Inbox' };
+    const PRIMARY = { ready: 'Join Payments', otherAccount: 'Join as mei.w@gmail.com', upgrade: 'Upgrade to join', joinLimit: 'Go to Inbox', expired: 'Request access', removed: 'Go to Inbox' };
     const SECONDARY = { ready: 'Decline', otherAccount: 'Use another account', upgrade: 'Not now' };
-    const upgrade = state === 'upgrade';
+    const upgrade = state === 'upgrade' || state === 'joinLimit';
     const av = (letter, i) => ({ letter, style: 'width: 30px; height: 30px; box-sizing: border-box; border-radius: 999px; display: grid; place-items: center; font-size: 13px; font-weight: 600; box-shadow: 0 0 0 2px var(--surface-modal);' + (i ? ' margin-left: -7px;' : '') + (letter.startsWith('+') ? ' background: var(--fill-regular); color: var(--fg-muted);' : ' background: var(--fill-strong); color: var(--fg);') });
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark',

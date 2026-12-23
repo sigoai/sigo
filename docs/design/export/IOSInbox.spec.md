@@ -3,7 +3,7 @@
 # iOS · Inbox (IOSInbox)
 
 - Source: [IOSInbox.dc.html](../IOSInbox.dc.html)
-- Source hash: `sha256:4eb7b70b24022c56`
+- Source hash: `sha256:52ee8a416db74dd5`
 - Page title: Sigo iOS Inbox
 - Group: iOS
 - Preview size: 390 × 844
@@ -19,6 +19,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `handoff` | boolean | true / false | true |
 | `pins` | enum | none / pinned / menu | "none" |
 | `workspaceItems` | boolean | true / false | false |
+| `needs` | enum | agent / bot / answered | "agent" |
 | `scroll` | enum | top / scrolled | "top" |
 | `computerFilter` | enum | closed / menu / single | "closed" |
 
@@ -28,9 +29,10 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | handoff=true / false, pins=none, workspaceItems=false, scroll=top, computerFilter=closed | ios | partial | 1 |
 | handoff=true / false, pins=pinned / menu, workspaceItems=false, scroll=top, computerFilter=closed | ios | not-started | 0 |
-| handoff=true / false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | ios | implemented | 0 |
+| handoff=true / false, pins=none, workspaceItems=true, scroll=top, computerFilter=closed | ios | partial | 0 |
 | scroll=scrolled | ios | partial | 1 |
 | computerFilter=menu / single | ios | partial | 1 |
+| needs=agent / bot / answered, handoff=false | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IOSInbox/`, 2×, not committed):
 
@@ -58,6 +60,12 @@ State screenshots (run `pnpm design:render IOSInbox` into `docs/design/export/IO
 | computerFilter=menu | light | `IOSInbox/computerFilter-menu.light.png` |
 | computerFilter=single | dark | `IOSInbox/computerFilter-single.dark.png` |
 | computerFilter=single | light | `IOSInbox/computerFilter-single.light.png` |
+| handoff=false, needs=agent | dark | `IOSInbox/handoff-false__needs-agent.dark.png` |
+| handoff=false, needs=agent | light | `IOSInbox/handoff-false__needs-agent.light.png` |
+| handoff=false, needs=bot | dark | `IOSInbox/handoff-false__needs-bot.dark.png` |
+| handoff=false, needs=bot | light | `IOSInbox/handoff-false__needs-bot.light.png` |
+| handoff=false, needs=answered | dark | `IOSInbox/handoff-false__needs-answered.dark.png` |
+| handoff=false, needs=answered | light | `IOSInbox/handoff-false__needs-answered.light.png` |
 
 ## Shared components
 
@@ -65,7 +73,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--tile-`
+`--accent`, `--accent-dim`, `--elevation-floating`, `--elevation-overlay`, `--fg`, `--fg-bot-1`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-on-tile-`, `--fg-subtle`, `--fill-badge`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--line`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-attention-ring`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-float`, `--surface-glass`, `--surface-grouped`, `--tile-`
 
 ## Structure
 
@@ -101,7 +109,9 @@ Only semantic elements, control flow (if / each) and component references are ke
       - each `{{g.items}}` as `a`
         - article aria-label=“{{a.label}}”
           - a → IOSChat
-            - “{{a.letter}}”
+            - if `{{a.dots}}`
+              - svg
+            - if `{{a.letter}}` “{{a.letter}}”
             - “{{a.title}}”
             - “{{a.meta}}”
             - if `{{a.unread}}` “Unread”
@@ -110,6 +120,14 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{a.elapsed}}”
             - “?”
             - “{{a.text}}”
+          - if `{{a.options}}`
+            - div role=“group” aria-label=“Options”
+              - each `{{a.options}}` as `o`
+                - button type=“button”
+                  - “{{o.key}}”
+                  - “{{o.text}}”
+          - if `{{a.lead}}`
+            - a “{{a.lead}}”
     - if `{{g.compact}}`
       - each `{{g.items}}` as `a`
         - if `{{a.swiped}}`
@@ -146,11 +164,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - if `{{f.isChecked}}`
           - svg
         - “{{f.label}}”
+- if `{{answered}}`
+  - div role=“status”
+    - “Answered “Mark as unverified, advance to done””
+    - “SIGO-13 wrap-up”
+    - button type=“button” “Undo”
 - nav aria-label=“Main navigation”
   - a aria-current=“page”
     - svg
     - “Inbox”
-    - span aria-label=“2 items need you” “2”
+    - span aria-label=“{{badge}} items need you” “{{badge}}”
   - a → IOSSpaces
     - svg
     - “Spaces”
@@ -183,6 +206,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unread”
 - “Pinned”
 - “?”
+- “Options”
 - “Pin”
 - “Mark read”
 - “In 1 hr”
@@ -191,9 +215,11 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Filter by computer”
 - “All computers”
 - “Settings”
+- “Answered “Mark as unverified, advance to done””
+- “SIGO-13 wrap-up”
+- “Undo”
 - “Main navigation”
-- “2 items need you”
-- “2”
+- “{{badge}} items need you”
 - “Spaces”
 - “Go to terminal”
 
@@ -216,6 +242,22 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Publish Relay Worker”
 - “claude · sigo · MacBook Pro”
 - “Worker published, health check passed.”
+- “M”
+- “Iris”
+- “Cloud computer”
+- “Computer slowdown triage”
+- “Reading powermetrics needs sudo. Continue?”
+- “Mark as unverified, advance to done”
+- “Wait for me to finish testing on Android”
+- “Other reply…”
+- “Fix Safari pay click · Cloud computer”
+- “Chrome also fails now and then. Fix only Safari this time, or both?”
+- “Fix Safari only, Chrome in a separate task”
+- “Fix both together”
+- “Guardrail · Cloud computer”
+- “Add an index to the orders table?”
+- “Review”
+- “Handle in terminal”
 - “Actions for”
 - “P”
 - “Leen invited you to Payments”
@@ -226,8 +268,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Ken asked to join Design Crit”
 - “Access request”
 - “Approve”
-- “Computer slowdown triage”
-- “Reading powermetrics needs sudo. Continue?”
 - “Pinned”
 - “E”
 - “MR 769 review”

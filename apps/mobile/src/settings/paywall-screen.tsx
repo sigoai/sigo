@@ -1,14 +1,16 @@
 // Mobile Plan / Upgrade screen implementing the IOSPaywall board (ADR-0046, ADR-0052).
 // iOS purchases go through Apple In-App Purchase only (App Review 3.1.1); accounts already paying on the web
-// see the read-only `onWeb` state with no buy button so they are never double-charged.
+// see the read-only `onWeb` state with no buy button so they are never double-charged. A build with no purchase
+// channel shows `notAvailable`: what each plan includes, why it cannot be bought, and no price or buy button.
 import type { CloudPlanTier } from "@sigo/cloud-environments/contract";
 import { useState } from "react";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { openLink } from "../platform/open-link.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Callout, Card, FormScrollView, Icon, Segmented } from "../ui/index.ts";
-import { purchasePlanUpgrade, type PurchaseUpgrade } from "../workspaces/storekit-upgrade.ts";
+import { planPurchase, type PurchaseUpgrade } from "../workspaces/storekit-upgrade.ts";
 
 function formatPlanName(plan: CloudPlanTier): string {
   if (plan === "max") return "Max";
@@ -49,6 +51,9 @@ const PLAN_PRICES: Record<
   max: { monthly: "$25", yearly: "$240", yearlyMonthly: "$20" },
 };
 
+const NO_PURCHASE_COPY =
+  "You can't buy a plan in this version of Sigo yet. You stay on Free, and everything in Free keeps working.";
+
 const TERMS_URL = "https://sigo.sh/terms";
 const PRIVACY_URL = "https://sigo.sh/privacy";
 
@@ -56,7 +61,8 @@ export interface PaywallScreenProps {
   /** Current account plan tier; paid plans render the `onWeb` read-only state. */
   readonly currentPlan: CloudPlanTier;
   readonly onDone: () => void;
-  readonly onPurchase?: PurchaseUpgrade;
+  /** Purchase channel; without one the screen offers no purchase. */
+  readonly onPurchase?: PurchaseUpgrade | undefined;
   /** Optional scroll props from `usePageScrolled` to drive native bar elevation/edge effects. */
   readonly scrollProps?: Record<string, unknown>;
 }
@@ -64,7 +70,7 @@ export interface PaywallScreenProps {
 export function PaywallScreen({
   currentPlan,
   onDone,
-  onPurchase = purchasePlanUpgrade,
+  onPurchase = planPurchase,
   scrollProps,
 }: PaywallScreenProps) {
   const colors = useThemeColors();
@@ -73,11 +79,12 @@ export function PaywallScreen({
   const [period, setPeriod] = useState<BillingPeriodChoice>("yearly");
   const [purchasing, setPurchasing] = useState(false);
   const [notice, setNotice] = useState<{
-    readonly tone: "destructive" | "accent" | "neutral";
+    readonly tone: "destructive" | "accent";
     readonly text: string;
   }>();
 
   const onWeb = currentPlan !== "free";
+  const purchase = onWeb ? undefined : onPurchase;
   const displayedPlan: PaidPlanChoice = onWeb
     ? currentPlan === "max"
       ? "max"
@@ -91,26 +98,15 @@ export function PaywallScreen({
     ? `You're on ${planName}.`
     : "You're on Free. Plans unlock what Sigo can do; AI models aren't sold, so use Sigo's free model or your own key.";
 
-  const ctaLabel = onWeb
-    ? "Done"
-    : `Get ${planName} for ${period === "yearly" ? `${prices.yearly} a year` : `${prices.monthly} a month`}`;
+  const ctaLabel = `Get ${planName} for ${period === "yearly" ? `${prices.yearly} a year` : `${prices.monthly} a month`}`;
 
-  async function handleBuy() {
-    if (onWeb) {
-      onDone();
-      return;
-    }
+  async function handleBuy(buy: PurchaseUpgrade) {
     setPurchasing(true);
     setNotice(undefined);
     try {
-      const outcome = await onPurchase();
+      const outcome = await buy();
       if (outcome.kind === "purchased") {
         setNotice({ tone: "accent", text: `Upgraded to ${planName}.` });
-      } else if (outcome.kind === "unavailable") {
-        setNotice({
-          tone: "neutral",
-          text: "App Store purchases are not configured in this build yet. Manage plans in Sigo on the web.",
-        });
       } else if (outcome.kind === "failed") {
         setNotice({ tone: "destructive", text: outcome.message });
       }
@@ -128,7 +124,7 @@ export function PaywallScreen({
       >
         <View className="gap-1.5">
           <Text accessibilityRole="header" className="text-display font-bold text-fg">
-            Choose a plan
+            {onWeb || purchase ? "Choose a plan" : "Plans"}
           </Text>
           <Text className="text-body text-fg-muted">{intro}</Text>
         </View>
@@ -156,7 +152,7 @@ export function PaywallScreen({
           ))}
         </Card>
 
-        {!onWeb && (
+        {purchase && (
           <View
             accessibilityRole="radiogroup"
             accessibilityLabel="Billing period"
@@ -216,13 +212,25 @@ export function PaywallScreen({
           </View>
         )}
 
-        {onWeb && (
-          <Card radius="grouped" pad="none" className="flex-row items-start gap-3 px-4 py-3.5">
+        {!purchase && (
+          <Card
+            radius="grouped"
+            pad="none"
+            className="flex-row items-start gap-3 px-4 py-3.5"
+            testID="paywall-no-purchase"
+          >
             <View className="mt-0.5">
-              <Icon accessible={false} name="laptop-outline" size={20} color={colors.fgMuted} />
+              <Icon
+                accessible={false}
+                name={onWeb ? "laptop-outline" : "information-circle-outline"}
+                size={20}
+                color={colors.fgMuted}
+              />
             </View>
             <Text className="flex-1 text-body text-fg-muted">
-              {`You pay for ${planName} on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it's turned off.`}
+              {onWeb
+                ? `You pay for ${planName} on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it's turned off.`
+                : NO_PURCHASE_COPY}
             </Text>
           </Card>
         )}
@@ -238,24 +246,30 @@ export function PaywallScreen({
         className="gap-2.5 bg-surface-canvas px-5 pt-3"
         style={{ paddingBottom: Math.max(insets.bottom, 20) }}
       >
-        <Button
-          variant="accent"
-          size="large"
-          full
-          loading={purchasing}
-          onPress={() => void handleBuy()}
-          testID="paywall-cta"
-        >
-          {ctaLabel}
-        </Button>
-        {!onWeb && (
+        {purchase ? (
+          <Button
+            variant="accent"
+            size="large"
+            full
+            loading={purchasing}
+            onPress={() => void handleBuy(purchase)}
+            testID="paywall-cta"
+          >
+            {ctaLabel}
+          </Button>
+        ) : (
+          <Button variant="accent" size="large" full onPress={onDone} testID="paywall-done">
+            Done
+          </Button>
+        )}
+        {purchase && (
           <Text className="text-center text-caption text-fg-muted">
             Renews automatically until canceled in Settings › Apple Account › Subscriptions. Payment
             is charged to your Apple Account.{" "}
             <Text
               accessibilityRole="link"
               className="text-accent"
-              onPress={() => void Linking.openURL(TERMS_URL).catch(() => undefined)}
+              onPress={() => void openLink(TERMS_URL)}
             >
               Terms
             </Text>
@@ -263,7 +277,7 @@ export function PaywallScreen({
             <Text
               accessibilityRole="link"
               className="text-accent"
-              onPress={() => void Linking.openURL(PRIVACY_URL).catch(() => undefined)}
+              onPress={() => void openLink(PRIVACY_URL)}
             >
               Privacy
             </Text>

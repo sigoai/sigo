@@ -32,6 +32,7 @@ interface MockState {
   botMounts: number;
   botUnmounts: number;
   notificationPrewarm: (service: URL, environmentId: string) => void;
+  saveService: (service: URL) => boolean;
 }
 
 const mocks = vi.hoisted((): MockState => ({
@@ -47,6 +48,7 @@ const mocks = vi.hoisted((): MockState => ({
   botMounts: 0,
   botUnmounts: 0,
   notificationPrewarm: vi.fn(),
+  saveService: vi.fn(() => true),
 }));
 
 vi.mock("react-native", () => ({
@@ -130,7 +132,7 @@ vi.mock("./split/use-split-layout.ts", () => ({
 vi.mock("./account/use-service-choice.ts", () => ({
   useServiceChoice: () => ({
     service: SERVICE,
-    choose: vi.fn(() => true),
+    choose: mocks.saveService,
   }),
 }));
 
@@ -344,6 +346,48 @@ describe("MobileScreen navigation stack (SIGO-615)", () => {
     } finally {
       act(() => renderer.unmount());
     }
+  });
+
+  it("switches to the invitation's own server when signing in to join from a cold link", () => {
+    mocks.signedIn = false;
+    const { renderer } = renderShell({
+      destination: {
+        kind: "workspace_join",
+        token: "inv_secret-1",
+        source: "invitation",
+        service: new URL("https://sigo.internal.example"),
+      },
+      fromLink: true,
+    });
+    const sheet = () => renderer.container.queryAll((el) => el.type === "WorkspaceJoinSheet")[0];
+    act(() => (sheet()?.props.onRequestSignIn as () => void)());
+    expect(mocks.saveService).toHaveBeenCalledWith(new URL("https://sigo.internal.example"));
+    expect(sheet()?.props.target).toBeUndefined();
+    act(() => renderer.unmount());
+  });
+
+  it("keeps the invitation open when signing out to use another account fails", async () => {
+    // Signed in, the shell reopens a remembered invitation at once and would hide a sheet that closed too early.
+    mocks.signedIn = false;
+    const { renderer } = renderShell({
+      destination: { kind: "workspace_join", token: "inv_secret-1", source: "invitation" },
+      fromLink: true,
+    });
+    const sheet = () => renderer.container.queryAll((el) => el.type === "WorkspaceJoinSheet")[0];
+    act(() =>
+      (accountHome(renderer).props.onViewerChange as (info: unknown) => void)({
+        signOut: async () => {
+          throw new Error("Network request failed");
+        },
+      }),
+    );
+    await act(async () => {
+      await expect((sheet()?.props.onUseAnotherAccount as () => Promise<void>)()).rejects.toThrow(
+        "Network request failed",
+      );
+    });
+    expect(sheet()?.props.target).toMatchObject({ token: "inv_secret-1" });
+    act(() => renderer.unmount());
   });
 
   it("never renders Back to terminal header on Home and unmounts TerminalScreen on pop while keeping drafts", () => {

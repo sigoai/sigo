@@ -248,16 +248,13 @@ async function verifyManualOrder(browser: Browser, platform: ProjectPlatform) {
           .boundingBox();
         if (!card) throw new Error("Expected visible card for swipe");
         const swipe = { x: card.x + card.width / 2, y: card.y + card.height / 2 };
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [swipe] });
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [{ x: swipe.x - 50, y: swipe.y }],
+        // A finger that rests 250 ms picks the card up. The browser times this gesture itself, so slow
+        // round trips between separate touch events cannot turn the swipe into a press.
+        await cdp.send("Input.synthesizeScrollGesture", {
+          ...swipe,
+          xDistance: -150,
+          gestureSourceType: "touch",
         });
-        await cdp.send("Input.dispatchTouchEvent", {
-          type: "touchMove",
-          touchPoints: [{ x: swipe.x - 150, y: swipe.y }],
-        });
-        await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
         await expect.poll(() => scroller.evaluate((node) => node.scrollLeft)).toBeGreaterThan(0);
         await expect(page.locator("[data-dnd-overlay] article")).toHaveCount(0);
         await scroller.evaluate((node) => {

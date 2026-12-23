@@ -51,14 +51,17 @@ function DropdownMenuContent({
   className,
   sideOffset = 4,
   portalContainer,
+  onPointerDownOutside,
   ...props
-}: React.ComponentProps<typeof DropdownMenuPrimitive.Content> & {
+}: React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content> & {
   portalContainer?: HTMLElement | null;
 }) {
   const defaultContainer = usePortalContainer();
+  const contentRef = React.useRef<HTMLDivElement>(null);
   return (
     <DropdownMenuPrimitive.Portal container={portalContainer ?? defaultContainer}>
       <DropdownMenuPrimitive.Content
+        ref={contentRef}
         data-slot="dropdown-menu-content"
         sideOffset={sideOffset}
         className={cn(
@@ -67,6 +70,20 @@ function DropdownMenuContent({
           "max-h-(--radix-dropdown-menu-content-available-height) min-w-50 origin-(--radix-dropdown-menu-content-transform-origin) overflow-x-hidden overflow-y-auto",
           className,
         )}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event);
+          // The trigger toggles its own menu, so a press on it is not an outside press. A menu that
+          // is still animating out would otherwise dismiss the reopening the same press asked for.
+          const triggerId = contentRef.current?.getAttribute("aria-labelledby");
+          const target = event.detail.originalEvent.target;
+          if (
+            triggerId &&
+            target instanceof Element &&
+            target.closest(`#${CSS.escape(triggerId)}`)
+          ) {
+            event.preventDefault();
+          }
+        }}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

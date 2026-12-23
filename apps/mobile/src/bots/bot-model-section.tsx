@@ -27,6 +27,10 @@ export {
   type BotModelSectionSurfaceProps,
 } from "./bot-model-section-surface.tsx";
 
+function alertModelNotSwitched() {
+  Alert.alert("Could not switch the Bot model", "Check the connection to this Bot and try again.");
+}
+
 /**
  * `Bot model` section of mobile Bot settings (ADR-0057, ADR-0070, Decision 0132, IOSBotChat sheet=settings):
  * Single radio list of coding plans and connected API keys, inline curated model picker under the chosen
@@ -100,10 +104,10 @@ export function BotModelSection({
   }
 
   function selectCodingPlan(codingPlan: CliSubscriptionKind) {
-    updateSlots.mutate({
-      botId,
-      brain: codingPlanTarget(codingPlan),
-    });
+    updateSlots.mutate(
+      { botId, brain: codingPlanTarget(codingPlan) },
+      { onError: alertModelNotSwitched },
+    );
   }
 
   function selectCredential(credential: ModelCredentialSummary, modelId?: string) {
@@ -116,15 +120,18 @@ export function BotModelSection({
       openAddProvider();
       return;
     }
-    updateSlots.mutate({
-      botId,
-      brain: {
-        mode: credential.mode,
-        provider: credential.provider,
-        modelId: chosenModelId,
-        credentialId: credential.id,
+    updateSlots.mutate(
+      {
+        botId,
+        brain: {
+          mode: credential.mode,
+          provider: credential.provider,
+          modelId: chosenModelId,
+          credentialId: credential.id,
+        },
       },
-    });
+      { onError: alertModelNotSwitched },
+    );
   }
 
   function openAddProvider() {

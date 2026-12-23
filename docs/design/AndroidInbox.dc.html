@@ -62,6 +62,12 @@ a{color:var(--accent)}a:hover{opacity:.8}
                 </span>
                 <span style="{{a.textStyle}}"><span style="color: var(--status-attention); font-weight: 700">? </span>{{a.text}}</span>
               </a>
+              <sc-if value="{{a.options}}" hint-placeholder-val="{{ false }}">
+                <!-- Decision 0174: the first card shows its question and options in full and can be answered here -->
+                <div role="group" aria-label="Options" style="display: flex; flex-direction: column; gap: 8px; margin-top: 12px">
+                  <sc-for list="{{a.options}}" as="o" hint-placeholder-count="3"><button type="button" style="{{a.optionStyle}}"><span aria-hidden="true" style="flex: none; font-size: 12px; line-height: 24px; color: var(--fg-subtle)">{{o.key}}</span><span style="flex: 1; min-width: 0; overflow-wrap: anywhere">{{o.text}}</span></button></sc-for>
+                </div>
+              </sc-if>
             </article>
           </sc-for>
         </sc-if>
@@ -147,7 +153,9 @@ class Component extends DCLogic {
     const card = (o, i) => {
       const needs = o.kind === 'needs';
       return {
-        letter: o.letter, title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
+        letter: o.letter, options: o.options ? o.options.map((text, k) => ({ key: k + 1, text })) : null,
+        optionStyle: 'width: 100%; min-height: 48px; box-sizing: border-box; display: flex; align-items: flex-start; gap: 12px; padding: 12px 16px; border: 0; border-radius: 12px; background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 16px; line-height: 24px; text-align: left;',
+        title: o.title, meta: o.meta, machine: o.machine, elapsed: o.elapsed, text: o.text,
         unread: !!o.unread, pinned: !!o.pinned,
         label: o.title + ', ' + KIND[o.kind] + (o.pinned ? ', Pinned' : ''),
         // In the Pinned section the status dot before the last line keeps live status
@@ -156,7 +164,7 @@ class Component extends DCLogic {
         titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 24px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500; color: var(--fg-muted);'),
         rowTitleStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 16px; line-height: 24px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 400;'),
         elapsedStyle: 'flex: none; align-self: flex-start; font-size: 12px; line-height: 24px; white-space: nowrap; color: var(--status-attention); font-weight: 500;',
-        textStyle: 'font-size: 16px; line-height: 24px; color: var(--fg); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
+        textStyle: 'font-size: 16px; line-height: 24px; color: var(--fg);' + (o.options ? '' : ' display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;'),
         // Needs you = thin amber ring (0024)
         cardStyle: 'padding: 16px; border-radius: 16px; background: var(--surface-card); box-shadow: 0 0 0 1px var(--status-attention-ring);',
         // Compact row: divider inset to the text column (16 + 40 + 16); pressed row = selected fill
@@ -174,7 +182,7 @@ class Component extends DCLogic {
     // Order (decision 0060): Needs you, Pinned, then the desktop status order (0010)
     const groups = [
       { label: 'Needs you · 2', full: true, items: list([
-        { ...sigo13, pinned: pinOn },
+        { ...sigo13, pinned: pinOn, options: ['Mark as unverified, advance to done', 'Wait for me to finish testing on Android', 'Other reply…'] },
         { kind: 'needs', tile: 'h', letter: 'H', title: 'Computer slowdown check', meta: 'claude · sigo · MacBook Pro', elapsed: '12 min', unread: true,
           text: 'Reading powermetrics needs sudo. Continue?' }
       ])},

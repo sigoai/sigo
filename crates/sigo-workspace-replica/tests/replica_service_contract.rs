@@ -186,6 +186,8 @@ fn seed_replica(dir: &Path, clock: Arc<FakeClock>) {
                 "descriptionSource": "client",
                 "projectId": null,
                 "parentTaskId": null,
+                "subTaskOrderKey": null,
+                "manualOrderKey": "aV",
                 "createdBy": "acct-1",
                 "createdAt": 1_700_000_000_000_i64,
                 "updatedAt": 1_700_000_000_000_i64,

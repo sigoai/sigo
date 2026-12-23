@@ -18,7 +18,9 @@ a{color:var(--accent)}a:hover{opacity:.8}
 </helmet>
 <!-- iOS buys through Apple In-App Purchase only (App Review 3.1.1). Same plans and copy as Compare plans.
      Prices come from StoreKit (Product.displayPrice), so each storefront shows its own currency; the USD values here are samples.
-     One billing channel per account: someone already paying on the web sees state="onWeb" and no buy button. -->
+     One billing channel per account: someone already paying on the web sees state="onWeb" and no buy button.
+     state="notAvailable": this build has no purchase channel (no App Store products yet, or Android). It keeps what each plan
+     includes, says that a plan cannot be bought yet, and has no price, no buy button and no Restore: a button that cannot sell is not drawn. -->
 <div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
   <div style="position: absolute; inset: 0; overflow-y: auto; padding-bottom: {{scrollPad}}">
     <div style="height: 54px"></div>
@@ -33,11 +35,11 @@ a{color:var(--accent)}a:hover{opacity:.8}
 
     <div style="padding: 4px 20px 0; display: flex; flex-direction: column; gap: 16px">
       <span style="display: flex; flex-direction: column; gap: 6px">
-        <h1 style="margin: 0; font-size: 34px; line-height: 41px; font-weight: 700">Choose a plan</h1>
+        <h1 style="margin: 0; font-size: 34px; line-height: 41px; font-weight: 700">{{heading}}</h1>
         <p style="margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted)">{{intro}}</p>
       </span>
 
-      <sc-if value="{{canBuy}}" hint-placeholder-val="{{ true }}">
+      <sc-if value="{{canCompare}}" hint-placeholder-val="{{ true }}">
         <span role="radiogroup" aria-label="Plan" style="display: flex; padding: 2px; border-radius: 9px; background: var(--fill-segment)">
           <button type="button" role="radio" aria-checked="{{proOn}}" tabindex="{{proTab}}" style="{{proSeg}}">Pro</button>
           <button type="button" role="radio" aria-checked="{{maxOn}}" tabindex="{{maxTab}}" style="{{maxSeg}}">Max</button>
@@ -73,6 +75,13 @@ a{color:var(--accent)}a:hover{opacity:.8}
           <span style="color: var(--fg-muted)">You pay for Pro on the web. To change or cancel it, open Settings › Plan in Sigo on your Mac. Buying here would charge you twice, so it’s turned off.</span>
         </div>
       </sc-if>
+
+      <sc-if value="{{notAvailable}}" hint-placeholder-val="{{ false }}">
+        <div role="note" style="display: flex; gap: 12px; padding: 14px 16px; border-radius: 22px; background: var(--surface-card); font-size: 15px; line-height: 20px">
+          <svg width="20" height="20" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 1px"><circle cx="8" cy="8" r="6.25"></circle><path d="M8 7.4v3.6M8 5v.1"></path></svg>
+          <span style="color: var(--fg-muted)">You can’t buy a plan in this version of Sigo yet. You stay on Free, and everything in Free keeps working.</span>
+        </div>
+      </sc-if>
     </div>
   </div>
 
@@ -84,11 +93,12 @@ a{color:var(--accent)}a:hover{opacity:.8}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["buy","onWeb"],"default":"buy"},"plan":{"editor":"enum","options":["pro","max"],"default":"pro"},"period":{"editor":"enum","options":["yearly","monthly"],"default":"yearly"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["buy","onWeb","notAvailable"],"default":"buy"},"plan":{"editor":"enum","options":["pro","max"],"default":"pro"},"period":{"editor":"enum","options":["yearly","monthly"],"default":"yearly"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const onWeb = (this.props.state ?? 'buy') === 'onWeb';
+    const state = this.props.state ?? 'buy';
+    const onWeb = state === 'onWeb', canBuy = state === 'buy';
     const max = !onWeb && (this.props.plan ?? 'pro') === 'max';
     const yearly = (this.props.period ?? 'yearly') === 'yearly';
     const seg = (on) => 'flex: 1; height: 32px; border: 0; border-radius: 7px; font: inherit; font-size: 15px; font-weight: 600; color: var(--fg); background: ' + (on ? 'var(--fill-segment-on); box-shadow: var(--elevation-rest);' : 'transparent;');
@@ -111,14 +121,15 @@ class Component extends DCLogic {
     const name = max ? 'Max' : 'Pro';
     return {
       themeClass: theme === 'light' ? 'si-light' : 'si-dark',
-      canBuy: !onWeb, onWeb,
+      canBuy, onWeb, canCompare: !onWeb, notAvailable: state === 'notAvailable',
+      heading: state === 'notAvailable' ? 'Plans' : 'Choose a plan',
       intro: onWeb ? 'You’re on Pro.' : 'You’re on Free. Plans unlock what Sigo can do; AI models aren’t sold, so use Sigo’s free model or your own key.',
       featuresLabel: onWeb ? 'Included in your plan' : 'Included in ' + name,
       proOn: String(!max), maxOn: String(max), proSeg: seg(!max), maxSeg: seg(max),
       proTab: max ? '-1' : '0', maxTab: max ? '0' : '-1',
       features, periods,
-      scrollPad: onWeb ? '110px' : '150px',
-      cta: onWeb ? 'Done' : 'Get ' + name + ' for ' + (yearly ? y + ' a year' : m + ' a month'),
+      scrollPad: canBuy ? '150px' : '110px',
+      cta: !canBuy ? 'Done' : 'Get ' + name + ' for ' + (yearly ? y + ' a year' : m + ' a month'),
       legal: 'Renews automatically until canceled in Settings › Apple Account › Subscriptions. Payment is charged to your Apple Account.'
     };
   }

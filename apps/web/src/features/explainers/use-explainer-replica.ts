@@ -15,6 +15,7 @@ import { useEffect, useEffectEvent, useState } from "react";
 
 import { createAccountTokenProvider } from "../account/account-credential.ts";
 import { useDesktopHost } from "../desktop-host/use-desktop-host.ts";
+import { logSyncProtocolError } from "../environment/sync-protocol-log.ts";
 import { canUseWebLease, webAccess, withWebSnapshotLock } from "../security/access-scopes.ts";
 import { probeExplainerAvailability, type useExplainerAccess } from "./explainer-availability.ts";
 
@@ -53,6 +54,7 @@ export function useExplainerReplica(access: Access) {
         return readToken();
       },
       checkAccess: () => (cancelled ? Promise.resolve(undefined) : checkAccess()),
+      onProtocolError: (error) => logSyncProtocolError("Explainers", error),
       onAccessRevoked: () => {
         if (!cancelled) void checkAccess();
       },

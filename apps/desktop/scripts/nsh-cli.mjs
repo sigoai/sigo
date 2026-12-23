@@ -72,13 +72,40 @@ function repoTscPath() {
   return existsSync(localTsc) ? localTsc : undefined;
 }
 
+// Cargo explains why it rebuilds a unit only in its fingerprint log, and NSH shows cargo's output
+// only when verbose. Upstream Cargo logs under `cargo::core::compiler::fingerprint`; some Cargo
+// builds use `cargo::compiler::fingerprint`, so both targets are enabled.
+export const WHY_REBUILD_CARGO_LOG =
+  "cargo::compiler::fingerprint=info,cargo::core::compiler::fingerprint=info";
+
+/**
+ * Environment for an NSH command. `SIGO_NSH_WHY_REBUILD=1` turns on the rebuild diagnosis: NSH
+ * runs verbose and cargo logs each rebuilt unit as `fingerprint dirty for ...` (with the changed
+ * file, environment variable or dependency) or `fingerprint error for ...` (no previous build). A
+ * `CARGO_LOG` the developer already set is kept.
+ */
+export function nshEnvironment(env = process.env) {
+  if (env.SIGO_NSH_WHY_REBUILD !== "1") return env;
+  return {
+    ...env,
+    NSH_VERBOSE: "1",
+    CARGO_LOG: env.CARGO_LOG?.trim() ? env.CARGO_LOG : WHY_REBUILD_CARGO_LOG,
+  };
+}
+
 // Every NSH command runs on the committed Desktop Cargo.lock (ADR-0097 section 1).
 function runNsh(args, { cwd = APP_DIR, env = process.env } = {}) {
   const bin = resolveNshBin(env);
+  const nshEnv = nshEnvironment(env);
+  if (nshEnv !== env) {
+    console.error(
+      "SIGO_NSH_WHY_REBUILD=1: NSH runs verbose; search the output for `fingerprint dirty for` and `fingerprint error for`.",
+    );
+  }
   return runWithCommittedLock({ appDir: cwd, ci: Boolean(env.CI) }, () => {
     const result = spawnSync(bin, args, {
       cwd,
-      env,
+      env: nshEnv,
       stdio: "inherit",
     });
     if (result.error) throw result.error;

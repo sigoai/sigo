@@ -2,8 +2,9 @@
 // of wrapping.
 import { completeStreamingMarkdown } from "@sigo/streaming-render";
 import { memo, useState } from "react";
-import { Linking, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 
+import { openLink } from "../../../platform/open-link.ts";
 import { parseBotMarkdownBlocks } from "./botMarkdown.ts";
 import { ChatCodeBlock } from "./ChatCodeBlock.tsx";
 import { parseChatMarkdown, type ChatBlock, type ChatInline } from "./chatMarkdown.ts";
@@ -32,7 +33,7 @@ function Inlines({ inlines }: { readonly inlines: readonly ChatInline[] }) {
           .join(" ")}
         {...(inline.href && {
           accessibilityRole: "link",
-          onPress: () => void Linking.openURL(inline.href ?? "").catch(() => undefined),
+          onPress: () => void openLink(inline.href ?? ""),
         })}
       >
         {inline.text}
