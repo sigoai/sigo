@@ -117,6 +117,11 @@ test("Home opens in the message field when nothing waits", async () => {
   expect(app.value("id:home-message-input")).toBe("x");
 });
 
+test("Home stands in for the panes while there is no Space, even with a terminal running", async () => {
+  const app = await openHome("firstUse");
+  await app.waitFor("id:home-message-input");
+});
+
 test("a card shows its keys only while they work, and Command-N goes to the message field", async () => {
   const app = await openHome("needsYou");
   await app.waitFor(TITLE);

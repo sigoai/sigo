@@ -220,9 +220,13 @@ const bots = signal(
 );
 const chrome = signal(makeFixtureWindowChrome(theme));
 const shell = signal(makeFixtureShellSnapshot(true));
-const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, true));
+const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, state !== "firstUse"));
 const computer = signal(makeFixtureComputerSnapshot("connected"));
-const web = signal({ ...makeFixtureWebSurface(theme), presentation: { kind: "home" as const } });
+// On first use nobody chose Home: it stands in for the panes while there is no Space.
+const web = signal({
+  ...makeFixtureWebSurface(theme),
+  presentation: { kind: state === "firstUse" ? ("workbench" as const) : ("home" as const) },
+});
 
 /** What Home asked the native side to do, for the tests. */
 const log: string[] = [];

@@ -140,10 +140,11 @@ export function DesktopShell(props: DesktopShellProps) {
     }),
   );
 
-  const hasWorkbench = computed(
-    () =>
-      props.snapshot().panes.length > 0 ||
-      Boolean(props.layout && props.layout().connected && props.layout().spaces.length > 0),
+  // A terminal that belongs to no Space is mounted but drawn nowhere, so only Spaces count.
+  const hasWorkbench = computed(() =>
+    props.layout?.().connected
+      ? props.layout().spaces.length > 0
+      : props.snapshot().panes.length > 0,
   );
 
   const corePhase = computed<CoreLostPhase>(() => {
