@@ -217,9 +217,11 @@ export function searchCommandsEntry(): PaletteItem {
 export function buildCommandItems({
   taskParentCommands,
   onNewBot,
+  onShowBots,
 }: {
   taskParentCommands: ReturnType<typeof activeTaskParentCommands.getState>["commands"];
   onNewBot?: (() => void) | undefined;
+  onShowBots?: (() => void) | undefined;
 }): PaletteItem[] {
   const items: PaletteItem[] = [];
   for (const command of taskMoveCommands) {
@@ -240,6 +242,15 @@ export function buildCommandItems({
       title: "New Bot",
       searchTerms: ["create bot", "bot"],
       primaryCommand: "new-bot",
+      enterable: false,
+    });
+  }
+  if (onShowBots) {
+    items.push({
+      ref: { kind: "command", commandId: "show-bots" },
+      title: "Show Bots in sidebar",
+      searchTerms: ["restore the hidden Bots section", "sidebar"],
+      primaryCommand: "show-bots",
       enterable: false,
     });
   }
