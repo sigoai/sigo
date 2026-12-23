@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:bef728669d8e6b97`
+- Source hash: `sha256:5dc38b7d52d764a6`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -28,7 +28,7 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, state=menu | desktop | partial | 0 |
 | platform=web, state=menu | web | not-started | 0 |
 | platform=desktop, state=list / recording / position / conflict / terminalConflict / protected / unavailable / disabled / terminal / layoutConflict | desktop | partial | 0 |
-| platform=desktop, state=terminalKeys | desktop | not-started | 0 |
+| platform=desktop, state=terminalKeys | desktop | partial | 0 |
 | platform=web, state=list / recording / position / conflict / protected / unavailable / disabled / terminal / layoutConflict | web | partial | 1 |
 | platform=desktop, state=restore | desktop | partial | 0 |
 | platform=web, state=browserConflicts / restore | web | partial | 0 |

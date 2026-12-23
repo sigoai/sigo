@@ -108,6 +108,20 @@ export function matchesShortcutTrigger(
   return shortcutCharacter(trigger.key) === shortcutCharacter(character);
 }
 
+const APPLE_KEY_LABELS: Readonly<Record<string, string>> = {
+  ArrowLeft: "←",
+  ArrowRight: "→",
+  ArrowUp: "↑",
+  ArrowDown: "↓",
+  Backspace: "⌫",
+  Escape: "Esc",
+};
+
+/** The name of a key as a Mac keyboard prints it. */
+export function appleKeyLabel(name: string): string {
+  return APPLE_KEY_LABELS[name] ?? name;
+}
+
 export function shortcutTriggerLabel(trigger: ShortcutTrigger, apple: boolean): string {
   const label =
     trigger.kind === "physical"
@@ -121,7 +135,7 @@ export function shortcutTriggerLabel(trigger: ShortcutTrigger, apple: boolean): 
   if (!apple)
     return [...modifiers.map((key) => (key === "Control" ? "Ctrl" : key)), label].join("+");
   const appleModifiers = { Control: "⌃", Alt: "⌥", Shift: "⇧", Meta: "⌘" };
-  return [...modifiers.map((key) => appleModifiers[key]), label].join("");
+  return [...modifiers.map((key) => appleModifiers[key]), appleKeyLabel(label)].join("");
 }
 
 export function projectedShortcutPress(
