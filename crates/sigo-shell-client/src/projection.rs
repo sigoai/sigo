@@ -9,9 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use sigo_environment_client::{
     BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
-    EnvironmentStreamEvent, InboxEntryDetail, InboxSnapshotInfo, InboxStreamEvent,
-    OperationApprovalStateKind, ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo,
-    ProjectedTerminalInfo,
+    EnvironmentStreamEvent, InboxEntryDetail, InboxMarkActionKind, InboxSnapshotInfo,
+    InboxStreamEvent, OperationApprovalStateKind, ProjectedCoreDirectoryInfo,
+    ProjectedMachineTargetInfo, ProjectedTerminalInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -32,8 +32,8 @@ use crate::slices::{
     PaletteIndexSlice, PaletteSpaceItem, PaletteTerminalItem, PaletteWebResultItem,
     PaletteWorkspaceItem, PaneChromeSlice, RemoteMachineGroupSlice, ResolvedTheme,
     SidebarBotItemSlice, SidebarBotsSlice, SidebarInboxSlice, SidebarSpaceSlice,
-    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, ThemePreference,
-    WindowChromeSlice,
+    SidebarSpacesSlice, SidebarTerminalSlice, SidebarWorkspaceItemSlice, TerminalTarget,
+    ThemePreference, WindowChromeSlice,
 };
 
 /// Service/connection metadata for one Computer in the multi-Computer projection.
@@ -414,6 +414,27 @@ impl ComputerRecord {
             }
         }
         changed
+    }
+
+    /// Shows a mark its Host accepted. A turn that finished meanwhile is not the marked one.
+    fn mark_inbox_entry(&mut self, key: &(String, String), turn: u64, action: InboxMarkActionKind) {
+        let Some(entry) = self.inbox_entries.get_mut(key) else {
+            return;
+        };
+        let mark = &mut entry.mark;
+        match action {
+            InboxMarkActionKind::Read | InboxMarkActionKind::Unread if entry.turn != turn => return,
+            InboxMarkActionKind::Read => mark.read = true,
+            InboxMarkActionKind::Unread => mark.read = false,
+            InboxMarkActionKind::Mute => mark.muted = true,
+            InboxMarkActionKind::Unmute => mark.muted = false,
+            InboxMarkActionKind::Pin => mark.pinned = true,
+            InboxMarkActionKind::Unpin => mark.pinned = false,
+            // The Host chose the time, and its stream brings it.
+            InboxMarkActionKind::Snooze => mark.snoozed_until = Some(u64::MAX),
+            InboxMarkActionKind::Unsnooze => mark.snoozed_until = None,
+        }
+        self.inbox.entries = self.inbox_entries.values().cloned().collect();
     }
 
     fn apply_inbox_event(&mut self, event: InboxStreamEvent) {
@@ -1030,6 +1051,29 @@ impl WorkbenchProjection {
             let mut state = self.lock_state();
             let record = ensure_computer_record(&mut state, environment_id, environment_id);
             record.apply_inbox_snapshot(snapshot);
+        }
+        self.recompute_all();
+    }
+
+    /// The Inbox entry of an agent, on whichever Computer runs it.
+    #[must_use]
+    pub fn inbox_entry(&self, target: &TerminalTarget) -> Option<InboxEntryDetail> {
+        let key = (target.core_id.clone(), target.terminal_id.clone());
+        let state = self.lock_state();
+        let record = state.computers.get(&target.environment_id)?;
+        record.inbox_entries.get(&key).cloned()
+    }
+
+    /// Shows a mark the Host accepted for `turn`, before its stream says so.
+    pub fn mark_inbox_entry(
+        &self,
+        target: &TerminalTarget,
+        turn: u64,
+        action: InboxMarkActionKind,
+    ) {
+        let key = (target.core_id.clone(), target.terminal_id.clone());
+        if let Some(record) = self.lock_state().computers.get_mut(&target.environment_id) {
+            record.mark_inbox_entry(&key, turn, action);
         }
         self.recompute_all();
     }

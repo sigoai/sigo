@@ -541,23 +541,7 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
-        "inbox.snapshot" => RpcResponse::ok(id, json!(inbox.snapshot())),
         "inbox.sidebar" => RpcResponse::ok(id, json!(inbox.sidebar())),
-        "inbox.refresh" => match inbox.refresh_async().await {
-            Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
-            Err(err) => rpc_shell_error(id, &err),
-        },
-        "inbox.nextNeedsYou" => match inbox.next_needs_you_async().await {
-            Ok(result) => RpcResponse::ok(
-                id,
-                json!({
-                    "result": result,
-                    "inbox": inbox.snapshot(),
-                    "layout": layout.snapshot(),
-                }),
-            ),
-            Err(err) => rpc_shell_error(id, &err),
-        },
         "inbox.openEntry" => {
             let Ok(target) = serde_json::from_value::<InboxTarget>(
                 params.get("target").cloned().unwrap_or_default(),
@@ -569,7 +553,6 @@ async fn dispatch_method(
                     id,
                     json!({
                         "result": result,
-                        "inbox": inbox.snapshot(),
                         "layout": layout.snapshot(),
                     }),
                 ),
@@ -586,16 +569,9 @@ async fn dispatch_method(
                 return RpcResponse::err(id, -32602, "missing string param: action", None);
             };
             match inbox.mark_terminal_async(&target, action).await {
-                Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
+                Ok(()) => RpcResponse::ok(id, Value::Null),
                 Err(err) => rpc_shell_error(id, &err),
             }
-        }
-        "inbox.toggleCollapsed" => RpcResponse::ok(id, json!(inbox.toggle_collapsed())),
-        "inbox.toggleGroup" => {
-            let Some(group) = params.get("group").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: group", None);
-            };
-            RpcResponse::ok(id, json!(inbox.toggle_group(group)))
         }
         "handoff.state" => RpcResponse::ok(id, json!(handoff.snapshot())),
         "handoff.reportFocus" => {

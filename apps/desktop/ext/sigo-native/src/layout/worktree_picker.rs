@@ -103,7 +103,6 @@ impl WorktreePickerState {
         WorktreePickerVm {
             open: self.open,
             mode: self.mode.as_str().to_owned(),
-            loading: false,
             query: self.query.clone(),
             error: self.error.clone(),
             source_common_dir: source.map(|s| s.common_dir.clone()).unwrap_or_default(),

@@ -59,6 +59,7 @@ import {
   resolveWorkArea,
   type ShellChromeActions,
 } from "./shell/index.ts";
+import { terminalInFront } from "./shell/terminal-ref.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
 import { countNeedsYou, DeskSidebar } from "./sidebar/index.ts";
 import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
@@ -111,7 +112,7 @@ export function DesktopShell(props: DesktopShellProps) {
   const shellSize = signal({ width: 0, height: 0 });
 
   // Sync `DeskNewTerminal` visibility with Rust `SigoShortcuts` state (driven by the native
-  // menu, Command palette `New terminal...`, and shortcut bindings for `new-terminal`).
+  // menu, Command palette `New terminal…`, and shortcut bindings for `new-terminal`).
   let lastShortcutNewTerminalOpen = Boolean(props.shortcuts?.().newTerminalDialogOpen);
   effect(() => {
     const snap = props.shortcuts?.();
@@ -293,14 +294,9 @@ export function DesktopShell(props: DesktopShellProps) {
 
   cleanup(
     registerComponentCommand("next-attention", () => {
-      const layout = props.layout?.();
-      const here = layout?.peek.open
-        ? layout.peek.terminalId
-        : paneArea()
-          ? layout?.panes.find((pane) => pane.focused)?.terminalId
-          : "";
+      const here = terminalInFront(props.layout?.(), paneArea());
       const page = webSurfaceActive() ? (props.webSurface?.().activeRoute ?? "") : "";
-      const next = nextAsk(homeStore.cards(), inFront(here ?? "", page, props.sidebarBots?.()));
+      const next = nextAsk(homeStore.cards(), inFront(here, page, props.sidebarBots?.()));
       if (next) homeActions.open(next.source);
       else if (needsYou()) nativeSidebarActions.openHome();
       return true;

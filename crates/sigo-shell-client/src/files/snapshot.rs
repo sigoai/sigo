@@ -22,8 +22,11 @@ const RESAVE: Duration = Duration::from_mins(5);
 /// How often the age of an offline tree is worded again.
 const AGE_TICK: Duration = Duration::from_secs(30);
 
-/// Structure, Git marks and expansion of one Files root. Persisted: a change of its serialized
-/// form needs a new version of the store.
+/// Version of the serialized form of [`FilesTreeSnapshot`]: raise it with every change of that
+/// form. A device deletes a snapshot of another version.
+pub const FILES_SNAPSHOT_VERSION: u32 = 1;
+
+/// Structure, Git marks and expansion of one Files root. Persisted, see [`FILES_SNAPSHOT_VERSION`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FilesTreeSnapshot {
@@ -115,6 +118,9 @@ pub trait FilesSnapshotCache: Send + Sync {
 
     /// Deletes the snapshots of every other scope.
     fn retain_scope<'a>(&'a self, scope: &'a str) -> BoxFuture<'a, ()>;
+
+    /// Deletes the snapshots of every Computer that is not in `environment_ids`.
+    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()>;
 
     /// Deletes the snapshots of one Computer and the Remote machines reached through it.
     fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()>;
@@ -303,6 +309,15 @@ impl FilesProjection {
             self.start_rail(&mut guard);
         }
         self.publish_rail(&guard);
+    }
+
+    /// Deletes the snapshots of Computers that left the account while Sigo was not running.
+    pub fn retain_environments(self: &Arc<Self>, environment_ids: BTreeSet<String>) {
+        let this = Arc::clone(self);
+        self.connector.spawn(Box::pin(async move {
+            let _writing = this.snapshot_io.lock().await;
+            this.snapshots.retain_environments(environment_ids).await;
+        }));
     }
 
     pub(super) fn delete_environment(

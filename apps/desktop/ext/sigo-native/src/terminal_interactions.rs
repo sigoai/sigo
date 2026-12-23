@@ -54,7 +54,6 @@ pub struct DropOutcome {
 pub struct LinkActivationOutcome {
     pub kind: String,
     pub target: String,
-    pub is_local: bool,
 }
 
 /// Active File Peek state opened by `Cmd+clicking` a file path in terminal output (`DP-083..084`).
@@ -71,8 +70,6 @@ pub struct FilePeekState {
     pub resolved_path: String,
     pub line: Option<u32>,
     pub column: Option<u32>,
-    pub is_local: bool,
-    pub can_open_externally: bool,
 }
 
 /// Persisted terminal text, color, and input settings (`DP-080`, `DP-102`, `NT-08`, `NT-10`).
@@ -539,7 +536,6 @@ impl TerminalInteractionController {
                 Ok(LinkActivationOutcome {
                     kind: String::from("externalUrl"),
                     target: url,
-                    is_local: false,
                 })
             }
             LinkTarget::FilePath {
@@ -548,7 +544,6 @@ impl TerminalInteractionController {
                 line,
                 column,
             } => {
-                let is_local = !pane.is_remote_machine();
                 let address = pane.address();
                 let peek = FilePeekState {
                     open: true,
@@ -560,14 +555,11 @@ impl TerminalInteractionController {
                     resolved_path: resolved_path.clone(),
                     line,
                     column,
-                    is_local,
-                    can_open_externally: is_local,
                 };
                 self.lock().file_peek = peek;
                 Ok(LinkActivationOutcome {
                     kind: String::from("filePeek"),
                     target: resolved_path,
-                    is_local,
                 })
             }
         }

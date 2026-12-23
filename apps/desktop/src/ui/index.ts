@@ -95,6 +95,7 @@ export {
   dismissToast,
   getDefaultToastController,
   toast,
+  toastFailure,
   ToastViewport,
 } from "./Toast.tsx";
 export type {
@@ -106,3 +107,4 @@ export type {
   ToastViewportProps,
 } from "./Toast.tsx";
 export { themeColor } from "./theme-color.ts";
+export { copyText } from "./copy-text.ts";

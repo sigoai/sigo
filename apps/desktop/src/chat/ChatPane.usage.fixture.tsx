@@ -13,7 +13,7 @@ mount(() => (
     <View class="flex-1" style={{ visibility: chatShown() ? "visible" : "hidden" }}>
       <ChatPane
         paneId="pane-usage"
-        terminalId={() => "t1"}
+        terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
         active={chatShown}
         theme={() => "dark"}
         fontSizePx={() => 15}

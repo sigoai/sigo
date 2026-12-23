@@ -4,8 +4,8 @@
 use std::collections::VecDeque;
 
 use sigo_environment_machine::{
-    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
-    CoreHealthPhase,
+    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthKind,
+    CoreHealthMachine, CoreHealthPhase,
 };
 use sigo_types::time::UnixMs;
 use tokio::sync::watch;
@@ -32,8 +32,7 @@ pub struct ClientConnectionLogEntry {
 /// Acyclic view-model snapshot of local core reachability and directory freshness.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreHealthSnapshot {
-    /// `"connected"`, `"not_found"`, `"grace"`, `"reconnecting"`, or `"warning"`.
-    pub phase: &'static str,
+    pub phase: CoreHealthKind,
     /// `"fresh"`, `"syncing"`, or `"stale"`.
     pub directory_freshness: &'static str,
     /// `"idle"`, `"suspended"`, or `"probing"`.
@@ -58,7 +57,7 @@ pub struct CoreHealthSnapshot {
 impl Default for CoreHealthSnapshot {
     fn default() -> Self {
         Self {
-            phase: "connected",
+            phase: CoreHealthKind::Connected,
             directory_freshness: "fresh",
             power_state: "idle",
             input_allowed: true,
@@ -278,7 +277,7 @@ impl ReconnectTracker {
     fn publish(&self) {
         let phase = self.machine.phase();
         let snap = CoreHealthSnapshot {
-            phase: phase.label(),
+            phase: phase.kind(),
             directory_freshness: self.machine.directory_state().label(),
             power_state: self.machine.power_phase().label(),
             input_allowed: phase.input_allowed(),
@@ -325,7 +324,7 @@ mod tests {
             1,
         );
         let snap = tracker.snapshot();
-        assert_eq!(snap.phase, "connected");
+        assert_eq!(snap.phase, CoreHealthKind::Connected);
         assert_eq!(snap.directory_freshness, "syncing");
         assert!(snap.input_allowed);
         assert!(!snap.shows_core_lost_warning);

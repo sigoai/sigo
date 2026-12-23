@@ -20,8 +20,9 @@ import {
   SigoShell,
 } from "sigo-native";
 
+import { terminalInFront } from "../../shell/terminal-ref.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
-import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
+import { AgentMark, IconButton, popupMenu, StatusIndicator, toast } from "../../ui/index.ts";
 import { copyTerminalId } from "../copy-terminal-id.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
@@ -96,10 +97,9 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   });
 
   const handleBrowse = (delta: -1 | 1) => {
-    const current = peek();
     const target = resolveAdjacentInboxTarget(
       props.sidebarInbox?.() ?? null,
-      current.terminalId,
+      terminalInFront(props.layout()),
       delta,
     );
     if (!target) return;
@@ -107,9 +107,12 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
       props.onBrowseInbox(target);
       return;
     }
-    void SigoInbox.openEntry(target).catch(() => {
-      // Non-fatal when Inbox service is unavailable.
-    });
+    void SigoInbox.openEntry(target).catch(() =>
+      toast({
+        title: "Could not open the terminal. Check its Computer and try again.",
+        tone: "danger",
+      }),
+    );
   };
 
   const closeSearch = () => {

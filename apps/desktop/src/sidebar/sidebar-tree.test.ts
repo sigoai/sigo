@@ -43,7 +43,7 @@ function build(
     spaces: { ...slice, computers },
     inbox: makeFixtureSidebarInbox({ entries }),
     bots: undefined,
-    current: { home: false, route: "", terminalId: "" },
+    current: { home: false, route: "", terminal: null },
     computerFolds: [],
     unfolded: new Set(),
     folded: new Set(),
@@ -116,10 +116,56 @@ test("shows the helpers of the agent in front only, one level in", () => {
     }),
   ];
   expect(outline(build(terminals, entries).computers)).not.toContain("      Read the tests (work)");
-  const current = { home: false, route: "", terminalId: "h1" };
+  const current = {
+    home: false,
+    route: "",
+    terminal: { environmentId: "local", coreId: "core", terminalId: "h1" },
+  };
   const rows = build(terminals, entries, { current }).computers;
   expect(outline(rows).at(-1)).toBe("      Read the tests (work)");
   expect(rows.filter((row) => row.selected).map((row) => row.name)).toEqual(["Read the tests"]);
+});
+
+test("the same terminal ID on two computers is two rows, and one of them is in front", () => {
+  const slice = makeFixtureSidebarSpaces();
+  const [self] = slice.computers;
+  const [space] = self?.spaces ?? [];
+  if (!self || !space) throw new Error("the fixture has one computer with one Space");
+  const on = (environmentId: string, name: string): ComputerGroupSliceVm => ({
+    ...self,
+    environmentId,
+    name,
+    isSelf: environmentId === "local",
+    spaces: [{ ...space, environmentId, terminals: [terminal({ terminalId: "t7" })] }],
+  });
+  const { computers } = build(
+    [],
+    [
+      makeFixtureInboxEntry({ terminalId: "t7", title: "Here", state: "In progress" }),
+      makeFixtureInboxEntry({ environmentId: "mini", terminalId: "t7", title: "There" }),
+    ],
+    {
+      spaces: { ...slice, computers: [on("local", "This computer"), on("mini", "Mac mini")] },
+      computerFolds: [{ environmentId: "mini", open: true }],
+      unfolded: new Set(["space:mini:core-fixture:space-1"]),
+      current: {
+        home: false,
+        route: "",
+        terminal: { environmentId: "mini", coreId: "core", terminalId: "t7" },
+      },
+    },
+  );
+  expect(outline(computers)).toEqual([
+    "This computer (work)",
+    "  sigo (work)",
+    "    Here (work)",
+    "Mac mini (needs)",
+    "  sigo (needs)",
+    "    There (needs)",
+  ]);
+  const agents = computers.filter((row) => row.target.kind === "agent");
+  expect(agents.map((row) => row.selected)).toEqual([false, true]);
+  expect(new Set(agents.map((row) => row.key)).size).toBe(2);
 });
 
 test("draws a waiting Bot task on its Bot, and never as an agent", () => {

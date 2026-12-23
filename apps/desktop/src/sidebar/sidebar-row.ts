@@ -80,10 +80,6 @@ export function agentEntries(entries: readonly InboxEntrySliceVm[]): readonly Ag
   );
 }
 
-export function entryKey(item: Pick<TerminalTargetVm, "coreId" | "terminalId">): string {
-  return `${item.coreId}:${item.terminalId}`;
-}
-
 /** Row key of a computer, and row and fold key of a Space. */
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;
@@ -149,4 +145,18 @@ export function rowKeyAction(key: string): "open" | "fold" | "unfold" | null {
   if (key === "Enter" || key === " ") return "open";
   if (key === "ArrowRight") return "unfold";
   return key === "ArrowLeft" ? "fold" : null;
+}
+
+export interface AgentItem {
+  readonly target: SidebarAgentTarget;
+  readonly name: string;
+  readonly program: string;
+  readonly place: string;
+  readonly branch: string;
+  readonly mark: SidebarMark;
+  readonly helpers: readonly AgentEntry[];
+}
+
+export function isUnpinned(item: AgentItem): boolean {
+  return !item.target.entry?.pinned;
 }

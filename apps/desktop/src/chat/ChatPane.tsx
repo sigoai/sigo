@@ -1,7 +1,6 @@
 import {
   type Accessor,
   cleanup,
-  Clipboard,
   computed,
   effect,
   keymap,
@@ -10,11 +9,12 @@ import {
   View,
   type Signal,
 } from "nsh";
-import { SigoChat, type SidebarInboxSliceVm } from "sigo-native";
+import { SigoChat, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
+import { copyText } from "../ui/index.ts";
 import { createChatInbox } from "./chat-inbox.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
 import { createChatSuggestion } from "./chat-suggestion.ts";
@@ -37,7 +37,7 @@ import type {
 
 export interface ChatPaneProps {
   readonly paneId: string;
-  readonly terminalId: Accessor<string>;
+  readonly terminal: Accessor<TerminalTargetVm>;
   readonly active: Accessor<boolean>;
   /** Whether this pane has the keyboard: number keys answer in one Chat only. */
   readonly focused?: Accessor<boolean>;
@@ -89,6 +89,7 @@ export function ChatPane(props: ChatPaneProps) {
   const dismissedBgIds = signal<ReadonlySet<string>>(new Set());
   const listRef = signal<ListRef | undefined>(undefined);
 
+  const terminalId = () => props.terminal().terminalId;
   const sessionSlot = createChatSessionSlot(
     props.paneId,
     (next) => {
@@ -100,8 +101,8 @@ export function ChatPane(props: ChatPaneProps) {
   );
 
   const inbox = createChatInbox(
-    props.terminalId,
-    props.fixtureSnapshot && (() => props.fixtureInbox?.()),
+    props.terminal,
+    (props.fixtureSnapshot ?? props.fixtureInbox) && (() => props.fixtureInbox?.()),
   );
 
   const snap = computed<ConversationSnapshotVm | undefined>(
@@ -122,7 +123,7 @@ export function ChatPane(props: ChatPaneProps) {
   });
 
   const outbox = createChatOutbox({
-    terminalId: props.terminalId,
+    terminalId,
     snapshot: snap,
     initiallyAnswered: props.initialAnswered ?? false,
     inboxApproval: inbox.approval,
@@ -215,7 +216,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   if (!props.fixtureSnapshot) {
     effect(() => {
-      if (props.active()) sessionSlot.ensure(props.terminalId());
+      if (props.active()) sessionSlot.ensure(terminalId());
     });
   }
 
@@ -246,8 +247,8 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   const handleCopyText = (text: string, _label: string, rowId?: string) => {
-    void Clipboard.writeText(text).then(() => {
-      if (!rowId) return;
+    void copyText(text, "the text").then((copied) => {
+      if (!copied || !rowId) return;
       copiedRowId.set(rowId);
       const prevTimer = copyTimerId();
       if (prevTimer !== undefined) clearTimeout(prevTimer);
@@ -286,7 +287,7 @@ export function ChatPane(props: ChatPaneProps) {
   const handleRetry = () => {
     const sid = sessionSlot.sessionId();
     if (sid) SigoChat.retry(sid);
-    else sessionSlot.ensure(props.terminalId());
+    else sessionSlot.ensure(terminalId());
   };
 
   return (

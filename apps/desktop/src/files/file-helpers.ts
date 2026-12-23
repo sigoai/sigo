@@ -25,6 +25,7 @@ export const EMPTY_FILES_RAIL_SLICE: FilesRailSliceVm = {
   filterQuery: "",
   filterTotalMatches: null,
   filterTruncated: false,
+  filterLimit: 2_000,
   selectedPath: null,
   entries: [],
   changes: [],

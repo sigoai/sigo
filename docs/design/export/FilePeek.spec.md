@@ -3,7 +3,7 @@
 # Desktop · Workbench · File peek (FilePeek)
 
 - Source: [FilePeek.dc.html](../FilePeek.dc.html)
-- Source hash: `sha256:5f7d7d7258239347`
+- Source hash: `sha256:38484dcc7412a529`
 - Page title: Desktop · File preview
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -281,7 +281,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open in editor”
 - “This file has no preview”
 - “It is not text or an image. 2.4 MB”
-- “Show in Finder”
+- “Reveal in Finder”
 - “This file could not be read”
 - “MacBook Pro took too long to answer.”
 - “Try again”

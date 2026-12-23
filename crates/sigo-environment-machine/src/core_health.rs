@@ -74,17 +74,46 @@ pub enum CoreHealthPhase {
     },
 }
 
-impl CoreHealthPhase {
+/// [`CoreHealthPhase`] without its times and causes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CoreHealthKind {
+    Connected,
+    NotFound,
+    Grace,
+    Reconnecting,
+    Warning,
+}
+
+impl CoreHealthKind {
     /// Stable label matching `DeskStateCoreLost.dc.html` `phase` prop.
     #[must_use]
-    pub const fn label(&self) -> &'static str {
+    pub const fn label(self) -> &'static str {
         match self {
             Self::Connected => "connected",
             Self::NotFound => "not_found",
-            Self::Grace { .. } => "grace",
-            Self::Reconnecting { .. } => "reconnecting",
-            Self::Warning { .. } => "warning",
+            Self::Grace => "grace",
+            Self::Reconnecting => "reconnecting",
+            Self::Warning => "warning",
         }
+    }
+}
+
+impl CoreHealthPhase {
+    #[must_use]
+    pub const fn kind(&self) -> CoreHealthKind {
+        match self {
+            Self::Connected => CoreHealthKind::Connected,
+            Self::NotFound => CoreHealthKind::NotFound,
+            Self::Grace { .. } => CoreHealthKind::Grace,
+            Self::Reconnecting { .. } => CoreHealthKind::Reconnecting,
+            Self::Warning { .. } => CoreHealthKind::Warning,
+        }
+    }
+
+    /// Stable label, see [`CoreHealthKind::label`].
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        self.kind().label()
     }
 
     /// Returns `true` when terminal input may be delivered to the local core.

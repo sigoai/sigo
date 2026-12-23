@@ -84,7 +84,7 @@ pub use model_access::{
 pub use reconnect::{ClientConnectionLogEntry, CoreHealthSnapshot};
 pub use sigo_environment_machine::{
     BackoffConfig, ComputerServicePhase, CoreDisconnectCause, CoreHealthConfig, CoreHealthEvent,
-    DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
+    CoreHealthKind, DaemonEvent, DaemonHolder, DisconnectReason, LoginItemMachine, LoginItemPolicy,
     QUIT_ONLINE_CONFIRMATION_MESSAGE, QuitPolicy, TrayStatusProjection, evaluate_quit_policy,
     project_tray_status,
 };
@@ -94,7 +94,7 @@ pub use transport::local::{
 };
 pub use transport::relay::{RelayConnector, RelayCredentialPort};
 pub use transport::{
-    BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
+    BoxFuture, CarrierStreamPort, ChannelClose, EnvironmentConnectionPort, EnvironmentConnector,
     RecordsStreamPort, RpcResponseStreamPort,
 };
 pub use types::{

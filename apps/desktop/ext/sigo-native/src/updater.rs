@@ -102,6 +102,22 @@ pub enum UpdaterStateKind {
 }
 
 impl UpdaterStateKind {
+    const ALL: [Self; 9] = [
+        Self::UpToDate,
+        Self::Checking,
+        Self::Available,
+        Self::Downloading,
+        Self::ReadyToRestart,
+        Self::UpdateComplete,
+        Self::MinimumVersionRequired,
+        Self::Paused,
+        Self::Error,
+    ];
+
+    fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.as_str() == name)
+    }
+
     /// Canonical camelCase state string exposed to NSH TSX and automation snapshots.
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -115,6 +131,13 @@ impl UpdaterStateKind {
             Self::Paused => "paused",
             Self::Error => "error",
         }
+    }
+}
+
+impl UpdaterSnapshot {
+    /// The state behind its name. A name no state has is not something this app wrote.
+    fn kind(&self) -> UpdaterStateKind {
+        UpdaterStateKind::parse(&self.state).unwrap_or(UpdaterStateKind::Error)
     }
 }
 
@@ -516,7 +539,7 @@ impl UpdaterStore {
         let current_snapshot = self.snapshot()?;
         if current_snapshot.disabled
             || current_snapshot.restarting
-            || current_snapshot.state == "readyToRestart"
+            || current_snapshot.kind() == UpdaterStateKind::ReadyToRestart
         {
             return Ok(current_snapshot);
         }
@@ -538,7 +561,10 @@ impl UpdaterStore {
             return self.snapshot();
         };
         let current = self.snapshot()?;
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return Ok(current);
         }
         let checking = self.begin_check(true)?;
@@ -556,12 +582,12 @@ impl UpdaterStore {
                             String::from("Could not open the Desktop download page.");
                     });
                 }
-            } else if checked.state == UpdaterStateKind::UpToDate.as_str() {
+            } else if checked.kind() == UpdaterStateKind::UpToDate {
                 let _ = store.mutate(|inner| {
                     inner.snapshot.error_message =
                         String::from("No newer Desktop version is available.");
                 });
-            } else if checked.state == UpdaterStateKind::Paused.as_str() {
+            } else if checked.kind() == UpdaterStateKind::Paused {
                 let _ = store.mutate(|inner| {
                     inner.snapshot.error_message =
                         String::from("Desktop updates are currently paused.");
@@ -577,7 +603,10 @@ impl UpdaterStore {
             return self.snapshot_or_fallback();
         };
         let current = self.snapshot_or_fallback();
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return current;
         }
         let _ = self.begin_check(manual);
@@ -590,8 +619,8 @@ impl UpdaterStore {
         self.mutate(|inner| {
             if manual
                 || matches!(
-                    inner.snapshot.state.as_str(),
-                    "upToDate" | "paused" | "error"
+                    inner.snapshot.kind(),
+                    UpdaterStateKind::UpToDate | UpdaterStateKind::Paused | UpdaterStateKind::Error
                 )
             {
                 UpdaterStateKind::Checking
@@ -607,7 +636,7 @@ impl UpdaterStore {
             Ok(guard) => {
                 if guard.config.disabled
                     || guard.snapshot.restarting
-                    || guard.snapshot.state == "readyToRestart"
+                    || guard.snapshot.kind() == UpdaterStateKind::ReadyToRestart
                 {
                     return guard.snapshot.clone();
                 }
@@ -802,7 +831,7 @@ impl UpdaterStore {
     }
 
     fn shows_update_complete(&self) -> bool {
-        self.snapshot_or_fallback().state == UpdaterStateKind::UpdateComplete.as_str()
+        self.snapshot_or_fallback().kind() == UpdaterStateKind::UpdateComplete
     }
 
     /// Starts downloading the currently available archive asynchronously on the owned runtime.
@@ -812,7 +841,9 @@ impl UpdaterStore {
         };
         let (has_archive, download_url) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            if guard.snapshot.restarting || guard.snapshot.state == "readyToRestart" {
+            if guard.snapshot.restarting
+                || guard.snapshot.kind() == UpdaterStateKind::ReadyToRestart
+            {
                 return Ok(guard.snapshot.clone());
             }
             match &guard.candidate {
@@ -847,7 +878,10 @@ impl UpdaterStore {
             return self.snapshot_or_fallback();
         };
         let current = self.snapshot_or_fallback();
-        if current.disabled || current.restarting || current.state == "readyToRestart" {
+        if current.disabled
+            || current.restarting
+            || current.kind() == UpdaterStateKind::ReadyToRestart
+        {
             return current;
         }
         self.run_download_locked().await
@@ -1036,7 +1070,7 @@ impl UpdaterStore {
     /// Whether a verified update waits, no install of it runs or is done, and none failed.
     fn can_install_unasked(&self) -> bool {
         self.inner.read().is_ok_and(|inner| {
-            inner.snapshot.state == UpdaterStateKind::ReadyToRestart.as_str()
+            inner.snapshot.kind() == UpdaterStateKind::ReadyToRestart
                 && inner.pending_handoff.is_none()
                 && inner
                     .candidate
@@ -1055,7 +1089,7 @@ impl UpdaterStore {
     ) -> Result<UpdaterSnapshot, UpdaterError> {
         let (receipt, staged_archive, data_dir) = {
             let guard = self.inner.read().map_err(|_| UpdaterError::StatePoisoned)?;
-            if guard.snapshot.state != UpdaterStateKind::ReadyToRestart.as_str()
+            if guard.snapshot.kind() != UpdaterStateKind::ReadyToRestart
                 || guard.pending_handoff.is_some()
             {
                 return Err(UpdaterError::NotReady);
@@ -1269,7 +1303,7 @@ impl UpdaterStore {
     /// Clears the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(&self) -> Result<UpdaterSnapshot, UpdaterError> {
         self.mutate(|inner| {
-            if inner.snapshot.state == UpdaterStateKind::UpdateComplete.as_str() {
+            if inner.snapshot.kind() == UpdaterStateKind::UpdateComplete {
                 UpdaterStateKind::UpToDate
                     .as_str()
                     .clone_into(&mut inner.snapshot.state);
@@ -1386,7 +1420,7 @@ impl UpdaterStore {
                 REDACTED_CHECK_ERROR.clone_into(&mut inner.snapshot.error_message);
             } else {
                 // Background failures remain silent (DP-126).
-                if inner.snapshot.state == UpdaterStateKind::Checking.as_str() {
+                if inner.snapshot.kind() == UpdaterStateKind::Checking {
                     UpdaterStateKind::UpToDate
                         .as_str()
                         .clone_into(&mut inner.snapshot.state);
@@ -1426,27 +1460,29 @@ impl UpdaterStore {
     }
 
     fn sync_tray_items(&self, snapshot: &UpdaterSnapshot) {
-        let tray_update = match snapshot.state.as_str() {
-            "available" if !snapshot.available_version.is_empty() => Some((
+        let tray_update = match snapshot.kind() {
+            UpdaterStateKind::Available if !snapshot.available_version.is_empty() => Some((
                 format!("Download Update (v{})", snapshot.available_version),
                 true,
                 tray_action::UPDATE_DOWNLOAD,
             )),
-            "downloading" => Some((
+            UpdaterStateKind::Downloading => Some((
                 format!("Downloading Update ({}%)...", snapshot.progress_percent),
                 false,
                 tray_action::UPDATE_DOWNLOAD,
             )),
-            "readyToRestart" if !snapshot.available_version.is_empty() => Some((
+            UpdaterStateKind::ReadyToRestart if !snapshot.available_version.is_empty() => Some((
                 format!("Restart to Update (v{})", snapshot.available_version),
                 true,
                 tray_action::UPDATE_INSTALL,
             )),
-            "minimumVersionRequired" if !snapshot.minimum_version.is_empty() => Some((
-                format!("Update Required (v{})", snapshot.minimum_version),
-                true,
-                tray_action::UPDATE_OPEN_DOWNLOAD,
-            )),
+            UpdaterStateKind::MinimumVersionRequired if !snapshot.minimum_version.is_empty() => {
+                Some((
+                    format!("Update Required (v{})", snapshot.minimum_version),
+                    true,
+                    tray_action::UPDATE_OPEN_DOWNLOAD,
+                ))
+            }
             _ => None,
         };
         let _ = self.shell_store.with_tray_mut(|tray| {
@@ -1594,24 +1630,24 @@ fn recompute_derived_fields(snapshot: &mut UpdaterSnapshot) {
         snapshot.toast_visible = false;
         return;
     }
-    match snapshot.state.as_str() {
-        "checking" => {
+    match snapshot.kind() {
+        UpdaterStateKind::Checking => {
             snapshot.menu_label = String::from("Checking for Updates...");
             snapshot.menu_enabled = false;
         }
-        "available" => {
+        UpdaterStateKind::Available => {
             snapshot.menu_label = format!("Download Update (v{})...", snapshot.available_version);
             snapshot.menu_enabled = true;
         }
-        "downloading" => {
+        UpdaterStateKind::Downloading => {
             snapshot.menu_label = format!("Downloading Update ({}%)...", snapshot.progress_percent);
             snapshot.menu_enabled = false;
         }
-        "readyToRestart" => {
+        UpdaterStateKind::ReadyToRestart => {
             snapshot.menu_label = format!("Restart to Update (v{})...", snapshot.available_version);
             snapshot.menu_enabled = true;
         }
-        "minimumVersionRequired" => {
+        UpdaterStateKind::MinimumVersionRequired => {
             snapshot.menu_label = format!("Update Required (v{})...", snapshot.minimum_version);
             snapshot.menu_enabled = true;
             snapshot.banner_required = true;

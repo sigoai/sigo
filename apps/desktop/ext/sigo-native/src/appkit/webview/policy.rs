@@ -75,8 +75,15 @@ pub(crate) enum NavigationDecision {
     CancelAndOpenLink,
 }
 
-/// `WKNavigationType.linkActivated`: the navigation comes from a clicked link.
-pub(crate) const NAVIGATION_TYPE_LINK_ACTIVATED: isize = 0;
+/// `WKNavigationType.linkActivated`: the navigation comes from an activated link.
+const NAVIGATION_TYPE_LINK_ACTIVATED: isize = 0;
+
+/// Whether the user followed the link. A script's `link.click()` is `linkActivated` as well; only
+/// a mouse button or Return on the focused link gives the navigation a `buttonNumber`.
+#[must_use]
+pub(crate) fn is_link_followed_by_user(navigation_type: isize, button_number: isize) -> bool {
+    navigation_type == NAVIGATION_TYPE_LINK_ACTIVATED && button_number != 0
+}
 
 /// `WKPermissionDecision.deny`: refuses without a prompt.
 pub(crate) const PERMISSION_DENY: isize = 2;
@@ -636,6 +643,20 @@ pub(crate) fn js_string_literal(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_link_the_user_followed_counts_as_clicked() {
+        // Measured in a WKWebView on macOS 27: (navigationType, buttonNumber).
+        let mouse_click = (0, 1);
+        let return_on_the_focused_link = (0, 1);
+        let script_click = (0, 0);
+        let script_navigation = (-1, 0);
+        let followed = |(kind, button)| is_link_followed_by_user(kind, button);
+        assert!(followed(mouse_click));
+        assert!(followed(return_on_the_focused_link));
+        assert!(!followed(script_click));
+        assert!(!followed(script_navigation));
+    }
 
     #[test]
     fn navigation_policy_enforces_origin_and_rejects_dangerous_schemes() {

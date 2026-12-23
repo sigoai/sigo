@@ -1,106 +1,70 @@
+import { z } from "zod";
+
 // Typed results of `SigoChat` actions, as `sigo-conversation-client` serializes them.
 
-const SEND_FAILURES = [
-  "blocked",
-  "forbidden",
-  "unavailable",
-  "not_open",
-  "has_draft",
-  "unknown",
-] as const;
-const ANSWER_FAILURES = ["stale", "forbidden", "unavailable", "not_open", "unknown"] as const;
-const STOP_FAILURES = ["not_stopped", "forbidden", "unavailable", "not_open", "unknown"] as const;
-const IMAGE_FAILURES = ["forbidden", "invalid", "unavailable", "not_open", "failed"] as const;
-const CONFIG_FAILURES = ["forbidden", "unavailable", "not_open", "failed", "unknown"] as const;
-
 /** The action did not happen: `title` says so, and `message` says why or names the next step. */
-export interface ChatActionFailure<Reason extends string> {
-  readonly status: "failed";
-  readonly reason: Reason;
-  readonly title: string;
-  readonly message: string;
+function failure<const Reasons extends readonly [string, ...string[]]>(reasons: Reasons) {
+  return z.object({
+    status: z.literal("failed"),
+    reason: z.enum(reasons),
+    title: z.string(),
+    message: z.string(),
+  });
 }
 
-export type ChatSendOutcome =
-  | { readonly status: "sent" }
-  | { readonly status: "has_draft" }
-  | ChatActionFailure<(typeof SEND_FAILURES)[number]>;
+const sendOutcomeSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("sent") }),
+  z.object({ status: z.literal("has_draft") }),
+  failure(["blocked", "forbidden", "unavailable", "not_open", "has_draft", "unknown"]),
+]);
 
-export type ChatAnswerOutcome =
-  | { readonly status: "answered" }
-  | ChatActionFailure<(typeof ANSWER_FAILURES)[number]>;
+const answerOutcomeSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("answered") }),
+  failure(["stale", "forbidden", "unavailable", "not_open", "unknown"]),
+]);
 
-export type ChatStopOutcome =
+const stopOutcomeSchema = z.discriminatedUnion("status", [
   /** `handedBack` is the message the agent put back because Stop came before its answer. */
-  | { readonly status: "stopped"; readonly handedBack: string | null }
-  | ChatActionFailure<(typeof STOP_FAILURES)[number]>;
+  z.object({ status: z.literal("stopped"), handedBack: z.string().nullable() }),
+  failure(["not_stopped", "forbidden", "unavailable", "not_open", "unknown"]),
+]);
 
-export type ChatConfigOutcome =
-  | { readonly status: "set" }
-  | ChatActionFailure<(typeof CONFIG_FAILURES)[number]>;
+const configOutcomeSchema = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("set") }),
+  failure(["forbidden", "unavailable", "not_open", "failed", "unknown"]),
+]);
 
-export type ChatImageFailure = ChatActionFailure<(typeof IMAGE_FAILURES)[number]>;
-
-export type ChatImageOutcome =
+const imageFailureSchema = failure(["forbidden", "invalid", "unavailable", "not_open", "failed"]);
+const imageOutcomeSchema = z.discriminatedUnion("status", [
   /** `path` is quoted for the terminal's shell already. */
-  | { readonly status: "uploaded"; readonly path: string }
-  | { readonly status: "cancelled" }
-  | ChatImageFailure;
+  z.object({ status: z.literal("uploaded"), path: z.string() }),
+  z.object({ status: z.literal("cancelled") }),
+  imageFailureSchema,
+]);
 
-function parseRecord(json: string): Record<string, unknown> {
-  const value: unknown = JSON.parse(json);
-  if (typeof value !== "object" || value === null) throw new Error("Chat outcome is not an object");
-  return { ...value };
-}
-
-function parseFailure<Reason extends string>(
-  value: Record<string, unknown>,
-  reasons: readonly Reason[],
-): ChatActionFailure<Reason> {
-  const reason = reasons.find((known) => known === value.reason);
-  const { title, message } = value;
-  if (
-    value.status !== "failed" ||
-    reason === undefined ||
-    typeof title !== "string" ||
-    typeof message !== "string"
-  ) {
-    throw new Error("Unknown Chat outcome");
-  }
-  return { status: "failed", reason, title, message };
-}
+export type ChatSendOutcome = z.infer<typeof sendOutcomeSchema>;
+export type ChatAnswerOutcome = z.infer<typeof answerOutcomeSchema>;
+export type ChatStopOutcome = z.infer<typeof stopOutcomeSchema>;
+export type ChatConfigOutcome = z.infer<typeof configOutcomeSchema>;
+export type ChatImageFailure = z.infer<typeof imageFailureSchema>;
+export type ChatImageOutcome = z.infer<typeof imageOutcomeSchema>;
 
 export function parseSendOutcome(json: string): ChatSendOutcome {
-  const value = parseRecord(json);
-  if (value.status === "sent" || value.status === "has_draft") return { status: value.status };
-  return parseFailure(value, SEND_FAILURES);
+  return sendOutcomeSchema.parse(JSON.parse(json));
 }
 
 export function parseAnswerOutcome(json: string): ChatAnswerOutcome {
-  const value = parseRecord(json);
-  return value.status === "answered"
-    ? { status: "answered" }
-    : parseFailure(value, ANSWER_FAILURES);
+  return answerOutcomeSchema.parse(JSON.parse(json));
 }
 
 export function parseStopOutcome(json: string): ChatStopOutcome {
-  const value = parseRecord(json);
-  if (value.status !== "stopped") return parseFailure(value, STOP_FAILURES);
-  return {
-    status: "stopped",
-    handedBack: typeof value.handedBack === "string" ? value.handedBack : null,
-  };
+  return stopOutcomeSchema.parse(JSON.parse(json));
 }
 
 export function parseConfigOutcome(json: string): ChatConfigOutcome {
-  const value = parseRecord(json);
-  return value.status === "set" ? { status: "set" } : parseFailure(value, CONFIG_FAILURES);
+  return configOutcomeSchema.parse(JSON.parse(json));
 }
 
 export function parseImageOutcome(json: string): ChatImageOutcome {
-  const value = parseRecord(json);
-  if (value.status === "cancelled") return { status: "cancelled" };
-  return value.status === "uploaded" && typeof value.path === "string"
-    ? { status: "uploaded", path: value.path }
-    : parseFailure(value, IMAGE_FAILURES);
+  return imageOutcomeSchema.parse(JSON.parse(json));
 }

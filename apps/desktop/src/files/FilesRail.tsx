@@ -1,6 +1,5 @@
 import {
   type Accessor,
-  Clipboard,
   computed,
   effect,
   type InputRef,
@@ -11,7 +10,7 @@ import {
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { popupMenu } from "../ui/index.ts";
+import { copyText, popupMenu } from "../ui/index.ts";
 import { buildFileContextMenuItems, type FileContextMenuInput } from "./file-helpers.ts";
 import {
   absolutePath,
@@ -37,14 +36,12 @@ export interface FilesRailProps {
   /** Terminal that `Insert path` goes to, `null` when there is none. */
   readonly insertTarget: Accessor<string | null>;
   readonly skipNativeMenuPopup?: boolean;
-  /** File that the offline notice refuses from the start, for the `refused` board state. */
+  /** File or folder that the offline notice refuses from the start, for the `refused` board state. */
   readonly initialRefusedFile?: string | undefined;
 }
 
 function copy(text: string): void {
-  void Clipboard.writeText(text).catch(() => {
-    // Non-fatal in headless tests.
-  });
+  void copyText(text, "the path");
 }
 
 /**
@@ -57,9 +54,17 @@ export function FilesRail(props: FilesRailProps) {
   const isChangesTab = computed(() => activeTab() === "changes");
   const filterOpen = computed(() => props.slice().filterOpen);
   const refusedFile = signal<string | null>(props.initialRefusedFile ?? null);
+  const go = props.navigation ?? nativeFilesNavigation;
+  const refuseOffline = (path: string) => refusedFile.set(path.split("/").at(-1) ?? path);
   const navigation: FilesNavigation = {
-    ...(props.navigation ?? nativeFilesNavigation),
-    refuseOffline: (path) => refusedFile.set(path.split("/").at(-1) ?? path),
+    ...go,
+    toggleDir: (path) => {
+      const { offline, entries } = props.slice();
+      const row = offline ? entries.find((entry) => entry.path === path) : undefined;
+      if (row && !row.listed) refuseOffline(path);
+      else go.toggleDir(path);
+    },
+    refuseOffline,
   };
   // Another Space, or a computer that is back, makes the refusal outdated.
   const offlineSpace = computed(() => (props.slice().offline ? props.slice().spaceId : null));

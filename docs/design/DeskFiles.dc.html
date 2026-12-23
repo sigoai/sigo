@@ -150,7 +150,7 @@ body{margin:0}
   </sc-if>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same actions as the peek's More menu, most frequent first. Copy path with Option copies it relative to the folder. Open in editor and Show in Finder are there only for this computer. -->
+    <!-- Context menu (right-click or the keyboard menu key on a row): native macOS NSMenu (decision 0156) with the same actions as the peek's More menu, most frequent first. Copy path with Option copies it relative to the folder. Open in editor and Reveal in Finder are there only for this computer. -->
     <div role="menu" aria-label="pane-frame.tsx actions" style="position: absolute; z-index: 4; left: 1188px; top: 296px; width: 232px; box-sizing: border-box; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover)">
       <sc-for list="{{menu}}" as="m" hint-placeholder-count="8">
         <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
@@ -301,7 +301,7 @@ class Component extends DCLogic {
       hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.', refused: state === 'refused' ? 'Cannot open collect.rs while offline.' : null },
       hasGhost: drag,
       hasMenu: state === 'menu',
-      menu: [['Preview', 'Space', true], ['Open as pane', '\u23ce'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '\u2325\u2318C'], null, ['Open in editor', ''], ['Show in Finder', '']].map((m) => m
+      menu: [['Preview', 'Space', true], ['Open as pane', '\u23ce'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '\u2325\u2318C'], null, ['Open in editor', ''], ['Reveal in Finder', '']].map((m) => m
         ? { isItem: true, isSep: false, label: m[0], note: m[1], noteColor: m[2] ? 'var(--fg-muted)' : 'var(--fg-subtle)', style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (m[2] ? 'var(--fill-strong)' : 'transparent') + ';' }
         : { isItem: false, isSep: true, label: '', note: '', noteColor: '', style: '' }),
       filterBtn: 'flex: none; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); ' + (filtering ? 'background: var(--fill-selected); color: var(--fg);' : 'background: transparent; color: var(--fg-subtle);'),

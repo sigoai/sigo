@@ -21,8 +21,8 @@ use core::time::Duration;
 use sigo_types::time::UnixMs;
 
 pub use crate::core_health::{
-    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthMachine,
-    CoreHealthPhase, CorePowerPhase, DirectorySyncState,
+    CoreDisconnectCause, CoreHealthAction, CoreHealthConfig, CoreHealthEvent, CoreHealthKind,
+    CoreHealthMachine, CoreHealthPhase, CorePowerPhase, DirectorySyncState,
 };
 pub use crate::daemon::{
     ComputerServicePhase, DaemonAction, DaemonEvent, DaemonHolder, ManagedDaemonMachine,

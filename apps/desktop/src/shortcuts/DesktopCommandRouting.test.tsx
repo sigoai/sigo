@@ -1,4 +1,4 @@
-import type { ShortcutOverride } from "@sigo/keymap";
+import type { ShortcutOverride, ShortcutPress } from "@sigo/keymap";
 import { expect, test } from "nsh/test";
 import type { LayoutShellSnapshot } from "sigo-native";
 
@@ -21,7 +21,11 @@ import {
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 import { checkDesktopOverride } from "./override-check.ts";
-import { previewKeyboardBackupImport } from "./shortcut-diagnostics.ts";
+import {
+  type DiagnosticPreviewContext,
+  evaluateShortcutDiagnostic,
+  previewKeyboardBackupImport,
+} from "./shortcut-diagnostics.ts";
 
 test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTab parity", () => {
   expect(routeTerminalCreationCommand("new-terminal", "sp-1")).toEqual({
@@ -44,7 +48,7 @@ test("desktop command titles mark the dialog-opening new-terminal command", () =
   );
 });
 
-test("native application menu and Command palette expose New terminal...", () => {
+test("native application menu and Command palette expose New terminal…", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
 
   const menuItems = buildDesktopMenuItems(effective, {
@@ -55,7 +59,7 @@ test("native application menu and Command palette expose New terminal...", () =>
     menuGeneration: 1,
   });
   const menuNewTerminal = menuItems.find((item) => item.id === "new-terminal");
-  expect(menuNewTerminal?.title).toBe("New terminal...");
+  expect(menuNewTerminal?.title).toBe("New terminal…");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
   expect(menuNewTab?.title).toBe("New terminal on its own");
@@ -73,7 +77,7 @@ test("native application menu and Command palette expose New terminal...", () =>
 
   const paletteCommands = buildRustCommandInputs(undefined, effective, false, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
-  expect(paletteNewTerminal?.title).toBe("New terminal...");
+  expect(paletteNewTerminal?.title).toBe("New terminal…");
   expect(paletteNewTerminal?.kind).toBe("command");
 });
 
@@ -226,19 +230,15 @@ test("the palette says what an unavailable Command needs", () => {
   expect(alone.get("command-palette")).toBe(null);
 
   const [first] = single.panes;
-  const [rect] = single.stagePanes ?? [];
   const [firstTab] = single.tabs;
-  if (!first || !rect || !firstTab) throw new Error("the fixture has one pane");
+  if (!first || !firstTab) throw new Error("the fixture has one pane");
   const split = {
     ...single,
     closedHistoryLen: 1,
     // Both terminals are in one split, and each has its own place in the Space.
     tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
-    stagePanes: [
-      { ...rect, width: 477 },
-      { ...rect, paneId: "p2", x: 483, width: 477 },
-    ],
+    focusDirections: ["right"],
   };
   const beside = reasons(split);
   expect(beside.get("focus-pane-right")).toBe(null);
@@ -360,4 +360,45 @@ test("a keyboard backup keeps changed terminal editing keys", () => {
   );
   expect(preview.unknownActions).toEqual([]);
   expect(preview.preferences?.bindings.map(({ action }) => action)).toEqual(["word-left"]);
+});
+
+test("Test a shortcut names the keys that a terminal takes itself", () => {
+  const press = (key: string, held: Partial<ShortcutPress> = {}): ShortcutPress => ({
+    key,
+    code: /^[a-z]$/.test(key) ? `Key${key.toUpperCase()}` : key,
+    ctrlKey: false,
+    altKey: false,
+    shiftKey: false,
+    metaKey: false,
+    ...held,
+  });
+  const say = (
+    pressed: ShortcutPress,
+    context: DiagnosticPreviewContext,
+    effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES),
+  ) => {
+    const result = evaluateShortcutDiagnostic(pressed, context, effective);
+    return [result?.owner, result?.actionTitle, result?.executable];
+  };
+  const wordLeft = press("ArrowLeft", { altKey: true });
+  const nextMatch = press("g", { metaKey: true });
+
+  expect(say(wordLeft, "terminal-input")).toEqual(["app", "Move back one word", true]);
+  expect(say(wordLeft, "terminal-output")).toEqual(["app", "Move back one word", false]);
+  expect(say(nextMatch, "terminal-output")).toEqual(["app", "Next match", true]);
+  expect(say(nextMatch, "workbench")).toEqual(["app", "Next match", false]);
+  // Enter belongs to the program while the person types.
+  expect(say(press("Enter"), "terminal-output")).toEqual(["app", "Enter terminal input", true]);
+  expect(say(press("Enter"), "terminal-input")).toEqual(["terminal", "Passed to terminal", true]);
+
+  // A key that a person cleared goes to the program.
+  const cleared = resolveDesktopBindings({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ action: "word-left", scope: "terminal", kind: "unbound" }],
+  });
+  expect(say(wordLeft, "terminal-input", cleared)).toEqual([
+    "terminal",
+    "Passed to terminal",
+    true,
+  ]);
 });

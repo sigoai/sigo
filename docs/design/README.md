@@ -30,7 +30,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 131 boards, 631 records, implemented 58, partial 373, not started 200; 51 computed from conformance, 580 hand-maintained.
+Coverage: 131 boards, 631 records, implemented 58, partial 374, not started 199; 51 computed from conformance, 580 hand-maintained.
 
 ### Foundations
 

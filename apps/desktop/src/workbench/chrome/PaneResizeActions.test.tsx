@@ -27,6 +27,14 @@ test("Cancel and Save stay inside the first card and clear of the window control
       // The window controls and the sidebar button take the first 106px of the title row.
       const left = box.y < title.y + title.height ? card.x + 106 : card.x;
       expect(box.x).toBeGreaterThanOrEqual(left);
+      // `resize_keys.rs` lets a click through only here: the title row and, under a card narrower
+      // than 186px, 76 by 30 at the right. Change its constants together with these numbers.
+      expect(title.height).toBe(44);
+      if (box.y >= card.y + 44) {
+        expect(width).toBeLessThan(186);
+        expect(box.x).toBeGreaterThanOrEqual(card.x + card.width - 76);
+        expect(box.y + box.height).toBeLessThanOrEqual(card.y + 44 + 30);
+      }
     }
   }
   intents.length = 0;

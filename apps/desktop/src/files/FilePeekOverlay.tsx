@@ -1,7 +1,6 @@
 import {
   type Accessor,
   cleanup,
-  Clipboard,
   computed,
   effect,
   type KeyEvent,
@@ -14,7 +13,7 @@ import {
 } from "nsh";
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
-import { Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
+import { copyText, Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
 import { fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
 import type { TextKeyboard } from "./FileCode.tsx";
@@ -54,9 +53,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const isOpen = computed(() => props.peek().open);
   const isWide = computed(() => props.wide === true || (props.windowWidth?.() ?? 1440) >= 1600);
   const isDeleted = computed(() => props.peek().freshness === "deleted");
-  const canPin = computed(
-    () => props.peek().canPinAsPane && !isDeleted() && props.peek().kind !== "binary",
-  );
+  const canPin = computed(() => props.peek().canPinAsPane);
   const tabs = computed(() => fileViewTabs(props.peek()));
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
@@ -117,10 +114,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   };
 
   const handleCopyPath = () => {
-    const path = props.peek().resolvedPath || props.peek().path;
-    void Clipboard.writeText(path).catch(() => {
-      // Non-fatal in headless tests.
-    });
+    void copyText(props.peek().resolvedPath || props.peek().path, "the path");
   };
 
   const openMoreMenu = (at?: Point) => {
@@ -135,11 +129,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
       {
         id: "peek-copy-relative",
         label: "Copy relative path",
-        onSelect: () => {
-          void Clipboard.writeText(current.path).catch(() => {
-            // Non-fatal in headless tests.
-          });
-        },
+        onSelect: () => void copyText(current.path, "the path"),
       },
       ...(current.canOpenExternally
         ? [
@@ -347,6 +337,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                         testID={`file-peek-tab-${tab().id}`}
                         role="tab"
                         accessibilityLabel={tab().label}
+                        accessibilityState={{ selected: activeMode() === tab().id }}
                         class={
                           activeMode() === tab().id
                             ? "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"

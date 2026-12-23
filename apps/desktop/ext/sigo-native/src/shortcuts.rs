@@ -799,7 +799,7 @@ impl ShortcutsController {
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id`.
     ///
     /// Opening without a target Space is a no-op so the sidebar `+`, native menu, and Command
-    /// palette `New terminal...` entries never open a dialog that cannot create a terminal.
+    /// palette `New terminal` entries never open a dialog that cannot create a terminal.
     pub fn set_new_terminal_dialog_state(
         &self,
         open: bool,

@@ -17,7 +17,7 @@ Native macOS floating `FilePeek` viewer and pinned `PaneContent::File` pane ([Fi
   - `FileMarkdown`: an NSH `TextView`, the first view of a Markdown file unless a link names a line. A web or email link opens in its app, and a link to another file opens in the peek. While the computer is offline that link opens nothing, keeps the file on screen, and a toast says why.
   - `FileImage`: the bytes the computer sent (`SigoFiles.fileImage`), fitted and never larger than the image. An image that cannot be drawn says so and offers the same way on as a binary file.
   - NSH `DiffView`.
-- A failed read or a binary file shows `FileStop` in the peek and in file panes: the reason, and one primary action (`Try again` for the same request, `Show in Finder`, or `Copy path` for a file on another computer). It never shows empty code, and never reads this Mac in place of the computer that owns the file.
+- A failed read or a binary file shows `FileStop` in the peek and in file panes: the reason, and one primary action (`Try again` for the same request, `Reveal in Finder`, or `Copy path` for a file on another computer). It never shows empty code, and never reads this Mac in place of the computer that owns the file.
 - Content follows the file on disk (`SIGO-1207`). A deleted file or an offline computer keeps the last version read under the status strip; the content updates again without a user action, and the scroll position stays.
 - Pinned `PaneContent::File` panes render `FilePaneContent` inside `PaneChrome` instead of an empty terminal canvas.
 

@@ -284,7 +284,6 @@ export function applyCompletion(
   return `${draft.slice(0, trigger.startIndex)}${item.insertText}`;
 }
 
-/** Maps a Rust `OperationApprovalSliceVm` into the Chat `RequestCard` approval view model. */
 /** Constructs a dimmed queued user message row (`ChatThread.dc.html`, decision 0117). */
 export function buildQueuedRow(id: string, text: string): ChatRowVm {
   return {

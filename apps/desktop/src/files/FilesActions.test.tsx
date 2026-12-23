@@ -27,6 +27,7 @@ async function openActions(dispatch: () => unknown = () => ({})) {
     reducedMotion: true,
     platform: "macos",
     modules: {
+      nsh: { "Clipboard.writeText": () => Promise.reject(new Error("no pasteboard")) },
       "sigo-native": {
         "SigoLayout.dispatch": (intent: string) => {
           calls.intents.push(JSON.parse(intent));
@@ -161,4 +162,11 @@ test("the keys of File Peek still work after a click in its text", async () => {
   expect(calls.native).toEqual([["close"]]);
   await app.keyboard.press("escape");
   expect(calls.native).toEqual([["close"], ["close"]]);
+});
+
+test("a path that could not be copied says so", async () => {
+  const { app } = await openActions();
+  await app.rightClick(FILE_ROW);
+  await app.chooseMenuItem("Copy path");
+  await app.waitFor("Could not copy the path. Try again.");
 });

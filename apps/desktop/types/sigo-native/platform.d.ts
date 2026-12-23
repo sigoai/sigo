@@ -257,6 +257,8 @@ export interface ComputerEntrySnapshot {
 
 export interface ComputersSnapshot {
   readonly signedIn: boolean;
+  /** `computers` is what the Account's Service answered, not the state before its answer. */
+  readonly listed: boolean;
   readonly quota: number;
   readonly activeEnvironmentId: string;
   readonly activeSpaceId: string;

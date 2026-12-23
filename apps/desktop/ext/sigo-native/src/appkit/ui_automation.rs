@@ -15,7 +15,7 @@ use nsh_platform_macos::objc2::runtime::AnyObject;
 use nsh_platform_macos::objc2::{msg_send, sel};
 use nsh_platform_macos::objc2_app_kit::{
     NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSMenu,
-    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSView,
+    NSMenuDidBeginTrackingNotification, NSMenuDidEndTrackingNotification, NSView, NSWindow,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSNotification, NSNotificationCenter, NSNotificationName, NSPoint, NSProcessInfo, NSRange,
@@ -162,12 +162,36 @@ pub(crate) async fn label(test_id: String) -> Option<String> {
 
 /// The center of the view with `test_id`, in window coordinates.
 fn center(view: &NSView) -> NSPoint {
+    view.convertPoint_toView(center_of(view), None)
+}
+
+/// The center of `view`, in its own coordinates.
+pub(in crate::appkit) fn center_of(view: &NSView) -> NSPoint {
     let bounds = view.bounds();
-    let center = NSPoint::new(
+    NSPoint::new(
         bounds.origin.x + bounds.size.width / 2.0,
         bounds.origin.y + bounds.size.height / 2.0,
-    );
-    view.convertPoint_toView(center, None)
+    )
+}
+
+/// One press or release of a mouse button at `point`, in the coordinates of `window`.
+pub(in crate::appkit) fn mouse_event(
+    kind: NSEventType,
+    window: &NSWindow,
+    point: NSPoint,
+    modifiers: NSEventModifierFlags,
+) -> Option<Retained<NSEvent>> {
+    NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+        kind,
+        point,
+        modifiers,
+        NSProcessInfo::processInfo().systemUptime(),
+        window.windowNumber(),
+        None,
+        0,
+        1,
+        1.0,
+    )
 }
 
 /// Waits until the view with `test_id` stops moving: a click on a dialog that is still opening
@@ -214,17 +238,8 @@ pub(crate) async fn click(test_id: String, button: MouseButton, at: Option<(f64,
             MouseButton::Right => [NSEventType::RightMouseDown, NSEventType::RightMouseUp],
         };
         for kind in kinds {
-            let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-                kind,
-                at.map_or_else(|| center(&view), |at| point_in(&view, at)),
-                NSEventModifierFlags::empty(),
-                NSProcessInfo::processInfo().systemUptime(),
-                window.windowNumber(),
-                None,
-                0,
-                1,
-                1.0,
-            )?;
+            let point = at.map_or_else(|| center(&view), |at| point_in(&view, at));
+            let event = mouse_event(kind, &window, point, NSEventModifierFlags::empty())?;
             // Posted, not sent: a text field tracks the mouse until it reads the release from the
             // application's queue. `NSApplication` then dispatches the event, so event monitors see
             // it as they see a user's.

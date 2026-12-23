@@ -378,7 +378,7 @@ mount(() => (
       >
         <ChatPane
           paneId="pane-fixture"
-          terminalId={() => "t1"}
+          terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
           active={() => viewMode() === "chat"}
           theme={() => "dark"}
           fontSizePx={() => 15}

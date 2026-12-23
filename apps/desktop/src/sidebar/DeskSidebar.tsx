@@ -13,6 +13,7 @@ import type {
 } from "sigo-native";
 
 import type { MainStageMode } from "../shell/slots.ts";
+import { terminalInFront } from "../shell/terminal-ref.ts";
 import { handleTargetedCommand } from "../shortcuts/index.ts";
 import {
   type DesktopMenuEntry,
@@ -57,13 +58,6 @@ function without(keys: ReadonlySet<string>, key: string): ReadonlySet<string> {
   return new Set([...keys].filter((other) => other !== key));
 }
 
-/** Terminal in front: the Peek over the panes first, then the focused pane. */
-function terminalInFront(layout: LayoutShellSnapshot | undefined): string {
-  if (!layout) return "";
-  if (layout.peek.open) return layout.peek.terminalId;
-  return layout.panes.find((pane) => pane.paneId === layout.focusedPaneId)?.terminalId ?? "";
-}
-
 /**
  * The sidebar list under the Search strip (`DeskShell.dc.html`, decision 0168): Home, what is
  * pinned, Bots, then every computer with its Spaces and their agents, and the account row.
@@ -90,7 +84,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       current: {
         home: props.stageMode() === "home",
         route: route(),
-        terminalId: terminalInFront(props.layout?.()),
+        terminal: terminalInFront(props.layout?.()),
       },
       computerFolds: props.computerFolds?.() ?? [],
       unfolded: unfolded(),

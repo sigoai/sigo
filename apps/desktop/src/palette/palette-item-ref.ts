@@ -103,10 +103,9 @@ export function rowIdsForItemKeys(
   for (const itemId of itemIds) {
     const key = parseItemKey(itemId);
     if (!key) continue;
-    // Two cores can use the same Space id, so the id of a Space row has all of its key.
-    rowIds.add(
-      pages.get(itemId) ?? (key[0] === "space" ? key.join(":") : `${key[0]}:${key.at(-1)}`),
-    );
+    // Two cores can use one Space or terminal id, so the id of such a row has all of its key.
+    const wholeKey = key[0] === "space" || key[0] === "terminal";
+    rowIds.add(pages.get(itemId) ?? (wholeKey ? key.join(":") : `${key[0]}:${key.at(-1)}`));
   }
   return [...rowIds];
 }

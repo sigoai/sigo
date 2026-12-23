@@ -9,7 +9,7 @@ export interface FilesNavigation {
   /** Shows the file in File Peek and selects it. */
   readonly openFile: (path: string, mode: "file" | "diff") => void;
   readonly closePeek: () => void;
-  /** Says why a file of an offline computer does not open. */
+  /** Says why a file or folder of an offline computer does not open. */
   readonly refuseOffline?: (path: string) => void;
 }
 

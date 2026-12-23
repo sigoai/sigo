@@ -11,8 +11,8 @@ use tokio::sync::Notify;
 
 use super::{
     Arc, BTreeMap, BTreeSet, Backoff, CancellationToken, Duration, EnvironmentClientError,
-    FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget, OFFLINE, ShellFilesPort,
-    codes, files_error_message, has_code, is_missing, is_offline, is_transient,
+    FileFreshness, FileViewId, FilesProjection, FilesRootInfo, FilesState, FilesTarget,
+    ShellFilesPort, codes, files_error_message, has_code, is_missing, is_offline, is_transient,
 };
 
 pub(super) type LiveRootId = u64;
@@ -320,15 +320,16 @@ impl FilesProjection {
             let Some(work) = self.lock_state().take_refresh(id) else {
                 continue;
             };
-            if work.open_paths != *reported
-                && port
+            let mut unanswered = false;
+            if work.open_paths != *reported {
+                match port
                     .set_open_files(&self.session_id, handle, &work.open_paths)
                     .await
-                    .is_ok()
-            {
-                *reported = work.open_paths;
+                {
+                    Ok(()) => *reported = work.open_paths,
+                    Err(err) => unanswered = is_transient(&err),
+                }
             }
-            let mut unanswered = false;
             for dir in &work.dirs {
                 unanswered |= !self.refresh_dir(id, port, handle, dir).await;
             }
@@ -395,6 +396,8 @@ impl FilesProjection {
         if guard.rail_root == Some(id) {
             guard.offline = false;
             guard.as_of = None;
+            // Everything is read again, so an error from before says nothing about now.
+            guard.error = None;
         }
         if let Some(root) = guard.roots.get_mut(&id) {
             root.online = true;
@@ -414,7 +417,7 @@ impl FilesProjection {
         for (_, file) in guard.root_files(id) {
             file.set_live_agent(None);
             if file.slice.has_content() {
-                file.slice.freshness = String::from(OFFLINE);
+                file.slice.freshness = FileFreshness::Offline;
             }
             file.publish();
         }

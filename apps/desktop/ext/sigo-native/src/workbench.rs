@@ -414,6 +414,7 @@ impl WorkbenchManager {
         &self,
         env: &EnvironmentClient,
     ) -> Result<TerminalSession, ShellError> {
+        // Held until the new session runs, so two callers never open one each (ADR-0082).
         let _binding = self.inner.session_lock.lock().await;
         if let Some(existing) = self.front_session()
             && existing.env.same_client(env)
@@ -2593,7 +2594,6 @@ impl WorkbenchManager {
 
         let settings = self.inner.interactions.settings();
         let secure = self.inner.interactions.secure_input_snapshot();
-        let file_peek = self.inner.interactions.file_peek();
 
         self.inner.store.update_workbench(|snap| {
             if let Some(env_snap) = env_snap {
@@ -2608,9 +2608,6 @@ impl WorkbenchManager {
             snap.terminal_copy_on_select = settings.copy_on_select;
             snap.secure_keyboard_entry_manual = settings.secure_keyboard_entry_manual;
             snap.secure_keyboard_entry = secure.os_active;
-            snap.file_peek_open = file_peek.open;
-            snap.file_peek_path = file_peek.resolved_path;
-            snap.file_peek_can_open_externally = file_peek.can_open_externally;
             snap.panes = pane_summaries;
         })
     }

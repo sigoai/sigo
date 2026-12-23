@@ -1,4 +1,11 @@
-import type { InboxTargetVm, PeekSnapshotVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  InboxTargetVm,
+  PeekSnapshotVm,
+  SidebarInboxSliceVm,
+  TerminalTargetVm,
+} from "sigo-native";
+
+import { sameTerminal } from "../../shell/terminal-ref.ts";
 
 export interface PeekFooterHint {
   readonly key: string;
@@ -62,14 +69,14 @@ export function resolvePeekStrip(peek: PeekSnapshotVm): PeekStripView {
  */
 export function resolveAdjacentInboxTarget(
   inbox: SidebarInboxSliceVm | null | undefined,
-  currentTerminalId: string,
+  current: TerminalTargetVm | null,
   delta: -1 | 1,
 ): Extract<InboxTargetVm, { kind: "terminal" }> | null {
   const flat = (inbox?.entries ?? []).flatMap(({ target }) =>
     target.kind === "terminal" ? [target] : [],
   );
   if (flat.length === 0) return null;
-  const idx = flat.findIndex((item) => item.terminalId === currentTerminalId);
+  const idx = flat.findIndex((item) => sameTerminal(current, item));
   if (idx < 0) {
     return delta > 0 ? (flat[0] ?? null) : (flat[flat.length - 1] ?? null);
   }

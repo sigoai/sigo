@@ -12,10 +12,10 @@ use sigo_environment_client::{
 use super::live::LiveRootId;
 use super::written_lines::WrittenLines;
 use super::{
-    Arc, Backoff, CancellationToken, DELETED, EnvironmentClientError, FilePeekSlice,
-    FilesConnection, FilesProjection, FilesState, LIVE, OFFLINE, READ_MAX_BYTES, ShellFilesPort,
-    SliceReceiver, SliceSlot, build_direct_chat_patch_peek, build_failed_file_slice,
-    build_loading_file_slice, codes, files_error_message, is_missing, is_retryable, is_transient,
+    Arc, Backoff, CancellationToken, EnvironmentClientError, FileFreshness, FilePeekSlice,
+    FilesConnection, FilesProjection, FilesState, READ_MAX_BYTES, ShellFilesPort, SliceReceiver,
+    SliceSlot, build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
+    codes, files_error_message, is_missing, is_retryable, is_transient,
 };
 
 /// Identifies one open file. A file opened again has a new id, so a late read of the previous one
@@ -97,7 +97,8 @@ impl OpenFile {
     }
 
     fn mark_deleted(&mut self) {
-        DELETED.clone_into(&mut self.slice.freshness);
+        self.slice.freshness = FileFreshness::Deleted;
+        self.slice.can_pin_as_pane = false;
         self.forget_written_lines();
     }
 
@@ -109,7 +110,7 @@ impl OpenFile {
             if is_missing(err) {
                 self.mark_deleted();
             } else {
-                OFFLINE.clone_into(&mut self.slice.freshness);
+                self.slice.freshness = FileFreshness::Offline;
             }
         } else if let Some(FileRequest::Chat {
             path,
@@ -137,7 +138,7 @@ impl OpenFile {
         } else if !self.slice.has_content() || !is_transient(err) {
             self.fail(err);
         } else if is_retryable(err) {
-            OFFLINE.clone_into(&mut self.slice.freshness);
+            self.slice.freshness = FileFreshness::Offline;
         }
         self.publish();
     }
@@ -168,7 +169,7 @@ impl FilesState {
     fn is_away(&self, target: &FilesTarget) -> bool {
         let rail = self.open && self.offline && self.target.as_ref() == Some(target);
         rail || self.files.values().any(|file| {
-            file.slice.freshness == OFFLINE
+            file.slice.freshness == FileFreshness::Offline
                 && file.request.as_ref().map(FileRequest::target) == Some(target)
         })
     }
@@ -570,11 +571,16 @@ impl FilesProjection {
             .await;
         let diff = if plan.with_diff {
             let diff_op = self.next_operation_id("read-diff");
-            port.read_diff(&plan.root_handle, &plan.path, &diff_op)
+            match port
+                .read_diff(&plan.root_handle, &plan.path, &diff_op)
                 .await
-                .ok()
+            {
+                Ok(diff) => DiffRead::Shown(diff),
+                Err(err) if is_transient(&err) => DiffRead::Unanswered,
+                Err(_) => DiffRead::Nothing,
+            }
         } else {
-            None
+            DiffRead::Nothing
         };
 
         let mut guard = self.lock_state();
@@ -585,11 +591,20 @@ impl FilesProjection {
             return true;
         }
         file.shown_ticket = plan.ticket;
-        let answered = !read.as_ref().is_err_and(is_transient);
+        let answered = !read.as_ref().is_err_and(is_transient) && diff != DiffRead::Unanswered;
         file.stale |= !answered;
         file.show_read(plan.ticket, read, diff);
         answered
     }
+}
+
+/// What a read of the diff said.
+#[derive(PartialEq)]
+enum DiffRead {
+    Shown(FilesReadDiffResult),
+    /// There is no diff to show, or none was asked for.
+    Nothing,
+    Unanswered,
 }
 
 impl OpenFile {
@@ -597,13 +612,18 @@ impl OpenFile {
         &mut self,
         ticket: u64,
         read: Result<FilesReadFileResult, EnvironmentClientError>,
-        diff: Option<FilesReadDiffResult>,
+        diff: DiffRead,
     ) {
         let had_content = self.slice.has_content();
-        if read.is_ok() || !had_content {
-            let patch = diff.as_ref().map(FilesReadDiffResult::to_unified_patch);
-            let (added, removed) = diff.map_or((0, 0), |diff| (diff.meta.added, diff.meta.removed));
-            self.slice.diff_patch = patch.unwrap_or_default();
+        // The last diff stays when Host did not answer: "no changes" would be wrong.
+        if (read.is_ok() && diff != DiffRead::Unanswered) || !had_content {
+            let (patch, added, removed) = match diff {
+                DiffRead::Shown(diff) => {
+                    (diff.to_unified_patch(), diff.meta.added, diff.meta.removed)
+                }
+                DiffRead::Unanswered | DiffRead::Nothing => Default::default(),
+            };
+            self.slice.diff_patch = patch;
             self.slice.has_diff = !self.slice.diff_patch.is_empty() || added > 0 || removed > 0;
             (self.slice.added, self.slice.removed) = (added, removed);
         }
@@ -661,7 +681,7 @@ impl OpenFile {
         let slice = std::mem::take(&mut self.slice);
         self.slice = FilePeekSlice {
             kind: kind.to_owned(),
-            freshness: String::from(LIVE),
+            freshness: FileFreshness::Live,
             mime: file.meta.mime,
             content,
             line_count,

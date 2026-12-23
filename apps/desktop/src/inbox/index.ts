@@ -3,6 +3,7 @@ export { ApprovalFacts } from "./ApprovalFacts.tsx";
 export {
   ASK_FOR_ANOTHER_REQUEST,
   DECISION_NOT_CONFIRMED,
+  isDecided,
   isPending,
   mapOperationApprovalSlice,
   type OperationApprovalDecision,

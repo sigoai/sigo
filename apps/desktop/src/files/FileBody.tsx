@@ -1,7 +1,8 @@
-import { type Accessor, Clipboard, computed, signal, View } from "nsh";
+import { type Accessor, computed, signal, View } from "nsh";
 import { DiffView } from "nsh/base";
 import type { FilePeekSliceVm } from "sigo-native";
 
+import { copyText } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
 import { FileCode, type TextKeyboard } from "./FileCode.tsx";
 import { FileImage } from "./FileImage.tsx";
@@ -131,9 +132,7 @@ export function FileBody(props: FileBodyProps) {
               .content.split("\n")
               .slice(range.start - 1, range.end)
               .join("\n");
-            void Clipboard.writeText(snippet).catch(() => {
-              // Non-fatal in headless tests.
-            });
+            void copyText(snippet, "the lines");
           }}
         />
       ) : null}
@@ -179,7 +178,7 @@ function NoPreview(props: NoPreviewProps) {
         canReveal()
           ? {
               testID: props.partTestID(`${props.part}-reveal`),
-              label: "Show in Finder",
+              label: "Reveal in Finder",
               onPress: props.onRevealInFinder,
             }
           : {
