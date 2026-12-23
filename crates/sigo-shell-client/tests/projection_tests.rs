@@ -626,13 +626,13 @@ fn tab_bar_without_a_space_or_tabs_and_on_an_offline_computer() {
         (bar.space_id.as_str(), bar.space_name.as_str()),
         ("sp-1", "Sigo")
     );
-    assert!(bar.tabs.is_empty());
+    assert_eq!(bar.tabs, Vec::new());
 
     projection.set_layout("env-1", empty_layout_scene("core-1", Vec::new()));
     let bar = projection.tab_bar();
     assert_eq!(bar.environment_id, "env-1");
     assert_eq!((bar.space_id.as_str(), bar.space_name.as_str()), ("", ""));
-    assert!(bar.tabs.is_empty());
+    assert_eq!(bar.tabs, Vec::new());
 }
 
 #[test]
