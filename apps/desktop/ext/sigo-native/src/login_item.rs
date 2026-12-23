@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_environment_client::{LoginItemMachine, LoginItemPolicy};
 
-pub(crate) use self::port::LoginItemStatus;
+pub(crate) use self::port::{LoginItemError, LoginItemStatus};
 use self::port::{LoginItemPort, StubLoginItem, SystemLoginItem};
 use crate::state::{ShellError, ShellStore};
 

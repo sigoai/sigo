@@ -2,6 +2,27 @@
 
 use std::sync::{Mutex, PoisonError};
 
+/// Why macOS did not change or read a login item. Only the log shows it.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+pub(crate) enum LoginItemError {
+    /// `cargo test` and bare binaries must not change the user's login items.
+    #[error("not running from an app bundle")]
+    NotInAppBundle,
+    #[error("ServiceManagement is not available")]
+    ServiceManagementUnavailable,
+    #[error("SMAppService has no main app")]
+    NoMainApp,
+    #[error("macOS refused: {0}")]
+    Refused(String),
+    #[error("could not run osascript: {0}")]
+    ScriptNotRun(String),
+    #[error("unexpected osascript answer: {0}")]
+    UnexpectedAnswer(String),
+    #[cfg(not(target_os = "macos"))]
+    #[error("login items need macOS")]
+    NeedsMacos,
+}
+
 /// What macOS says about the login item (`SMAppServiceStatus`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum LoginItemStatus {
@@ -29,13 +50,13 @@ impl LoginItemStatus {
 pub(crate) trait LoginItemPort: Send + Sync {
     fn status(&self) -> LoginItemStatus;
 
-    /// Registers or unregisters the item. The error is the system's message, for the log.
-    fn set(&self, enabled: bool) -> Result<(), String>;
+    /// Registers or unregisters the item.
+    fn set(&self, enabled: bool) -> Result<(), LoginItemError>;
 
     fn open_system_settings(&self);
 
     /// Removes the item an older version added and returns how many there were.
-    fn remove_legacy_item(&self) -> Result<u32, String>;
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError>;
 }
 
 /// The login item of the installed app.
@@ -47,7 +68,7 @@ impl LoginItemPort for SystemLoginItem {
         crate::appkit::login_item::status()
     }
 
-    fn set(&self, enabled: bool) -> Result<(), String> {
+    fn set(&self, enabled: bool) -> Result<(), LoginItemError> {
         crate::appkit::login_item::set(enabled)
     }
 
@@ -55,9 +76,9 @@ impl LoginItemPort for SystemLoginItem {
         crate::appkit::login_item::open_system_settings();
     }
 
-    fn remove_legacy_item(&self) -> Result<u32, String> {
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError> {
         if !crate::appkit::login_item::in_app_bundle() {
-            return Err(String::from("not running from an app bundle"));
+            return Err(LoginItemError::NotInAppBundle);
         }
         super::legacy::remove_system_events_item()
     }
@@ -69,13 +90,13 @@ impl LoginItemPort for SystemLoginItem {
         LoginItemStatus::NotFound
     }
 
-    fn set(&self, _enabled: bool) -> Result<(), String> {
-        Err(String::from("login items need macOS"))
+    fn set(&self, _enabled: bool) -> Result<(), LoginItemError> {
+        Err(LoginItemError::NeedsMacos)
     }
 
     fn open_system_settings(&self) {}
 
-    fn remove_legacy_item(&self) -> Result<u32, String> {
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError> {
         Ok(0)
     }
 }
@@ -106,14 +127,14 @@ impl LoginItemPort for StubLoginItem {
         *self.status.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn set(&self, enabled: bool) -> Result<(), String> {
+    fn set(&self, enabled: bool) -> Result<(), LoginItemError> {
         *self.status.lock().unwrap_or_else(PoisonError::into_inner) = Self::status_for(enabled);
         Ok(())
     }
 
     fn open_system_settings(&self) {}
 
-    fn remove_legacy_item(&self) -> Result<u32, String> {
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError> {
         Ok(0)
     }
 }

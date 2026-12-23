@@ -15,7 +15,7 @@ use nsh_platform_macos::objc2_app_kit::{
 };
 use nsh_platform_macos::objc2_foundation::{NSError, NSNotification, NSNotificationCenter};
 
-use crate::login_item::LoginItemStatus;
+use crate::login_item::{LoginItemError, LoginItemStatus};
 
 // `SMAppServiceStatus` (`SMAppService.h`).
 const SM_NOT_REGISTERED: isize = 0;
@@ -50,7 +50,7 @@ pub(crate) fn status() -> LoginItemStatus {
     })
 }
 
-pub(crate) fn set(enabled: bool) -> Result<(), String> {
+pub(crate) fn set(enabled: bool) -> Result<(), LoginItemError> {
     autoreleasepool(|_| {
         let service = main_app_service()?;
         let done: Result<(), Retained<NSError>> = if enabled {
@@ -61,12 +61,12 @@ pub(crate) fn set(enabled: bool) -> Result<(), String> {
             unsafe { msg_send![&*service, unregisterAndReturnError: _] }
         };
         done.map_err(|error| {
-            format!(
+            LoginItemError::Refused(format!(
                 "{} ({} {})",
                 error.localizedDescription(),
                 error.domain(),
                 error.code()
-            )
+            ))
         })
     })
 }
@@ -91,18 +91,18 @@ pub(crate) fn in_app_bundle() -> bool {
 }
 
 /// `SMAppService.mainApp`. Only a process in an app bundle has one.
-fn main_app_service() -> Result<Retained<AnyObject>, String> {
+fn main_app_service() -> Result<Retained<AnyObject>, LoginItemError> {
     if !in_app_bundle() {
-        return Err(String::from("not running from an app bundle"));
+        return Err(LoginItemError::NotInAppBundle);
     }
     let class = service_class()?;
     // SAFETY: the documented class property, which returns an autoreleased object.
     let service: Option<Retained<AnyObject>> = unsafe { msg_send![class, mainAppService] };
-    service.ok_or_else(|| String::from("SMAppService has no main app"))
+    service.ok_or(LoginItemError::NoMainApp)
 }
 
 /// The class, with ServiceManagement loaded on first use as NSH does for its own login item.
-fn service_class() -> Result<&'static AnyClass, String> {
+fn service_class() -> Result<&'static AnyClass, LoginItemError> {
     static LOADED: OnceLock<bool> = OnceLock::new();
     let loaded = *LOADED.get_or_init(|| {
         let path = c"/System/Library/Frameworks/ServiceManagement.framework/ServiceManagement";
@@ -111,7 +111,7 @@ fn service_class() -> Result<&'static AnyClass, String> {
     });
     AnyClass::get(c"SMAppService")
         .filter(|_| loaded)
-        .ok_or_else(|| String::from("ServiceManagement is not available"))
+        .ok_or(LoginItemError::ServiceManagementUnavailable)
 }
 
 /// What is known about the Apple event that opened this process.

@@ -16,9 +16,9 @@ enum Call {
 struct FakeState {
     status: LoginItemStatus,
     /// The status registering leaves, and whether macOS reports an error.
-    register: (LoginItemStatus, Result<(), String>),
-    unregister: (LoginItemStatus, Result<(), String>),
-    legacy: Result<u32, String>,
+    register: (LoginItemStatus, Result<(), LoginItemError>),
+    unregister: (LoginItemStatus, Result<(), LoginItemError>),
+    legacy: Result<u32, LoginItemError>,
     calls: Vec<Call>,
 }
 
@@ -50,7 +50,7 @@ impl LoginItemPort for FakeMacos {
         self.state().status
     }
 
-    fn set(&self, enabled: bool) -> Result<(), String> {
+    fn set(&self, enabled: bool) -> Result<(), LoginItemError> {
         let mut state = self.state();
         let (call, (status, result)) = if enabled {
             (Call::Register, state.register.clone())
@@ -66,7 +66,7 @@ impl LoginItemPort for FakeMacos {
         self.state().calls.push(Call::OpenSettings);
     }
 
-    fn remove_legacy_item(&self) -> Result<u32, String> {
+    fn remove_legacy_item(&self) -> Result<u32, LoginItemError> {
         let mut state = self.state();
         state.calls.push(Call::RemoveLegacy);
         state.legacy.clone()
@@ -216,7 +216,11 @@ fn turning_it_off_in_system_settings_shows_after_the_app_is_active_again() {
 #[test]
 fn a_refused_change_shows_the_real_state_until_macos_agrees() {
     use LoginItemStatus::{Enabled, NotRegistered, RequiresApproval};
-    let refusal = || Err(String::from("Operation not permitted"));
+    let refusal = || {
+        Err(LoginItemError::Refused(String::from(
+            "Operation not permitted",
+        )))
+    };
 
     let dir = TestDir::new();
     let macos = FakeMacos::new(NotRegistered);
@@ -298,7 +302,9 @@ fn a_failed_removal_says_so_and_stays_pending_through_a_change_of_choice() {
     let dir = TestDir::new();
     dir.save(&json!({ "policy": "manualOverride", "openAtLogin": true }));
     let macos = FakeMacos::new(LoginItemStatus::NotFound);
-    macos.state().legacy = Err(String::from("Not authorized to send Apple events"));
+    macos.state().legacy = Err(LoginItemError::Refused(String::from(
+        "Not authorized to send Apple events",
+    )));
 
     let store = dir.launch(&macos);
     assert_eq!(store.snapshot().issue, LoginItemIssue::LegacyItemKept);
