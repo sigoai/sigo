@@ -698,6 +698,17 @@ impl WorkbenchManager {
             .clone()
     }
 
+    /// Binds an already started client, as a finished local connect does.
+    #[cfg(test)]
+    pub(crate) fn bind_environment(&self, env: EnvironmentClient) {
+        *self
+            .inner
+            .environment
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(env.clone());
+        self.inner.environment_tx.send_replace(Some(env));
+    }
+
     /// Returns the active local `EnvironmentClient`, if connected.
     #[must_use]
     pub fn local_environment(&self) -> Option<EnvironmentClient> {

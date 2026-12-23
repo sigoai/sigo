@@ -1,4 +1,4 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -9,6 +9,7 @@ import { createdPersonalAccessTokenSchema } from "../../contexts/accounts/src/co
 import {
   applyInboxEvent,
   HANDOFF_DWELL_MS,
+  HANDOFF_IDLE_MS,
   HANDOFF_TTL_MS,
   inboxEventSchema,
   terminalDirectorySchema,
@@ -34,6 +35,7 @@ import { openDeviceRecords } from "./records-channel.ts";
 // - brief glance (<30s) emits nothing on screen lock;
 // - focusing >30s then locking surfaces the same terminal in phone Inbox with 2h TTL;
 // - unlocking clears handoff;
+// - going idle hands off by itself, and closing the window first hands off nothing;
 // - locking again without changing focus resurfaces handoff, and opening on phone clears it.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -75,7 +77,21 @@ function resolveSigoBin(): string | undefined {
 
 test.setTimeout(150_000);
 
-test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell on screen lock, and clears on unlock or phone open @desktop-native", async () => {
+interface HandoffScene {
+  readonly desktop: NativeDesktopSession;
+  readonly target: EnvironmentTarget;
+  /** Paired phone and its session. */
+  readonly phone: Awaited<ReturnType<typeof createDevice>>;
+  readonly session: NonNullable<Awaited<ReturnType<typeof environmentRequest>>["session"]>;
+  /** The probe terminal on the isolated core. */
+  readonly reference: { environmentId: string; coreId: string; terminalId: string };
+  /** Handoff entry in the phone's live Inbox stream. */
+  readonly handoff: () => TerminalInbox["handoff"];
+  readonly state: () => Promise<z.infer<typeof handoffStateSchema>>;
+}
+
+/** Runs `verify` with packaged Desktop on a real isolated core and a phone paired over Relay. */
+async function withHandoffScene(verify: (scene: HandoffScene) => Promise<void>): Promise<void> {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -84,7 +100,7 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
   test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
   test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
 
-  const root = mkdtempSync("/tmp/sigo-n1056-handoff-");
+  const root = mkdtempSync("/tmp/sigo-handoff-");
   chmodSync(root, 0o700);
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let site: AccountSite | undefined;
@@ -228,74 +244,15 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
       handoffStateSchema.parse(await desktop.client.call("handoff.state"));
 
     try {
-      // 1. Brief glance: open Peek for a couple seconds and lock screen -> no handoff.
-      await desktop.client.layoutDispatchIntent({
-        type: "openPeek",
-        terminalId: "t7",
-        title: "handoff-probe",
-      });
-      await expect
-        .poll(async () => (await getHandoffState()).focusedTerminalId, { timeout: 10_000 })
-        .toBe("t7");
-      await expect
-        .poll(async () => (await getHandoffState()).focusReportsSent, { timeout: 10_000 })
-        .toBeGreaterThan(0);
-
-      await desktop.client.call("handoff.lockScreen");
-      await new Promise((resolve) => setTimeout(resolve, 3_000));
-      expect(handoff()).toBeUndefined();
-      await desktop.client.call("handoff.unlockScreen");
-
-      // 2. Dismiss Peek, reopen it, and dwell >30s before locking -> handoff surfaces on phone.
-      await desktop.client.layoutDispatchIntent({ type: "closePeek" });
-      await expect
-        .poll(async () => (await getHandoffState()).focusedTerminalId, { timeout: 10_000 })
-        .toBe("");
-
-      const focusedAt = Date.now();
-      await desktop.client.layoutDispatchIntent({
-        type: "openPeek",
-        terminalId: "t7",
-        title: "handoff-probe",
-      });
-      await expect
-        .poll(async () => (await getHandoffState()).focusedTerminalId, { timeout: 10_000 })
-        .toBe("t7");
-
-      await new Promise((resolve) => setTimeout(resolve, HANDOFF_DWELL_MS + 1_500));
-      const lockState = handoffStateSchema.parse(await desktop.client.call("handoff.lockScreen"));
-      const lockedAt = Date.now();
-      expect(lockState.handoffActive).toBe(true);
-      expect(lockState.handoffTerminalId).toBe("t7");
-
-      await expect.poll(handoff, { timeout: 10_000 }).toBeDefined();
-      expect(handoff()).toMatchObject({ reference, title: "handoff-probe" });
-      const activeHandoff = handoff();
-      expect(activeHandoff).toBeDefined();
-      expect(activeHandoff!.leftAt).toBeGreaterThanOrEqual(focusedAt + HANDOFF_DWELL_MS);
-      expect(activeHandoff!.leftAt).toBeLessThanOrEqual(lockedAt);
-      expect(activeHandoff!.expiresAt - activeHandoff!.leftAt).toBe(HANDOFF_TTL_MS);
-
-      // 3. Returning to computer (unlock) clears handoff.
-      await desktop.client.call("handoff.unlockScreen");
-      await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
-
-      // 4. Focus unchanged and still dwelt: locking again resurfaces handoff; phone open clears it.
-      await desktop.client.call("handoff.lockScreen");
-      await expect.poll(handoff, { timeout: 10_000 }).toMatchObject({ reference });
-      const { status: recStatus, channel: viewer } = await openDeviceRecords(
+      await verify({
+        desktop,
         target,
         phone,
         session,
-      );
-      try {
-        expect(recStatus).toBe(200);
-        viewer!.send({ kind: "mount", mountId: 1, visible: true, reference });
-        await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
-      } finally {
-        viewer?.close();
-      }
-      await desktop.client.call("handoff.unlockScreen");
+        reference,
+        handoff,
+        state: getHandoffState,
+      });
     } finally {
       stream.close();
     }
@@ -308,4 +265,105 @@ test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell o
       rmSync(root, { recursive: true, force: true });
     }
   }
+}
+
+/** Opens the probe terminal in Peek and waits until Desktop tracks it as focused. */
+async function openProbe({ desktop, state }: HandoffScene): Promise<void> {
+  await desktop.client.layoutDispatchIntent({
+    type: "openPeek",
+    terminalId: "t7",
+    title: "handoff-probe",
+  });
+  await expect.poll(async () => (await state()).focusedTerminalId, { timeout: 10_000 }).toBe("t7");
+}
+
+test("DP-051: native desktop handoff ignores brief glance, surfaces >30s dwell on screen lock, and clears on unlock or phone open @desktop-native", async () => {
+  await withHandoffScene(async (scene) => {
+    const { desktop, target, phone, session, reference, handoff, state: getHandoffState } = scene;
+    // 1. Brief glance: open Peek for a couple seconds and lock screen -> no handoff.
+    await openProbe(scene);
+    await expect
+      .poll(async () => (await getHandoffState()).focusReportsSent, { timeout: 10_000 })
+      .toBeGreaterThan(0);
+
+    await desktop.client.call("handoff.lockScreen");
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(handoff()).toBeUndefined();
+    await desktop.client.call("handoff.unlockScreen");
+
+    // 2. Dismiss Peek, reopen it, and dwell >30s before locking -> handoff surfaces on phone.
+    await desktop.client.layoutDispatchIntent({ type: "closePeek" });
+    await expect
+      .poll(async () => (await getHandoffState()).focusedTerminalId, { timeout: 10_000 })
+      .toBe("");
+
+    const focusedAt = Date.now();
+    await openProbe(scene);
+
+    await new Promise((resolve) => setTimeout(resolve, HANDOFF_DWELL_MS + 1_500));
+    const lockState = handoffStateSchema.parse(await desktop.client.call("handoff.lockScreen"));
+    const lockedAt = Date.now();
+    expect(lockState.handoffActive).toBe(true);
+    expect(lockState.handoffTerminalId).toBe("t7");
+
+    await expect.poll(handoff, { timeout: 10_000 }).toBeDefined();
+    expect(handoff()).toMatchObject({ reference, title: "handoff-probe" });
+    const activeHandoff = handoff();
+    expect(activeHandoff).toBeDefined();
+    expect(activeHandoff!.leftAt).toBeGreaterThanOrEqual(focusedAt + HANDOFF_DWELL_MS);
+    expect(activeHandoff!.leftAt).toBeLessThanOrEqual(lockedAt);
+    expect(activeHandoff!.expiresAt - activeHandoff!.leftAt).toBe(HANDOFF_TTL_MS);
+
+    // 3. Returning to computer (unlock) clears handoff.
+    await desktop.client.call("handoff.unlockScreen");
+    await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
+
+    // 4. Focus unchanged and still dwelt: locking again resurfaces handoff; phone open clears it.
+    await desktop.client.call("handoff.lockScreen");
+    await expect.poll(handoff, { timeout: 10_000 }).toMatchObject({ reference });
+    const { status: recStatus, channel: viewer } = await openDeviceRecords(target, phone, session);
+    try {
+      expect(recStatus).toBe(200);
+      viewer!.send({ kind: "mount", mountId: 1, visible: true, reference });
+      await expect.poll(handoff, { timeout: 10_000 }).toBeUndefined();
+    } finally {
+      viewer?.close();
+    }
+    await desktop.client.call("handoff.unlockScreen");
+  });
+});
+
+test("DP-051: leaving the computer idle hands off the dwelt terminal, and a closed window hands off nothing @desktop-native", async () => {
+  await withHandoffScene(async (scene) => {
+    const { desktop, reference, handoff, state } = scene;
+    // Longer than the 15 s idle poll of the app.
+    const polled = { timeout: 25_000 };
+
+    const focusedAt = Date.now();
+    await openProbe(scene);
+    await new Promise((resolve) => setTimeout(resolve, HANDOFF_DWELL_MS + 1_500));
+    expect((await state()).away).toBe(false);
+
+    // 1. No input for five minutes: Desktop notices by itself and the phone gets the handoff.
+    writeFileSync(desktop.idleSecondsFile, `${HANDOFF_IDLE_MS / 1000}`);
+    await expect.poll(handoff, polled).toMatchObject({ reference, title: "handoff-probe" });
+    expect(handoff()!.leftAt).toBeGreaterThanOrEqual(focusedAt + HANDOFF_DWELL_MS);
+
+    // 2. Input again clears it.
+    writeFileSync(desktop.idleSecondsFile, "0");
+    await expect.poll(handoff, polled).toBeUndefined();
+    expect((await state()).away).toBe(false);
+
+    // 3. Closing the window drops the focused terminal, so leaving later hands off nothing.
+    const { focusReportsSent } = await state();
+    await desktop.client.windowClose();
+    await expect
+      .poll(async () => (await state()).focusReportsSent, { timeout: 10_000 })
+      .toBeGreaterThan(focusReportsSent);
+    expect((await state()).focusedTerminalId).toBe("");
+    writeFileSync(desktop.idleSecondsFile, `${HANDOFF_IDLE_MS / 1000}`);
+    await expect.poll(async () => (await state()).away, polled).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+    expect(handoff()).toBeUndefined();
+  });
 });

@@ -5,9 +5,11 @@
 
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
+pub(crate) mod idle;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
 pub(crate) mod power;
+pub(crate) mod presence;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 pub(crate) mod webview;

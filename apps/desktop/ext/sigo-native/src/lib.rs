@@ -40,6 +40,7 @@ pub mod native_metrics;
 mod numeric;
 pub mod owner_devices;
 pub mod power;
+pub mod presence;
 pub mod projection;
 pub mod runtime;
 pub mod scratch;
@@ -99,7 +100,8 @@ use crate::owner_devices::OwnerDeviceAction;
 pub use crate::owner_devices::{
     OwnerDevice, OwnerDeviceApproval, OwnerDevices, RevokedOwnerDevice,
 };
-pub use crate::power::PowerMonitor;
+pub use crate::power::{PowerEventStream, PowerEvents, PowerMonitor};
+pub use crate::presence::PresenceSources;
 pub use crate::projection::{
     ComputerGroupSliceVm, ExplainerOperationApprovalSliceVm, InboxAgentRequestSliceVm,
     InboxEntrySliceVm, InboxFallbackSliceVm, InboxGroupSliceVm, InboxHandoffSliceVm,
@@ -238,10 +240,17 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         shortcuts.attach_scratch(scratch.clone());
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
-        computer.start(&runtime, layout.clone(), scratch.clone());
+        let power_events = PowerEvents::system();
+        computer.start(
+            &runtime,
+            layout.clone(),
+            scratch.clone(),
+            power_events.subscribe(),
+        );
         let inbox = InboxController::new(workbench.clone(), layout.clone());
         inbox.start_auto_attach(&runtime);
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
+        handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
         handoff.start_auto_watch(&runtime);
         let projection = ShellProjectionController::new(
             store.clone(),

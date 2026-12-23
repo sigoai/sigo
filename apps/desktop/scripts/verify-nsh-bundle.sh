@@ -160,6 +160,7 @@ verify_bundle_dir() {
       "SIGO_AUTOMATION_SOCKET" \
       "SIGO_TEST_UPDATE_FEED_URL" \
       "SIGO_TEST_UPDATE_PUBLIC_KEY" \
+      "SIGO_TEST_IDLE_SECONDS_FILE" \
       "SIGO_DEV_LAUNCH" \
       "SIGO_WEB_INSPECTABLE"; do
       if LC_ALL=C grep -qF "$forbidden" "$main_bin"; then
