@@ -458,6 +458,9 @@ message OpenLivePreviewResponse {
   string redeem_path = 8;
   string preview_origin = 9;
   int64 expires_at = 10 [jstype = JS_NUMBER];
+  // The terminal that delivered the proof, both empty when it named none.
+  string terminal_core_id = 11;
+  string terminal_address = 12;
 }
 
 message RenewLivePreviewRequest {

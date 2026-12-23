@@ -689,6 +689,8 @@ async fn execute_open_or_wake_preview(
             redeem_path: String::new(),
             preview_origin: String::new(),
             expires_at: 0,
+            terminal_core_id: String::new(),
+            terminal_address: String::new(),
         });
     }
 
@@ -723,6 +725,8 @@ async fn execute_open_or_wake_preview(
             redeem_path: String::new(),
             preview_origin: String::new(),
             expires_at: 0,
+            terminal_core_id: String::new(),
+            terminal_address: String::new(),
         });
     };
 
@@ -737,6 +741,8 @@ async fn execute_open_or_wake_preview(
         redeem_path: grant.redeem_path.expose_secret().to_owned(),
         preview_origin: grant.preview_origin.unwrap_or_default(),
         expires_at: grant.expires_at,
+        terminal_core_id: prep.terminal_core_id.unwrap_or_default(),
+        terminal_address: prep.terminal_address.unwrap_or_default(),
     })
 }
 

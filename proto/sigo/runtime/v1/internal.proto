@@ -95,6 +95,9 @@ message PrepareLivePreviewResponse {
   optional string bot_id = 5;
   optional string title = 6;
   optional string target_url = 7;
+  // The terminal that delivered the proof, when it named one.
+  optional string terminal_core_id = 8;
+  optional string terminal_address = 9;
 }
 
 message FlushSnapshotsRequest {}
