@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Sigo · Resize a pane with the keyboard</title>
+<script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+</style>
+</helmet>
+<div style="width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" viewer="" tucked="{{tucked}}" pane-props="{{paneProps}}" grid="{{grid}}" dividers="{{dividers}}" toast="{{toast}}" hint-size="100%,900px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["menu","menuOff","ready","column","row","limit","changed"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // Resize mode and the More submenu (decision 0177). menu = More > Resize pane / menuOff = only this pane is shown, so there is nothing to resize /
+    // ready = just entered, nothing moved / column = Right three times / row = Down twice in a pane of the right column /
+    // limit = the pane is at its smallest and Left does nothing more / changed = another device changed the layout, the mode ended without saving.
+    const state = this.props.state ?? 'menu';
+    // x = share of the left column, y = share of the upper pane at the right
+    const S = {
+      menu: { x: 58, y: 50 }, menuOff: { x: 58, y: 50 },
+      ready: { x: 58, y: 50, pane: 'zsh' },
+      column: { x: 73, y: 50, pane: 'claude', moved: 'x' },
+      row: { x: 58, y: 60, pane: 'zsh', moved: 'y' },
+      limit: { x: 12, y: 50, pane: 'claude', moved: 'x', limit: 'prev' },
+      changed: { x: 40, y: 50 }
+    }[state];
+    const col = 'calc((100% - 8px) * ' + S.x / 100 + ')', colMid = 'calc((100% - 8px) * ' + S.x / 100 + ' + 4px)';
+    const rowTop = 'calc((100% - 8px) * ' + S.y / 100 + ')', rowMid = 'calc((100% - 8px) * ' + S.y / 100 + ' + 4px)';
+    // The shares sit at the middle of the edge that the pane being resized has there, so they are next to it
+    const dividers = !S.pane ? [] : [
+      { axis: 'x', a: S.x, b: 100 - S.x, active: S.moved === 'x', limit: S.moved === 'x' ? S.limit ?? '' : '',
+        style: 'top: 0; bottom: 0; width: 8px; left: ' + col + ';', at: 'left: ' + colMid + '; top: ' + (S.pane === 'claude' ? '50%' : S.y / 2 + '%') + ';' },
+      // Left has no pane above or below it, so only a pane of the right column shows Up and Down
+      ...(S.pane === 'claude' ? [] : [{ axis: 'y', a: S.y, b: 100 - S.y, active: S.moved === 'y', limit: '',
+        style: 'right: 0; height: 8px; left: calc((100% - 8px) * ' + S.x / 100 + ' + 8px); top: ' + rowTop + ';', at: 'left: ' + (S.x + (100 - S.x) / 2) + '%; top: ' + rowMid + ';' }])
+    ];
+    const more = { chat: 'normal', font: 13, on: 'resize' };
+    return {
+      theme: this.props.theme ?? 'dark',
+      focus: S.pane ?? 'claude', tucked: state === 'menuOff',
+      grid: state === 'menuOff' ? null : { cols: 'minmax(0, ' + S.x + 'fr) minmax(0, ' + (100 - S.x) + 'fr)', rows: 'minmax(0, ' + S.y + 'fr) minmax(0, ' + (100 - S.y) + 'fr)' },
+      dividers,
+      paneProps: state === 'menu' ? { claude: { menu: 'more', more } }
+        : state === 'menuOff' ? { claude: { menu: 'more', more: { ...more, on: '', noResize: 'Show split first' } } }
+        : S.pane ? { [S.pane]: { resize: S.limit ? 'tight' : 'on' } } : {},
+      toast: state === 'changed' ? { text: 'Resize stopped', detail: 'The layout changed on another device. Your sizes were not saved.', action: 'Resize again', kbd: '' } : null
+    };
+  }
+}
+</script>
+</body>
+</html>

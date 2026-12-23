@@ -1085,6 +1085,14 @@
       "h": 760,
       "x": 1256,
       "y": 14400
+    },
+    "DeskPaneResize.dc.html": {
+      "expand": "fill",
+      "h": 900,
+      "title": "Desktop · Resize a pane with the keyboard",
+      "w": 1440,
+      "x": 68080,
+      "y": 0
     }
   },
   "createdOnFiles": {
@@ -1293,6 +1301,7 @@
     "IOSWorkspaceJoin.dc.html",
     "ScratchTerminal.dc.html",
     "DeskPaneName.dc.html",
+    "DeskPaneResize.dc.html",
     "DeskExplainerDiscussion.dc.html",
     "ExplainerPage.dc.html",
     "DeskExplainerWorkspace.dc.html",

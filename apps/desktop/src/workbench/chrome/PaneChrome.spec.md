@@ -30,6 +30,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
+- `resize`: none / on / tight (Decision 0177; not implemented yet, `SIGO-1204`)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -58,6 +59,8 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
 | `menu`          | `buildPaneMenuItems` + `popupMenu`                                         | Native macOS `NSMenu` via `...` button or header right-click (Decision 0156) |
+| `more`          | `buildPaneMenuItems`                                                       | `More` submenu (Decision 0177), not implemented yet (`SIGO-1204`)            |
+| `resize`        | Title row actions                                                          | Resize mode (Decision 0177), not implemented yet (`SIGO-1204`)               |
 | `terminalId`    | `formatCopyTerminalId(...)`                                                | Prefixes `<machine>/` for remote machines (`DeskPaneName`)                   |
 | `renaming`      | `PaneChromeHeader` inline `Input`                                          | Triggered by double-click on title or `Rename pane` menu item                |
 | `drop`          | Native `sigo.pane` `NSDraggingDestination`                                 | File drop handled in Rust AppKit view                                        |

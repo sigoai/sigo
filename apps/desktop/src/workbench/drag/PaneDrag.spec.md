@@ -29,6 +29,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
+- `resize`: none / on / tight (Decision 0177; not implemented yet, `SIGO-1204`)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -57,6 +58,8 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `menu`          | Delegated to `PaneChromeHeader` (`...` button)                             | Non-draggable interactive control                                                            |
+| `more`          | Delegated to `PaneChromeHeader`                                            | Non-draggable interactive control                                                            |
+| `resize`        | Delegated to `PaneChromeHeader`                                            | Resize mode is not a drag state                                                              |
 | `terminalId`    | `PaneDragPayload.terminalId`                                               | Carried across `movePaneToTab` and `detachPaneToNewTab`                                      |
 | `renaming`      | `PaneChromeHeader` (`!renaming`)                                           | Inline rename input disables header drag initiation while active                             |
 | `drop`          | Delegated to `sigo.pane` file drop                                         | OS file drop stays separate from in-app pane rearrangement                                   |

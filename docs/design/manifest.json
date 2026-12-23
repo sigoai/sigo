@@ -648,6 +648,15 @@
       "status": "not-started"
     },
     {
+      "board": "PaneCard",
+      "state": {
+        "resize": "none|on|tight"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
+    },
+    {
       "board": "RequestCard",
       "state": {
         "platform": "desk",
@@ -2032,6 +2041,15 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
+    },
+    {
+      "board": "DeskPaneResize",
+      "state": {
+        "state": "menu|menuOff|ready|column|row|limit|changed"
+      },
+      "platform": "desktop",
+      "target": {},
+      "status": "not-started"
     },
     {
       "board": "DeskStateCoreLost",

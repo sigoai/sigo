@@ -63,6 +63,7 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 | `workEmpty`        | Hosted by `DeskStateEmptyWorkView`   | Owned by `SIGO-1104`                                             |
 | `workNotice`       | Hosted by `DeskStateCoreLostView`    | Owned by `SIGO-1104`                                             |
 | `grid`             | Board-only helper                    | Overview grid helper on board only                               |
+| `dividers`         | Not part of this section             | Resize mode handles (Decision 0177), not implemented yet         |
 | `diffStats`        | Hosted by `PaneChrome`               | Owned by `SIGO-1118`                                             |
 | `inbox`            | Hosted by `sidebar.inbox`            | Owned by `SIGO-1105`                                             |
 | `paneProps`        | Board-only helper                    | Demo helper on board only                                        |

@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:6e5598b68fca9c75`
+- Source hash: `sha256:516ee3d77645eea1`
 - Page title: Sigo · Command palette
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -217,6 +217,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Close”
 - “(keep running)”
 - “⌘W”
+- “Resize”
+- “Requires a resizable split”
 - “↵ Run”
 - “Checkout”
 - “Area”

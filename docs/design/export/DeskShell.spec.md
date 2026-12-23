@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:452a9c76d7a61f10`
+- Source hash: `sha256:cebd9fef89266226`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -41,6 +41,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `workEmpty` | data | — | — |
 | `workNotice` | data | — | — |
 | `grid` | data | — | — |
+| `dividers` | data | — | — |
 | `diffStats` | data | — | — |
 | `inbox` | data | — | — |
 | `explainerEntry` | data | — | — |
@@ -129,7 +130,7 @@ State screenshots (run `pnpm design:render DeskShell` into `docs/design/export/D
 
 ## Shared components
 
-- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}})
+- **PaneCard** (theme={{theme}}, title={{p.title}}, meta={{p.meta}}, drag={{p.drag}}, status={{p.status}}, focused={{p.focused}}, solo={{p.solo}}, view={{p.view}}, chat-available={{p.chatAvailable}}, request-mode={{requestMode}}, lines={{p.lines}}, note={{p.note}}, pty-size={{p.ptySize}}, notice={{p.notice}}, fit-cols={{p.fitCols}}, exit={{p.exit}}, offline={{p.offline}}, summary={{p.summary}}, diff-stat={{p.diffStat}}, changes={{p.changes}}, changes-state={{p.changesState}}, menu={{p.menu}}, terminal-id={{p.terminalId}}, renaming={{p.renaming}}, drop={{p.drop}}, transfer={{p.transfer}}, marks={{p.marks}}, interrupted={{p.interrupted}}, on-focus={{p.onFocus}}, on-view={{p.onView}}, chat={{p.chat}}, place={{p.place}}, viewer={{p.viewer}}, tucked={{p.tucked}}, can-zoom={{p.canZoom}}, files={{p.files}}, lead={{p.lead}}, tail={{p.tail}}, siblings={{p.siblings}}, branch={{p.branch}}, more={{p.more}}, resize={{p.resize}})
 
 ## Token
 
@@ -227,6 +228,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - main
   - each `{{panes}}` as `p`
     - component **PaneCard**
+  - each `{{dividers}}` as `dv`
+    - div role=“separator”
+    - div role=“status” aria-label=“{{dv.text}}”
+      - svg
+      - “{{dv.a}}%”
+      - “{{dv.b}}%”
+      - svg
   - if `{{hasWorkEmpty}}`
     - section aria-label=“{{workEmpty.title}}”
       - h2 “{{workEmpty.title}}”
@@ -285,6 +293,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “This computer needs attention”
 - “Settings”
 - “Settings ⌘,”
+- “{{dv.a}}%”
+- “{{dv.b}}%”
 - “Dismiss notice”
 
 ### Script (default data and state-switched copy)
@@ -397,6 +407,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “thing needs you”
 - “things need you”
 - “Sign in”
+- “Left”
+- “Top”
+- “, smallest size”
+- “M4 5v14M20 12H9M14 7l-5 5 5 5”
+- “M5 4h14M12 20V9M7 14l5-5 5 5”
+- “M19 12H5M11 6l-6 6 6 6”
+- “M12 19V5M6 11l6-6 6 6”
+- “M20 5v14M4 12h11M10 7l5 5-5 5”
+- “M5 20h14M12 4v11M7 10l5 5 5-5”
+- “M5 12h14M13 6l6 6-6 6”
+- “M12 5v14M6 13l6 6 6-6”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr)”
 - “minmax(0, 1fr) minmax(0, 1fr)”

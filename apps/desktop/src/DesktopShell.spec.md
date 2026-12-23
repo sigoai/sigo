@@ -67,6 +67,7 @@ The title bar has one Create button, after the tabs. The menu's `Terminal` actio
 | `workEmpty`        | `DeskStateEmptyWorkView`                                              | Rendered in `DeskMainStage` when no terminals or no core       |
 | `workNotice`       | `DeskStateCoreLostView`                                               | Floats over `DeskMainStage` on disconnect                      |
 | `grid`             | Board-only helper                                                     | Overview grid helper on board only                             |
+| `dividers`         | Split tree (`SIGO-1204`)                                              | Resize mode handles (Decision 0177), not implemented yet       |
 | `diffStats`        | `PaneChrome` (`SIGO-1118`)                                            | Deferred to PaneChrome / Changes                               |
 | `inbox`            | `sidebar.inbox` (`SIGO-1105`)                                         | Driven by `SigoProjection.sidebarInbox()`                      |
 | `explainerEntry`   | `sidebar.explainers` (`SIGO-1106`)                                    | Slot provided by `DeskShell`                                   |
