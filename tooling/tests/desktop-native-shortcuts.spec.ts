@@ -411,6 +411,15 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     const [probeAfterScratch] = await waitForStablePaneGrids(session.client, mainPane);
     expect(probeAfterScratch!.grid).toEqual(probeBeforeScratch!.grid);
     expect(probeAfterScratch!.winches ?? 0).toBe(probeBeforeScratch!.winches ?? 0);
+
+    // The pane got a new view when its Space came back. It still draws after the old view is freed.
+    const { renderCount } = await session.client.paneMetrics("p-main");
+    await session.client.dispatchIntent({ type: "sendPaneInput", paneId: "p-main", text: "q" });
+    await expect
+      .poll(async () => (await session!.client.paneMetrics("p-main")).renderCount, {
+        timeout: 10_000,
+      })
+      .toBeGreaterThan(renderCount);
   });
 
   test("DP-113, DP-114, DP-115, DP-117: 0600 backup persistence across restart, reset menu sync, terminal pass-through PTY bytes, cross-scope confirmation, and diagnostic capture", async () => {

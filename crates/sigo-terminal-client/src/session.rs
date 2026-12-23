@@ -817,8 +817,12 @@ mod tests {
         let pane = session
             .mount_pane(config, TerminalStreamPriority::Interactive)
             .unwrap();
+        // The view that is replaced goes away after the next one attached.
+        let replaced: Arc<dyn WakeSink> = Arc::new(CountingWake(AtomicUsize::new(0)));
+        pane.set_wake_sink(Arc::clone(&replaced));
         let wake = Arc::new(CountingWake(AtomicUsize::new(0)));
-        pane.set_wake_sink(Some(Arc::<CountingWake>::clone(&wake)));
+        pane.set_wake_sink(Arc::<CountingWake>::clone(&wake));
+        pane.clear_wake_sink(&replaced);
         let wakes_after_attach = wake.0.load(Ordering::SeqCst);
 
         let mut up_dec = RecordDecoder::<UpstreamRecord>::upstream();

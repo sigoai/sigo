@@ -2,6 +2,7 @@
 //! Kitty graphics, file upload, and control-lease driver for `sigo-terminal-client`.
 
 use std::collections::{HashMap, HashSet};
+use std::ptr;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -359,17 +360,27 @@ impl TerminalPane {
         self.view_model_tx.subscribe()
     }
 
-    /// Attaches or clears the render-thread wake callback (`sigo-native` owns the render thread).
-    pub fn set_wake_sink(&self, sink: Option<Arc<dyn WakeSink>>) {
-        let mut guard = self
+    /// Attaches the render-thread wake callback (`sigo-native` owns the render thread).
+    pub fn set_wake_sink(&self, sink: Arc<dyn WakeSink>) {
+        *self
+            .wake_sink
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(sink);
+        self.notify_render_if_visible();
+    }
+
+    /// Detaches `sink` if it is still the attached one. A view that is replaced can be freed after
+    /// the next view of the same pane attached; it must not silence that one.
+    pub fn clear_wake_sink(&self, sink: &Arc<dyn WakeSink>) {
+        let mut attached = self
             .wake_sink
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *guard = sink;
-        let should_wake = guard.is_some() && self.visible.load(Ordering::Acquire);
-        drop(guard);
-        if should_wake {
-            self.notify_render_if_visible();
+        if attached
+            .as_ref()
+            .is_some_and(|current| ptr::addr_eq(Arc::as_ptr(current), Arc::as_ptr(sink)))
+        {
+            *attached = None;
         }
     }
 

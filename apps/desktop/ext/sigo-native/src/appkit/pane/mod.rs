@@ -234,6 +234,17 @@ impl PaneComponent {
         }
     }
 
+    /// Takes this view out of the registries, unless a newer view of the pane replaced it there.
+    fn unregister_views(&self) {
+        let Some(pane_id) = self.pane_id.as_deref() else {
+            return;
+        };
+        resize_tx::unregister_surface(pane_id, &self.surface_view);
+        LIVE_PANE_RESPONDERS.with(|cell| {
+            resize_tx::remove_own(&mut cell.borrow_mut(), pane_id, &self.ime_view);
+        });
+    }
+
     fn attach_pane(&mut self, pane_id: &str) {
         let handles = crate::workbench_handles();
         let mounted = handles
@@ -251,12 +262,7 @@ impl PaneComponent {
             return;
         }
         // Drop and join any previous render thread before attaching the new pane.
-        if let Some(prev) = self.pane_id.as_deref() {
-            resize_tx::unregister_surface(prev);
-            LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow_mut().remove(prev);
-            });
-        }
+        self.unregister_views();
         self.detach_ime_automation();
         self.render_handle = None;
         self.input_view.set_pane(None);
@@ -314,12 +320,7 @@ impl Drop for PaneComponent {
     fn drop(&mut self) {
         // Detach observers & input/IME views and synchronously join the render thread before the
         // `CAMetalLayer` owned by `surface_view` is deallocated.
-        if let Some(prev) = self.pane_id.as_deref() {
-            resize_tx::unregister_surface(prev);
-            LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow_mut().remove(prev);
-            });
-        }
+        self.unregister_views();
         self.detach_ime_automation();
         self.surface_view.unregister_window_observers();
         self.surface_view.stop_scroll_vsync();

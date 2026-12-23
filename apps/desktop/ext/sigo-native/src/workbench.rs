@@ -48,8 +48,9 @@ const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 pub struct PaneRenderMetrics {
     /// Total frames presented to the pane's `CAMetalLayer`.
     pub render_count: AtomicU64,
-    /// `true` while the pane's dedicated render thread is running; `false` once joined.
-    pub render_thread_alive: AtomicBool,
+    /// Render threads running for this `pane_id`: 0 once joined, and 2 for a moment while a view
+    /// that was replaced waits to be freed.
+    live_render_threads: AtomicU32,
     /// Most recent frame end-to-end present latency in microseconds.
     pub last_present_us: AtomicU32,
     /// Number of times `sigo.pane` attached to this `pane_id`.
@@ -66,9 +67,9 @@ impl PaneRenderMetrics {
         self.last_present_us.store(elapsed_us, Ordering::Relaxed);
     }
 
-    /// Marks the render thread running or exited.
-    pub fn set_thread_alive(&self, alive: bool) {
-        self.render_thread_alive.store(alive, Ordering::Release);
+    /// Records one render thread that exited.
+    pub fn record_thread_exit(&self) {
+        self.live_render_threads.fetch_sub(1, Ordering::AcqRel);
     }
 
     /// Records one `sigo.pane` component attachment for this `pane_id`.
@@ -76,10 +77,19 @@ impl PaneRenderMetrics {
         self.mount_count.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Records one render thread spawn for this `pane_id`.
+    /// Records one render thread that started for this `pane_id`.
     pub fn record_thread_spawn(&self) {
+        self.live_render_threads.fetch_add(1, Ordering::AcqRel);
         self.render_thread_spawn_count
             .fetch_add(1, Ordering::AcqRel);
+    }
+}
+
+impl PaneRenderMetrics {
+    /// Whether a render thread is running for this `pane_id`.
+    #[must_use]
+    pub fn render_thread_alive(&self) -> bool {
+        self.live_render_threads.load(Ordering::Acquire) > 0
     }
 }
 
@@ -1329,7 +1339,7 @@ impl WorkbenchManager {
             ) = match metrics {
                 Some(m) => (
                     m.render_count.load(Ordering::Relaxed),
-                    m.render_thread_alive.load(Ordering::Acquire),
+                    m.render_thread_alive(),
                     m.last_present_us.load(Ordering::Relaxed),
                     m.mount_count.load(Ordering::Acquire),
                     m.render_thread_spawn_count.load(Ordering::Acquire),
@@ -1364,7 +1374,7 @@ impl WorkbenchManager {
                 focused: false,
                 control_state: String::from("Unmounted"),
                 render_count: m.render_count.load(Ordering::Relaxed),
-                render_thread_alive: m.render_thread_alive.load(Ordering::Acquire),
+                render_thread_alive: m.render_thread_alive(),
                 last_present_us: m.last_present_us.load(Ordering::Relaxed),
                 mount_count: m.mount_count.load(Ordering::Acquire),
                 render_thread_spawn_count: m.render_thread_spawn_count.load(Ordering::Acquire),
@@ -2567,6 +2577,18 @@ fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
 mod tests {
     use super::*;
     use crate::bundled_runtime::testing::FakeRuntime;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_replaced_view_that_ends_late_does_not_report_the_pane_as_not_drawn() {
+        let metrics = PaneRenderMetrics::default();
+        metrics.record_thread_spawn();
+        metrics.record_thread_spawn();
+        metrics.record_thread_exit();
+        assert!(metrics.render_thread_alive());
+        metrics.record_thread_exit();
+        assert!(!metrics.render_thread_alive());
+    }
 
     #[tokio::test]
     async fn connecting_never_starts_a_runtime_that_fails_verification() {
