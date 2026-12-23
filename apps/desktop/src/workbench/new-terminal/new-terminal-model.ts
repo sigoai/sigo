@@ -1,5 +1,7 @@
 import type { AgentAvailabilityVm, LayoutShellSnapshot, SidebarSpacesSliceVm } from "sigo-native";
 
+import { spaceIntent, type SpaceRef } from "../../shell/space-ref.ts";
+
 export type NewTerminalProgramKey = "claude" | "codex" | "opencode" | "shell";
 export type NewTerminalPlacement = "newTab" | "splitRight" | "splitBelow";
 
@@ -13,6 +15,11 @@ export interface NewTerminalProgramOption {
 
 export interface NewTerminalWhereOption {
   readonly spaceId: string;
+  /** Where the Space is, or `null` when only the layout in front is known. */
+  readonly space: SpaceRef | null;
+  /** The Space is on the core in front. */
+  readonly onFrontCore: boolean;
+  readonly current: boolean;
   readonly computerName: string;
   readonly spaceName: string;
   readonly tileLetter: string;
@@ -22,6 +29,7 @@ export interface NewTerminalWhereOption {
 
 export interface NewTerminalSubmitInput {
   readonly spaceId: string;
+  readonly space: SpaceRef | null;
   readonly program: NewTerminalProgramKey;
   readonly command: string;
   readonly taskName: string;
@@ -102,11 +110,19 @@ export function buildWhereOptions(
   const options: NewTerminalWhereOption[] = [];
   if (sidebarSpaces && sidebarSpaces.computers.length > 0) {
     for (const group of sidebarSpaces.computers) {
-      for (const space of group.spaces) {
+      for (const space of group.online ? group.spaces.filter(({ online }) => online) : []) {
         const displayName = space.displayName || "Space";
+        const onFrontCore =
+          space.environmentId === sidebarSpaces.activeEnvironmentId &&
+          space.coreId === sidebarSpaces.activeCoreId;
         options.push({
           spaceId: space.spaceId,
-          computerName: group.name || "This computer",
+          space,
+          onFrontCore,
+          current: onFrontCore && space.spaceId === sidebarSpaces.activeSpaceId,
+          computerName: [group.name || "This computer", space.machineName]
+            .filter(Boolean)
+            .join(" / "),
           spaceName: displayName,
           tileLetter: (displayName.charAt(0) || "S").toUpperCase(),
           worktreeName: space.nested ? displayName : "",
@@ -119,6 +135,9 @@ export function buildWhereOptions(
     for (const space of layout.spaces) {
       options.push({
         spaceId: space.id,
+        space: null,
+        onFrontCore: true,
+        current: space.id === layout.activeSpaceId,
         computerName: "This computer",
         spaceName: space.name || "Space",
         tileLetter: (space.name.charAt(0) || "S").toUpperCase(),
@@ -130,6 +149,9 @@ export function buildWhereOptions(
   if (options.length === 0) {
     options.push({
       spaceId: "",
+      space: null,
+      onFrontCore: true,
+      current: true,
       computerName: "This computer",
       spaceName: "Default",
       tileLetter: "S",
@@ -164,7 +186,9 @@ export function buildCreateTerminalIntent(input: NewTerminalSubmitInput): Record
 
   return {
     type: "createTab",
-    ...(input.spaceId.length > 0 ? { spaceId: input.spaceId } : {}),
+    ...(input.space
+      ? spaceIntent(input.space)
+      : input.spaceId.length > 0 && { spaceId: input.spaceId }),
     ...(command !== undefined ? { command } : {}),
     ...(trimmedName.length > 0 ? { name: trimmedName } : {}),
   };

@@ -575,7 +575,7 @@ impl OpenFile {
             total_line_count: file.meta.total_line_count.unwrap_or(line_count),
             truncated: file.meta.truncated || file.partial,
             size_bytes: file.meta.size,
-            can_pin_as_pane: slice.source != "pane",
+            can_pin_as_pane: slice.source != "pane" && kind != "binary",
             error: None,
             ..slice
         };

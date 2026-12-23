@@ -39,7 +39,7 @@ use crate::account::AccountController;
 use crate::runtime::ShellRuntime;
 use crate::state::{PaneGridSnapshot, PaneMetricsSnapshot, ShellError};
 use crate::window::WindowDemandWatcher;
-use crate::workbench::WorkbenchManager;
+use crate::workbench::{ReachableComputer, WorkbenchManager, computer_offline};
 
 const DEVICE_IDENTITY_KEY_PREFIX: &str = "desktop-device-identity:";
 const DEFAULT_OPEN_FRAME_WAIT_MS: u64 = 10_000;
@@ -1932,6 +1932,67 @@ impl ComputersManager {
             .map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Another Computer that a layout can open now. The error tells the user why it cannot be
+    /// opened and what to do.
+    pub(crate) async fn reachable_computer(
+        &self,
+        environment_id: &str,
+    ) -> Result<ReachableComputer, ShellError> {
+        let listed = {
+            let state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state
+                .computers
+                .get(environment_id)
+                .map(|entry| (entry.name.clone(), entry.status.clone(), entry.is_self))
+        };
+        let Some((name, status, own_computer)) = listed else {
+            return Err(ShellError::Target(String::from(
+                "This computer is no longer available. Check My computers, then try again.",
+            )));
+        };
+        if !own_computer && status != "online" {
+            return Err(ShellError::Target(unreachable_computer(&name, &status)));
+        }
+        let (env, own_computer) = self
+            .resolve_environment_client(environment_id)
+            .await
+            .map_err(|_| ShellError::Target(computer_offline(&name)))?;
+        Ok(ReachableComputer {
+            env,
+            own_computer,
+            name,
+        })
+    }
+
+    /// The Computers of the account, by Environment.
+    pub(crate) fn listed_ids(&self) -> std::collections::BTreeSet<String> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state.computers.keys().cloned().collect()
+    }
+
+    /// The clients of the other Computers while the window is open, by Environment.
+    pub(crate) fn remote_clients(&self) -> BTreeMap<String, EnvironmentClient> {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        state
+            .computers
+            .iter()
+            .filter(|(_, entry)| !entry.is_self)
+            .filter_map(|(id, entry)| Some((id.clone(), entry.client.clone()?)))
+            .collect()
+    }
+
     /// Resolves the active `EnvironmentClient` for `environment_id` (local or remote Relay).
     /// Returns `(client, is_local)` so callers can enforce local-only policies (`OwnerAccessService`).
     pub async fn resolve_environment_client(
@@ -2135,6 +2196,19 @@ fn apply_connection_snapshot(
     } else {
         "connecting".clone_into(&mut entry.status);
         "Connecting...".clone_into(&mut entry.status_message);
+    }
+}
+
+fn unreachable_computer(name: &str, status: &str) -> String {
+    match status {
+        "pending_approval" => {
+            format!("{name} has not approved this computer. Approve it on {name}, then try again.")
+        }
+        "refused" => {
+            format!("{name} refused access. Ask for access again in My computers, then try again.")
+        }
+        "connecting" => format!("{name} is still connecting. Try again in a moment."),
+        _ => computer_offline(name),
     }
 }
 

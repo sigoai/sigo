@@ -19,7 +19,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
-import { FilePeekOverlay, FilesRail, insertTargetName } from "./files/index.ts";
+import { FilePeekOverlay, FilesRail, focusTerminal, insertTargetName } from "./files/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
   type CoreLostPhase,
@@ -107,8 +107,9 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
 }
 
 export interface ResolveRightRailSlotInput {
-  readonly customSlot?: DeskShellRightRailSlot | undefined;
+  readonly slots?: { readonly rightRail?: DeskShellRightRailSlot | undefined } | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
+  readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
   readonly snapshot: Accessor<ShellSnapshot>;
   readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
 }
@@ -116,13 +117,14 @@ export interface ResolveRightRailSlotInput {
 export function resolveRightRailSlot(
   input: ResolveRightRailSlotInput,
 ): DeskShellRightRailSlot | undefined {
-  if (input.customSlot) return input.customSlot;
+  if (input.slots?.rightRail) return input.slots.rightRail;
   if (!input.filesRail) return undefined;
   const slice = input.filesRail;
   return {
     content: () => (
       <FilesRail
         slice={slice}
+        peek={input.filePeek}
         insertTarget={() => insertTargetName(slice(), input.snapshot(), input.layout?.())}
       />
     ),
@@ -140,6 +142,7 @@ export interface DeskOverlayRootProps {
   readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
   readonly paletteIndex?: Accessor<PaletteIndexSliceVm> | undefined;
   readonly filePeek?: Accessor<FilePeekSliceVm> | undefined;
+  readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
   readonly shortcuts?: Accessor<ShortcutsSnapshot> | undefined;
   readonly account?: Accessor<AccountSnapshot> | undefined;
   readonly computerSnapshot?: Accessor<ComputerSnapshot> | undefined;
@@ -185,6 +188,8 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
         (props.webSurface?.().presentation.kind ?? "workbench") === "workbench" ? (
           <FilePeekOverlay
             peek={props.filePeek}
+            rail={props.filesRail}
+            onFocusTerminal={() => focusTerminal(props.layout?.())}
             windowWidth={props.windowWidth}
             insertTarget={() =>
               props.filePeek
@@ -204,6 +209,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
           {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+          {...(props.webSurface ? { webSurface: props.webSurface } : {})}
         />
       ) : null}
 

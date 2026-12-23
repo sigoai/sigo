@@ -7,16 +7,17 @@ import type {
 } from "sigo-native";
 
 import { inboxTargetKey } from "../inbox/index.ts";
+import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import { computerIcon } from "../sidebar/sidebar-row.ts";
 import { resolveComputerStatusInfo } from "../sidebar/spaces-model.ts";
 import { AgentMark, BotMark, Icon, StatusIndicator } from "../ui/index.ts";
-import { runningOn } from "./home-targets.ts";
+import { type HomeTarget, runningOn } from "./home-targets.ts";
 
 export interface HomeTraysProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm | undefined>;
   readonly inbox: Accessor<SidebarInboxSliceVm | undefined>;
-  readonly targetSpaceId: Accessor<string>;
-  readonly onTarget: (spaceId: string) => void;
+  readonly target: Accessor<HomeTarget | null>;
+  readonly onTarget: (space: SpaceRef) => void;
   readonly onOpen: (entry: InboxEntrySliceVm) => void;
   readonly nowMs: Accessor<number>;
 }
@@ -102,25 +103,26 @@ export function HomeTrays(props: HomeTraysProps) {
           ) : null
         }
         <View class="mt-auto flex-row flex-wrap gap-0.5">
-          <Each
-            of={computer().spaces.filter((space) => !space.nested)}
-            key={(space) => space.spaceId}
-          >
+          <Each of={computer().spaces.filter((space) => !space.nested)} key={spaceRefKey}>
             {(space) => {
-              const aimed = () => props.targetSpaceId() === space().spaceId;
+              const aimed = () => {
+                const aim = props.target();
+                return aim !== null && spaceRefKey(aim.space) === spaceRefKey(space());
+              };
+              const unreachable = () => off() || !space().online;
               return (
                 <View
                   testID={`home-space-${space().spaceId}`}
                   role="button"
                   accessibilityLabel={`Work in ${space().displayName}`}
-                  accessibilityState={{ pressed: aimed(), disabled: off() }}
-                  class={`h-[26px] max-w-full px-[9px] items-center justify-center rounded-(--radius-row) corner-squircle cursor-default focus-visible:outline-2 focus-visible:outline-line-focus ${aimed() ? "bg-fill-regular" : off() ? "" : "hover:bg-fill-hover"}`}
+                  accessibilityState={{ pressed: aimed(), disabled: unreachable() }}
+                  class={`h-[26px] max-w-full px-[9px] items-center justify-center rounded-(--radius-row) corner-squircle cursor-default focus-visible:outline-2 focus-visible:outline-line-focus ${aimed() ? "bg-fill-regular" : unreachable() ? "" : "hover:bg-fill-hover"}`}
                   onPress={() => {
-                    if (!off()) props.onTarget(space().spaceId);
+                    if (!unreachable()) props.onTarget(space());
                   }}
                 >
                   <Text
-                    class={`text-(--text-label) truncate select-none ${off() ? "text-fg-disabled" : aimed() ? "text-fg" : "text-fg-muted"}`}
+                    class={`text-(--text-label) truncate select-none ${unreachable() ? "text-fg-disabled" : aimed() ? "text-fg" : "text-fg-muted"}`}
                   >
                     {space().displayName}
                   </Text>

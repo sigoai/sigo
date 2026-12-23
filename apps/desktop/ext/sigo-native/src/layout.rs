@@ -17,15 +17,17 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo};
+use sigo_environment_client::{
+    AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnvironmentClient,
+};
 #[cfg(target_os = "macos")]
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
-    LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, MovePaneTarget, MovePaneZone,
-    PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
-    SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
-    solve_layout_geometry_with_overrides,
+    LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, LayoutWatchHub, MovePaneTarget,
+    MovePaneZone, PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry,
+    SplitChildSize, SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode,
+    presize_grid_from_rect, solve_layout_geometry_with_overrides,
 };
 use sigo_terminal_client::{KeyAction, KeyInput, KeyMods, OptionAsAlt, keys};
 use tokio::sync::watch;
@@ -34,6 +36,7 @@ use tokio_util::sync::CancellationToken;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::ShellError;
 use crate::workbench::{ActiveCatalog, ConnectedCoreHandle, WorkbenchManager};
+pub use targets::LayoutTarget;
 use worktree_picker::WorktreeEntry;
 
 /// Reserved mounted pane ID for the active Terminal Peek overlay (`auto_take = false`).
@@ -58,6 +61,7 @@ fn current_input_binding<'a>(
 mod file_actions;
 mod pane_resize;
 mod shell_completion;
+mod targets;
 mod worktree_picker;
 
 pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
@@ -466,6 +470,7 @@ pub enum LayoutShellIntent {
         machine_id: String,
     },
     CreateTab {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
         command: Option<String>,
@@ -543,6 +548,7 @@ pub enum LayoutShellIntent {
     FlushRapidCloses,
     ReopenClosed,
     RenameSpace {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
         name: String,
@@ -655,7 +661,9 @@ pub enum LayoutShellIntent {
     FinishPaneResize,
     /// Puts every divider back.
     CancelPaneResize,
+    /// Selects a Space, and puts its target in front when it is not there yet.
     SelectSpace {
+        target: Option<LayoutTarget>,
         #[serde(rename = "spaceId")]
         space_id: String,
     },
@@ -673,6 +681,7 @@ pub enum LayoutShellIntent {
         pane_id: String,
     },
     FocusTerminal {
+        target: Option<LayoutTarget>,
         #[serde(rename = "terminalId")]
         terminal_id: String,
     },
@@ -744,6 +753,7 @@ pub enum LayoutShellIntent {
     ///
     /// The picker acts on `space_id`, or on the active Space when it is omitted, until it closes.
     OpenWorktreePicker {
+        target: Option<LayoutTarget>,
         mode: Option<String>,
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
@@ -829,6 +839,9 @@ impl ActiveLayout {
 
 struct LayoutControllerInner {
     workbench: WorkbenchManager,
+    computers: OnceLock<crate::computers::ComputersManager>,
+    /// The only `WatchLayout` stream of each connected Computer while the window is open.
+    watch_hubs: Mutex<Vec<(EnvironmentClient, LayoutWatchHub)>>,
     client: RwLock<Option<ActiveLayout>>,
     reconcile_lock: tokio::sync::Mutex<()>,
     attach_lock: tokio::sync::Mutex<()>,
@@ -872,6 +885,8 @@ impl LayoutController {
         Self {
             inner: Arc::new(LayoutControllerInner {
                 workbench,
+                computers: OnceLock::new(),
+                watch_hubs: Mutex::default(),
                 client: RwLock::new(None),
                 reconcile_lock: tokio::sync::Mutex::new(()),
                 attach_lock: tokio::sync::Mutex::new(()),
@@ -982,16 +997,15 @@ impl LayoutController {
 
     pub(crate) fn observe_shell_completion(
         &self,
-        env: &sigo_environment_client::EnvironmentClient,
+        env: &EnvironmentClient,
         event: &sigo_environment_client::EnvironmentStreamEvent,
         spawner: &RuntimeSpawner,
     ) {
-        if !self
-            .inner
-            .workbench
-            .active_environment()
-            .is_some_and(|active| active.same_client(env))
-        {
+        let in_use = |current: Option<EnvironmentClient>| {
+            current.is_some_and(|current| current.same_client(env))
+        };
+        let front = self.inner.workbench.connected_core().map(|core| core.env);
+        if !in_use(self.inner.workbench.active_environment()) && !in_use(front) {
             return;
         }
         self.inner
@@ -1121,6 +1135,7 @@ impl LayoutController {
             active.client.shutdown().await;
             self.inner.workbench.unmount_pane_if_present(PEEK_PANE_ID);
         }
+        self.release_watch_hubs().await;
     }
 
     /// Reattaches the layout stream for the current connected core after window reopen.
@@ -1280,7 +1295,7 @@ impl LayoutController {
             .workbench
             .connected_core()
             .filter(|handle| handle.core_id == view.core_id)
-            .map(|handle| handle.env.snapshot().environment_id)
+            .map(|handle| handle.environment_id)
     }
 
     #[cfg(target_os = "macos")]
@@ -1564,14 +1579,34 @@ impl LayoutController {
             let _ = recovery_id;
             return Ok(self.reconcile_and_publish().await);
         }
-        let client = match &intent {
+        let intent = match intent {
             LayoutShellIntent::CreateSpace {
-                environment_id: Some(environment_id),
+                name,
+                folder,
+                command,
+                environment_id,
                 machine_id,
-                ..
             } => {
-                self.select_layout_target(environment_id, machine_id.as_deref())
-                    .await?
+                return self
+                    .create_space(
+                        environment_id.as_deref(),
+                        machine_id.as_deref(),
+                        (name, folder, terminal_launch(command)),
+                    )
+                    .await;
+            }
+            LayoutShellIntent::RenameSpace {
+                target,
+                space_id,
+                name,
+            } => return self.rename_space(target, space_id, name).await,
+            other => other,
+        };
+        let client = match &intent {
+            LayoutShellIntent::CreateTab { target, .. }
+            | LayoutShellIntent::SelectSpace { target, .. }
+            | LayoutShellIntent::FocusTerminal { target, .. } => {
+                self.open_target(target.as_ref()).await?
             }
             LayoutShellIntent::SelectRemoteMachine {
                 environment_id,
@@ -1620,35 +1655,16 @@ impl LayoutController {
                 }
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CreateSpace {
-                name,
-                folder,
-                command,
-                ..
-            } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
-                let _ = client
-                    .create_space(name, folder, run)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.reconcile_and_publish().await)
-            }
             LayoutShellIntent::CreateTab {
                 space_id,
                 command,
                 name,
+                ..
             } => {
-                let run = match command {
-                    Some(cmd) if !cmd.trim().is_empty() => TerminalLaunch::Command { command: cmd },
-                    _ => TerminalLaunch::Shell,
-                };
                 let _ = client
-                    .create_tab(space_id, run, name)
+                    .create_tab(space_id, terminal_launch(command), name)
                     .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
+                    .map_err(|err| self.front_error(&err))?;
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::CreateAgentTab {
@@ -1680,7 +1696,7 @@ impl LayoutController {
                     .inner
                     .workbench
                     .connected_core()
-                    .map(|core| core.env.snapshot().environment_id);
+                    .map(|core| core.environment_id);
                 let result = client
                     .create_split_with_preview(pane_id.as_deref(), direction, run, name, |id| {
                         #[cfg(target_os = "macos")]
@@ -1730,7 +1746,7 @@ impl LayoutController {
                     .inner
                     .workbench
                     .connected_core()
-                    .map(|core| core.env.snapshot().environment_id);
+                    .map(|core| core.environment_id);
                 let result = client
                     .split_existing_terminal((sp, tb, pn), terminal, direction, title, |id| {
                         #[cfg(target_os = "macos")]
@@ -1859,17 +1875,6 @@ impl LayoutController {
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)
-            }
-            LayoutShellIntent::RenameSpace { space_id, name } => {
-                let snap = client.snapshot();
-                let sp = space_id
-                    .or(snap.active_space_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-                let _ = client
-                    .rename_space_or_tab(sp, None, name)
-                    .await
-                    .map_err(|err| ShellError::Workbench(err.to_string()))?;
-                Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::RenameTab {
                 space_id,
@@ -2022,7 +2027,9 @@ impl LayoutController {
             LayoutShellIntent::SetStageSize { .. }
             | LayoutShellIntent::CopyPendingInput { .. }
             | LayoutShellIntent::DiscardPendingInput { .. }
-            | LayoutShellIntent::SelectRemoteMachine { .. } => Ok(self.snapshot()),
+            | LayoutShellIntent::SelectRemoteMachine { .. }
+            | LayoutShellIntent::CreateSpace { .. }
+            | LayoutShellIntent::RenameSpace { .. } => Ok(self.snapshot()),
             LayoutShellIntent::EqualizeSplit { split_id } => {
                 self.equalize_split_async(&split_id).await
             }
@@ -2060,7 +2067,7 @@ impl LayoutController {
             LayoutShellIntent::StepPaneResize { direction } => Ok(self.step_pane_resize(direction)),
             LayoutShellIntent::FinishPaneResize => Ok(self.finish_pane_resize_async().await),
             LayoutShellIntent::CancelPaneResize => Ok(self.cancel_pane_resize()),
-            LayoutShellIntent::SelectSpace { space_id } => {
+            LayoutShellIntent::SelectSpace { space_id, .. } => {
                 client.select_space(&space_id);
                 Ok(self.reconcile_and_publish().await)
             }
@@ -2081,7 +2088,7 @@ impl LayoutController {
                 client.focus_pane(&pane_id);
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::FocusTerminal { terminal_id } => {
+            LayoutShellIntent::FocusTerminal { terminal_id, .. } => {
                 client.focus_terminal(&terminal_id);
                 Ok(self.reconcile_and_publish().await)
             }
@@ -2297,8 +2304,12 @@ impl LayoutController {
                 let view = client.dismiss_undo_toast(seq);
                 Ok(self.publish_from_view(&view))
             }
-            LayoutShellIntent::OpenWorktreePicker { mode, space_id } => {
-                self.open_worktree_picker(&client, mode.as_deref(), space_id)
+            LayoutShellIntent::OpenWorktreePicker {
+                target,
+                mode,
+                space_id,
+            } => {
+                self.open_worktree_picker(&client, mode.as_deref(), target, space_id)
                     .await
             }
             LayoutShellIntent::SetWorktreePickerMode { mode } => {
@@ -2483,19 +2494,6 @@ impl LayoutController {
         self.attach_connected_core(handle, None).await
     }
 
-    async fn select_layout_target(
-        &self,
-        environment_id: &str,
-        machine_id: Option<&str>,
-    ) -> Result<LayoutClient, ShellError> {
-        let (handle, catalog) = self
-            .inner
-            .workbench
-            .layout_target(environment_id, machine_id)
-            .await?;
-        self.attach_connected_core(handle, Some(catalog)).await
-    }
-
     async fn attach_connected_core(
         &self,
         handle: ConnectedCoreHandle,
@@ -2523,9 +2521,12 @@ impl LayoutController {
             ShellError::Workbench(String::from("Desktop layout is starting. Try again."))
         })?;
         let store: Arc<dyn ClosedHistoryStore> = Arc::new(FileClosedHistoryStore::new(&handle));
-        let client = LayoutClient::connect_environment(
-            handle.env.clone(),
+        let hub = self.watch_hub(&handle.env).ok_or_else(|| {
+            ShellError::Workbench(String::from("The workbench window is closed."))
+        })?;
+        let client = LayoutClient::connect_with_ports(
             handle.core_id.clone(),
+            hub.transport(),
             store,
             LayoutClientConfig::default(),
         )
@@ -2810,7 +2811,7 @@ impl LayoutController {
         else {
             return;
         };
-        let environment_id = handle.env.snapshot().environment_id;
+        let environment_id = handle.environment_id.clone();
 
         // Mount newly added layout panes and synchronize visibility/focus on existing ones.
         for (pane_id, terminal_id) in &desired {
@@ -3339,6 +3340,14 @@ fn find_split_child_ids(node: &SplitNode, target_split_id: &str) -> Option<Vec<S
                 .find_map(|c| find_split_child_ids(c, target_split_id))
         }
         SplitNode::Pane(_) | SplitNode::Unknown { .. } => None,
+    }
+}
+
+/// Starts `command`, or the shell when there is none.
+fn terminal_launch(command: Option<String>) -> TerminalLaunch {
+    match command {
+        Some(command) if !command.trim().is_empty() => TerminalLaunch::Command { command },
+        _ => TerminalLaunch::Shell,
     }
 }
 

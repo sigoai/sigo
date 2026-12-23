@@ -66,6 +66,11 @@ impl WebSurfacePresentation {
     pub const fn shows_web(self) -> bool {
         matches!(self, Self::Page | Self::Peek)
     }
+
+    /// Whether the terminals are on screen. Home and a page replace them; a Peek floats above.
+    pub const fn shows_terminals(self) -> bool {
+        matches!(self, Self::Workbench | Self::Peek)
+    }
 }
 
 /// Acyclic, secret-free Web surface snapshot exposed from Rust to NSH TSX signals.
@@ -1566,7 +1571,10 @@ impl WebSurfaceController {
                         let _ = crate::dispatch_desktop_layout_intent(
                             &self.layout,
                             self,
-                            LayoutShellIntent::FocusTerminal { terminal_id },
+                            LayoutShellIntent::FocusTerminal {
+                                target: None,
+                                terminal_id,
+                            },
                         )
                         .await;
                     }

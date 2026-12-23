@@ -4,7 +4,6 @@ import type {
   RemoteMachineGroupSliceVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
-  SidebarSpaceSliceVm,
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
@@ -18,17 +17,18 @@ import {
   computerKey,
   countNeedsYou,
   entryKey,
+  groupSpaces,
   markOf,
   rollUp,
   type SidebarAgentTarget,
   type SidebarGroups,
   type SidebarMark,
   type SidebarRow,
+  type SpaceGroup,
   spaceKey,
 } from "./sidebar-row.ts";
 import {
   formatRelativeTime,
-  listedParentId,
   resolveComputerStatusInfo,
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
@@ -69,22 +69,6 @@ interface AgentItem {
 
 function isUnpinned(item: AgentItem): boolean {
   return !item.target.entry?.pinned;
-}
-
-interface SpaceGroup {
-  readonly space: SidebarSpaceSliceVm;
-  /** The Space and its worktrees, whose agents are listed with it (decision 0168). */
-  readonly members: readonly SidebarSpaceSliceVm[];
-}
-
-function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGroup[] {
-  const parentOf = (space: SidebarSpaceSliceVm) => listedParentId(space, spaces);
-  return spaces
-    .filter((space) => parentOf(space) === null)
-    .map((space) => ({
-      space,
-      members: [space, ...spaces.filter((other) => parentOf(other) === space.spaceId)],
-    }));
 }
 
 class TreeBuilder {
@@ -274,7 +258,8 @@ class TreeBuilder {
     }));
     const loose = this.#looseItems(computer).filter(isUnpinned);
     const inUse = computer.environmentId === slice.activeEnvironmentId;
-    const holds = groups.length + loose.length + computer.remoteMachines.length > 0;
+    const machines = computer.remoteMachines.flatMap((machine) => this.#machineRow(machine));
+    const holds = groups.length + loose.length + machines.length > 0;
     const open = holds && this.#isComputerOpen(computer.environmentId, inUse && !off);
     const addUnavailable = newSpaceUnavailableReason(computer);
     const isOffline = !computer.online && status.label?.startsWith("Offline");
@@ -306,19 +291,27 @@ class TreeBuilder {
 
     const paneInFront = !current.home && current.route === "";
     for (const { space, members, items } of groups) {
-      const active = inUse && members.some((member) => member.spaceId === slice.activeSpaceId);
-      const spaceOpen = this.#isSpaceOpen(spaceKey(space.environmentId, space.spaceId), active);
+      const front = inUse
+        ? members.find(
+            (member) =>
+              member.coreId === slice.activeCoreId && member.spaceId === slice.activeSpaceId,
+          )
+        : undefined;
+      const active = front !== undefined;
+      const spaceOff = off || !space.online;
+      const machineName = space.machineName ?? "";
+      const spaceOpen = this.#isSpaceOpen(spaceKey(space), active);
       const listed = items.some((item) =>
         [item.target, ...item.helpers].some(({ terminalId }) => this.#isCurrent(terminalId)),
       );
       const pinnedInFront = this.#pinnedInFront();
       rows.push({
-        key: spaceKey(space.environmentId, space.spaceId),
+        key: spaceKey(space),
         target: {
           kind: "space",
           computer,
           space,
-          openSpaceId: active ? slice.activeSpaceId : space.spaceId,
+          openSpace: front ?? space,
         },
         level: 1,
         name: space.displayName,
@@ -326,29 +319,36 @@ class TreeBuilder {
         program: "",
         selected: active && paneInFront && !pinnedInFront && (!spaceOpen || !listed),
         unread: false,
-        off,
-        mark: off ? null : rollUp(items.map((item) => item.mark)),
-        extra: "",
+        off: spaceOff,
+        mark: spaceOff ? null : rollUp(items.map((item) => item.mark)),
+        extra: machineName,
         expanded: items.length > 0 ? spaceOpen : null,
-        addLabel: off ? "" : `New in ${space.displayName}`,
+        addLabel: spaceOff ? "" : `New in ${space.displayName}`,
         addOff: false,
         last: false,
-        tip: space.displayName,
+        tip: [
+          machineName ? `${space.displayName} on ${machineName}` : space.displayName,
+          !off && spaceOff && "Offline",
+        ]
+          .filter(Boolean)
+          .join(", "),
       });
       if (spaceOpen) {
-        for (const item of items) rows.push(...this.#branch(item, { level: 2, off }));
+        for (const item of items) rows.push(...this.#branch(item, { level: 2, off: spaceOff }));
       }
     }
     for (const item of loose) rows.push(...this.#branch(item, { level: 1, off }));
-    for (const machine of computer.remoteMachines) rows.push(this.#machineRow(machine));
+    rows.push(...machines);
     const end = rows.at(-1);
     if (end) rows[rows.length - 1] = { ...end, last: true };
     return rows;
   }
 
-  #machineRow(machine: RemoteMachineGroupSliceVm): SidebarRow {
+  /** A row of its own only when the Remote machine has no Space to stand for it, or is offline. */
+  #machineRow(machine: RemoteMachineGroupSliceVm): readonly SidebarRow[] {
     const notice = resolveRemoteMachineNotice(machine);
-    return {
+    if (!notice) return [];
+    const row: SidebarRow = {
       key: `machine:${machine.environmentId}:${machine.id}`,
       target: { kind: "machine", machine },
       level: 1,
@@ -359,13 +359,14 @@ class TreeBuilder {
       unread: false,
       off: !machine.online,
       mark: null,
-      extra: machine.online ? "" : "Offline",
+      extra: notice.label,
       expanded: null,
-      addLabel: notice.showNewSpace ? `New Space on ${machine.name}` : "",
+      addLabel: machine.online ? `New Space on ${machine.name}` : "",
       addOff: false,
       last: false,
-      tip: [machine.name, notice.label].filter(Boolean).join(", "),
+      tip: `${machine.name}, ${notice.detail}`,
     };
+    return [row];
   }
 
   #pinnedInFront(): boolean {

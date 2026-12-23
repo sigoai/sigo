@@ -58,6 +58,8 @@ export const paletteResultRowSchema = z.object({
   /** What `Copy terminal ID` copies: with the Remote machine in front when it runs on one. */
   copyId: z.string().nullable(),
   environmentId: z.string(),
+  /** Core of a Space or terminal row. `null` for a terminal of the layout in front. */
+  coreId: z.string().nullable(),
   spaceId: z.string().nullable(),
   spaceName: z.string().nullable(),
 });

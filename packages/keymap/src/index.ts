@@ -46,6 +46,7 @@ export {
   captureShortcutTrigger,
   isHardProtectedShortcut,
   shortcutTriggerLabel,
+  triggerFromDefault,
   type ShortcutPress,
 } from "./binding-trigger.ts";
 export {

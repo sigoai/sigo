@@ -17,8 +17,8 @@ use sigo_conversation_client::{
     InboxRequestToken,
 };
 use sigo_environment_client::{
-    InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo, InboxHandoffInfo,
-    InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
+    EnvironmentClient, InboxCursorInfo, InboxEntryDetail, InboxFallbackTerminalInfo,
+    InboxHandoffInfo, InboxMarkActionKind, InboxMarkTarget, InboxSnapshotInfo, InboxStreamEvent,
 };
 use sigo_layout_client::AgentState as LayoutAgentState;
 use sigo_shell_client::{BotTaskTarget, InboxTarget, TerminalTarget, bot_route};
@@ -26,13 +26,16 @@ use tokio::sync::watch;
 
 use crate::add_phone::PairingHost;
 use crate::computers::ComputersManager;
-use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
+use crate::handoff::HandoffStateVm;
+use crate::layout::{
+    LayoutController, LayoutShellIntent, LayoutShellSnapshot, LayoutTarget, PEEK_PANE_ID,
+};
 use crate::projection::{InboxTargetVm, ShellProjectionController};
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::web_surface::WebSurfaceController;
 use crate::window::WindowWorkGate;
-use crate::workbench::{ConnectedCoreHandle, WorkbenchManager};
+use crate::workbench::WorkbenchManager;
 
 const GROUP_ORDER: [&str; 4] = ["Needs you", "Done", "In progress", "Idle"];
 const STREAM_RETRY_BACKOFF: Duration = Duration::from_millis(500);
@@ -137,6 +140,17 @@ struct InboxState {
     fallback: Vec<InboxFallbackTerminalInfo>,
     handoff: Option<InboxHandoffInfo>,
     cursor: Option<InboxCursorInfo>,
+    /// The turn of each terminal whose read state is settled, so viewing it again changes nothing.
+    settled_turns: BTreeMap<(String, String), u64>,
+}
+
+impl InboxState {
+    fn settle(&mut self, entry: &InboxEntryDetail) {
+        self.settled_turns.insert(
+            (entry.core_id.clone(), entry.terminal_id.clone()),
+            entry.turn,
+        );
+    }
 }
 
 struct InboxControllerInner {
@@ -254,17 +268,17 @@ impl InboxController {
         Ok(approved.done)
     }
 
-    /// Starts observing `WorkbenchManager::subscribe_connected_core()` and streams live Inbox
+    /// Starts observing `WorkbenchManager::subscribe_environment()` and streams live Inbox
     /// updates over `InboxService/StreamInbox` (zero steady-state polling).
     pub fn start_auto_attach(&self, runtime: &ShellRuntime) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         let demand = self.inner.workbench.window_demand();
-        let mut connected_rx = self.inner.workbench.subscribe_connected_core();
+        let mut local_rx = self.inner.workbench.subscribe_environment();
         let mut window_gate = WindowWorkGate::new(&demand, &shutdown, "inbox.stream");
 
         runtime.spawn_tracked(async move {
-            let mut active_handle = connected_rx.borrow_and_update().clone();
+            let mut active_env = local_rx.borrow_and_update().clone();
             'outer: loop {
                 if shutdown.is_cancelled() {
                     break;
@@ -272,17 +286,17 @@ impl InboxController {
                 if !window_gate.enter().await {
                     break;
                 }
-                if let Some(handle) = active_handle.clone() {
-                    let stream_ended_by_core_change = controller
+                if let Some(env) = active_env.clone() {
+                    let stream_ended_by_reconnect = controller
                         .run_stream_until_disconnect(
-                            &handle,
-                            &mut connected_rx,
+                            &env,
+                            &mut local_rx,
                             &mut window_gate,
                             &shutdown,
                         )
                         .await;
-                    if stream_ended_by_core_change {
-                        active_handle.clone_from(&connected_rx.borrow_and_update());
+                    if stream_ended_by_reconnect {
+                        active_env.clone_from(&local_rx.borrow_and_update());
                         continue;
                     }
                     if !window_gate.is_open() {
@@ -296,11 +310,11 @@ impl InboxController {
                                 break 'outer;
                             }
                         }
-                        changed = connected_rx.changed() => {
+                        changed = local_rx.changed() => {
                             if changed.is_err() {
                                 break 'outer;
                             }
-                            active_handle.clone_from(&connected_rx.borrow_and_update());
+                            active_env.clone_from(&local_rx.borrow_and_update());
                         }
                         () = tokio::time::sleep(STREAM_RETRY_BACKOFF) => {}
                     }
@@ -312,13 +326,65 @@ impl InboxController {
                                 break 'outer;
                             }
                         }
-                        changed = connected_rx.changed() => {
+                        changed = local_rx.changed() => {
                             if changed.is_err() {
                                 break 'outer;
                             }
-                            active_handle.clone_from(&connected_rx.borrow_and_update());
+                            active_env.clone_from(&local_rx.borrow_and_update());
                         }
                     }
+                }
+            }
+        });
+    }
+
+    /// Marks a finished turn read as soon as the user sees it: its pane or Terminal Peek is on
+    /// screen in the foreground window and the user is at this computer (`docs/domain-model.md`).
+    pub fn start_seen_watcher(
+        &self,
+        runtime: &ShellRuntime,
+        mut foreground: watch::Receiver<bool>,
+        mut handoff: watch::Receiver<HandoffStateVm>,
+    ) {
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        let mut inbox = self.subscribe();
+        let mut layout = self.inner.layout.subscribe();
+        let mut web = self.inner.web_surface.subscribe();
+        runtime.spawn_tracked(async move {
+            loop {
+                inbox.mark_unchanged();
+                let in_front = *foreground.borrow_and_update()
+                    && !handoff.borrow_and_update().away
+                    && web.borrow_and_update().presentation.shows_terminals();
+                let targets = {
+                    let layout = layout.borrow_and_update();
+                    let state = controller
+                        .inner
+                        .state
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    seen_targets(&state, &layout, in_front)
+                };
+                for entry in targets {
+                    // A failed mark stays unsettled, so the next change tries again.
+                    if let Err(error) = controller
+                        .mark_entry_detail_async(InboxMarkActionKind::Read, &entry)
+                        .await
+                    {
+                        tracing::debug!(%error, "a finished turn on screen stayed unread");
+                    }
+                }
+                let changed = tokio::select! {
+                    () = shutdown.cancelled() => return,
+                    changed = inbox.changed() => changed,
+                    changed = layout.changed() => changed,
+                    changed = web.changed() => changed,
+                    changed = foreground.changed() => changed,
+                    changed = handoff.changed() => changed,
+                };
+                if changed.is_err() {
+                    return;
                 }
             }
         });
@@ -480,6 +546,10 @@ impl InboxController {
             .inner
             .layout
             .dispatch_intent_async(LayoutShellIntent::FocusTerminal {
+                target: Some(LayoutTarget {
+                    environment_id: target.environment_id.clone(),
+                    core_id: target.core_id.clone(),
+                }),
                 terminal_id: terminal_id.to_owned(),
             })
             .await;
@@ -621,11 +691,23 @@ impl InboxController {
         Ok(self.snapshot())
     }
 
+    fn settle_turn(&self, entry: &InboxEntryDetail) {
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .settle(entry);
+    }
+
     async fn mark_entry_detail_async(
         &self,
         action: InboxMarkActionKind,
         entry: &InboxEntryDetail,
     ) -> Result<(), ShellError> {
+        // Before the request: its stream update must not make the seen watcher undo the user.
+        if matches!(action, InboxMarkActionKind::Unread) {
+            self.settle_turn(entry);
+        }
         if let Some(env) = self.inner.workbench.local_environment() {
             let target = InboxMarkTarget {
                 environment_id: entry.environment_id.clone(),
@@ -640,6 +722,9 @@ impl InboxController {
                 .mark_inbox(action, target)
                 .await
                 .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            if matches!(action, InboxMarkActionKind::Read) {
+                self.settle_turn(entry);
+            }
         }
         // Optimistically update local projection so UI reacts without waiting for a poll.
         {
@@ -653,6 +738,9 @@ impl InboxController {
                 .get_mut(&(entry.core_id.clone(), entry.terminal_id.clone()))
             {
                 match action {
+                    // A turn that finished during the request is not the one that was marked.
+                    InboxMarkActionKind::Read | InboxMarkActionKind::Unread
+                        if stored.turn != entry.turn => {}
                     InboxMarkActionKind::Read => stored.mark.read = true,
                     InboxMarkActionKind::Unread => stored.mark.read = false,
                     InboxMarkActionKind::Mute => stored.mark.muted = true,
@@ -688,8 +776,8 @@ impl InboxController {
 
     async fn run_stream_until_disconnect(
         &self,
-        handle: &ConnectedCoreHandle,
-        connected_rx: &mut watch::Receiver<Option<ConnectedCoreHandle>>,
+        env: &EnvironmentClient,
+        local_rx: &mut watch::Receiver<Option<EnvironmentClient>>,
         window_gate: &mut WindowWorkGate,
         shutdown: &tokio_util::sync::CancellationToken,
     ) -> bool {
@@ -701,11 +789,11 @@ impl InboxController {
             .cursor
             .clone();
 
-        let mut stream = match handle.env.stream_inbox(resume_cursor).await {
+        let mut stream = match env.stream_inbox(resume_cursor).await {
             Ok(s) => s,
             Err(err) => {
                 tracing::debug!(error = %err, "StreamInbox open failed; falling back to GetInbox");
-                if let Ok(snap) = handle.env.get_inbox_snapshot().await {
+                if let Ok(snap) = env.get_inbox_snapshot().await {
                     self.apply_snapshot(snap, None, true);
                 }
                 return false;
@@ -722,7 +810,7 @@ impl InboxController {
                     stream.close();
                     return false;
                 }
-                changed = connected_rx.changed() => {
+                changed = local_rx.changed() => {
                     stream.close();
                     return changed.is_ok();
                 }
@@ -777,7 +865,9 @@ impl InboxController {
                     if let Some(c) = cursor {
                         st.cursor = Some(c);
                     }
-                    let _ = st.entries_by_key.remove(&(core_id, terminal_id));
+                    let key = (core_id, terminal_id);
+                    let _ = st.entries_by_key.remove(&key);
+                    let _ = st.settled_turns.remove(&key);
                 }
                 let _ = self.publish_snapshot();
             }
@@ -855,6 +945,37 @@ fn is_entry_unread(entry: &InboxEntryDetail) -> bool {
         return false;
     }
     !entry.mark.read
+}
+
+/// The finished turns the user sees now and has not acknowledged yet. Requests (`Needs you`) stay
+/// unread until the user acts on them.
+fn seen_targets(
+    state: &InboxState,
+    layout: &LayoutShellSnapshot,
+    foreground: bool,
+) -> Vec<InboxEntryDetail> {
+    if !foreground || !layout.connected {
+        return Vec::new();
+    }
+    let panes = layout
+        .panes
+        .iter()
+        .filter(|pane| pane.visible && !layout.waiting_pane_ids.contains(&pane.pane_id))
+        .map(|pane| pane.terminal_id.as_str());
+    let peek = Some(&layout.peek)
+        .filter(|peek| peek.open && !peek.loading)
+        .map(|peek| peek.terminal_id.as_str());
+    panes
+        .chain(peek)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter_map(|terminal_id| {
+            let key = (layout.core_id.clone(), terminal_id.to_owned());
+            let entry = state.entries_by_key.get(&key)?;
+            let unsettled = state.settled_turns.get(&key) != Some(&entry.turn);
+            (entry.group == "Done" && is_entry_unread(entry) && unsettled).then(|| entry.clone())
+        })
+        .collect()
 }
 
 #[cfg(any(feature = "automation", test))]
@@ -1232,6 +1353,125 @@ mod tests {
                 .iter()
                 .any(|g| g.label == "Snoozed" && g.count == 1)
         );
+    }
+
+    fn state_with(entries: Vec<InboxEntryDetail>) -> InboxState {
+        InboxState {
+            connected: true,
+            entries_by_key: entries
+                .into_iter()
+                .map(|entry| ((entry.core_id.clone(), entry.terminal_id.clone()), entry))
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    fn pane(terminal_id: &str, visible: bool) -> crate::layout::PaneChromeVm {
+        crate::layout::PaneChromeVm {
+            pane_id: format!("{terminal_id}-pane"),
+            terminal_id: terminal_id.to_owned(),
+            title: String::new(),
+            agent_state: String::from("Done"),
+            control_state: String::from("Controlled"),
+            cols: 80,
+            rows: 24,
+            visible,
+            focused: false,
+            zoomed: false,
+            solo: false,
+            exited: false,
+            fit_locked: false,
+        }
+    }
+
+    fn layout_with(panes: Vec<crate::layout::PaneChromeVm>) -> LayoutShellSnapshot {
+        LayoutShellSnapshot {
+            connected: true,
+            core_id: String::from("core-1"),
+            panes,
+            ..Default::default()
+        }
+    }
+
+    fn seen(state: &InboxState, layout: &LayoutShellSnapshot, foreground: bool) -> Vec<String> {
+        seen_targets(state, layout, foreground)
+            .into_iter()
+            .map(|entry| entry.terminal_id)
+            .collect()
+    }
+
+    const NOTHING: [String; 0] = [];
+
+    #[test]
+    fn a_finished_turn_on_screen_is_seen_only_in_the_foreground() {
+        let state = state_with(vec![
+            sample_entry("shown", "Done", "Done", 1, None),
+            sample_entry("hidden", "Done", "Done", 1, None),
+            sample_entry("unplaced", "Done", "Done", 1, None),
+        ]);
+        let mut layout = layout_with(vec![pane("shown", true), pane("hidden", false)]);
+        assert_eq!(seen(&state, &layout, true), ["shown"]);
+        assert_eq!(seen(&state, &layout, false), NOTHING);
+
+        layout.waiting_pane_ids = vec![String::from("shown-pane")];
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+        layout.waiting_pane_ids.clear();
+
+        layout.core_id = String::from("core-2");
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+        layout.core_id = String::from("core-1");
+
+        layout.connected = false;
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+    }
+
+    #[test]
+    fn a_finished_turn_in_terminal_peek_is_seen_once_the_peek_has_loaded() {
+        let state = state_with(vec![sample_entry("helper", "Done", "Done", 1, None)]);
+        let mut layout = layout_with(Vec::new());
+        layout.peek.terminal_id = String::from("helper");
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+        layout.peek.open = true;
+        layout.peek.loading = true;
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+        layout.peek.loading = false;
+        assert_eq!(seen(&state, &layout, true), ["helper"]);
+
+        // The same terminal in a pane and in the peek is one acknowledgement.
+        layout.panes = vec![pane("helper", true)];
+        assert_eq!(seen(&state, &layout, true), ["helper"]);
+    }
+
+    #[test]
+    fn only_unread_finished_turns_are_seen() {
+        let layout = layout_with(vec![pane("agent", true)]);
+        for (group, status) in [
+            ("Needs you", "Needs you"),
+            ("Needs you", "Error"),
+            ("In progress", "In progress"),
+            ("Idle", "Idle"),
+        ] {
+            let state = state_with(vec![sample_entry("agent", group, status, 1, None)]);
+            assert_eq!(seen(&state, &layout, true), NOTHING, "{group} / {status}");
+        }
+        let mut read = sample_entry("agent", "Done", "Done", 1, None);
+        read.mark.read = true;
+        assert_eq!(seen(&state_with(vec![read]), &layout, true), NOTHING);
+    }
+
+    #[test]
+    fn a_settled_turn_is_not_seen_again_until_the_next_turn() {
+        let layout = layout_with(vec![pane("agent", true)]);
+        let mut entry = sample_entry("agent", "Done", "Done", 1, None);
+        let mut state = state_with(vec![entry.clone()]);
+        state.settle(&entry);
+        assert_eq!(seen(&state, &layout, true), NOTHING);
+
+        entry.turn = 2;
+        state
+            .entries_by_key
+            .insert((entry.core_id.clone(), entry.terminal_id.clone()), entry);
+        assert_eq!(seen(&state, &layout, true), ["agent"]);
     }
 
     /// Controllers with no Host daemon to reach, and one Bot with a finished, unread task.

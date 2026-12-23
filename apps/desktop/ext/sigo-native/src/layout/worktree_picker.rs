@@ -4,21 +4,20 @@
 //! when the active Space changed in between, so a worktree never lands in another repository.
 
 use std::sync::MutexGuard;
-use std::time::Duration;
 
 use sigo_environment_client::{
-    EnterWorktreeChoice, WorktreeBranchPlanInfo, WorktreeBranchPlanKindInfo,
-    WorktreeCatalogKindInfo, WorktreeSourceInfo,
+    EnterWorktreeChoice, EnvironmentClientError, WorktreeBranchPlanInfo,
+    WorktreeBranchPlanKindInfo, WorktreeCatalogKindInfo, WorktreeSourceInfo,
 };
 use sigo_layout_client::LayoutClient;
-use tokio::time::timeout;
 
-use super::{LayoutController, LayoutShellSnapshot, WorktreeEntryVm, WorktreePickerVm};
+use super::targets::{refusal, select_new_space};
+use super::{
+    LayoutController, LayoutShellSnapshot, LayoutTarget, WorktreeEntryVm, WorktreePickerVm,
+};
 use crate::state::ShellError;
-use crate::workbench::ConnectedCoreHandle;
+use crate::workbench::{ConnectedCoreHandle, computer_offline};
 
-/// How long to wait for the layout to show a Space that the core has just created.
-const SPACE_ARRIVAL: Duration = Duration::from_secs(5);
 const NOT_A_GIT_REPOSITORY: &str = "This Space is not a Git repository.";
 
 /// The core, Space and repository an open picker acts on.
@@ -152,33 +151,40 @@ impl LayoutController {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Opens the picker on `space_id`, or on the active Space when it is `None`.
+    /// Opens the picker on `space_id`, or on the active Space when it is `None`. A Space of
+    /// another target stays in the background.
     pub(super) async fn open_worktree_picker(
         &self,
         client: &LayoutClient,
         mode: Option<&str>,
+        target: Option<LayoutTarget>,
         space_id: Option<String>,
     ) -> Result<LayoutShellSnapshot, ShellError> {
-        let core = self
-            .inner
-            .workbench
-            .connected_core()
-            .ok_or_else(|| ShellError::Workbench("local core is not connected".into()))?;
-        let view = client.snapshot();
-        let space_id = space_id
-            .or(view.active_space_id)
-            .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
-        // A Space of another core must not resolve against this one.
-        if view.core_id != core.core_id || view.model.space(&space_id).is_none() {
-            return Err(ShellError::Workbench(
-                "The Space is not open in the connected core.".into(),
-            ));
-        }
+        let (core, space_id) = match (target, space_id) {
+            (Some(target), Some(space_id)) => (self.target_core(&target).await?, space_id),
+            (_, space_id) => {
+                let core =
+                    self.inner.workbench.connected_core().ok_or_else(|| {
+                        ShellError::Workbench("local core is not connected".into())
+                    })?;
+                let view = client.snapshot();
+                let space_id = space_id
+                    .or(view.active_space_id)
+                    .ok_or_else(|| ShellError::Workbench("no active Space".into()))?;
+                // A Space of another core must not resolve against this one.
+                if view.core_id != core.core_id || view.model.space(&space_id).is_none() {
+                    return Err(ShellError::Workbench(
+                        "The Space is not open in the connected core.".into(),
+                    ));
+                }
+                (core, space_id)
+            }
+        };
         let catalog = core
             .env
             .get_worktree_catalog(&core.core_id, &space_id, None, None)
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+            .map_err(|err| ShellError::Target(worktree_failure(&core, &err)))?;
 
         let mut next = WorktreePickerState {
             open: true,
@@ -232,11 +238,11 @@ impl LayoutController {
                         &choice,
                     )
                     .await
-                    .map(|entered| (target.core.core_id, entered.space_id))
-                    .map_err(|err| err.to_string()),
+                    .map_err(|err| worktree_failure(&target.core, &err))
+                    .map(|entered| (target.core, entered.space_id)),
             },
         };
-        let (core_id, space_id) = match entered {
+        let (core, space_id) = match entered {
             Ok(entered) => entered,
             Err(message) => {
                 self.worktree_picker().error = message;
@@ -244,21 +250,25 @@ impl LayoutController {
             }
         };
         self.worktree_picker().close();
+        let target = LayoutTarget {
+            environment_id: core.environment_id,
+            core_id: core.core_id,
+        };
+        let client = self.open_target(Some(&target)).await?;
         client
             .refresh()
             .await
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
-        if client.core_id() == core_id {
-            // The layout read can be older than the Space; selecting an unknown Space does nothing.
-            let mut views = client.subscribe();
-            let _ = timeout(
-                SPACE_ARRIVAL,
-                views.wait_for(|view| view.model.space(&space_id).is_some()),
-            )
-            .await;
-            client.select_space(&space_id);
-        }
+            .map_err(|err| self.front_error(&err))?;
+        select_new_space(&client, &space_id).await;
         Ok(self.reconcile_and_publish().await)
+    }
+}
+
+fn worktree_failure(core: &ConnectedCoreHandle, error: &EnvironmentClientError) -> String {
+    let computer = &core.computer_name;
+    match error {
+        EnvironmentClientError::Domain { code, message } => refusal(computer, code, message),
+        _ => computer_offline(computer),
     }
 }
 
@@ -280,6 +290,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"openWorktreePicker"}"#),
             LayoutShellIntent::OpenWorktreePicker {
+                target: None,
                 mode: None,
                 space_id: None,
             }
@@ -287,6 +298,7 @@ mod tests {
         assert_eq!(
             parse(r#"{"type":"openWorktreePicker","mode":"new","spaceId":"sp-b"}"#),
             LayoutShellIntent::OpenWorktreePicker {
+                target: None,
                 mode: Some(String::from("new")),
                 space_id: Some(String::from("sp-b")),
             }

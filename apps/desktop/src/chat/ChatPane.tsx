@@ -17,6 +17,7 @@ import { runComponentCommand } from "../shortcuts/command-handlers.ts";
 import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import { createChatInbox } from "./chat-inbox.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
+import { createChatSuggestion } from "./chat-suggestion.ts";
 import { createChatUsage } from "./chat-usage.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatNotice, type ChatNoticeVm } from "./ChatNotice.tsx";
@@ -193,6 +194,13 @@ export function ChatPane(props: ChatPaneProps) {
       const session = sessionSlot.sessionId();
       return session === undefined ? "null" : SigoChat.readAgentLimits(session);
     },
+  });
+
+  const suggestion = createChatSuggestion({
+    open: props.active,
+    snapshot: snap,
+    busy: () => outbox.sending() || activeApproval()?.state === "pending",
+    read: () => SigoChat.readSuggestion(sessionSlot.sessionId() ?? props.paneId),
   });
 
   const nextStep = computed(() =>
@@ -384,6 +392,7 @@ export function ChatPane(props: ChatPaneProps) {
             attachments={attachments.items}
             detailMode={detailMode}
             usage={usage}
+            suggestion={suggestion}
             onDraftChange={(val) => draft.set(val)}
             nextStep={nextStep}
             takesKeys={takesKeys}

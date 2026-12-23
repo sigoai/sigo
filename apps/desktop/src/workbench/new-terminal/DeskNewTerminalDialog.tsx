@@ -7,6 +7,7 @@ import {
   SigoLayout,
 } from "sigo-native";
 
+import { spaceRefKey } from "../../shell/space-ref.ts";
 import { Dialog, Icon, IconButton, popupMenu, type DesktopMenuItem } from "../../ui/index.ts";
 import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
@@ -16,6 +17,7 @@ import {
   defaultCommandForProgram,
   type NewTerminalPlacement,
   type NewTerminalProgramKey,
+  type NewTerminalWhereOption,
 } from "./new-terminal-model.ts";
 
 export interface DeskNewTerminalDialogProps {
@@ -34,6 +36,9 @@ const PLACEMENT_OPTIONS: readonly { readonly id: NewTerminalPlacement; readonly 
     { id: "splitBelow", label: "Split below" },
   ];
 
+const whereKey = ({ space, spaceId }: NewTerminalWhereOption) =>
+  space ? spaceRefKey(space) : spaceId;
+
 /** Centered floating `DeskNewTerminal` dialog (`DeskNewTerminal.dc.html`, `DU-012`, SIGO-1111). */
 export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   const lastUsedProgram = signal<NewTerminalProgramKey>("claude");
@@ -41,7 +46,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   const commandText = signal<string>(defaultCommandForProgram("claude"));
   const taskName = signal<string>("");
   const placement = signal<NewTerminalPlacement>("newTab");
-  const selectedSpaceId = signal<string>("");
+  const selectedKey = signal("");
   const submitting = signal(false);
   const errorText = signal("");
 
@@ -51,12 +56,9 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
 
   const activeWhere = computed(() => {
     const list = whereOptions();
-    const chosen = selectedSpaceId();
-    const activeLayoutSpace = props.layout?.().activeSpaceId ?? "";
+    const chosen = selectedKey();
     return (
-      list.find((item) => chosen.length > 0 && item.spaceId === chosen) ??
-      list.find((item) => activeLayoutSpace.length > 0 && item.spaceId === activeLayoutSpace) ??
-      list[0]
+      list.find((item) => whereKey(item) === chosen) ?? list.find((item) => item.current) ?? list[0]
     );
   });
 
@@ -71,10 +73,8 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
     if (isOpen && !wasOpen) {
       errorText.set("");
       submitting.set(false);
-      const activeId = props.layout?.().activeSpaceId ?? "";
-      if (activeId.length > 0) {
-        selectedSpaceId.set(activeId);
-      }
+      const current = whereOptions().find((item) => item.current);
+      if (current) selectedKey.set(whereKey(current));
     }
     wasOpen = isOpen;
   });
@@ -87,24 +87,25 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
 
   const handleOpenWhereMenu = () => {
     const options = whereOptions();
-    const currentId = activeWhere()?.spaceId ?? "";
+    const active = activeWhere();
+    const currentKey = active ? whereKey(active) : "";
     const items: DesktopMenuItem[] = options.map((opt) => ({
-      id: `where-${opt.spaceId || opt.spaceName}`,
+      id: `where-${whereKey(opt) || opt.spaceName}`,
       label: opt.worktreeName
         ? `${opt.computerName} / ${opt.spaceName} / ${opt.worktreeName}`
         : `${opt.computerName} / ${opt.spaceName}`,
-      checked: opt.spaceId === currentId,
+      checked: whereKey(opt) === currentKey,
       onSelect: () => {
-        selectedSpaceId.set(opt.spaceId);
+        selectedKey.set(whereKey(opt));
       },
     }));
     void popupMenu(items, { menuId: "new-terminal-where" });
   };
 
   const handleNewWorktree = () => {
-    const spaceId = activeWhere()?.spaceId;
+    const space = activeWhere()?.space ?? undefined;
     props.onOpenChange(false);
-    openWorktreePicker("new", spaceId);
+    openWorktreePicker("new", space);
   };
 
   const handleSubmit = async () => {
@@ -114,6 +115,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
     const currentWhere = activeWhere();
     const intent = buildCreateTerminalIntent({
       spaceId: currentWhere?.spaceId ?? "",
+      space: currentWhere?.space ?? null,
       program: selectedProgram(),
       command: commandText(),
       taskName: taskName(),
