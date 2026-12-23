@@ -16,6 +16,7 @@ import {
   type DesktopBridgeFocusEvent,
   type DesktopBridgeFocusStateEvent,
   type DesktopBridgeNavigateEvent,
+  type DesktopBridgeOpenLivePreviewInput,
   type DesktopBridgeOpenTerminalPaneInput,
   type DesktopBridgePaletteSearchRequestEvent,
   type DesktopBridgePaletteSearchResponseInput,
@@ -81,7 +82,7 @@ export interface DesktopHost {
   deleteAccount(serviceOrigin?: string): Promise<void>;
   listOwnerDevices(environmentId?: string): Promise<OwnerDevices>;
   applyOwnerAccessAction(action: OwnerAccessAction, environmentId?: string): Promise<void>;
-  openExternalUrl(url: string): void;
+  openLivePreview(input: DesktopBridgeOpenLivePreviewInput): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
   updateActiveTabRoute(route: string): void;
@@ -292,8 +293,8 @@ export function createDesktopHost(transport: DesktopBridgeTransport): DesktopHos
     applyOwnerAccessAction(action, environmentId = "") {
       return applyDesktopOwnerAccessAction(host, action, environmentId);
     },
-    openExternalUrl(url) {
-      client.openExternalUrl(url);
+    openLivePreview(input) {
+      client.openLivePreview(input);
     },
     openTerminalPane(input) {
       client.openTerminalPane(input);

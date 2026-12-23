@@ -122,6 +122,15 @@ export interface DesktopBridgeShortcutsSyncEvent {
   readonly globalKeystrokes: readonly string[];
 }
 
+/** Names a Live Preview for Desktop to open; it never carries a URL or a grant (SIGO-1215). */
+export interface DesktopBridgeOpenLivePreviewInput {
+  readonly environmentId: string;
+  readonly botId: string;
+  readonly proofId: string;
+  readonly title: string;
+  readonly wake: boolean;
+}
+
 export interface DesktopBridgeOpenTerminalPaneInput {
   readonly environmentId?: string | undefined;
   readonly terminalId: string;
@@ -193,7 +202,7 @@ export interface DesktopBridgeClient {
   allocateCarrierStreamId(): number;
   sendCarrierFrame(message: WebToNativeInit): void;
   onCarrierEvent(listener: (event: DesktopBridgeCarrierEvent) => void): () => void;
-  openExternalUrl(url: string): void;
+  openLivePreview(input: DesktopBridgeOpenLivePreviewInput): void;
   openTerminalPane(input: DesktopBridgeOpenTerminalPaneInput): void;
   reportWebRoute(input: DesktopBridgeReportWebRouteInput): void;
   updatePreferences(input: {

@@ -232,20 +232,28 @@ const FIXTURES: VectorFixture = {
       },
     },
     {
-      name: "open_external_url_intent",
+      name: "open_live_preview_intent",
       init: {
         requestId: "",
         payload: {
-          case: "openExternalUrl",
+          case: "openLivePreview",
           value: {
-            url: "https://docs.sigo.sh/guide",
+            environmentId: "env-remote-1",
+            botId: "bot-7",
+            proofId: "proof-41",
+            title: "Safari pay click",
+            wake: true,
           },
         },
       },
       expected: {
         requestId: "",
-        payloadCase: "openExternalUrl",
-        url: "https://docs.sigo.sh/guide",
+        payloadCase: "openLivePreview",
+        environmentId: "env-remote-1",
+        botId: "bot-7",
+        proofId: "proof-41",
+        title: "Safari pay click",
+        wake: true,
       },
     },
     {

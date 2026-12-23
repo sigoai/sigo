@@ -269,7 +269,18 @@ describe("createDesktopBridgeClient", () => {
     client.onFocusSurface((f) => focused.push(f));
     client.onFocusState((s) => focusStates.push(s));
 
-    client.openExternalUrl("https://sigo.sh/docs");
+    const preview = {
+      environmentId: "env-1",
+      botId: "bot-1",
+      proofId: "proof-1",
+      title: "Pay page",
+      wake: false,
+    };
+    client.openLivePreview(preview);
+    expect(sent.at(-1)?.payload).toEqual({
+      case: "openLivePreview",
+      value: expect.objectContaining(preview),
+    });
     client.openTerminalPane({
       environmentId: "env-1",
       terminalId: "t-1",
@@ -282,7 +293,7 @@ describe("createDesktopBridgeClient", () => {
     client.notifyWebSurfaceReady("/?workspaces=ws-1", 1);
 
     expect(sent.map((m) => m.payload.case)).toEqual([
-      "openExternalUrl",
+      "openLivePreview",
       "openTerminalPane",
       "reportWebRoute",
       "updatePreferences",

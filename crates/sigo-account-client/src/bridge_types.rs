@@ -154,9 +154,14 @@ pub enum BridgeIncoming {
         /// must not pop open the system browser while `sigo.webview` is hidden/pre-warming.
         passive_sign_in: bool,
     },
-    OpenExternalUrl {
+    /// Names a Live Preview. Native asks the computer for the grant itself.
+    OpenLivePreview {
         request_id: String,
-        url: String,
+        environment_id: String,
+        bot_id: String,
+        proof_id: String,
+        title: String,
+        wake: bool,
     },
     OpenTerminalPane {
         request_id: String,

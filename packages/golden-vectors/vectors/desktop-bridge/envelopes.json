@@ -94,13 +94,17 @@
       }
     },
     {
-      "name": "open_external_url_intent",
-      "wireHex": "321c0a1a68747470733a2f2f646f63732e7369676f2e73682f6775696465",
-      "wireBase64": "MhwKGmh0dHBzOi8vZG9jcy5zaWdvLnNoL2d1aWRl",
+      "name": "open_live_preview_intent",
+      "wireHex": "9a01330a0c656e762d72656d6f74652d311205626f742d371a0870726f6f662d343122105361666172692070617920636c69636b2801",
+      "wireBase64": "mgEzCgxlbnYtcmVtb3RlLTESBWJvdC03Gghwcm9vZi00MSIQU2FmYXJpIHBheSBjbGljaygB",
       "expected": {
         "requestId": "",
-        "payloadCase": "openExternalUrl",
-        "url": "https://docs.sigo.sh/guide"
+        "payloadCase": "openLivePreview",
+        "environmentId": "env-remote-1",
+        "botId": "bot-7",
+        "proofId": "proof-41",
+        "title": "Safari pay click",
+        "wake": true
       }
     },
     {

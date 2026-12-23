@@ -14,6 +14,7 @@ message WebToNative {
     RequestNativeSignIn request_native_sign_in = 3;
     RequestSignOut request_sign_out = 4;
     SensitiveAccountActionRequest sensitive_account_action = 5;
+    // Retired (SIGO-1215): no page sends it and native rejects it. Kept for `proto:breaking`.
     OpenExternalUrlIntent open_external_url = 6;
     OpenTerminalPaneIntent open_terminal_pane = 7;
     ReportWebRoute report_web_route = 8;
@@ -27,6 +28,7 @@ message WebToNative {
     OwnerAccessActionRequest owner_access_action = 16;
     ReportExplainerSummary report_explainer_summary = 17;
     PaletteSearchResponse palette_search_response = 18;
+    OpenLivePreviewIntent open_live_preview = 19;
   }
 }
 
@@ -192,10 +194,20 @@ enum DensityPreference {
   DENSITY_PREFERENCE_COMPACT = 2;
 }
 
-// Request opening an external http/https URL in the user's system browser.
-// Native validates the URL scheme and rejects non-http/https schemes.
+// Retired: a page cannot make Desktop open a URL that it names.
 message OpenExternalUrlIntent {
   string url = 1;
+}
+
+// Names the Live Preview to open in its own Desktop window (decision 0172). Native asks the
+// computer for the grant itself, so no URL or grant crosses the bridge.
+message OpenLivePreviewIntent {
+  string environment_id = 1;
+  string bot_id = 2;
+  string proof_id = 3;
+  string title = 4;
+  // Wake a preview that is asleep.
+  bool wake = 5;
 }
 
 // Request focusing or opening a terminal pane (or Terminal Peek) in the native workbench.

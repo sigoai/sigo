@@ -1529,18 +1529,18 @@ impl WebSurfaceController {
                 deliver_b64(reply_b64.clone());
                 Ok(Some(reply_b64))
             }
-            BridgeIncoming::OpenExternalUrl { request_id, url } => {
-                if let Err(err) = self.handle_external_navigation(&url) {
-                    let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
-                        request_id,
-                        code: "invalid_external_url".into(),
-                        message: err.to_string(),
-                    });
-                    let b64 = BASE64_STD.encode(reply);
-                    deliver_b64(b64.clone());
-                    return Ok(Some(b64));
-                }
-                Ok(None)
+            BridgeIncoming::OpenLivePreview { request_id, .. } => {
+                // The preview window (decision 0172) is not built yet. Until it is, the request
+                // fails here and never falls back to the default browser.
+                tracing::warn!("Live Preview window is not available");
+                let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
+                    request_id,
+                    code: "live_preview_unavailable".into(),
+                    message: "Live Preview windows are not available in this build.".into(),
+                });
+                let b64 = BASE64_STD.encode(reply);
+                deliver_b64(b64.clone());
+                Ok(Some(b64))
             }
             BridgeIncoming::OpenTerminalPane {
                 terminal_id, peek, ..
