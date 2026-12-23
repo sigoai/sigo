@@ -1,8 +1,13 @@
-import type { PaletteItem } from "@sigo/commands";
+import type { ItemRef, PaletteItem } from "@sigo/commands";
 import { documentsCollectionDescriptor } from "@sigo/documents/client";
-import { documentPaletteItems, type WorkspaceDocumentListItem } from "@sigo/documents/contract";
+import {
+  documentLinkReference,
+  documentPaletteItems,
+  type WorkspaceDocumentListItem,
+} from "@sigo/documents/contract";
 import { projectsCollectionDescriptor } from "@sigo/workspaces/client";
 import {
+  projectLinkReference,
   projectPaletteItems,
   workspacePaletteItems,
   type WorkspaceProject,
@@ -18,7 +23,17 @@ import { useCachedWorkspaceList } from "./workspaces-api.ts";
 const EMPTY_PROJECTS: readonly WorkspaceProject[] = [];
 const EMPTY_DOCUMENTS: readonly WorkspaceDocumentListItem[] = [];
 
+export interface WorkspacePaletteSource {
+  readonly items: readonly PaletteItem[];
+  /** Reference in the canonical link of a listed Project or Document. */
+  readonly linkReference: (ref: ItemRef) => string | undefined;
+}
+
 export function useWorkspacePaletteItems(): readonly PaletteItem[] {
+  return useWorkspacePaletteSource().items;
+}
+
+export function useWorkspacePaletteSource(): WorkspacePaletteSource {
   const workspaces = useCachedWorkspaceList();
   const bridge = useActiveWorkspaceTasksBridge();
   const session = bridge?.session ?? null;
@@ -33,11 +48,23 @@ export function useWorkspacePaletteItems(): readonly PaletteItem[] {
     EMPTY_DOCUMENTS,
   );
   const listed = workspacePaletteItems(workspaces ?? []);
-  if (!bridge) return listed;
+  const linkReference = (ref: ItemRef) => {
+    if (ref.kind === "project") {
+      const project = projects.find(({ id }) => id === ref.projectId);
+      return project && projectLinkReference(project);
+    }
+    if (ref.kind !== "document") return undefined;
+    const document = documents.find(({ id }) => id === ref.documentId);
+    return document && documentLinkReference(document);
+  };
+  if (!bridge) return { items: listed, linkReference };
   const snapshot = { workspaceId: bridge.workspace.id, workspaceName: bridge.workspace.name };
-  return [
-    ...listed,
-    ...projectPaletteItems({ ...snapshot, projects }),
-    ...documentPaletteItems({ ...snapshot, documents }),
-  ];
+  return {
+    items: [
+      ...listed,
+      ...projectPaletteItems({ ...snapshot, projects }),
+      ...documentPaletteItems({ ...snapshot, documents }),
+    ],
+    linkReference,
+  };
 }

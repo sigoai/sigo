@@ -12,14 +12,9 @@ import { requestTargetedCommand, runDesktopCommand } from "../shortcuts/index.ts
 import { toast } from "../ui/index.ts";
 import {
   advanceQuickSwitch,
-  currentTimestampMs,
-  itemRefForPaletteRow,
   pushScope,
   QUICK_SWITCH_IDLE,
-  recordPaletteVisit,
-  serializePaletteMemory,
   stepQuickSwitch,
-  type PaletteMemory,
   type QuickSwitchPhase,
   type ScopeStack,
 } from "./palette-model.ts";
@@ -34,21 +29,14 @@ export function executePaletteRowActivation(params: {
   readonly row: PaletteResultRowVm | undefined;
   readonly alternate?: boolean;
   readonly layout: LayoutShellSnapshot | undefined;
-  readonly memory: PaletteMemory;
   readonly onReset: () => void;
 }): void {
-  const { row, alternate = false, layout, memory, onReset } = params;
+  const { row, alternate = false, layout, onReset } = params;
   if (!row || row.disabled) return;
-  const ref = itemRefForPaletteRow(row, layout?.coreId || LOCAL_CORE_ID);
-  if (ref) {
-    const nextMemory = recordPaletteVisit(memory, ref, currentTimestampMs());
-    void SigoShortcuts.savePaletteMemory(serializePaletteMemory(nextMemory));
-  }
   onReset();
 
   if (row.itemKind === "space") {
     void SigoLayout.dispatch(JSON.stringify({ type: "selectSpace", spaceId: row.targetId }));
-    void SigoShortcuts.recordSpaceVisit(row.targetId);
     void SigoShortcuts.closePalette();
     return;
   }
@@ -101,10 +89,14 @@ export function executePaletteRowActivation(params: {
   }
   if (row.targetRoute) {
     void SigoShortcuts.closePalette();
+    // A Bot has one conversation, which is its page, so both rows open the tab the sidebar opens.
+    const isConversation = row.itemKind === "bot-conversation";
+    const isBot = isConversation || row.itemKind === "bot";
     void SigoWebSurface.openTab(
-      `palette-${row.itemKind}-${row.targetId}`,
+      isBot ? `bot:${row.targetId}` : `palette-${row.itemKind}-${row.targetId}`,
       row.targetRoute,
-      row.fullTitle,
+      // The tab has the name of the Bot, not its latest message.
+      isConversation ? row.meta : row.fullTitle,
     ).catch(() => {
       // Non-fatal if web surface is unavailable.
     });
