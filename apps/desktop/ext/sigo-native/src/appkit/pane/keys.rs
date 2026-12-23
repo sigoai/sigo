@@ -58,9 +58,9 @@ impl SigoPaneImeView {
 
         let route = keystroke(event)
             .and_then(|stroke| {
-                crate::shortcuts_handle()
-                    .ok()
-                    .map(|shortcuts| shortcuts.terminal_key_route(&stroke))
+                crate::shortcuts_handle().ok().map(|shortcuts| {
+                    shortcuts.terminal_key_route(&stroke, pane.search_snapshot().open)
+                })
             })
             .unwrap_or(TerminalKeyRoute::Unbound);
         match route {
@@ -176,6 +176,7 @@ impl SigoPaneImeView {
             }
             TerminalKeyCommand::Copy
             | TerminalKeyCommand::Search
+            | TerminalKeyCommand::StepSearch(_)
             | TerminalKeyCommand::Redraw
             | TerminalKeyCommand::StepFont(_)
             | TerminalKeyCommand::Scroll(_) => {}
@@ -198,6 +199,14 @@ impl SigoPaneImeView {
             TerminalKeyCommand::Paste => self.paste_clipboard(),
             TerminalKeyCommand::Search => {
                 let _ = pane.open_search();
+                sync_workbench();
+            }
+            TerminalKeyCommand::StepSearch(direction) => {
+                let _ = if direction < 0 {
+                    pane.search_prev()
+                } else {
+                    pane.search_next()
+                };
                 sync_workbench();
             }
             TerminalKeyCommand::Redraw => {

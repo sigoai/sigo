@@ -26,6 +26,7 @@ pub(crate) mod ui_automation;
 pub(crate) mod view_probe;
 pub(crate) mod webkit;
 pub(crate) mod webview;
+pub(crate) mod window_focus;
 #[cfg(any(feature = "automation", test))]
 pub(crate) mod window_placement;
 

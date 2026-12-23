@@ -1,9 +1,24 @@
-import { type Accessor, computed, signal, Text, untracked, View } from "nsh";
+import {
+  type Accessor,
+  cleanup,
+  computed,
+  effect,
+  keymap,
+  signal,
+  Text,
+  untracked,
+  View,
+} from "nsh";
 import { Input } from "nsh/base";
 import { type PaneSummarySnapshot, SigoShell } from "sigo-native";
 
+import { defaultNshKeystrokes } from "../../shortcuts/nsh-keymap.ts";
 import { Button, Icon, IconButton } from "../../ui/index.ts";
 import { formatSearchStatus } from "../terminal-options.ts";
+
+/** Enter alone is the field's own submit. */
+const NEXT_KEYS = defaultNshKeystrokes("search-next").filter((key) => key !== "enter");
+const PREVIOUS_KEYS = defaultNshKeystrokes("search-previous");
 
 export interface TerminalSearchBarProps {
   readonly pane: Accessor<PaneSummarySnapshot | undefined>;
@@ -53,6 +68,19 @@ function TerminalSearchControls(props: TerminalSearchBarProps) {
       ...next,
     });
   const navigate = (direction: 1 | -1) => dispatch({ type: "navigatePaneSearch", direction });
+  const focused = signal(false);
+  effect(() => {
+    if (!focused()) return;
+    // The focused terminal takes these keys itself (`terminal_keys.rs`).
+    const options = { when: "always", repeat: true, forFocus: true } as const;
+    const unbind = [
+      ...NEXT_KEYS.map((key) => keymap.bind(key, () => navigate(1), options)),
+      ...PREVIOUS_KEYS.map((key) => keymap.bind(key, () => navigate(-1), options)),
+    ];
+    cleanup(() => {
+      for (const dispose of unbind) dispose();
+    });
+  });
   const close = () => {
     dispatch({ type: "setPaneSearchOpen", open: false });
     props.onFocusTerminal?.();
@@ -78,8 +106,14 @@ function TerminalSearchControls(props: TerminalSearchBarProps) {
             query.set(value);
             search({ query: value });
           }}
-          onFocus={() => props.onFocusChange?.(true)}
-          onBlur={() => props.onFocusChange?.(false)}
+          onFocus={() => {
+            focused.set(true);
+            props.onFocusChange?.(true);
+          }}
+          onBlur={() => {
+            focused.set(false);
+            props.onFocusChange?.(false);
+          }}
           onSubmit={() => navigate(1)}
           onKeyPress={({ key }: { key: string }) => {
             if (key === "Escape") close();

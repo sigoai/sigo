@@ -301,6 +301,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             projection.clone(),
         );
         inbox.start_auto_attach(&runtime);
+        let window_foreground = workbench.window_foreground();
+        inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
+        #[cfg(target_os = "macos")]
+        appkit::window_focus::observe_window_foreground(window_foreground);
         let mut files =
             FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());

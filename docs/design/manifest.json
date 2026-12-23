@@ -3190,6 +3190,18 @@
     {
       "board": "DeskKeyboardSettings",
       "state": {
+        "platform": "desktop",
+        "state": "terminalKeys"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
+      },
+      "status": "not-started"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
         "platform": "web",
         "state": "list|recording|position|conflict|protected|unavailable|disabled|terminal|layoutConflict"
       },
