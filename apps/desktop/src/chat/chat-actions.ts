@@ -1,6 +1,7 @@
 import { type Accessor, signal } from "nsh";
-import { SigoChat } from "sigo-native";
+import { SigoChat, SigoInbox } from "sigo-native";
 
+import type { OperationApprovalDecision, OperationApprovalVm } from "../inbox/index.ts";
 import {
   parseAnswerOutcome,
   parseConfigOutcome,
@@ -35,7 +36,10 @@ export interface ChatActions {
   readonly send: (text: string, replaceDraft: boolean) => Promise<boolean>;
   /** Whether the agent got the answer. */
   readonly answer: (entryId: string, keys: readonly string[], label: string) => Promise<boolean>;
-  readonly decideApproval: (requestId: string, decision: "approve" | "decline") => void;
+  readonly decideApproval: (
+    approval: OperationApprovalVm,
+    decision: OperationApprovalDecision,
+  ) => void;
   readonly stop: () => void;
   readonly setConfig: (configId: string, value: string) => void;
 }
@@ -95,13 +99,16 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     return true;
   };
 
-  const decideApproval = async (requestId: string, decision: "approve" | "decline") => {
+  const decideApproval = async (
+    approval: OperationApprovalVm,
+    decision: OperationApprovalDecision,
+  ) => {
     if (answering()) return;
     answering.set(true);
     // The approval card shows the decided state itself; only a rejected call needs explaining.
     const outcome = await attempt(
-      () => SigoChat.decideOperationApproval(requestId, decision),
-      (json) => json,
+      () => SigoInbox.decideOperationApproval(approval.environmentId, approval.id, decision),
+      (state) => state,
     );
     answering.set(false);
     if (outcome !== undefined) notice.set(null);
@@ -135,7 +142,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     dismissNotice: () => notice.set(null),
     send,
     answer,
-    decideApproval: (requestId, decision) => void decideApproval(requestId, decision),
+    decideApproval: (approval, decision) => void decideApproval(approval, decision),
     stop: () => void stop(),
     setConfig: (configId, value) => void setConfig(configId, value),
   };

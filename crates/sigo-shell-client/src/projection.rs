@@ -10,7 +10,8 @@ use std::sync::{Arc, Mutex};
 use sigo_environment_client::{
     BotInboxEntryInfo, BotSummaryInfo, DirectoryFreshnessKind, EnvironmentDirectoryInfo,
     EnvironmentStreamEvent, InboxEntryDetail, InboxSnapshotInfo, InboxStreamEvent,
-    ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo, ProjectedTerminalInfo,
+    OperationApprovalStateKind, ProjectedCoreDirectoryInfo, ProjectedMachineTargetInfo,
+    ProjectedTerminalInfo,
 };
 use sigo_layout_client::{
     CoreLayout, LayoutSceneView, PaneContent, PaneNode, SpaceModel, SpaceRepositoryInfo,
@@ -395,6 +396,24 @@ impl ComputerRecord {
             );
         }
         self.inbox = snapshot;
+    }
+
+    /// Ends requests that ran out while their Host could not say so. A connected Computer keeps its
+    /// own clock, which may differ from this one. Returns whether a request ended.
+    fn expire_approvals(&mut self, now_ms: u64) -> bool {
+        if self.meta.online && !self.meta.is_self {
+            return false;
+        }
+        let mut changed = false;
+        for approval in &mut self.inbox.approvals {
+            if approval.state == OperationApprovalStateKind::Pending
+                && approval.expires_at <= now_ms
+            {
+                approval.state = OperationApprovalStateKind::Expired;
+                changed = true;
+            }
+        }
+        changed
     }
 
     fn apply_inbox_event(&mut self, event: InboxStreamEvent) {
@@ -1071,13 +1090,18 @@ impl WorkbenchProjection {
         changed
     }
 
-    /// Flushes any due coalesced title/cwd/progress values at `now_ms`.
+    /// Flushes any due coalesced title/cwd/progress values at `now_ms`, and ends operation
+    /// approvals whose time ran out.
     pub fn flush_coalesced(&self, now_ms: u64) -> Vec<String> {
-        let changed_panes = {
+        let (changed_panes, expired) = {
             let mut state = self.lock_state();
-            state.coalescer.flush_due(now_ms)
+            let mut expired = false;
+            for record in state.computers.values_mut() {
+                expired |= record.expire_approvals(now_ms);
+            }
+            (state.coalescer.flush_due(now_ms), expired)
         };
-        if !changed_panes.is_empty() {
+        if expired || !changed_panes.is_empty() {
             self.recompute_all();
         }
         changed_panes

@@ -9,6 +9,7 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { DECISION_NOT_CONFIRMED } from "../inbox/index.ts";
 import {
   makeFixtureComputerSnapshot,
   makeFixtureInboxEntry,
@@ -22,10 +23,13 @@ import {
 } from "../shell/fixture-snapshots.ts";
 import { runComponentCommand } from "../shortcuts/index.ts";
 import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
+import type { HomeSendResult } from "./home-store.ts";
 
 /**
  * Screenshot and interaction fixture for Home (`docs/design/DeskHome.dc.html`, decisions 0169,
- * 0173 and 0174). An answer that starts with `Fail` cannot be sent.
+ * 0173 and 0174). An answer that starts with `Fail` cannot be sent. States that are not on the
+ * board are for tests: `approval*` has nothing but a request, `guardrailLost` loses the decision and
+ * `guardrailSlow` never gets a reply.
  */
 export const FIXTURE_BOARD = "DeskHome";
 export const FIXTURE_WINDOW_ID = "fixture";
@@ -135,6 +139,15 @@ const GUARDRAIL: OperationApprovalSliceVm = {
   explainer: null,
 };
 
+const isAlone = state.startsWith("approval");
+
+function approvalsOf(): OperationApprovalSliceVm[] {
+  if (state === "approvalOffline") {
+    return [{ ...GUARDRAIL, computerName: "Mac mini", computerOffline: true }];
+  }
+  return isAlone || state.startsWith("guardrail") ? [GUARDRAIL] : [];
+}
+
 function makeInbox(): SidebarInboxSliceVm {
   const question = makeFixtureQuestion(
     "Mark the Android items as unverified and move on to done?",
@@ -148,15 +161,34 @@ function makeInbox(): SidebarInboxSliceVm {
     result: [RESULT],
     calm: [],
     firstUse: [],
+    approvalAlone: [],
+    approvalFallback: [],
+    approvalOffline: [],
   };
-  return {
-    ...makeFixtureSidebarInbox(),
+  const slice = makeFixtureSidebarInbox({
     entries: [
       ...(asks[state] ?? [question, IRIS, SLOWDOWN]),
-      ...(state === "firstUse" ? [] : RUNS),
+      ...(state === "firstUse" || isAlone ? [] : RUNS),
     ],
-    approvals: state === "guardrail" ? [GUARDRAIL] : [],
-  };
+    approvals: approvalsOf(),
+  });
+  // No agent has reported: the Host lists plain terminals instead.
+  return state === "approvalFallback"
+    ? {
+        ...slice,
+        hasFallback: true,
+        fallback: [
+          {
+            environmentId: "local",
+            computerName: "MacBook Pro",
+            computerOffline: false,
+            coreId: "core",
+            terminalId: "orders",
+            title: "zsh",
+          },
+        ],
+      }
+    : slice;
 }
 
 function makeSpaces(): SidebarSpacesSliceVm {
@@ -253,6 +285,10 @@ mount(() => (
         homeActions={{
           send: (card, answer) => {
             record(`send ${card.name}: ${answer.label}`);
+            if (state === "guardrailSlow") return new Promise<HomeSendResult>(() => {});
+            if (state === "guardrailLost") {
+              return Promise.resolve({ status: "problem", text: DECISION_NOT_CONFIRMED });
+            }
             return Promise.resolve(
               answer.label.startsWith("Fail")
                 ? { status: "problem", text: "Not sent. The terminal did not reply." }

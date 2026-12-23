@@ -1,6 +1,7 @@
 import { type Accessor, computed, type InputRef, type PasteEvent, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
+import type { OperationApprovalDecision, OperationApprovalVm } from "../inbox/index.ts";
 import { Icon, Popover } from "../ui/index.ts";
 import { MAX_IMAGE_BYTES } from "./chat-attachments.ts";
 import { bindSuggestionField } from "./chat-suggestion.ts";
@@ -24,7 +25,6 @@ import type {
   BackgroundWorkVm,
   ChatDetailMode,
   ComposerAttachmentVm,
-  OperationApprovalVm,
   PermissionPromptVm,
   PlanTaskVm,
   SlashCommandVm,
@@ -71,7 +71,10 @@ export interface ChatComposerProps {
   readonly onDismissNotice: () => void;
   readonly onStop: () => void;
   readonly onAnswerPermission: (entryId: string, keys: readonly string[], label: string) => void;
-  readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
+  readonly onDecideApproval?: (
+    approval: OperationApprovalVm,
+    decision: OperationApprovalDecision,
+  ) => void;
   readonly onSelectConfig: (configId: string, value: string) => void;
   readonly onToggleDetailMode: () => void;
   readonly onAttachImage: () => void;

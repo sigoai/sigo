@@ -11,6 +11,8 @@ import type {
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { isPending } from "../inbox/index.ts";
+import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { DEFAULT_SIDEBAR_CHROME, type ShellChromeActions } from "./shell-chrome.ts";
 
 /** Stands in for the native owner of the sidebar and the Files rail. */
@@ -254,16 +256,19 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
   };
 }
 
-export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
+export function makeFixtureSidebarInbox({
+  entries = [],
+  approvals = [],
+}: Partial<Pick<SidebarInboxSliceVm, "entries" | "approvals">> = {}): SidebarInboxSliceVm {
   return {
     connected: true,
     inboxCollapsed: false,
-    needsYouCount: 0,
+    needsYouCount: entries.filter(entryNeedsYou).length + approvals.filter(isPending).length,
     hasFallback: false,
     fallback: [],
     groups: [],
-    entries: [],
-    approvals: [],
+    entries,
+    approvals,
     handoff: null,
   };
 }

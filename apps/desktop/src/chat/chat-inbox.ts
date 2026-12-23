@@ -2,8 +2,7 @@ import { type Accessor, computed, signal } from "nsh";
 import { type SidebarInboxSliceVm, SigoProjection } from "sigo-native";
 
 import { buildHomeStack, inFront, nextAsk } from "../home/home-stack.ts";
-import { mapOperationApprovalSlice } from "./formatters.ts";
-import type { OperationApprovalVm } from "./types.ts";
+import { mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
 
 export interface ChatInbox {
   /** The operation this agent asks approval for. */
@@ -40,7 +39,6 @@ export function createChatInbox(
         inbox: inbox(),
         devices: [],
         selfEnvironmentId: "",
-        activeEnvironmentId: "",
       });
       return nextAsk(cards, inFront(terminalId(), ""))?.name ?? "";
     }),

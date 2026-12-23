@@ -41,7 +41,7 @@ function build(
   });
   return buildSidebarTree({
     spaces: { ...slice, computers },
-    inbox: { ...makeFixtureSidebarInbox(), entries },
+    inbox: makeFixtureSidebarInbox({ entries }),
     bots: undefined,
     current: { home: false, route: "", terminalId: "" },
     computerFolds: [],

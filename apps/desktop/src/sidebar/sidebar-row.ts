@@ -116,10 +116,9 @@ export function entryNeedsYou(entry: InboxEntrySliceVm): boolean {
   );
 }
 
-/** What waits for the person: the number on Home. Mute stops pushes only, so it still counts. */
+/** What waits for the person: the number on Home. The native projection counts the Inbox. */
 export function countNeedsYou(inbox: SidebarInboxSliceVm | undefined, deviceApprovals = 0): number {
-  if (!inbox) return deviceApprovals;
-  return inbox.entries.filter(entryNeedsYou).length + inbox.approvals.length + deviceApprovals;
+  return (inbox?.needsYouCount ?? 0) + deviceApprovals;
 }
 
 export function markOf(entry: InboxEntrySliceVm | null, running: boolean): SidebarMark {

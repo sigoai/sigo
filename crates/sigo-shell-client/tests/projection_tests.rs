@@ -838,7 +838,7 @@ fn unified_cross_computer_inbox_ordering_nesting_and_offline_retention() {
     assert!(!inbox.groups[0].collapsed); // Pinned
     assert!(inbox.groups[5].collapsed); // Snoozed
 
-    // `needs_you_count` counts non-muted, non-snoozed `Needs you` + `Error` (t-parent + t-err = 2).
+    // t-parent and the pending approval. t-err is on an offline Computer, and t-snoozed waits.
     assert_eq!(inbox.needs_you_count, 2);
 
     // Verify exact flattened order & parent-child nesting depth.
@@ -1595,4 +1595,128 @@ fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
             assert_eq!(space_id.as_deref(), here.then_some("sp-1"));
         }
     }
+}
+
+fn approval(
+    environment_id: &str,
+    id: &str,
+    state: OperationApprovalStateKind,
+) -> OperationApprovalInfo {
+    OperationApprovalInfo {
+        id: id.to_owned(),
+        origin: String::from("MacBook Pro"),
+        agent: String::from("claude-code"),
+        environment_id: environment_id.to_owned(),
+        core_id: String::from("core"),
+        terminal_id: String::from("t1"),
+        action: String::from("Delete workspace"),
+        target: String::from("payments"),
+        created_at: 1_000,
+        expires_at: 121_000,
+        state,
+        decided_by: None,
+        explainer: None,
+    }
+}
+
+#[test]
+fn only_pending_approvals_need_you_also_without_agents() {
+    let projection = local_projection();
+    projection.set_inbox_snapshot(
+        "env-local",
+        InboxSnapshotInfo {
+            approvals: vec![
+                approval("env-local", "waits", OperationApprovalStateKind::Pending),
+                approval("env-local", "runs", OperationApprovalStateKind::Executing),
+                approval("env-local", "yes", OperationApprovalStateKind::Approved),
+                approval("env-local", "no", OperationApprovalStateKind::Declined),
+                approval("env-local", "late", OperationApprovalStateKind::Expired),
+                approval("env-local", "gone", OperationApprovalStateKind::Unavailable),
+                approval(
+                    "env-local",
+                    "unknown",
+                    OperationApprovalStateKind::OutcomeUnknown,
+                ),
+            ],
+            ..fallback_snapshot("env-local", "t-shell")
+        },
+    );
+    let inbox = projection.sidebar_inbox();
+    assert_eq!(inbox.needs_you_count, 1);
+    assert_eq!(inbox.approvals.len(), 7);
+
+    // Decided on another client.
+    projection.set_inbox_snapshot(
+        "env-local",
+        InboxSnapshotInfo {
+            approvals: vec![approval(
+                "env-local",
+                "waits",
+                OperationApprovalStateKind::Declined,
+            )],
+            ..fallback_snapshot("env-local", "t-shell")
+        },
+    );
+    assert_eq!(projection.sidebar_inbox().needs_you_count, 0);
+}
+
+#[test]
+fn a_request_expires_without_its_host_but_a_connected_computer_keeps_its_own_clock() {
+    let projection = local_projection();
+    projection.upsert_computer(online_computer("env-remote", "vps-tokyo", false));
+    for environment_id in ["env-local", "env-remote"] {
+        projection.set_inbox_snapshot(
+            environment_id,
+            InboxSnapshotInfo {
+                approvals: vec![approval(
+                    environment_id,
+                    environment_id,
+                    OperationApprovalStateKind::Pending,
+                )],
+                ..agent_snapshot(Vec::new())
+            },
+        );
+    }
+    let waiting = |now_ms| {
+        projection.flush_coalesced(now_ms);
+        let inbox = projection.sidebar_inbox();
+        let pending: Vec<String> = inbox
+            .approvals
+            .into_iter()
+            .filter(|one| one.state == "pending")
+            .map(|one| one.id)
+            .collect();
+        assert_eq!(inbox.needs_you_count as usize, pending.len());
+        pending
+    };
+    assert_eq!(waiting(120_999), ["env-local", "env-remote"]);
+    assert_eq!(waiting(121_000), ["env-remote"]);
+
+    projection.set_computer_offline("env-remote", ComputerOfflineState::default());
+    assert_eq!(waiting(121_001), Vec::<String>::new());
+}
+
+#[test]
+fn mute_stops_pushes_only_and_an_offline_computer_does_not_wait() {
+    let projection = local_projection();
+    projection.upsert_computer(online_computer("env-remote", "vps-tokyo", false));
+    let ask = |environment_id, terminal_id| {
+        make_inbox_entry(
+            environment_id,
+            "core",
+            terminal_id,
+            "Needs you",
+            "Needs you",
+            "ask",
+            100,
+        )
+    };
+    let mut muted = ask("env-local", "t1");
+    muted.mark.muted = true;
+    projection.set_inbox_snapshot("env-local", agent_snapshot(vec![muted]));
+    projection.set_inbox_snapshot("env-remote", agent_snapshot(vec![ask("env-remote", "t2")]));
+    assert_eq!(projection.sidebar_inbox().needs_you_count, 2);
+
+    projection.set_computer_offline("env-remote", ComputerOfflineState::default());
+    assert_eq!(projection.sidebar_inbox().needs_you_count, 1);
 }

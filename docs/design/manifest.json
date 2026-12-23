@@ -1533,6 +1533,14 @@
           },
           "what": "Decline has no field for a reason, and the card does not name the rule that asks",
           "reason": "The Host takes a decision without a note and does not send the rule."
+        },
+        {
+          "state": {
+            "state": "guardrail"
+          },
+          "what": "An operation of a coding agent shows Agent, From and Target, as RequestCard does, in place of a command and a line of facts",
+          "reason": "These are the facts the Host sends about an operation, and one Request reads the same in Chat and on Home (P3).",
+          "ticket": "SIGO-1216"
         }
       ]
     },

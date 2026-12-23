@@ -360,8 +360,7 @@ const snapSignal = signal<ConversationSnapshotVm>(snapshot);
 
 const waiting =
   st.next === "next"
-    ? {
-        ...makeFixtureSidebarInbox(),
+    ? makeFixtureSidebarInbox({
         entries: [
           makeFixtureInboxEntry({
             terminalId: "t2",
@@ -370,7 +369,7 @@ const waiting =
             group: "Needs you",
           }),
         ],
-      }
+      })
     : undefined;
 
 /** Keeps what the pane sends, for the tests. */

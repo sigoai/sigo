@@ -1,6 +1,11 @@
 import { signal } from "nsh";
 import { expect, test } from "nsh/test";
-import type { InboxDeviceApproval, InboxEntrySliceVm, SidebarInboxSliceVm } from "sigo-native";
+import type {
+  InboxDeviceApproval,
+  InboxEntrySliceVm,
+  OperationApprovalSliceVm,
+  SidebarInboxSliceVm,
+} from "sigo-native";
 
 import {
   makeFixtureInboxEntry,
@@ -9,6 +14,7 @@ import {
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
 import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
+import { decisionResult } from "./home-actions.ts";
 import { buildHomeStack, type HomeCard, homeTitle, inFront, nextAsk } from "./home-stack.ts";
 import { createHomeStore, type HomeSendResult } from "./home-store.ts";
 
@@ -17,17 +23,16 @@ const NOW = 1_800_000_000_000;
 const entry = (over: Parameters<typeof makeFixtureInboxEntry>[0]) =>
   makeFixtureQuestion("Run the tests?", ["Yes", "No"], { since: NOW, ...over });
 
-const inboxOf = (entries: InboxEntrySliceVm[]): SidebarInboxSliceVm => ({
-  ...makeFixtureSidebarInbox(),
-  entries,
-});
+const inboxOf = (
+  entries: InboxEntrySliceVm[],
+  approvals: OperationApprovalSliceVm[] = [],
+): SidebarInboxSliceVm => makeFixtureSidebarInbox({ entries, approvals });
 
 function stackOf(inbox: SidebarInboxSliceVm): readonly HomeCard[] {
   return buildHomeStack({
     inbox,
     devices: [],
     selfEnvironmentId: "local",
-    activeEnvironmentId: "local",
   });
 }
 
@@ -114,26 +119,28 @@ test("offers answers only for a question this computer can answer, and long ones
   expect(unread?.title).toBe("Waiting for an answer in the terminal");
 });
 
+const request = (over: Partial<OperationApprovalSliceVm> = {}): OperationApprovalSliceVm => ({
+  id: "op-1",
+  origin: "",
+  agent: "claude",
+  environmentId: "local",
+  computerName: "MacBook Pro",
+  computerOffline: false,
+  coreId: "core",
+  terminalId: "t1",
+  action: "Add an index to the orders table",
+  target: "production",
+  createdAt: NOW,
+  expiresAt: NOW + 60_000,
+  state: "pending",
+  decidedBy: null,
+  explainer: null,
+  ...over,
+});
+
 test("gives a guardrail no number keys, and only Open when its action is unknown", () => {
-  const approval = {
-    id: "op-1",
-    origin: "",
-    agent: "claude",
-    environmentId: "local",
-    computerName: "cloud-1",
-    computerOffline: false,
-    coreId: "core",
-    terminalId: "t1",
-    action: "Add an index to the orders table",
-    target: "production",
-    createdAt: NOW,
-    expiresAt: NOW + 60_000,
-    state: "pending",
-    decidedBy: null,
-    explainer: null,
-  };
-  const [known] = stackOf({ ...inboxOf([]), approvals: [approval] });
-  const [unknown] = stackOf({ ...inboxOf([]), approvals: [{ ...approval, action: " " }] });
+  const [known] = stackOf(inboxOf([], [request()]));
+  const [unknown] = stackOf(inboxOf([], [request({ action: " " })]));
   expect(known?.guardrail).toBe(true);
   expect(known?.answers.map((answer) => `${answer.key}${answer.label}`)).toEqual([
     "Approve",
@@ -142,8 +149,54 @@ test("gives a guardrail no number keys, and only Open when its action is unknown
   expect(unknown?.answers).toEqual([]);
 });
 
-function makeStore(entries: InboxEntrySliceVm[], result: HomeSendResult) {
-  const inbox = signal(inboxOf(entries));
+test("shows a request only while it waits, and names the agent of its own computer", () => {
+  for (const state of ["executing", "approved", "declined", "expired", "unavailable", "new"]) {
+    expect(stackOf(inboxOf([], [request({ state })]))).toEqual([]);
+  }
+  // The terminals of two computers can have the same id.
+  const here = makeFixtureInboxEntry({ title: "Not the one", state: "Idle", group: "Idle" });
+  const there = makeFixtureInboxEntry({
+    environmentId: "mini",
+    title: "Orders",
+    state: "Idle",
+    group: "Idle",
+  });
+  const [card] = stackOf(inboxOf([here, there], [request({ environmentId: "mini" })]));
+  expect(card?.name).toBe("Orders");
+  // Another connected computer takes the decision too.
+  expect(card?.answers.length).toBe(2);
+});
+
+test("tells what a decision came to, also when another client was first", () => {
+  const elsewhere = { status: "over", text: "Already answered on another device" };
+  const unconfirmed = {
+    status: "problem",
+    text: "Could not confirm the decision. Check the Request before trying again.",
+  };
+  const another = "Ask the agent to submit another Request.";
+  const cases = [
+    ["approved", "approve", { status: "sent" }],
+    ["executing", "approve", { status: "sent" }],
+    ["declined", "decline", { status: "sent" }],
+    ["declined", "approve", elsewhere],
+    ["approved", "decline", elsewhere],
+    ["executing", "decline", elsewhere],
+    ["expired", "approve", { status: "over", text: `Expired. ${another}` }],
+    ["unavailable", "approve", { status: "over", text: `Unavailable. ${another}` }],
+    ["outcome_unknown", "approve", unconfirmed],
+    ["pending", "approve", unconfirmed],
+  ] as const;
+  for (const [state, decision, result] of cases) {
+    expect(decisionResult(state, decision)).toEqual(result);
+  }
+});
+
+function makeStore(
+  entries: InboxEntrySliceVm[],
+  result: HomeSendResult,
+  approvals: OperationApprovalSliceVm[] = [],
+) {
+  const inbox = signal(inboxOf(entries, approvals));
   const devices = signal<readonly InboxDeviceApproval[]>([]);
   const spaces = signal(makeFixtureSidebarSpaces());
   const sent: string[] = [];
@@ -173,6 +226,7 @@ test("holds one answer: the next card comes up at once, and undo brings the firs
   give();
   expect(front()).toBe("b");
   expect(store.inbox()?.entries.filter((one) => one.state === "Needs you").length).toBe(1);
+  expect(store.inbox()?.needsYouCount).toBe(1);
   expect(store.notice()).toEqual({ kind: "held", name: "Fix the login test", answer: "Yes" });
   expect(sent).toEqual([]);
 
@@ -208,9 +262,42 @@ test("drops a held answer when the question was answered somewhere else", async 
   give();
   inbox.set(inboxOf([]));
   await Promise.resolve();
-  expect(store.notice()?.kind).toBe("elsewhere");
+  expect(store.notice()).toEqual({
+    kind: "told",
+    name: "Fix the login test",
+    text: "Already answered on another device",
+  });
   await store.flush();
   expect(sent).toEqual([]);
+});
+
+test("a held decision leaves the count at once, and is dropped when the request is over", async () => {
+  for (const [over, text] of [
+    [{ state: "expired" }, "Expired. Ask the agent to submit another Request."],
+    [{ state: "declined", decidedBy: "iPhone" }, "Already answered on another device"],
+  ] as const) {
+    const { inbox, store, sent, give } = makeStore([], { status: "sent" }, [request()]);
+    expect(store.inbox()?.needsYouCount).toBe(1);
+    give();
+    expect(store.inbox()?.needsYouCount).toBe(0);
+    inbox.set(inboxOf([], [request(over)]));
+    await Promise.resolve();
+    expect(store.inbox()?.needsYouCount).toBe(0);
+    expect(store.notice()).toEqual({ kind: "told", name: "Claude Code", text });
+    await store.flush();
+    expect(sent).toEqual([]);
+  }
+});
+
+test("an answered result does not lower the count, which never held it", () => {
+  const done = makeFixtureInboxEntry({ state: "Done", group: "Done", unread: true });
+  const { store, give } = makeStore([done], { status: "sent" }, [request()]);
+  const result = store.cards().find((card) => card.kind === "result");
+  if (!result) throw new Error("no result card");
+  store.answer(result, { label: "Next", key: "", send: { kind: "decide", decision: "approve" } });
+  expect(store.inbox()?.needsYouCount).toBe(1);
+  give();
+  expect(store.inbox()?.needsYouCount).toBe(0);
 });
 
 test("puts a postponed card at the back of the stack", () => {

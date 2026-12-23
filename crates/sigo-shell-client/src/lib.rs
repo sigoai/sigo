@@ -26,7 +26,8 @@ pub use files::{
     build_failed_file_slice, build_loading_file_slice,
 };
 pub use inbox::{
-    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,
+    INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,
+    project_unified_inbox,
 };
 pub use palette::{
     PaletteCommandInput, PaletteInsidePaneInput, PaletteInsideTabInput, PaletteQueryRequest,

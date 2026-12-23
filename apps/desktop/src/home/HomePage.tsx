@@ -238,7 +238,7 @@ function HomeAnswerNotice(props: { readonly store: HomeStore; readonly onUndo: (
           >
             <View class="min-w-0 shrink flex-col gap-px">
               <Text class="text-(--text-body) leading-[18px] font-medium text-fg truncate select-none">
-                {isHeld ? `Answered “${notice.answer}”` : "Already answered on another device"}
+                {notice.kind === "held" ? `Answered “${notice.answer}”` : notice.text}
               </Text>
               <Text class="text-(--text-label) leading-[16px] text-fg-muted truncate select-none">
                 {notice.name}

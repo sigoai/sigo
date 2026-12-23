@@ -2049,6 +2049,57 @@ impl ComputersManager {
         )))
     }
 
+    /// The live connection to exactly this Computer, for calls that no other Computer may receive.
+    /// Never connects, and never falls back to this computer.
+    pub fn connected_client(&self, environment_id: &str) -> Result<EnvironmentClient, ShellError> {
+        if environment_id.is_empty() {
+            return Err(ShellError::InvalidIntent(String::from(
+                "missing environment id",
+            )));
+        }
+        if let Some(local) = self.inner.workbench.local_environment() {
+            let snapshot = local.snapshot();
+            if snapshot.connected && snapshot.environment_id == environment_id {
+                return Ok(local);
+            }
+        }
+        self.require_writable_computer(environment_id)
+    }
+
+    /// Adds another Computer without a signed-in Account.
+    #[cfg(test)]
+    pub(crate) fn add_remote_for_test(
+        &self,
+        environment_id: &str,
+        status: &str,
+        client: Option<EnvironmentClient>,
+    ) {
+        let entry = ComputerSessionEntry {
+            environment_id: environment_id.to_owned(),
+            name: environment_id.to_owned(),
+            is_self: false,
+            service_online: true,
+            last_seen_at_ms: None,
+            latency_ms: None,
+            generation: String::new(),
+            status: status.to_owned(),
+            verification_code: String::new(),
+            pending_expires_at_ms: 0,
+            status_message: String::new(),
+            client,
+            terminal_session: None,
+            catalog: None,
+            inbox: EnvironmentInbox::default(),
+            panes: BTreeMap::new(),
+        };
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .computers
+            .insert(environment_id.to_owned(), entry);
+    }
+
     /// Gracefully shuts down all remote `TerminalSession`s and `EnvironmentClient`s.
     pub async fn shutdown_async(&self) {
         self.inner.watcher_shutdown.cancel();
