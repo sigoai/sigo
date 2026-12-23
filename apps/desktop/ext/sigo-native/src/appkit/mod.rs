@@ -6,6 +6,10 @@
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
 pub(crate) mod idle;
+pub(crate) mod live_preview;
+pub(crate) mod live_preview_host;
+#[cfg(feature = "test-support")]
+pub(crate) mod live_preview_isolation;
 pub(crate) mod login_item;
 pub(crate) mod open_panel;
 pub(crate) mod pane;
@@ -19,6 +23,7 @@ pub(crate) mod screenshot;
 pub(crate) mod ui_automation;
 #[cfg(feature = "automation")]
 pub(crate) mod view_probe;
+pub(crate) mod webkit;
 pub(crate) mod webview;
 pub(crate) mod window_focus;
 #[cfg(any(feature = "automation", test))]
@@ -47,6 +52,7 @@ pub(crate) fn register(components: &Components) {
     divider::register(components);
     resize_keys::install();
     webview::register(components);
+    live_preview_host::register(components);
 }
 
 /// The system's Reduce transparency setting, as it is now.

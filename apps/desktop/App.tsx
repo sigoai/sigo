@@ -7,6 +7,7 @@ import {
   SigoExplainerReady,
   SigoInbox,
   SigoLayout,
+  SigoLivePreview,
   SigoProjection,
   SigoScratch,
   SigoShell,
@@ -20,6 +21,7 @@ import {
 import { SensitiveActionDialog, SensitiveActionPresenter } from "./src/account/index.ts";
 import { DesktopShell } from "./src/DesktopShell.tsx";
 import { connectReadyExplainers } from "./src/explainer-ready/index.ts";
+import { LivePreviewWindows } from "./src/live-preview/index.ts";
 import { AgentNotifications } from "./src/notifications/index.ts";
 import { PaletteVisitRecorder } from "./src/palette/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
@@ -46,6 +48,7 @@ const shortcuts = await SigoShortcuts.snapshot();
 const terminalCommands = await SigoShortcuts.terminalCommands();
 const scratch = await SigoScratch.snapshot();
 const webSurface = await SigoWebSurface.snapshot();
+const livePreviews = await SigoLivePreview.snapshot();
 connectReadyExplainers({ cards: await SigoExplainerReady.snapshot(), shortcuts });
 
 const mainWindowOpen = signal(true);
@@ -196,6 +199,7 @@ mount(() => (
       confirmationActive={() => confirmationWindow() === "settings" || !mainWindowOpen()}
       onFront={() => mainInFrontSince.set(-1)}
     />
+    <LivePreviewWindows previews={livePreviews} onOpenMainWindow={openMainWindow} />
   </>
 ));
 

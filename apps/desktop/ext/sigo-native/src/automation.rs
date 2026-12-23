@@ -85,6 +85,7 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
+    "test.window.pressKey",
     "test.window.clickWebPage",
     #[cfg(target_os = "macos")]
     "test.window.elementText",
@@ -110,6 +111,7 @@ const CAPABILITIES: &[&str] = &[
     "core.power",
     "webview.eval",
     "webview.state",
+    "livePreview.snapshot",
     "webview.processId",
     "webview.pageZoom",
     "webview.tabs",
@@ -820,6 +822,7 @@ async fn dispatch_method(
         }
         "webview.eval" => handle_webview_eval(id, params, store, web_surface).await,
         "webview.state" => RpcResponse::ok(id, json!(web_surface.snapshot())),
+        "livePreview.snapshot" => RpcResponse::ok(id, json!(web_surface.live_preview_snapshot())),
         "webview.processId" => {
             #[cfg(target_os = "macos")]
             let pid = crate::appkit::webview::content_process_id().await;
@@ -1649,6 +1652,31 @@ async fn dispatch_method(
             let clicked =
                 crate::appkit::ui_automation::click(params.test_id, params.button, params.at).await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.pressKey" => {
+            #[derive(Deserialize)]
+            #[serde(rename_all = "camelCase")]
+            struct KeyParams {
+                test_id: String,
+                text: String,
+                key_code: u16,
+            }
+            let modifiers = crate::appkit::pane::automation::modifiers(&params);
+            let params: KeyParams = match serde_json::from_value(params) {
+                Ok(params) => params,
+                Err(err) => {
+                    return RpcResponse::err(id, -32602, format!("invalid key: {err}"), None);
+                }
+            };
+            let pressed = crate::appkit::ui_automation::press_key(
+                params.test_id,
+                params.text,
+                params.key_code,
+                modifiers,
+            )
+            .await;
+            RpcResponse::ok(id, json!({ "pressed": pressed }))
         }
         #[cfg(target_os = "macos")]
         "test.window.clickWebPage" => {

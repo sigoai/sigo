@@ -13,6 +13,9 @@ workspace = true
 default = []
 # Test-only automation endpoint (ADR-0087 section 7). Never enabled in release builds.
 automation = ["tokio/net", "tokio/io-util"]
+# Scenarios that need `appkit` and the main thread, run from `tests/`. On only through the
+# dev-dependency below, so no app build has it.
+test-support = []
 
 [dependencies]
 base64 = { workspace = true }
@@ -93,4 +96,10 @@ objc2-quartz-core = { workspace = true, features = [
 
 [dev-dependencies]
 quircs = { workspace = true }
+sigo-native = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }
+
+# WebKit views need the main thread, which the default harness does not give a test.
+[[test]]
+name = "live_preview_isolation"
+harness = false

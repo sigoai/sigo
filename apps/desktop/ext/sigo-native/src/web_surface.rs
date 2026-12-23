@@ -25,6 +25,7 @@ use crate::account::AccountController;
 use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
 use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent};
+use crate::live_preview::controller::{LivePreviewController, PreviewRequest};
 use crate::page_zoom::{PageZoom, PageZoomLevel};
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -180,6 +181,7 @@ struct WebSurfaceInner {
     next_search_seq: u64,
     launch_system_browser: bool,
     projection: Option<ShellProjectionController>,
+    live_previews: Option<LivePreviewController>,
 }
 
 /// Persistent Web storage to delete because its account signed out.
@@ -449,6 +451,7 @@ impl WebSurfaceController {
                 next_search_seq: 1,
                 launch_system_browser,
                 projection: None,
+                live_previews: None,
             })),
             appearance_write: Arc::default(),
             store,
@@ -715,6 +718,33 @@ impl WebSurfaceController {
         if let Ok(mut guard) = self.inner.lock() {
             guard.projection = Some(projection);
         }
+    }
+
+    pub(crate) fn attach_live_previews(&self, previews: LivePreviewController) {
+        if let Ok(mut guard) = self.inner.lock() {
+            guard.live_previews = Some(previews);
+        }
+    }
+
+    #[cfg(feature = "automation")]
+    pub(crate) fn live_preview_snapshot(&self) -> crate::LivePreviewSnapshot {
+        let previews = self.inner.lock().ok();
+        let previews = previews.and_then(|guard| guard.live_previews.clone());
+        previews.map(|p| p.snapshot()).unwrap_or_default()
+    }
+
+    fn open_live_preview(&self, mut request: PreviewRequest) {
+        let (previews, projection) = match self.inner.lock() {
+            Ok(guard) => (guard.live_previews.clone(), guard.projection.clone()),
+            Err(_) => return,
+        };
+        let Some(previews) = previews else { return };
+        if let Some(projection) = projection {
+            let bots = projection.workbench();
+            let name = bots.bot_name(&request.environment_id, &request.bot_id);
+            request.bot = name.unwrap_or_default();
+        }
+        previews.open(request);
     }
 
     /// The first account-backed palette query requests WebKit without taking over the window.
@@ -1559,17 +1589,22 @@ impl WebSurfaceController {
                 deliver_b64(reply_b64.clone());
                 Ok(Some(reply_b64))
             }
-            BridgeIncoming::OpenExternalUrl { request_id, url } => {
-                if let Err(err) = self.handle_external_navigation(&url) {
-                    let reply = encode_bridge_outgoing(&BridgeOutgoing::Error {
-                        request_id,
-                        code: "invalid_external_url".into(),
-                        message: err.to_string(),
-                    });
-                    let b64 = BASE64_STD.encode(reply);
-                    deliver_b64(b64.clone());
-                    return Ok(Some(b64));
-                }
+            BridgeIncoming::OpenLivePreview {
+                environment_id,
+                bot_id,
+                proof_id,
+                title,
+                wake,
+                ..
+            } => {
+                self.open_live_preview(PreviewRequest {
+                    environment_id,
+                    bot_id,
+                    proof_id,
+                    title,
+                    wake,
+                    bot: String::new(),
+                });
                 Ok(None)
             }
             BridgeIncoming::OpenTerminalPane {

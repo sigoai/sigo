@@ -138,6 +138,7 @@ export function BotChatView({
     handleOpenLivePreview,
   } = useBotProofViewers({
     environmentId,
+    botId,
     workbench,
     desktopHost,
     conversation: { fetchProofDiff, openPreview },
