@@ -1,5 +1,6 @@
 import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
-import type { DesktopCommandId } from "@sigo/keymap";
+import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
+import type { LayoutShellSnapshot } from "sigo-native";
 
 /**
  * Desktop title for the dialog-opening `new-terminal` Command. The trailing ellipsis follows the
@@ -8,16 +9,108 @@ import type { DesktopCommandId } from "@sigo/keymap";
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
 
 /**
- * Catalog Commands the NSH workbench does not implement yet. They get no key and a disabled menu
- * and palette row, so a press never disappears silently.
+ * Catalog Commands the NSH workbench does not implement yet: the Explainer ready card (SIGO-1217)
+ * and Resize mode (SIGO-1204). They have no key, menu item, palette row or Settings row.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "move-tab", "resize-split"] as const;
+const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "resize-split"] as const;
 export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
+export type NativeDesktopCommandId = Exclude<DesktopCommandId, UnsupportedDesktopCommandId>;
 
-export function isUnsupportedDesktopCommand(
-  action: DesktopCommandId,
-): action is UnsupportedDesktopCommandId {
-  return UNSUPPORTED_DESKTOP_COMMANDS.some((id) => id === action);
+function isNativeDesktopCommand(action: DesktopCommandId): action is NativeDesktopCommandId {
+  return !UNSUPPORTED_DESKTOP_COMMANDS.some((id) => id === action);
+}
+
+/** Every Command people can see, bind and run in the NSH app. */
+export const NATIVE_DESKTOP_COMMAND_IDS: readonly NativeDesktopCommandId[] =
+  DESKTOP_COMMAND_IDS.filter(isNativeDesktopCommand);
+
+const FOCUS_DIRECTIONS = {
+  "focus-pane-left": [-1, 0],
+  "focus-pane-right": [1, 0],
+  "focus-pane-up": [0, -1],
+  "focus-pane-down": [0, 1],
+} as const;
+
+/** Whether some pane has its center on that side of the focused pane, as the layout client decides it. */
+function hasPaneToward(layout: LayoutShellSnapshot, [dx, dy]: readonly [number, number]): boolean {
+  const panes = layout.stagePanes ?? [];
+  const focused = panes.find((pane) => pane.paneId === layout.focusedPaneId);
+  // Without solved positions, or with only the zoomed pane on the stage, the layout client decides.
+  if (!focused || layout.zoomedPaneId) return layout.panes.length > 1;
+  const along = (pane: (typeof panes)[number]) =>
+    dx * (pane.x + pane.width / 2) + dy * (pane.y + pane.height / 2);
+  return panes.some((pane) => along(pane) > along(focused) + 1);
+}
+
+/** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
+function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot): boolean {
+  const tabs = layout.tabs.length;
+  const inTerminal = layout.panes.some(
+    (pane) => pane.paneId === layout.focusedPaneId && pane.terminalId.length > 0,
+  );
+  switch (action) {
+    case "new-space":
+      return layout.connected;
+    case "new-tab":
+    case "new-terminal":
+    case "toggle-files":
+      return layout.activeSpaceId.length > 0;
+    case "split-right":
+    case "split-down":
+    case "split-left":
+    case "split-up":
+    case "rename-pane":
+    case "terminal-search":
+    case "redraw-terminal":
+    case "scroll-page-up":
+    case "scroll-page-down":
+    case "scroll-top":
+    case "scroll-bottom":
+      return inTerminal;
+    case "copy-terminal-id":
+      return layout.peek.open || inTerminal;
+    case "close-pane":
+      return layout.focusedPaneId.length > 0;
+    case "close-tab":
+    case "rename-tab":
+      return layout.activeTabId.length > 0;
+    case "reopen-closed":
+      return layout.closedHistoryLen > 0;
+    case "previous-tab":
+    case "next-tab":
+      return tabs > 1;
+    case "select-last-tab":
+      return tabs > 0;
+    case "select-tab-1":
+    case "select-tab-2":
+    case "select-tab-3":
+    case "select-tab-4":
+    case "select-tab-5":
+    case "select-tab-6":
+    case "select-tab-7":
+    case "select-tab-8":
+      return tabs >= Number.parseInt(action.slice("select-tab-".length), 10);
+    case "previous-pane":
+    case "next-pane":
+    case "toggle-pane-zoom":
+      return layout.panes.length > 1;
+    case "focus-pane-left":
+    case "focus-pane-right":
+    case "focus-pane-up":
+    case "focus-pane-down":
+      return hasPaneToward(layout, FOCUS_DIRECTIONS[action]);
+    default:
+      return true;
+  }
+}
+
+/** Why `action` cannot run now, in the words of the Command catalog, or `null` when it can. */
+export function desktopCommandUnavailableReason(
+  action: NativeDesktopCommandId,
+  layout: LayoutShellSnapshot | undefined,
+): string | null {
+  if (!layout || hasTarget(action, layout)) return null;
+  return SHORTCUT_COMMAND_COPY[action][2];
 }
 
 /** How a terminal-creation Desktop Command is executed against native controllers. */

@@ -7,7 +7,7 @@ date: 2026-12-23
 
 # 0177 Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less
 
-> 2026-12-23, drawn for SIGO-1204. Waiting for the owner to confirm the boards; no code before that.
+> 2026-12-23, drawn for SIGO-1204. The owner confirmed the boards the same day, including that a click elsewhere saves; code follows them.
 
 ## Background
 

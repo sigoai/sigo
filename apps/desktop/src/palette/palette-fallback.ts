@@ -88,11 +88,11 @@ export function buildFallbackPaletteProjection(params: {
       title: splitSpan(cmd.title, params.query),
       fullTitle: cmd.title,
       metaMatch: null,
-      meta: cmd.subtitle,
+      meta: cmd.unavailableReason ?? cmd.subtitle,
       openCountLabel: null,
       statusDot: null,
       kbd: cmd.shortcut,
-      disabled: cmd.disabled,
+      disabled: cmd.unavailableReason !== null,
       current: false,
       enterable: false,
       targetId: cmd.targetId,
@@ -105,7 +105,7 @@ export function buildFallbackPaletteProjection(params: {
 
   const groups: PaletteResultGroupVm[] =
     rows.length > 0 ? [{ id: "results", label: needle ? "Results" : "Recent", rows }] : [];
-  const defaultSelectedId = rows[0]?.id ?? "";
+  const defaultSelectedId = (rows.find((row) => !row.disabled) ?? rows[0])?.id ?? "";
   return {
     placeholder: "Search or run a command",
     listLabel: needle ? "Results" : "Recent, Needs you, and Favorites",

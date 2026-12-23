@@ -59,7 +59,6 @@ export const SHORTCUT_COMMAND_COPY: Readonly<
   "focus-pane-up": ["Focus pane up", "Current tab", "Requires a pane above"],
   "focus-pane-down": ["Focus pane down", "Current tab", "Requires a pane below"],
   "toggle-pane-zoom": ["Zoom pane or restore split", "Current pane", "Requires a split pane"],
-  "move-tab": ["Move tab", "Current tab", "Requires a movable tab"],
   "resize-split": ["Resize pane", "Current pane", "Requires a resizable split"],
   "rename-tab": ["Rename tab", "Current tab", "Requires an editable tab"],
   "open-ready-explainer": [
