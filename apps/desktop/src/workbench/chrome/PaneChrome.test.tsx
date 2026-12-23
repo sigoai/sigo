@@ -241,7 +241,8 @@ test("a worktree list that cannot be read says so", async () => {
   });
   await app.press("id:pane-title-button-p1");
   await app.press("id:btn-select-new-worktree");
-  await app.waitFor("Could not list the worktrees of this Space. Check its folder and try again.");
+  await app.waitFor("Could not list the worktrees of this Space");
+  await app.waitFor("not a repository");
 });
 
 test("the top of terminal history says whether older output was dropped, clear of the other overlays", async () => {

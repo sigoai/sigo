@@ -30,12 +30,6 @@
         },
         {
           "state": {},
-          "what": "New Space is off on every other computer, also when it is online.",
-          "reason": "Desktop cannot create a Space on another computer until SIGO-1214, so the row stays and says why.",
-          "ticket": "SIGO-1214"
-        },
-        {
-          "state": {},
           "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
           "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
           "ticket": "SIGO-1212"
@@ -472,8 +466,8 @@
             "platform": "desktop",
             "sidebarCollapsed": "false"
           },
-          "what": "A machine reached over SSH from a computer has a row of its own under that computer, and agents that are in no Space come after the Spaces",
-          "reason": "The board draws neither. Both would have no place to open from without a row.",
+          "what": "Agents that are in no Space come after the Spaces",
+          "reason": "The board does not draw them. They would have no place to open from without a row.",
           "ticket": "SIGO-1136"
         }
       ],
@@ -628,6 +622,19 @@
         "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskShell.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskShell",
+      "state": {
+        "machines": "none|online|offline|empty",
+        "platform": "desktop"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/sidebar/DeskSidebar.tsx#DeskSidebar"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-remote-spaces.spec.ts#local Spaces stay listed while a Remote machine is open, and a click returns to them @desktop-native",
       "status": "partial"
     },
     {
@@ -2071,7 +2078,7 @@
           "state": {
             "view": "empty|results"
           },
-          "what": "Web surface entities (Tasks, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.",
+          "what": "Web surface entities (Tasks, Projects, Documents, Explainers) append as dedicated sections once the Web SPA bridge is ready and are omitted while offline or unmounted without blocking native results.",
           "reason": "Native palette indexes Computers, Spaces, Terminals, Inbox, Bots, Workspaces, and Commands in Rust immediately without depending on WKWebView readiness.",
           "ticket": "SIGO-1109"
         }

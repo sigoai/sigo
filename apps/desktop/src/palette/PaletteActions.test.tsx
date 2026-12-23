@@ -33,6 +33,9 @@ async function openOn(row: string, answer: Record<string, unknown> = {}) {
         "SigoShortcuts.savePaletteFavorites": record("favorites"),
         "SigoShortcuts.focusTerminalPane": record("focusPane"),
         "SigoComputers.retryComputer": record("retry"),
+        "SigoWebSurface.openTab": (...args: unknown[]) => {
+          calls.push(["tab", args]);
+        },
         "SigoFiles.openInFinder": record("finder"),
       },
     },
@@ -53,6 +56,7 @@ const rowOf = (id: string) => {
   return row;
 };
 const none = loadPaletteFavorites("");
+const MINI = { environmentId: "env-mini", coreId: "core-mini" };
 
 /** This computer with its one Space. */
 function here() {
@@ -73,6 +77,7 @@ function mini(
   const moved = {
     ...space,
     environmentId,
+    coreId: "core-mini",
     spaceId: "sp-mini",
     folder,
     checkoutPath: null,
@@ -105,6 +110,8 @@ test("each kind of row lists only what can be done with it", () => {
   expect(idsFor("command:home")).toEqual(["command.run", "item.favorite"]);
   expect(idsFor("computer:env-mini")).toEqual(["item.open"]);
   expect(idsFor("tab:tb-2")).toEqual(["item.open"]);
+  expect(idsFor("project:pr-1")).toEqual(["item.open"]);
+  expect(idsFor("bot-conversation:iris")).toEqual(["item.open"]);
   expect(
     actionsForPaletteRow({ ...rowOf("command:home"), disabled: true }, none).map(({ id }) => id),
   ).toEqual(["item.favorite"]);
@@ -127,7 +134,12 @@ test("a Space on another computer keeps Copy path, and loses it without a path",
 
 test("a Git Space on this computer lists Finder and worktrees", () => {
   const { space } = here();
-  const row = { ...rowOf("space:sp-mini"), environmentId: "local", targetId: space.spaceId };
+  const row = {
+    ...rowOf("space:sp-mini"),
+    environmentId: "local",
+    coreId: space.coreId,
+    targetId: space.spaceId,
+  };
   expect(
     actionsForPaletteRow(row, none, makeFixtureSidebarSpaces()).map((action) => action.title),
   ).toEqual([
@@ -142,11 +154,42 @@ test("a Git Space on this computer lists Finder and worktrees", () => {
   ]);
 });
 
+test("a Space of a Remote machine lists no worktrees, and an offline one no rename", () => {
+  const { slice, computer, space } = here();
+  const idsOf = (over: Partial<typeof space>) => {
+    const spaces = { ...slice, computers: [{ ...computer, spaces: [{ ...space, ...over }] }] };
+    const { environmentId, coreId, spaceId } = space;
+    const row = { ...rowOf("space:sp-mini"), environmentId, coreId, targetId: spaceId };
+    return actionsForPaletteRow(row, none, spaces).map((action) => action.id);
+  };
+  const remote = idsOf({ isRemoteMachine: true, machineName: "gpu-box" });
+  expect(remote).toContain("space.rename");
+  expect(remote).not.toContain("space.new-worktree");
+  expect(idsOf({ online: false })).not.toContain("space.rename");
+});
+
+test("a pane can be closed only when its core is in front", () => {
+  const spaces = makeFixtureSidebarSpaces();
+  const idsOn = (coreId: string) =>
+    actionsForPaletteRow(
+      { ...rowOf("terminal:t2"), environmentId: "local", coreId },
+      none,
+      spaces,
+    ).map((action) => action.id);
+  expect(idsOn(spaces.activeCoreId)).toContain("terminal.close");
+  expect(idsOn("core-other")).not.toContain("terminal.close");
+});
+
 test("a worktree listed under its parent has no row to rename", () => {
   const { slice, computer, space } = here();
   const tree = { ...space, spaceId: "sp-tree", nested: true, parentSpaceId: space.spaceId };
   const nested = { ...slice, computers: [{ ...computer, spaces: [space, tree] }] };
-  const row = { ...rowOf("space:sp-mini"), environmentId: "local", targetId: "sp-tree" };
+  const row = {
+    ...rowOf("space:sp-mini"),
+    environmentId: "local",
+    coreId: space.coreId,
+    targetId: "sp-tree",
+  };
   const ids = actionsForPaletteRow(row, none, nested).map((action) => action.id);
   expect(ids).toContain("space.copy-path");
   expect(ids).not.toContain("space.rename");
@@ -161,16 +204,19 @@ test("Space actions act on the chosen Space", async () => {
 
   const terminal = await openOn("space:sp-mini");
   await terminal.choose("space.new-tab");
-  expect(terminal.named("layout")).toEqual([{ type: "createTab", spaceId: "sp-mini" }]);
+  expect(terminal.named("layout")).toEqual([
+    { type: "createTab", target: MINI, spaceId: "sp-mini" },
+  ]);
 });
 
 test("renaming a Space goes there, then edits its row in the sidebar", async () => {
   const { app, named, choose } = await openOn("space:sp-mini", {
     connected: true,
+    coreId: "core-mini",
     activeSpaceId: "sp-mini",
   });
   await choose("space.rename");
-  expect(named("layout")).toEqual([{ type: "selectSpace", spaceId: "sp-mini" }]);
+  expect(named("layout")).toEqual([{ type: "selectSpace", target: MINI, spaceId: "sp-mini" }]);
   // The sidebar hears about the new Space after the answer.
   expect(app.shows("id:sidebar-rename-input")).toBe(false);
   await app.press("id:btn-space-in-front");
@@ -236,10 +282,27 @@ test("Cmd+Enter on a terminal opens it beside the focused pane", async () => {
 
 test("opening a computer unfolds its row in the sidebar", async () => {
   const { app, named } = await openOn("computer:env-mini");
-  const space = "id:sidebar-row-space:env-mini:sp-mini";
+  const space = "id:sidebar-row-space:env-mini:core-mini:sp-mini";
   expect(app.shows(space)).toBe(false);
   await app.press("id:palette-row-computer:env-mini");
   await app.waitFor(space);
   expect(named("close").length).toBe(1);
   expect(named("retry")).toEqual([]);
+});
+
+test("a Project opens its page, and a conversation opens the tab the sidebar has for its Bot", async () => {
+  const project = await openOn("project:pr-1");
+  await project.app.press("id:palette-row-project:pr-1");
+  expect(project.named("tab")).toEqual([
+    [
+      "palette-project-pr-1",
+      "/?workspaces=ws-1&project=signal-routing-0123456789ab",
+      "Signal routing",
+    ],
+  ]);
+  expect(project.named("close").length).toBe(1);
+
+  const conversation = await openOn("bot-conversation:iris");
+  await conversation.app.press("id:palette-row-bot-conversation:iris");
+  expect(conversation.named("tab")).toEqual([["bot:iris", "/?bot=iris&env=local", "Iris"]]);
 });

@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:ac8e96335a22009c`
+- Source hash: `sha256:6feaedcef70ddcb3`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 900
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 5 |
+| — | desktop | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -131,7 +131,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Open worktree…”
 - “main · 3 commits behind remote”
 - “Space on another computer”
-- “Offline: what it can’t do stays, with the reason”
+- “Offline, or on a Remote machine: what is off says why”
 - “+ of a Space”
 - “Click. The + of a computer makes a Space”
 - “New agent”
