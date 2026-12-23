@@ -5,11 +5,13 @@ import type {
   InboxTargetVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
 import { inboxTargetKey, isPending, sameDestination } from "../inbox/index.ts";
+import { sameTerminal } from "../shell/terminal-ref.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
-import { formatApprovalCode } from "../sidebar/spaces-model.ts";
+import { formatApprovalCode, toUnixMs } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
 
 /** An answer that leaves the computer: keys for a terminal, or a decision for the Host. */
@@ -65,10 +67,6 @@ const SHORT_ANSWERS = 3;
 const SHORT_ANSWER_LENGTH = 28;
 /** A longer last message is context, not a headline. */
 const HEADLINE_LENGTH = 90;
-
-function milliseconds(time: number): number {
-  return time < 10_000_000_000 ? time * 1000 : time;
-}
 
 /** Whether the options read well as buttons: at most three, and none longer than 28 characters. */
 export function hasShortAnswers(labels: readonly string[]): boolean {
@@ -132,11 +130,7 @@ class StackBuilder {
 
   #operation(approval: OperationApprovalSliceVm): HomeCard {
     const asker = this.#input.inbox?.entries.find(
-      ({ target }) =>
-        target.kind === "terminal" &&
-        target.environmentId === approval.environmentId &&
-        target.coreId === approval.coreId &&
-        target.terminalId === approval.terminalId,
+      ({ target }) => target.kind === "terminal" && sameTerminal(approval, target),
     );
     const answerable = approval.action.trim() !== "" && !approval.computerOffline;
     return {
@@ -186,8 +180,7 @@ class StackBuilder {
   build(): readonly HomeCard[] {
     const { inbox, devices } = this.#input;
     const entries = inbox?.entries ?? [];
-    const waited = (one: HomeCard, other: HomeCard) =>
-      milliseconds(one.since) - milliseconds(other.since);
+    const waited = (one: HomeCard, other: HomeCard) => toUnixMs(one.since) - toUnixMs(other.since);
     const asks = [
       ...devices.map((request) => this.#device(request)),
       ...(inbox?.approvals ?? []).filter(isPending).map((approval) => this.#operation(approval)),
@@ -222,7 +215,7 @@ export function targetOf(source: HomeCardSource): InboxTargetVm | null {
 
 /** Tells whether the main area shows a target: the terminal in it, or the Bot of its page. */
 export function inFront(
-  terminalId: string,
+  terminal: TerminalTargetVm | null,
   route: string,
   bots?: SidebarBotsSliceVm,
 ): (target: InboxTargetVm) => boolean {
@@ -231,7 +224,7 @@ export function inFront(
   );
   return (target) =>
     target.kind === "terminal"
-      ? target.terminalId === terminalId
+      ? sameTerminal(terminal, target)
       : target.botId === bot?.botId && target.environmentId === bot.environmentId;
 }
 

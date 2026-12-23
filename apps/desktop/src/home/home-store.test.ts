@@ -62,6 +62,25 @@ test("puts the longest wait first and results after everything that needs you", 
   expect(homeTitle([])).toBe("What should we work on?");
 });
 
+const front = (terminalId: string, environmentId = "local") => ({
+  environmentId,
+  coreId: "core",
+  terminalId,
+});
+
+test("the same terminal ID on two computers is two questions", () => {
+  const cards = stackOf(
+    inboxOf([
+      entry({ terminalId: "t7", since: NOW - 2 }),
+      entry({ terminalId: "t7", environmentId: "mini", since: NOW - 1 }),
+    ]),
+  );
+  const after = (environmentId: string) =>
+    nextAsk(cards, inFront(front("t7", environmentId), ""))?.key.split(":")[2];
+  expect(after("local")).toBe("mini");
+  expect(after("mini")).toBe("local");
+});
+
 test("goes round the questions from the one in front, and not to a result", () => {
   const cards = stackOf(
     inboxOf([
@@ -70,11 +89,12 @@ test("goes round the questions from the one in front, and not to a result", () =
       entry({ terminalId: "old", since: NOW - 60_000 }),
     ]),
   );
-  const after = (terminalId: string) => nextAsk(cards, inFront(terminalId, ""))?.key.split(":")[4];
-  expect(after("")).toBe("old");
+  const after = (terminalId: string) =>
+    nextAsk(cards, inFront(front(terminalId), ""))?.key.split(":")[4];
+  expect(nextAsk(cards, inFront(null, ""))?.key.split(":")[4]).toBe("old");
   expect(after("old")).toBe("new");
   expect(after("new")).toBe("old");
-  expect(nextAsk(cards.slice(0, 1), inFront("old", ""))).toBe(undefined);
+  expect(nextAsk(cards.slice(0, 1), inFront(front("old"), ""))).toBe(undefined);
 });
 
 test("a Bot with several questions is one stop, so agents after it are reached", () => {
@@ -94,11 +114,11 @@ test("a Bot with several questions is one stop, so agents after it are reached",
   );
   expect(cards[0]?.botTone).toBe(2);
   const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
-  const onItsPage = inFront("", "/?bot=bot-sentry&env=env-local", bots);
+  const onItsPage = inFront(null, "/?bot=bot-sentry&env=env-local", bots);
   const last = (card: HomeCard | undefined) => card?.key.split(":")[4];
   expect(last(nextAsk(cards, onItsPage))).toBe("t1");
-  expect(last(nextAsk(cards, inFront("t1", "")))).toBe("t2");
-  expect(last(nextAsk(cards, inFront("t2", "")))).toBe("first");
+  expect(last(nextAsk(cards, inFront(front("t1"), "")))).toBe("t2");
+  expect(last(nextAsk(cards, inFront(front("t2"), "")))).toBe("first");
   expect(nextAsk(cards.slice(0, 1), onItsPage)).toBe(undefined);
 });
 

@@ -28,6 +28,8 @@ pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
 pub mod explainer_ready;
+#[cfg(test)]
+mod fake_host;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
@@ -94,10 +96,7 @@ pub use crate::files::{
     FilesRailEntrySliceVm, FilesRailSliceVm,
 };
 pub use crate::handoff::{HandoffController, HandoffStateVm};
-pub use crate::inbox::{
-    InboxController, InboxEntryVm, InboxFallbackVm, InboxGroupVm, InboxJumpResultVm,
-    InboxSnapshotVm,
-};
+pub use crate::inbox::{InboxController, InboxJumpResultVm};
 pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
     AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
@@ -314,7 +313,6 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             web_surface.clone(),
             projection.clone(),
         );
-        inbox.start_auto_attach(&runtime);
         let window_foreground = workbench.window_foreground();
         inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
         #[cfg(target_os = "macos")]
@@ -2151,7 +2149,7 @@ impl SigoShortcuts {
     }
 
     /// Opens or closes the `DeskNewTerminal` dialog for `target_space_id` (sidebar `+`, native
-    /// menu, and Command palette `New terminal...`).
+    /// menu, and Command palette `New terminal`).
     #[expect(
         clippy::needless_pass_by_value,
         reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
@@ -2462,8 +2460,8 @@ impl SigoChat {
 
 /// Dedicated Inbox and agent-attention bridge exposed to TSX via `import { SigoInbox } from "sigo-native"`.
 ///
-/// Uses an isolated reactive signal (`InboxSnapshotVm`) so Inbox & attention updates never
-/// re-render terminal panes (ADR-0087, SIGO-1056).
+/// Only actions: the window reads the items of every Computer from `SigoProjection.sidebarInbox()`
+/// (SIGO-1104).
 #[module]
 pub struct SigoInbox;
 
@@ -2515,19 +2513,6 @@ impl SigoInbox {
             .await?
     }
 
-    /// Triggers an asynchronous Inbox snapshot refresh from the local Host daemon.
-    ///
-    /// UI components read unified multi-computer Inbox state from `SigoProjection.sidebarInbox()`
-    /// (SIGO-1116, SIGO-1104).
-    pub fn refresh(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
-        let active = root()?;
-        let inbox = active.inbox.clone();
-        active.runtime.spawn_tracked(async move {
-            let _ = inbox.refresh_async().await;
-        });
-        Ok(active.inbox.snapshot())
-    }
-
     /// Opens an Inbox item: a terminal's pane (or Terminal Peek if unplaced), or a Bot's page.
     pub async fn open_entry(target: InboxTargetVm) -> Result<InboxJumpResultVm, ShellError> {
         let active = root()?;
@@ -2571,34 +2556,13 @@ impl SigoInbox {
 
     /// Applies an Environment-side mark to a terminal's entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`,
     /// `unmute`, `pin`, `unpin`).
-    pub async fn mark_terminal(
-        target: TerminalTargetVm,
-        action: String,
-    ) -> Result<InboxSnapshotVm, ShellError> {
+    pub async fn mark_terminal(target: TerminalTargetVm, action: String) -> Result<(), ShellError> {
         let active = root()?;
         let inbox = active.inbox.clone();
         active
             .runtime
             .run_tracked(async move { inbox.mark_terminal_async(&target.into(), &action).await })
             .await?
-    }
-
-    /// Toggles the top-level Inbox section collapse state (revealing the `Needs you` badge).
-    pub fn toggle_collapsed(_cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
-        let active = root()?;
-        let updated = active.inbox.toggle_collapsed();
-        Ok(updated)
-    }
-
-    /// Toggles collapse state for one Inbox group (`Needs you`, `Done`, `In progress`, `Idle`, `Snoozed`).
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn toggle_group(group: String, _cx: &mut ModuleCx) -> Result<InboxSnapshotVm, ShellError> {
-        let active = root()?;
-        let updated = active.inbox.toggle_group(&group);
-        Ok(updated)
     }
 
     /// Returns the current Desktop handoff controller snapshot (`DP-051`).

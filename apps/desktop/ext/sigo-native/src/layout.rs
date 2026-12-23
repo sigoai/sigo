@@ -256,7 +256,6 @@ pub struct WorktreeEntryVm {
 pub struct WorktreePickerVm {
     pub open: bool,
     pub mode: String,
-    pub loading: bool,
     pub query: String,
     pub error: String,
     pub source_common_dir: String,
@@ -349,6 +348,9 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 #[serde(rename_all = "camelCase")]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
+    /// Computer whose layout this is. Two Computers can use one `core_id`, so neither it nor a
+    /// terminal ID says where a pane runs.
+    pub environment_id: String,
     pub core_id: String,
     pub version: u64,
     pub revision: u64,
@@ -370,6 +372,8 @@ pub struct LayoutShellSnapshot {
     pub pane_edit_notice: String,
     pub pane_edit_notice_id: u32,
     pub zoomed_pane_id: String,
+    /// `"left"`, `"right"`, `"up"` and `"down"`, where the focus can move to another pane.
+    pub focus_directions: Vec<String>,
     pub spaces: Vec<SpaceSummaryVm>,
     pub tabs: Vec<TabSummaryVm>,
     pub panes: Vec<PaneChromeVm>,
@@ -400,6 +404,7 @@ impl Default for LayoutShellSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
+            environment_id: String::new(),
             core_id: String::new(),
             version: 0,
             revision: 0,
@@ -419,6 +424,7 @@ impl Default for LayoutShellSnapshot {
             pane_edit_notice: String::new(),
             pane_edit_notice_id: 0,
             zoomed_pane_id: String::new(),
+            focus_directions: Vec::new(),
             spaces: Vec::new(),
             tabs: Vec::new(),
             panes: Vec::new(),
@@ -2474,6 +2480,17 @@ impl LayoutController {
             .map(|active| active.client.clone())
     }
 
+    /// The Computer whose layout is in front, or empty before the first one.
+    fn environment_of_layout(&self) -> String {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|active| active.handle.environment_id.clone())
+            .unwrap_or_default()
+    }
+
     fn client_for_target(&self, handle: &ConnectedCoreHandle) -> Option<LayoutClient> {
         self.inner
             .client
@@ -3176,6 +3193,7 @@ impl LayoutController {
             pane_edit_notice_id,
             pane_edit_notice,
             connected: true,
+            environment_id: self.environment_of_layout(),
             core_id: view.core_id.clone(),
             version: view.version,
             revision: next_rev,
@@ -3199,6 +3217,7 @@ impl LayoutController {
             closing_pane_ids: view.closing_pane_ids.clone(),
             pane_edit_frame: view.pane_edit_frame,
             zoomed_pane_id: view.zoomed_pane_id.clone().unwrap_or_default(),
+            focus_directions: focus_direction_names(&view.focus_directions),
             spaces,
             tabs,
             panes,
@@ -3353,6 +3372,16 @@ fn terminal_launch(command: Option<String>) -> TerminalLaunch {
 
 fn same_connected_core(a: &ConnectedCoreHandle, b: &ConnectedCoreHandle) -> bool {
     a.core_id == b.core_id && a.state_dir == b.state_dir && a.env.same_client(&b.env)
+}
+
+fn focus_direction_names(directions: &[SplitDirection]) -> Vec<String> {
+    let name = |direction: &SplitDirection| match direction {
+        SplitDirection::Left => "left",
+        SplitDirection::Right => "right",
+        SplitDirection::Up => "up",
+        SplitDirection::Down => "down",
+    };
+    directions.iter().map(|one| name(one).to_owned()).collect()
 }
 
 #[cfg(test)]

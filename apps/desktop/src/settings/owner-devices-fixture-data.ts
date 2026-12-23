@@ -63,6 +63,7 @@ export function makeComputersFixture(
 ): ComputersSnapshot {
   return {
     signedIn: true,
+    listed: true,
     quota: 3,
     activeEnvironmentId: "env-local",
     activeSpaceId: "",

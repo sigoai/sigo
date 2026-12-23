@@ -48,9 +48,6 @@ export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
     terminalCopyOnSelect: false,
     secureKeyboardEntry: false,
     secureKeyboardEntryManual: false,
-    filePeekOpen: false,
-    filePeekPath: "",
-    filePeekCanOpenExternally: false,
     panes: hasPane
       ? [
           {
@@ -104,6 +101,7 @@ export function makeFixtureLayoutSnapshot(
   return {
     ...fixturePaneEditDefaults,
     connected: true,
+    environmentId: "local",
     coreId: "core-fixture",
     version: 1,
     revision: 1,
@@ -117,6 +115,7 @@ export function makeFixtureLayoutSnapshot(
     activeTabId: hasSpace ? "tab-1" : "",
     focusedPaneId: hasSpace ? "p1" : "",
     zoomedPaneId: "",
+    focusDirections: [],
     spaces: hasSpace
       ? [{ id: "space-1", name: "sigo", tabCount: 1, active: true, folder: "/Users/dev/sigo" }]
       : [],
@@ -151,7 +150,6 @@ export function makeFixtureLayoutSnapshot(
     worktreePicker: {
       open: false,
       mode: "open",
-      loading: false,
       query: "",
       error: "",
       sourceCommonDir: "",

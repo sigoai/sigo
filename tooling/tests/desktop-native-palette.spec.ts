@@ -671,7 +671,8 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
   }
 
   test("Close pane in Actions closes the pane of the chosen terminal and keeps the terminal", async () => {
-    const { client, socket, beside } = await startActionsApp();
+    const { client, socket, beside, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
     const panes = async () => {
       const { stagePanes, focusedPaneId } = await client.layoutSnapshot();
       return { panes: stagePanes?.map(({ paneId }) => paneId), focusedPaneId };
@@ -680,7 +681,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       .poll(panes, { timeout: 15_000 })
       .toEqual({ panes: ["p-front", "p-beside"], focusedPaneId: "p-front" });
 
-    await choosePaletteRow("Beside shell", `terminal:${beside}`);
+    await choosePaletteRow("Beside shell", `terminal:${environmentId}:${coreId}:${beside}`);
     await runPaletteAction("terminal.close");
 
     await expect.poll(panes).toEqual({ panes: ["p-front"], focusedPaneId: "p-front" });
@@ -709,7 +710,7 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
     expect((await getShortcutsSnapshot(session!)).paletteOpen).toBe(false);
   });
 
-  test("a Space chosen in the sidebar is in Recent when the palette opens", async () => {
+  test("the Space someone came from is first in Recent, and the one in front is not listed", async () => {
     const { client, environmentId } = await startActionsApp();
     const { coreId } = await client.layoutSnapshot();
     const alpha = `space:${environmentId}:${coreId}:sp-alpha`;
@@ -719,21 +720,22 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
       .toBe("sp-beta");
     await client.call("shortcuts.openPalette", { scope: "" });
-    await expectViewVisible(client, `palette-row-${beta}`);
-
-    // The Space someone came from is there as well, and going back adds no second row.
     await expectViewVisible(client, `palette-row-${alpha}`);
+    const visible = async () =>
+      z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
+    expect(await visible()).not.toContain(`palette-row-${beta}`);
+
+    // Going back swaps the two and adds no second row.
     await client.call("shortcuts.closePalette");
     await clickView(client, `sidebar-row-${alpha}`);
     await expect
       .poll(async () => (await client.layoutSnapshot()).activeSpaceId, { timeout: 15_000 })
       .toBe("sp-alpha");
     await client.call("shortcuts.openPalette", { scope: "" });
-    await expectViewVisible(client, `palette-row-${alpha}`);
-    const { ids } = z
-      .object({ ids: z.array(z.string()) })
-      .parse(await client.call("test.ui.visibleIds"));
-    expect(ids.filter((id) => id === `palette-row-${alpha}`).length).toBe(1);
+    await expectViewVisible(client, `palette-row-${beta}`);
+    const ids = await visible();
+    expect(ids.filter((id) => id === `palette-row-${beta}`).length).toBe(1);
+    expect(ids).not.toContain(`palette-row-${alpha}`);
   });
 
   test("Copy path in Actions puts the folder of the chosen Space on the clipboard", async () => {

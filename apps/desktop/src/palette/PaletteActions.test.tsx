@@ -212,6 +212,7 @@ test("Space actions act on the chosen Space", async () => {
 test("renaming a Space goes there, then edits its row in the sidebar", async () => {
   const { app, named, choose } = await openOn("space:sp-mini", {
     connected: true,
+    environmentId: "env-mini",
     coreId: "core-mini",
     activeSpaceId: "sp-mini",
   });

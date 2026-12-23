@@ -311,6 +311,7 @@ pub fn workspace_space_target(
 mod tests {
     use std::collections::BTreeMap;
 
+    use sigo_layout_client::PaneResizeStop;
     use sigo_layout_machine::{
         AgentState, LayoutModel, PaneNode, PeekControlMode, PeekFitMode, PeekSession, SpaceModel,
         SplitNode, TabModel, ThemeMode, WindowChromeMetrics,
@@ -381,7 +382,8 @@ mod tests {
             peek,
             divider_drag: None,
             pane_resize: None,
-            pane_resize_stop: (0, String::new()),
+            pane_resize_stop: PaneResizeStop::default(),
+            focus_directions: Vec::new(),
             undo_toast: None,
             closed_history_len: 0,
             chrome: WindowChromeMetrics::compute(false),

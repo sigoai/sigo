@@ -621,11 +621,13 @@ pub(crate) mod tests {
 
         fn close(&self) {}
 
-        fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+        fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
             let mut restart = self.restart.subscribe();
             Box::pin(async move {
                 let _ = restart.changed().await;
-                Some(String::from("daemon restarted"))
+                Some(sigo_environment_client::ChannelClose::Lost(String::from(
+                    "daemon restarted",
+                )))
             })
         }
     }

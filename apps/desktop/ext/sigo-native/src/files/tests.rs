@@ -191,7 +191,7 @@ impl EnvironmentConnectionPort for FakeHost {
 
     fn close(&self) {}
 
-    fn wait_closed(&self) -> BoxFuture<'_, Option<String>> {
+    fn wait_closed(&self) -> BoxFuture<'_, Option<sigo_environment_client::ChannelClose>> {
         Box::pin(std::future::pending())
     }
 }
@@ -566,4 +566,25 @@ fn a_refusing_or_removed_computer_is_lost_once_and_a_sign_out_loses_none() {
     assert_eq!(lost(list(true, &refused)), [""; 0]);
     assert_eq!(lost(list(true, &refused[..1])), ["b"]);
     assert_eq!(lost(list(false, &[])), [""; 0]);
+}
+
+#[test]
+fn snapshots_are_pruned_only_by_the_full_list_of_the_account() {
+    let computer = |id: &str, is_self| ComputerEntrySnapshot {
+        environment_id: id.to_owned(),
+        is_self,
+        ..Default::default()
+    };
+    let mut now = ComputersSnapshot {
+        signed_in: true,
+        computers: vec![computer("mac", true), computer("mini", false)],
+        ..Default::default()
+    };
+    // At launch the snapshot already says signed in, and holds only what is known so far.
+    assert_eq!(account_computers(&now), None);
+    now.listed = true;
+    let kept = BTreeSet::from([String::from("mac"), String::from("mini")]);
+    assert_eq!(account_computers(&now), Some(kept));
+    now.computers.remove(0);
+    assert_eq!(account_computers(&now), None);
 }

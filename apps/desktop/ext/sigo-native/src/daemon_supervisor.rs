@@ -19,9 +19,9 @@ use std::time::{Duration, Instant};
 use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
-    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthSnapshot, CoreLogEntryInfo,
-    CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot, DaemonEvent,
-    DaemonHolder, DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot,
+    BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthKind, CoreHealthSnapshot,
+    CoreLogEntryInfo, CorePowerEvent, CorePowerReport, CoreSelectOutcomeInfo, CoreStateSnapshot,
+    DaemonEvent, DaemonHolder, DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot,
     DegradedCapabilityInfo, EnvironmentClient, EnvironmentClientError,
     EnvironmentConnectionSnapshot, EnvironmentStreamEvent, HostDaemonStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, StartupHealthSummary, resolve_local_socket_endpoint,
@@ -1153,7 +1153,10 @@ impl ComputerController {
         if !accept(&current) {
             return None;
         }
-        let previous = std::mem::replace(&mut guard.snapshot.core_phase, current.phase.to_owned());
+        let previous = std::mem::replace(
+            &mut guard.snapshot.core_phase,
+            current.phase.label().to_owned(),
+        );
         current
             .directory_freshness
             .clone_into(&mut guard.snapshot.directory_freshness);
@@ -1175,11 +1178,15 @@ impl ComputerController {
                 () = shutdown.cancelled() => return,
                 changed = health.changed() => if changed.is_err() { return },
             }
-            let loss =
-                |health: &CoreHealthSnapshot| matches!(health.phase, "reconnecting" | "warning");
+            let loss = |health: &CoreHealthSnapshot| {
+                matches!(
+                    health.phase,
+                    CoreHealthKind::Reconnecting | CoreHealthKind::Warning
+                )
+            };
             if self
                 .project_core_health(&health, loss)
-                .is_none_or(|(previous, current)| previous == current.phase)
+                .is_none_or(|(previous, current)| previous == current.phase.label())
             {
                 continue;
             }
@@ -1688,7 +1695,10 @@ impl ComputerController {
                         if restart_deadline.is_some_and(|deadline| now >= deadline) {
                             crate::native_metrics::shared().record_daemon_liveness_poll();
                             let prev = controller.coordinator.snapshot();
-                            if let Ok(next) = controller.coordinator.poll_liveness() {
+                            // It may verify the bundled runtime, which reads and hashes files.
+                            let polled =
+                                tokio::task::block_in_place(|| controller.coordinator.poll_liveness());
+                            if let Ok(next) = polled {
                                 apply_coordinator_transition(
                                     &controller,
                                     &prev,
@@ -1707,7 +1717,10 @@ impl ComputerController {
                             state.liveness_recheck_deadline = None;
                             crate::native_metrics::shared().record_daemon_liveness_poll();
                             let prev = controller.coordinator.snapshot();
-                            if let Ok(next) = controller.coordinator.poll_liveness() {
+                            // It may verify the bundled runtime, which reads and hashes files.
+                            let polled =
+                                tokio::task::block_in_place(|| controller.coordinator.poll_liveness());
+                            if let Ok(next) = polled {
                                 let next_pid = next.holder.pid();
                                 apply_coordinator_transition(
                                     &controller,
@@ -1974,10 +1987,11 @@ impl ComputerController {
                                         guard.snapshot.directory_event_count.saturating_add(1);
                                     guard.connection_history.push(format!(
                                         "core:{} dir:{}",
-                                        core_snap.phase, core_snap.directory_freshness
+                                        core_snap.phase.label(),
+                                        core_snap.directory_freshness
                                     ));
                                 }
-                                if core_snap.phase == "connected" {
+                                if core_snap.phase == CoreHealthKind::Connected {
                                     controller.power.mark_idle();
                                     if previous_core_phase != "connected"
                                         && let Ok(_lifecycle) = controller.lifecycle.try_lock()
@@ -2308,7 +2322,9 @@ async fn handle_supervisor_environment_snapshot(
             // service holder exited and gate input immediately rather than polling on a timer.
             crate::native_metrics::shared().record_daemon_liveness_poll();
             let previous_coord = controller.coordinator.snapshot();
-            if let Ok(next) = controller.coordinator.poll_liveness() {
+            // It may verify the bundled runtime, which reads and hashes files.
+            let polled = tokio::task::block_in_place(|| controller.coordinator.poll_liveness());
+            if let Ok(next) = polled {
                 let next_pid = next.holder.pid();
                 apply_coordinator_transition(controller, &previous_coord, next, state).await;
                 // Active socket EOF may arrive a few milliseconds before the process is reapable.
@@ -2512,7 +2528,7 @@ mod tests {
             phase,
             ..CoreHealthSnapshot::default()
         };
-        let (tx, rx) = watch::channel(health("warning"));
+        let (tx, rx) = watch::channel(health(CoreHealthKind::Warning));
 
         let guard = controller.inner.write().unwrap();
         let slow = std::thread::spawn({
@@ -2521,10 +2537,10 @@ mod tests {
         });
         // The slow caller waits for the lock while the core recovers.
         std::thread::sleep(Duration::from_millis(50));
-        tx.send_replace(health("connected"));
+        tx.send_replace(health(CoreHealthKind::Connected));
         drop(guard);
         let (_, projected) = slow.join().unwrap().expect("accepted");
-        assert_eq!(projected.phase, "connected");
+        assert_eq!(projected.phase, CoreHealthKind::Connected);
         assert_eq!(
             controller.inner.read().unwrap().snapshot.core_phase,
             "connected"

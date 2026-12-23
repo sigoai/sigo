@@ -1,8 +1,9 @@
 import { type Accessor, computed, signal } from "nsh";
-import { type SidebarInboxSliceVm, SigoProjection } from "sigo-native";
+import { type SidebarInboxSliceVm, SigoProjection, type TerminalTargetVm } from "sigo-native";
 
 import { buildHomeStack, inFront, nextAsk } from "../home/home-stack.ts";
 import { mapOperationApprovalSlice, type OperationApprovalVm } from "../inbox/index.ts";
+import { sameTerminal } from "../shell/terminal-ref.ts";
 
 export interface ChatInbox {
   /** The operation this agent asks approval for. */
@@ -13,7 +14,7 @@ export interface ChatInbox {
 
 /** What waits on every computer, as one Chat needs it. */
 export function createChatInbox(
-  terminalId: Accessor<string>,
+  terminal: Accessor<TerminalTargetVm>,
   fixture?: Accessor<SidebarInboxSliceVm | undefined>,
 ): ChatInbox {
   const live = signal<Accessor<SidebarInboxSliceVm> | undefined>(undefined);
@@ -28,10 +29,7 @@ export function createChatInbox(
 
   return {
     approval: computed(() => {
-      const id = terminalId();
-      const match = inbox()?.approvals.find(
-        (one) => one.terminalId === id || (id.length === 0 && one.state === "pending"),
-      );
+      const match = inbox()?.approvals.find((one) => sameTerminal(terminal(), one));
       return match ? mapOperationApprovalSlice(match) : null;
     }),
     nextName: computed(() => {
@@ -40,7 +38,7 @@ export function createChatInbox(
         devices: [],
         selfEnvironmentId: "",
       });
-      return nextAsk(cards, inFront(terminalId(), ""))?.name ?? "";
+      return nextAsk(cards, inFront(terminal(), ""))?.name ?? "";
     }),
   };
 }

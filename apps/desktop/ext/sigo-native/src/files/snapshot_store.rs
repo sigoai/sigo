@@ -5,6 +5,7 @@
 //! deleting the files of an account or a Computer never depends on reading them. The time a file
 //! was modified is the time its root was last used.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io;
@@ -13,11 +14,12 @@ use std::time::SystemTime;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sigo_shell_client::{BoxFuture, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot};
+use sigo_shell_client::{
+    BoxFuture, FILES_SNAPSHOT_VERSION, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
+};
 
 use crate::shortcuts::write_private_file;
 
-const VERSION: u32 = 1;
 const MAX_ROOTS: usize = 20;
 const DIRECTORY: &str = "files-snapshots";
 
@@ -111,7 +113,7 @@ impl FilesSnapshotStore {
         let raw = fs::read(&path).ok()?;
         let stored = serde_json::from_slice::<StoredSnapshot>(&raw).ok();
         let snapshot = stored
-            .filter(|stored| stored.version == VERSION)
+            .filter(|stored| stored.version == FILES_SNAPSHOT_VERSION)
             .map(|stored| stored.snapshot)
             .filter(|snapshot| file_name(scope, snapshot) == name);
         if snapshot.is_none() {
@@ -129,7 +131,7 @@ impl FilesSnapshotStore {
             }
         }
         let content = serde_json::to_string(&StoredSnapshot {
-            version: VERSION,
+            version: FILES_SNAPSHOT_VERSION,
             snapshot,
         })?;
         write_private_file(&self.dir.join(name), &content)?;
@@ -210,6 +212,16 @@ impl FilesSnapshotCache for FilesSnapshotStore {
         let kept = format!("{}.", digest(&[scope]));
         let removed = self.run("delete", move |store| {
             store.remove(|name| !name.starts_with(&kept))
+        });
+        Box::pin(async move {
+            removed.await;
+        })
+    }
+
+    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()> {
+        let kept: BTreeSet<String> = environment_ids.iter().map(|id| digest(&[id])).collect();
+        let removed = self.run("delete", move |store| {
+            store.remove(|name| name.split('.').nth(1).is_none_or(|id| !kept.contains(id)))
         });
         Box::pin(async move {
             removed.await;
@@ -404,6 +416,13 @@ mod tests {
         elsewhere.environment_id = String::from("env-2");
         store.0.save("a", snapshot()).await;
         store.0.save("a", elsewhere.clone()).await;
+        let both = BTreeSet::from([String::from("env-1"), String::from("env-2")]);
+        store.0.retain_environments(both).await;
+        assert_eq!(store.0.names().unwrap().len(), 2);
+        let second = BTreeSet::from([String::from("env-2")]);
+        store.0.retain_environments(second).await;
+        assert_eq!(store.0.names().unwrap().len(), 1);
+        store.0.save("a", snapshot()).await;
         store.0.forget_environment("env-1").await;
         assert!(store.load("a", "core-1").await.is_none());
         let kept = store.0.load("a", &query("env-2", "core-1")).await;

@@ -57,4 +57,4 @@ None. This draws the `More` row of [0168](./0168-main-window-one-tree-one-sheet.
 
 ## Corresponding check rules
 
-Pending check: no automated check yet; relies on design review.
+`tooling/tests/desktop-native-pane-resize.spec.ts` checks the keys, the save and the notice in the app. The look relies on design review.

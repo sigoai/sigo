@@ -35,6 +35,11 @@ export function isPending(approval: OperationApprovalSliceVm): boolean {
   return approval.state === "pending";
 }
 
+/** Whether a state that the Host reported says what became of the request. */
+export function isDecided(state: string): boolean {
+  return ["executing", "approved", "declined", "expired", "unavailable"].includes(state);
+}
+
 export function mapOperationApprovalSlice(slice: OperationApprovalSliceVm): OperationApprovalVm {
   return {
     id: slice.id,

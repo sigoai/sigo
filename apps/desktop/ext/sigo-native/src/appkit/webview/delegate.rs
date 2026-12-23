@@ -135,7 +135,7 @@ define_class!(
                 &url,
                 is_main,
                 is_new_window,
-                is_link_activated(action),
+                followed_by_user(action),
                 &mode,
             ) {
                 NavigationDecision::Allow => {
@@ -228,7 +228,7 @@ define_class!(
                 .map(|s| s.to_string())
                 .unwrap_or_default();
             let mode = self.ivars().origin_mode.borrow().clone();
-            match policy::classify_navigation(&url, true, true, is_link_activated(action), &mode) {
+            match policy::classify_navigation(&url, true, true, followed_by_user(action), &mode) {
                 NavigationDecision::Allow => {
                     if let (Some(ns_url), Some(req_cls)) = (
                         NSURL::URLWithString(&NSString::from_str(&url)),
@@ -408,10 +408,12 @@ impl SigoWebDelegate {
     }
 }
 
-fn is_link_activated(action: &AnyObject) -> bool {
+fn followed_by_user(action: &AnyObject) -> bool {
     // SAFETY: `WKNavigationAction.navigationType` returns a WKNavigationType (NSInteger).
     let kind: isize = unsafe { msg_send![action, navigationType] };
-    kind == policy::NAVIGATION_TYPE_LINK_ACTIVATED
+    // SAFETY: `WKNavigationAction.buttonNumber` returns an NSInteger.
+    let button: isize = unsafe { msg_send![action, buttonNumber] };
+    policy::is_link_followed_by_user(kind, button)
 }
 
 fn show_ns_alert(

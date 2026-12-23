@@ -20,11 +20,11 @@ pub use coalesce::{
 };
 pub use error::ShellClientError;
 pub use files::{
-    FileLineRange, FileLink, FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection,
-    FilesConnector, FilesDirSnapshot, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
-    FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot, ShellFilesPort,
-    build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
-    parse_file_link,
+    FILES_SNAPSHOT_VERSION, FileFreshness, FileLineRange, FileLink, FilePeekSlice, FileViewId,
+    FilesChangeEntrySlice, FilesConnection, FilesConnector, FilesDirSnapshot, FilesProjection,
+    FilesRailEntrySlice, FilesRailSlice, FilesSnapshotCache, FilesSnapshotQuery, FilesTreeSnapshot,
+    ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
+    build_loading_file_slice, parse_file_link,
 };
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, operation_approval_state,

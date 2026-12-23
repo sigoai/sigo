@@ -9,7 +9,7 @@ import type {
 import { DeskOverlayRoot, resolveRightRailSlot } from "../desktop-shell-slots.tsx";
 import { DeskRightRailHost } from "../shell/DeskRightRailHost.tsx";
 import { makeFixtureLayoutSnapshot, makeFixtureShellSnapshot } from "../shell/fixture-snapshots.ts";
-import { Button } from "../ui/index.ts";
+import { Button, ToastViewport } from "../ui/index.ts";
 import { makeFixtureFilePeekSlice, makeFixtureFilesRailSlice } from "./files-fixture-data.ts";
 
 // The Files rail and File Peek mounted as the window mounts them, beside one focused terminal.
@@ -57,5 +57,6 @@ mount(() => (
       resolvedTheme={() => "dark"}
       windowWidth={() => 1440}
     />
+    <ToastViewport />
   </View>
 ));

@@ -16,7 +16,7 @@ use sigo_environment_machine::{
 use tokio_util::sync::CancellationToken;
 
 use super::{EnvironmentClient, RelayStateDetail};
-use crate::transport::{BoxFuture, EnvironmentConnectionPort};
+use crate::transport::{BoxFuture, ChannelClose, EnvironmentConnectionPort};
 use crate::types::{
     EnvironmentClientError, EnvironmentClientOptions, RelayAccessInfo, TransportTarget,
     VersionMismatchInfo,
@@ -114,8 +114,8 @@ impl EnvironmentClient {
         match tokio::time::timeout(CHANNEL_CLOSE_SETTLE, conn.wait_closed()).await {
             Err(_elapsed) => false,
             Ok(None) => true,
-            Ok(Some(reason)) => {
-                self.channel_closed(conn, &reason).await;
+            Ok(Some(closed)) => {
+                self.channel_closed(conn, closed).await;
                 true
             }
         }
@@ -159,11 +159,15 @@ impl EnvironmentClient {
     ///
     /// The single caller of [`sigo_environment_machine::EnvironmentMachine::channel_closed_for_generation`];
     /// a channel that is no longer current leaves the active generation untouched.
-    async fn channel_closed(&self, conn: &Arc<dyn EnvironmentConnectionPort>, reason_text: &str) {
+    async fn channel_closed(
+        &self,
+        conn: &Arc<dyn EnvironmentConnectionPort>,
+        closed: ChannelClose,
+    ) {
         if !self.close_connection_if_current(conn).await {
             return;
         }
-        let err = self.close_error(reason_text);
+        let err = self.close_error(closed);
         self.update_relay_detail_for_error(&err);
         let reason = err.connect_failure_reason();
         let now = self.inner.clock.now();
@@ -181,14 +185,15 @@ impl EnvironmentClient {
         }
     }
 
-    fn close_error(&self, reason_text: &str) -> EnvironmentClientError {
-        let lower = reason_text.to_lowercase();
-        if lower.contains("revoked") || lower.contains("permission_denied") {
-            EnvironmentClientError::DeviceRevoked
-        } else if matches!(self.inner.target, TransportTarget::Relay(_)) {
-            EnvironmentClientError::ComputerOffline(reason_text.to_owned())
-        } else {
-            EnvironmentClientError::Transport(reason_text.to_owned())
+    fn close_error(&self, closed: ChannelClose) -> EnvironmentClientError {
+        match closed {
+            ChannelClose::DeviceRevoked => EnvironmentClientError::DeviceRevoked,
+            ChannelClose::Lost(reason)
+                if matches!(self.inner.target, TransportTarget::Relay(_)) =>
+            {
+                EnvironmentClientError::ComputerOffline(reason)
+            }
+            ChannelClose::Lost(reason) => EnvironmentClientError::Transport(reason),
         }
     }
 
@@ -211,10 +216,10 @@ impl EnvironmentClient {
                 reason = conn.wait_closed() => reason,
             };
             conn.close();
-            let Some(reason_text) = closed else {
+            let Some(closed) = closed else {
                 return;
             };
-            let err = client.close_error(&reason_text);
+            let err = client.close_error(closed);
             let now = client.inner.clock.now();
             let seed = client.next_jitter_seed();
             {
@@ -528,13 +533,13 @@ impl EnvironmentClient {
         let client = self.clone();
         let shutdown = self.inner.shutdown.clone();
         drop(self.inner.tracker.spawn(async move {
-            let reason = tokio::select! {
+            let closed = tokio::select! {
                 () = shutdown.cancelled() => return,
-                res = conn.wait_closed() => res,
+                closed = conn.wait_closed() => closed,
             };
             // `None` means this client closed the channel itself and already moved on.
-            if let Some(reason_text) = reason {
-                client.channel_closed(&conn, &reason_text).await;
+            if let Some(closed) = closed {
+                client.channel_closed(&conn, closed).await;
             }
         }));
     }

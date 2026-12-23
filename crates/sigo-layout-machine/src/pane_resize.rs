@@ -14,6 +14,13 @@ use crate::scene::{DividerDragSession, MIN_SPLIT_FRACTION};
 /// How far one key press moves a divider, as a share of the two sides together.
 pub const RESIZE_STEP: f64 = 0.05;
 
+/// How often a layout change from elsewhere ended Resize mode, and the pane it was on last.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct PaneResizeStop {
+    pub count: u32,
+    pub pane_id: String,
+}
+
 /// Resize mode of one pane. Each divider is an isolated [`DividerDragSession`] preview.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -264,6 +271,13 @@ mod tests {
             .collect()
     }
 
+    fn stop(count: u32) -> PaneResizeStop {
+        PaneResizeStop {
+            count,
+            pane_id: String::from("left"),
+        }
+    }
+
     #[test]
     fn three_steps_move_the_divider_fifteen_percent_and_save_once() {
         let mut machine = machine(&nested(), "left");
@@ -293,7 +307,7 @@ mod tests {
         assert!(!machine.step_pane_resize(SplitDirection::Right));
         machine.settle_pane_resize(true);
         assert!(machine.pane_resize().is_none());
-        assert_eq!(machine.pane_resize_stop().0, 0);
+        assert_eq!(machine.pane_resize_stop().count, 0);
     }
 
     #[test]
@@ -361,7 +375,7 @@ mod tests {
         assert!(machine.step_pane_resize(SplitDirection::Right));
         assert!(machine.step_pane_resize(SplitDirection::Left));
         assert_eq!(machine.begin_pane_resize_save().unwrap().intents, []);
-        assert_eq!(machine.pane_resize_stop().0, 0);
+        assert_eq!(machine.pane_resize_stop().count, 0);
     }
 
     #[test]
@@ -376,7 +390,7 @@ mod tests {
         machine.apply_document(document(2, &nested()));
         assert!(machine.pane_resize().is_none());
         assert_eq!(machine.begin_pane_resize_save(), None);
-        assert_eq!(machine.pane_resize_stop(), (1, "left"));
+        assert_eq!(machine.pane_resize_stop(), &stop(1));
 
         // A save the core refused stops the mode the same way.
         assert!(machine.begin_pane_resize(None, true));
@@ -388,7 +402,7 @@ mod tests {
             "the preview stays until the save settles"
         );
         machine.settle_pane_resize(false);
-        assert_eq!(machine.pane_resize_stop(), (2, "left"));
+        assert_eq!(machine.pane_resize_stop(), &stop(2));
     }
 
     #[test]

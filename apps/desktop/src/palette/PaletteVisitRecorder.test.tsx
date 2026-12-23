@@ -59,6 +59,20 @@ test("the palette opened right after a navigation already has it in Recent", asy
   expect(saved.length).toBe(2);
 });
 
+test("without a previous place no row is chosen until someone chooses one", async () => {
+  const { app } = await start({
+    palette_favorites: serializeFavorites(
+      togglePaletteFavorite(loadPaletteFavorites(""), { kind: "command", commandId: "home" }),
+    ),
+  });
+  await app.press("id:open-palette");
+  const row = "id:palette-row-command:home";
+  await app.waitFor(row);
+  expect(app.accessibility(row)?.selected).toBe(false);
+  await app.keyboard.press("ArrowDown");
+  expect(app.accessibility(row)?.selected).toBe(true);
+});
+
 test("the native index finds the stored visits and Favorites, so both groups are listed", async () => {
   const command = (commandId: string) => ({ kind: "command", commandId }) as const;
   const { app } = await start({
@@ -72,6 +86,7 @@ test("the native index finds the stored visits and Favorites, so both groups are
   await app.press("id:open-palette");
   await app.waitFor("Recent");
   await app.waitFor("id:palette-row-command:settings");
+  expect(app.accessibility("id:palette-row-command:settings")?.selected).toBe(true);
   await app.waitFor("Favorites");
   await app.waitFor("id:palette-row-command:home");
 });

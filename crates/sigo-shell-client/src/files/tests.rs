@@ -134,6 +134,8 @@ struct FakeFilesPort {
     changes_tx: Mutex<Option<mpsc::UnboundedSender<FilesWatchChangesEvent>>>,
     /// Domain error code answered by every root, folder and file request.
     refuse_with: Mutex<Option<&'static str>>,
+    /// Domain error code answered only by the named request.
+    refuse_only: Mutex<Option<(&'static str, &'static str)>>,
     /// Text of every file; `None` once the files are deleted.
     text: Mutex<Option<String>>,
     kind: Mutex<FilesFileKindInfo>,
@@ -163,6 +165,7 @@ impl FakeFilesPort {
             watch_tx: Mutex::default(),
             changes_tx: Mutex::default(),
             refuse_with: Mutex::default(),
+            refuse_only: Mutex::default(),
             text: Mutex::new(Some(String::from(FIRST_TEXT))),
             kind: Mutex::new(FilesFileKindInfo::Text),
             extra_file: Mutex::default(),
@@ -184,6 +187,13 @@ impl FakeFilesPort {
         match *self.refuse_with.lock().unwrap() {
             Some(code) => Err(domain(code)),
             None => Ok(()),
+        }
+    }
+
+    fn check_only(&self, request: &str) -> Result<(), EnvironmentClientError> {
+        match *self.refuse_only.lock().unwrap() {
+            Some((refused, code)) if refused == request => Err(domain(code)),
+            _ => Ok(()),
         }
     }
 
@@ -390,6 +400,7 @@ impl ShellFilesPort for FakeFilesPort {
         _operation_id: &'a str,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>> {
         Box::pin(async move {
+            self.check_only("read-diff")?;
             Ok(FilesReadDiffResult {
                 meta: FilesDiffMetaInfo {
                     root: root.to_owned(),
@@ -493,6 +504,7 @@ impl ShellFilesPort for FakeFilesPort {
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         Box::pin(async move {
             self.open_files_calls.lock().unwrap().push(paths.to_vec());
+            self.check_only("set-open-files")?;
             Ok(())
         })
     }
@@ -884,7 +896,7 @@ async fn a_lost_connection_keeps_everything_and_recovers_by_itself() {
     assert_eq!(names(&proj), ["apps", "README.md"]);
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("offline", FIRST_TEXT)
     );
 
@@ -900,7 +912,7 @@ async fn a_lost_connection_keeps_everything_and_recovers_by_itself() {
     assert_eq!(names(&proj), ["apps", "README.md", "new.rs"]);
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("live", "while offline\n")
     );
     assert_eq!(port.watches(), (2, 1));
@@ -934,6 +946,9 @@ async fn files_opened_while_the_computer_is_away_load_when_it_is_back() {
 async fn a_deleted_file_keeps_its_last_content_until_it_is_back() {
     let port = FakeFilesPort::new();
     let proj = projection(&port, true);
+    open_rail(&proj).await;
+    open_peek(&proj, "src/b.rs").await;
+    assert!(proj.file_peek_snapshot().can_pin_as_pane);
     let (_, pane) = open_pane(&proj, "src/b.rs");
     settle().await;
     *port.text.lock().unwrap() = None;
@@ -942,15 +957,16 @@ async fn a_deleted_file_keeps_its_last_content_until_it_is_back() {
     settle().await;
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("deleted", FIRST_TEXT)
     );
+    assert!(!proj.file_peek_snapshot().can_pin_as_pane);
     port.write("back\n");
     port.send_change("src/b.rs", FilesWatchEventKindInfo::Create);
     settle().await;
     let shown = pane.borrow_clone();
     assert_eq!(
-        (shown.freshness.as_str(), shown.content.as_str()),
+        (shown.freshness.label(), shown.content.as_str()),
         ("live", "back\n")
     );
 }
@@ -1131,6 +1147,20 @@ async fn a_file_pane_shows_its_content_kind_and_diff() {
     }
 }
 
+#[test]
+fn only_a_file_on_this_computer_opens_externally() {
+    let mut root = FakeFilesPort::new().root();
+    let mut slice = FilePeekSlice::default();
+    slice.enter_root(&root, "a.rs", true);
+    assert!(slice.can_open_externally);
+    slice.enter_root(&root, "a.rs", false);
+    assert!(!slice.can_open_externally);
+    // A Remote machine has its files elsewhere, also when this computer reaches it.
+    root.is_machine_target = true;
+    slice.enter_root(&root, "a.rs", true);
+    assert!(!slice.can_open_externally);
+}
+
 #[tokio::test(start_paused = true)]
 async fn host_refusals_become_error_states_with_a_next_step() {
     let port = FakeFilesPort::new();
@@ -1211,6 +1241,70 @@ async fn a_refused_folder_collapses_and_reads_again() {
     proj.toggle_dir("apps").await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.error.is_none() && rail.entries[0].expanded);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_folder_that_did_not_open_leaves_no_error_once_the_computer_is_back() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    settle().await;
+    port.drop_connection(true);
+    settle().await;
+    let rail = proj.files_rail_snapshot();
+    assert!(rail.offline && !rail.entries[0].listed);
+    proj.toggle_dir("apps").await;
+    assert!(!proj.files_rail_snapshot().entries[0].expanded);
+
+    port.offline.store(false, Ordering::Release);
+    settle().await;
+    let rail = proj.files_rail_snapshot();
+    assert_eq!((rail.offline, rail.error), (false, None));
+    proj.toggle_dir("apps").await;
+    assert!(proj.files_rail_snapshot().entries[0].listed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_open_files_are_reported_again_after_an_unanswered_report() {
+    let port = FakeFilesPort::new();
+    *port.refuse_only.lock().unwrap() = Some(("set-open-files", "timeout"));
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    let _pane = open_pane(&proj, "b.rs");
+    settle().await;
+    *port.refuse_only.lock().unwrap() = None;
+    let refused = port.open_files_calls.lock().unwrap().len();
+    settle().await;
+    let calls = port.open_files_calls.lock().unwrap().clone();
+    assert_eq!(calls[refused..], [["b.rs"]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_diff_that_was_not_answered_keeps_the_last_one_and_is_read_again() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    let (_, pane) = open_pane(&proj, "b.rs");
+    settle().await;
+    let patch = pane.borrow_clone().diff_patch;
+    assert_ne!(patch, "");
+
+    *port.refuse_only.lock().unwrap() = Some(("read-diff", "timeout"));
+    port.write("second\n");
+    port.send_change("b.rs", FilesWatchEventKindInfo::Update);
+    settle().await;
+    let shown = pane.borrow_clone();
+    assert_eq!(
+        (shown.content.as_str(), &shown.diff_patch),
+        ("second\n", &patch)
+    );
+    assert!(shown.has_diff && shown.added == 1);
+
+    // No event comes for it: the root repeats the read by itself.
+    *port.refuse_only.lock().unwrap() = None;
+    *port.text.lock().unwrap() = Some(String::from("third\n"));
+    settle().await;
+    assert_eq!(pane.borrow_clone().content, "third\n");
 }
 
 #[tokio::test(start_paused = true)]
@@ -1350,7 +1444,10 @@ async fn a_deleted_or_unreachable_file_has_no_marked_lines() {
         }
         settle().await;
         let shown = pane.borrow_clone();
-        assert_eq!(shown.freshness, if offline { "offline" } else { "deleted" });
+        assert_eq!(
+            shown.freshness.label(),
+            if offline { "offline" } else { "deleted" }
+        );
         assert_eq!(shown.content, "a\nB\nc\n");
         assert_eq!(shown.written_lines, []);
     }
@@ -1389,7 +1486,7 @@ async fn a_large_image_of_a_remote_machine_comes_whole_from_the_computer() {
     port.send_change("shot.png", FilesWatchEventKindInfo::Delete);
     settle().await;
     let shown = pane.borrow_clone();
-    assert_eq!(shown.freshness, "deleted");
+    assert_eq!(shown.freshness.label(), "deleted");
     assert_eq!(shown.image_id, Some(other));
     proj.close_file_pane(id);
     assert_eq!(proj.file_image(other), None);
@@ -1443,7 +1540,7 @@ async fn a_link_to_a_file_of_an_offline_computer_keeps_the_file_that_is_open() {
     port.drop_connection(true);
     settle().await;
     let shown = proj.file_peek_snapshot();
-    assert_eq!(shown.freshness, "offline");
+    assert_eq!(shown.freshness.label(), "offline");
     assert!(!proj.open_linked_file(target(), "/Users/dev/sigo/docs/guide.md"));
     settle().await;
     assert_eq!(proj.file_peek_snapshot(), shown);

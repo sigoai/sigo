@@ -26,7 +26,7 @@ export interface PaneSummarySnapshot {
   readonly scrollbackRowsFromBottom: number;
   readonly atBottom: boolean;
   /** `"earliest"` or `"trimmed"` at the top of local history; empty elsewhere and without scrollable history. */
-  readonly historyBoundary: string;
+  readonly historyBoundary: "" | "earliest" | "trimmed";
   readonly searchOpen: boolean;
   readonly searchQuery: string;
   readonly searchCaseSensitive: boolean;
@@ -61,9 +61,6 @@ export interface ShellSnapshot {
   readonly terminalCopyOnSelect: boolean;
   readonly secureKeyboardEntry: boolean;
   readonly secureKeyboardEntryManual: boolean;
-  readonly filePeekOpen: boolean;
-  readonly filePeekPath: string;
-  readonly filePeekCanOpenExternally: boolean;
   readonly panes: readonly PaneSummarySnapshot[];
 }
 
@@ -150,7 +147,6 @@ export interface WorktreeEntryVm {
 export interface WorktreePickerVm {
   readonly open: boolean;
   readonly mode?: string;
-  readonly loading: boolean;
   readonly query: string;
   readonly error: string;
   readonly sourceCommonDir: string;
@@ -191,6 +187,8 @@ export interface StageDividerRectVm {
 
 export interface LayoutShellSnapshot {
   readonly connected: boolean;
+  /** Computer whose layout this is. `coreId` alone can repeat across Computers. */
+  readonly environmentId: string;
   readonly coreId: string;
   readonly version: number;
   readonly revision: number;
@@ -210,6 +208,8 @@ export interface LayoutShellSnapshot {
   readonly paneEditNotice?: string;
   readonly paneEditNoticeId?: number;
   readonly zoomedPaneId: string;
+  /** Where the focus can move from the focused pane. */
+  readonly focusDirections: readonly ("left" | "right" | "up" | "down")[];
   readonly spaces: readonly SpaceSummaryVm[];
   readonly tabs: readonly TabSummaryVm[];
   readonly panes: readonly PaneChromeVm[];

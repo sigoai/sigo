@@ -17,6 +17,10 @@ export function spaceIntent({ environmentId, coreId, spaceId }: SpaceRef) {
 }
 
 /** The layout answered a `selectSpace` by showing this Space. */
-export function isInFront(layout: LayoutShellSnapshot, { coreId, spaceId }: SpaceRef): boolean {
-  return layout.connected && layout.coreId === coreId && layout.activeSpaceId === spaceId;
+export function isInFront(layout: LayoutShellSnapshot, space: SpaceRef): boolean {
+  const { connected, environmentId, coreId, activeSpaceId } = layout;
+  return (
+    connected &&
+    spaceRefKey({ environmentId, coreId, spaceId: activeSpaceId }) === spaceRefKey(space)
+  );
 }
