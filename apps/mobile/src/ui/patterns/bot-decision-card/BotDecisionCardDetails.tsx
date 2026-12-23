@@ -323,7 +323,7 @@ function QuestionSteps({
               onPress={back}
               className="h-[44px] justify-center px-[2px]"
             >
-              <Text className="text-body font-medium text-accent">Back</Text>
+              <Text className="text-body font-medium text-accent underline">Back</Text>
             </Pressable>
           )}
           <View className="flex-1" />
@@ -337,7 +337,7 @@ function QuestionSteps({
               className="h-[44px] justify-center px-[2px]"
             >
               <Text
-                className={`text-body font-medium ${chosen.length === 0 ? "text-fg-disabled" : "text-accent"}`}
+                className={`text-body font-medium underline ${chosen.length === 0 ? "text-fg-disabled" : "text-accent"}`}
               >
                 {last ? "Send" : "Next"}
               </Text>

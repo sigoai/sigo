@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:f857ccd1425647ba`
+- Source hash: `sha256:318a61307d298c0b`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3000
@@ -59,7 +59,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “Removed”
 - section
   - h2 “1 · Color · Desktop / Web”
-  - p “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and indigo is reserved for brand and interaction.”
+  - p “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).”
   - “Token”
   - “Dark”
   - “Light”
@@ -172,7 +172,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changed”
 - “Removed”
 - “1 · Color · Desktop / Web”
-- “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and indigo is reserved for brand and interaction.”
+- “Named by meaning, not hue. Blue means “in progress” only, amber means “needs you” only, and the accent has no hue of its own (decision 0176).”
 - “Token”
 - “Dark”
 - “Light”
@@ -214,11 +214,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Unfocused card surface.”
 - “Merged into surface-ground; pages no longer have their own base color.”
 - “Sidebar no longer has its own base color; it uses surface-ground directly.”
-- “Primary text.”
+- “Primary text. Also the value of accent (links, text actions, selected controls, focus), which has no hue of its own (decision 0176).”
 - “Secondary text and captions.”
 - “Dividers inside cards (bottom edge of the card header).”
 - “Control strokes and keycaps.”
-- “Brand and interaction: links, text actions, selected controls, focus.”
 - “Needs you: status icons and the “Waiting for reply” bar.”
 - “Stroke for needs-you cards; focused cards get it too.”
 - “In progress. The active hue only ever means this.”
@@ -227,9 +226,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Page base, terminal page and chat view base.”
 - “Base for inset grouped lists and card groups.”
 - “Cards, grouped rows, chat bubbles (user messages).”
+- “Primary text. Also the value of accent, as on desktop (decision 0176).”
 - “Secondary text.”
 - “Tertiary text.”
-- “Brand and interaction, same as desktop.”
 - “Needs you (iOS system amber).”
 - “In progress (iOS system tint).”
 - “Done (iOS system success hue).”

@@ -30,8 +30,8 @@ test("按平台取调色板：iOS 纯黑 / 纯白底，Android 走 M3 surface", 
   assert.equal(iosDark.surfaceCanvas, "#000000");
   assert.equal(iosLight.surfaceCanvas, "#FFFFFF");
   assert.equal(iosDark.statusAttention, "#FF453A");
-  assert.equal(androidDark.surfaceCanvas, "#121318");
-  assert.equal(androidDark.accent, "#BCC2FF");
+  assert.equal(androidDark.surfaceCanvas, "#121214");
+  assert.equal(androidDark.accent, "#E4E4E7");
   assert.equal(androidDark.surfaceGlass, undefined);
 });
 
@@ -43,6 +43,6 @@ test("通道串只给四档都是 hex 的 token，rgba 原样透传，缺槽不�
   assert.equal(iosDark["--color-surface-glass"], generatedPalettes.ios.dark.surfaceGlass);
   const androidDark = toThemeVars(generatedPalettes.android.dark);
   // Android's muted is hex while iOS's is rgba: the same token must use one consistent encoding across variants.
-  assert.equal(androidDark["--color-fg-muted"], "#C6C5D0");
+  assert.equal(androidDark["--color-fg-muted"], "#C7C7CC");
   assert.equal(androidDark["--color-surface-glass"], undefined);
 });

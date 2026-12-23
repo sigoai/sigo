@@ -257,7 +257,7 @@ export function AddProviderConnectStep({
                     errorPresentation.action.kind === "open_url" ? "link" : "button"
                   }
                   onPress={handleErrorAction}
-                  className="font-medium text-accent"
+                  className="font-medium text-accent underline"
                 >
                   {errorPresentation.action.label}
                 </Text>

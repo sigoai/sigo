@@ -74,7 +74,7 @@ export function QuestionSteps({
   const current = questions[step];
   if (!current) return null;
   const link =
-    "h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent hover:bg-fill-hover disabled:cursor-default disabled:text-fg-disabled disabled:hover:bg-transparent";
+    "h-6.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-label font-medium text-accent underline underline-offset-2 hover:bg-fill-hover disabled:cursor-default disabled:text-fg-disabled disabled:hover:bg-transparent";
   return (
     <>
       <span data-slot="decision-question-step" className="text-label text-fg-subtle">

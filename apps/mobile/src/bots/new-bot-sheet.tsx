@@ -233,7 +233,9 @@ export function NewBotSheetView({
                       onUpgrade();
                     }}
                   >
-                    <Text className="text-label font-medium text-accent">{cloud.upgradeLabel}</Text>
+                    <Text className="text-label font-medium text-accent underline">
+                      {cloud.upgradeLabel}
+                    </Text>
                   </Pressable>
                 )}
               </View>

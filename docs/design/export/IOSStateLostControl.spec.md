@@ -3,7 +3,7 @@
 # State · Control taken over (IOSStateLostControl)
 
 - Source: [IOSStateLostControl.dc.html](../IOSStateLostControl.dc.html)
-- Source hash: `sha256:c9afd20321cd7092`
+- Source hash: `sha256:1372e3929d784dfc`
 - Page title: Sigo iOS Control taken over
 - Group: iOS states
 - Preview size: 390 × 844

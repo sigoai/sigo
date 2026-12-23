@@ -206,7 +206,7 @@ export function BotChatTimeline({
                     onPress={onOpenBotSettings}
                     hitSlop={8}
                   >
-                    <Text className="text-label font-medium text-accent">View</Text>
+                    <Text className="text-label font-medium text-accent underline">View</Text>
                   </Pressable>
                 </View>
               </View>

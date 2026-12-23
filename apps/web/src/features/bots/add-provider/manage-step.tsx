@@ -112,7 +112,7 @@ export function AddProviderManageStep({
                 href={fact.linkUrl}
                 target="_blank"
                 rel="noreferrer"
-                className="flex-none text-label font-medium text-accent no-underline hover:underline"
+                className="flex-none text-label font-medium text-accent underline underline-offset-2"
               >
                 {fact.linkLabel}
               </a>

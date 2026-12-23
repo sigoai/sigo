@@ -3,7 +3,7 @@
 # iOS · Long-text editor (IOSCompose)
 
 - Source: [IOSCompose.dc.html](../IOSCompose.dc.html)
-- Source hash: `sha256:8538aa6679161582`
+- Source hash: `sha256:d637095eb931be49`
 - Page title: Sigo iOS long-text editor
 - Group: iOS
 - Preview size: 390 × 844

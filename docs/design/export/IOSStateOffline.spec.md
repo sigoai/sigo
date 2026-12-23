@@ -3,7 +3,7 @@
 # State · Computer offline (IOSStateOffline)
 
 - Source: [IOSStateOffline.dc.html](../IOSStateOffline.dc.html)
-- Source hash: `sha256:ffd7de1ca3ad3646`
+- Source hash: `sha256:e0bfbc437b4e7fff`
 - Page title: Sigo iOS Computer offline
 - Group: iOS states
 - Preview size: 390 × 844
