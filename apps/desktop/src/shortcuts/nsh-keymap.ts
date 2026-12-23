@@ -396,6 +396,8 @@ export interface DesktopMenuContext {
   readonly layout: LayoutShellSnapshot | undefined;
   /** Scratch has the keyboard, so the pane zoom acts on it. */
   readonly scratchFocused?: boolean;
+  /** The focused terminal has a ready Explainer. */
+  readonly explainerReady?: boolean;
   readonly activeSpaceId: string;
   readonly menuGeneration: number;
   readonly scratch?: ScratchMenuState;
@@ -434,7 +436,7 @@ export function buildDesktopMenuItems(
       action === "keyboard-settings";
     const enabled =
       (!context.paletteOpen || paletteEntry) &&
-      (desktopCommandUnavailableReason(action, context.layout) === null ||
+      (desktopCommandUnavailableReason(action, context.layout, context.explainerReady) === null ||
         (action === "toggle-pane-zoom" && context.scratchFocused === true)) &&
       (!scratchToggle || scratch.open || scratch.canOpen);
     const statusDot =

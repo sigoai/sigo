@@ -123,6 +123,7 @@ export function buildRustCommandInputs(
   effective: EffectiveShortcutBindings,
   signedIn: boolean,
   sidebarCollapsed: boolean,
+  explainerReady = false,
 ): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
   const commands: RustCommandInput[] = [];
@@ -137,7 +138,7 @@ export function buildRustCommandInputs(
       subtitle: copy[1],
       searchTerms: [action, copy[2]],
       shortcut: binding,
-      unavailableReason: desktopCommandUnavailableReason(action, layout),
+      unavailableReason: desktopCommandUnavailableReason(action, layout, explainerReady),
       targetId: action,
     });
   }
@@ -208,6 +209,7 @@ export function buildPaletteQueryRequestJson(params: {
   readonly favorites: Favorites;
   readonly signedIn: boolean;
   readonly sidebarCollapsed: boolean;
+  readonly explainerReady: boolean;
 }): string {
   const topScope = params.stack.at(-1);
   const insideSpaceId =
@@ -234,6 +236,7 @@ export function buildPaletteQueryRequestJson(params: {
       params.effective,
       params.signedIn,
       params.sidebarCollapsed,
+      params.explainerReady,
     ),
     insideTabs: insideSpaceId
       ? buildRustInsideTabs(params.layout, params.effective, insideSpaceId)

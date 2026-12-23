@@ -45,6 +45,7 @@ export function buildFallbackPaletteProjection(params: {
   readonly effective: EffectiveShortcutBindings;
   readonly signedIn: boolean;
   readonly sidebarCollapsed: boolean;
+  readonly explainerReady: boolean;
 }): PaletteQueryResultVm {
   const needle = params.query.trim().toLowerCase();
   const commands = buildRustCommandInputs(
@@ -52,6 +53,7 @@ export function buildFallbackPaletteProjection(params: {
     params.effective,
     params.signedIn,
     params.sidebarCollapsed,
+    params.explainerReady,
   );
   const rows: PaletteResultRowVm[] = [];
 

@@ -8,6 +8,7 @@ import {
   SigoWebSurface,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
 import {
   dispatchPaletteKeyDown,
@@ -80,6 +81,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
   );
+  const explainerReady = computed(
+    () => readyExplainerOn(props.layout?.().focusedPaneId ?? "") !== undefined,
+  );
   const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemoryJson));
   const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
 
@@ -118,6 +122,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       favorites: favorites(),
       signedIn: signedIn(),
       sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
     try {
       const raw = SigoProjection.queryPalette(requestJson);
@@ -154,6 +159,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       effective: effective(),
       signedIn: signedIn(),
       sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
   });
 

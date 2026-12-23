@@ -9495,7 +9495,19 @@
     {
       "board": "DeskExplainerReader",
       "state": {
-        "view": "ready|peek|pane"
+        "view": "ready"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/explainer-ready/ExplainerReadyCard.tsx#ExplainerReadyCard"
+      },
+      "fixture": "desktop-native:apps/desktop/src/explainer-ready/ExplainerReadyCard.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "DeskExplainerReader",
+      "state": {
+        "view": "peek|pane"
       },
       "platform": "desktop",
       "target": {

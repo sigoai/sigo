@@ -95,6 +95,20 @@ message EnvironmentCaughtUp {
   EnvironmentTopicCursor cursor = 1;
 }
 
+// One publication reached Sigo. It is sent once to the streams open at that moment, has no revision
+// and is not replayed on resume.
+message EnvironmentExplainerReady {
+  string explainer_id = 1;
+  uint32 version = 2;
+  string title = 3;
+  // Terminal that published it.
+  string core_id = 4;
+  string terminal_id = 5;
+  int64 published_at_ms = 6 [jstype = JS_NUMBER];
+  // Absent when the Sigo service does not say.
+  optional bool has_thumbnail = 7;
+}
+
 message StreamEnvironmentResponse {
   oneof event {
     EnvironmentSnapshot snapshot = 1;
@@ -102,5 +116,6 @@ message StreamEnvironmentResponse {
     EnvironmentStatusUpdate status = 3;
     EnvironmentHeartbeat heartbeat = 4;
     EnvironmentCaughtUp caught_up = 5;
+    EnvironmentExplainerReady explainer_ready = 6;
   }
 }

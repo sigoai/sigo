@@ -26,6 +26,7 @@ pub mod confirm_dialog;
 pub mod core_log;
 pub mod daemon_supervisor;
 pub mod deep_link;
+pub mod explainer_ready;
 pub mod files;
 pub mod files_root;
 pub mod handoff;
@@ -79,6 +80,9 @@ pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, Process
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
     parse_workbench_deep_link,
+};
+pub use crate::explainer_ready::{
+    ExplainerReadyCardVm, ExplainerReadyController, ExplainerReadySnapshot,
 };
 pub use crate::files::{
     FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
@@ -161,6 +165,7 @@ struct CompositionRoot {
     shortcuts: ShortcutsController,
     scratch: ScratchController,
     sidebar_chrome: SidebarChromeController,
+    explainer_ready: ExplainerReadyController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -263,11 +268,19 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         shortcuts.attach_scratch(scratch.clone());
         scratch::install_global_capture(scratch.clone());
         scratch.start_watchers(&runtime, &computer);
+        let explainer_ready = ExplainerReadyController::new(
+            store.clone(),
+            runtime.spawner(),
+            workbench.clone(),
+            account.clone(),
+            web_surface.clone(),
+        );
         let power_events = PowerEvents::system();
         computer.start(
             &runtime,
             layout.clone(),
             scratch.clone(),
+            explainer_ready.clone(),
             power_events.subscribe(),
         );
         updater.start_background(
@@ -407,6 +420,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             shortcuts,
             scratch,
             sidebar_chrome,
+            explainer_ready,
             inbox,
             handoff,
             web_surface,
@@ -582,6 +596,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
     registry.module::<SigoSidebarChrome>();
+    registry.module::<SigoExplainerReady>();
     registry.module::<SigoWebSurface>();
     registry.module::<SigoDevices>();
 }
@@ -3108,6 +3123,44 @@ impl SigoProjection {
             }));
         }
         sig
+    }
+}
+
+/// The cards for Explainers that a terminal just published, exposed to TSX via
+/// `import { SigoExplainerReady } from "sigo-native"` (SIGO-1217).
+#[module]
+pub struct SigoExplainerReady;
+
+#[module]
+impl SigoExplainerReady {
+    /// Returns a read-only equality-checked accessor for the cards on the mounted panes.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<ExplainerReadySnapshot> {
+        let Ok(active) = root() else {
+            return signal(ExplainerReadySnapshot::default());
+        };
+        let mut rx = active.explainer_ready.subscribe();
+        let initial = rx.borrow_and_update().clone();
+        watch_signal(initial, rx)
+    }
+
+    /// Opens the Explainer of the card on a pane in the Peek.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn open(pane_id: String) -> Result<(), ShellError> {
+        root()?.explainer_ready.open(&pane_id);
+        Ok(())
+    }
+
+    /// Takes the card off a pane. The Explainer stays on Home.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn dismiss(pane_id: String) -> Result<(), ShellError> {
+        root()?.explainer_ready.dismiss(&pane_id);
+        Ok(())
     }
 }
 

@@ -2,6 +2,7 @@ import { type Accessor, type Signal, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
 import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
+import { PaneReadyExplainer } from "../../explainer-ready/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
   TerminalHistoryBoundary,
@@ -93,6 +94,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
               />
               <TerminalSearchBar pane={props.livePane} onFocusTerminal={props.onFocusTerminal} />
               <ViewportScrollPill pane={props.livePane} />
+              <PaneReadyExplainer paneId={props.paneId} focused={props.focused} />
             </View>
             <View
               testID={`chat-surface-slot-${props.paneId}`}

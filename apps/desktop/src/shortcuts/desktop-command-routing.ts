@@ -9,10 +9,10 @@ import type { LayoutShellSnapshot } from "sigo-native";
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
 
 /**
- * Catalog Commands the NSH workbench does not implement: the Explainer ready card
- * (SIGO-1217), and names of splits, which the window no longer shows (decision 0168). They have no key, menu item, palette row or Settings row.
+ * Catalog Commands the NSH workbench does not implement: names of splits, which the window no longer
+ * shows (decision 0168). They have no key, menu item, palette row or Settings row.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "rename-tab"] as const;
+const UNSUPPORTED_DESKTOP_COMMANDS = ["rename-tab"] as const;
 export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
 export type NativeDesktopCommandId = Exclude<DesktopCommandId, UnsupportedDesktopCommandId>;
 
@@ -108,11 +108,18 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
   }
 }
 
-/** Why `action` cannot run now, in the words of the Command catalog, or `null` when it can. */
+/**
+ * Why `action` cannot run now, in the words of the Command catalog, or `null` when it can.
+ * `explainerReady` says that the focused terminal has a ready Explainer.
+ */
 export function desktopCommandUnavailableReason(
   action: NativeDesktopCommandId,
   layout: LayoutShellSnapshot | undefined,
+  explainerReady = false,
 ): string | null {
+  if (action === "open-ready-explainer") {
+    return explainerReady ? null : SHORTCUT_COMMAND_COPY[action][2];
+  }
   if (!layout || hasTarget(action, layout)) return null;
   return SHORTCUT_COMMAND_COPY[action][2];
 }

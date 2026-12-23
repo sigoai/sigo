@@ -403,6 +403,7 @@ mod tests {
         let receipt = ExplainerPublication {
             id: Uuid::new_v4().to_string(),
             version: 1,
+            thumbnail: None,
             warning: None,
         };
         store.complete(&scope, &first, &receipt).unwrap();

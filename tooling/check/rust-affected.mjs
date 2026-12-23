@@ -217,6 +217,11 @@ export const RUST_EXTERNAL_INPUT_MAPPINGS = [
     affectsCliBinary: false,
   },
   {
+    pattern: /^packages\/golden-vectors\/vectors\/environment\//,
+    crates: ["sigo-protocol"],
+    affectsCliBinary: false,
+  },
+  {
     pattern: /^packages\/golden-vectors\/vectors\//,
     crates: ["herdr-client", "sigo-channel", "sigo-records", "sigo-daemon"],
     affectsCliBinary: false,

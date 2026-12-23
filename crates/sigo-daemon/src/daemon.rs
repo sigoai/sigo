@@ -549,11 +549,13 @@ pub async fn start_daemon(options: DaemonOptions) -> DaemonRestartOutcome {
     );
     let tracker = TaskTracker::new();
     let explainer_outbox = Arc::new(OnceLock::new());
+    let projection = streams.environment_projection().clone();
     if let Ok(outbox) = crate::explainer_outbox::ExplainerOutbox::start(
         &options.state_dir,
         options.replica_credential_reader.map(|provider| provider.0),
         shutdown_rx.clone(),
         relay_state.link_generation(),
+        Arc::new(move |ready| projection.announce_explainer_ready(ready)),
     ) {
         let _ = explainer_outbox.set(outbox);
     }
