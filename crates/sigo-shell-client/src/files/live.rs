@@ -78,6 +78,23 @@ impl FilesState {
         }
     }
 
+    /// Whether a write to `path` can add a row: its folder is listed without it, or its folder
+    /// is folded into a row that has to be split.
+    fn is_new_entry(&self, parent: &str, path: &str) -> bool {
+        if let Some(cached) = self.dir_cache.get(parent) {
+            return cached.entries.iter().all(|entry| entry.path != path);
+        }
+        if self.dir_is_shown(parent) {
+            // Its first listing is on the way and may have missed the file.
+            return true;
+        }
+        let below = format!("{parent}/");
+        self.dir_cache
+            .values()
+            .flat_map(|cached| &cached.entries)
+            .any(|entry| entry.path.starts_with(&below))
+    }
+
     fn mark_all_dirs_stale(&mut self, id: LiveRootId) {
         if self.rail_root != Some(id) {
             return;
@@ -473,8 +490,12 @@ impl FilesProjection {
             guard.mark_all_dirs_stale(id);
         } else if is_rail_root {
             for change in &files {
-                if change.kind != FilesWatchEventKindInfo::Update {
-                    let parent = change.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                let parent = change.path.rsplit_once('/').map_or("", |(dir, _)| dir);
+                // The kind alone is not enough: macOS reports a new file as an update when it is
+                // written right after it is created.
+                if change.kind != FilesWatchEventKindInfo::Update
+                    || guard.is_new_entry(parent, &change.path)
+                {
                     guard.mark_parent_stale(id, parent);
                 }
             }

@@ -686,14 +686,22 @@ async fn created_and_deleted_files_appear_and_disappear_in_the_tree() {
     let proj = projection(&port, true);
     open_rail(&proj).await;
     settle().await;
+    // macOS reports a file that is created and written at once as an update.
     *port.extra_file.lock().unwrap() = Some("new.rs");
-    port.send_change("new.rs", FilesWatchEventKindInfo::Create);
+    port.send_change("new.rs", FilesWatchEventKindInfo::Update);
     settle().await;
     assert_eq!(names(&proj), ["apps", "README.md", "new.rs"]);
     *port.extra_file.lock().unwrap() = None;
     port.send_change("new.rs", FilesWatchEventKindInfo::Delete);
     settle().await;
     assert_eq!(names(&proj), ["apps", "README.md"]);
+
+    // Writing a file that is already listed changes no row.
+    port.list_calls.lock().unwrap().clear();
+    port.send_change("README.md", FilesWatchEventKindInfo::Update);
+    port.send_change("apps/deep/a.rs", FilesWatchEventKindInfo::Update);
+    settle().await;
+    assert!(port.list_calls.lock().unwrap().is_empty());
 }
 
 #[tokio::test(start_paused = true)]
