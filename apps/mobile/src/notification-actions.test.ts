@@ -196,3 +196,39 @@ test("handles Bot question lock-screen quick reply and notifies cleanly when the
     },
   });
 });
+
+test("answers a lock-screen option the Bot question does not offer with a notice instead of nothing", async () => {
+  vi.mocked(decryptPush).mockResolvedValue({
+    computer: { service: new URL("https://service.test"), environmentId: "env-1" },
+    content: {
+      state: "blocked",
+      title: "Iris",
+      request: null,
+      collapse: "collapse-bot-q",
+      bot: { botId: "bot-iris", cardId: "card-q1", cardVersion: 1, category: "question" },
+    },
+  } as unknown as Awaited<ReturnType<typeof decryptPush>>);
+  respond("bot-q", BOT_PUSH_ACTION.option2);
+  await vi.waitFor(() => expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1));
+  expect(answerDecisionCard).not.toHaveBeenCalled();
+  expect(vi.mocked(scheduleNotificationAsync).mock.calls[0]?.[0]).toMatchObject({
+    identifier: "collapse-bot-q",
+    content: {
+      title: "Iris",
+      body: "Not sent: this question has no such option. Tap to answer it in the Bot conversation.",
+    },
+  });
+});
+
+test("says that a lock-screen reply was not sent when the notification no longer holds a request", async () => {
+  vi.mocked(decryptPush).mockResolvedValue({
+    computer: { service: new URL("https://service.test"), environmentId: "env-1" },
+    content: { state: "handled", title: "agent", request: null, collapse: "collapse-a" },
+  } as unknown as Awaited<ReturnType<typeof decryptPush>>);
+  respond("a", PUSH_ACTION.enter);
+  await vi.waitFor(() => expect(scheduleNotificationAsync).toHaveBeenCalledTimes(1));
+  expect(replyInboxRequest).not.toHaveBeenCalled();
+  expect(vi.mocked(scheduleNotificationAsync).mock.calls[0]?.[0]).toMatchObject({
+    content: { body: "Not sent: this request is stale. Tap to see who handled it." },
+  });
+});

@@ -60,7 +60,7 @@ function MatchName({ file }: { readonly file: ChatFileMatch }) {
       {parts.map(({ start, before, match }) => (
         <Text key={start}>
           {before}
-          <Text className="font-semibold text-accent">{match}</Text>
+          <Text className="font-semibold text-accent underline">{match}</Text>
         </Text>
       ))}
       {file.name.slice(matches.at(-1)?.[1] ?? 0)}

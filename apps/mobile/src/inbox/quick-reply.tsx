@@ -210,7 +210,7 @@ export function QuickReply({
               onKey={(value) => {
                 if ((QUICK_REPLY_KEYS as readonly string[]).includes(value)) {
                   reply.reply({ kind: "key", key: value as QuickReplyKey });
-                }
+                } else openCheckedTerminal();
               }}
               onTerminal={openCheckedTerminal}
               onInbox={onClose}
@@ -272,6 +272,13 @@ export function QuickReply({
             <Icon accessible={false} name="arrow-up" size={18} color={colors.fgOnPrimary} />
           </Pressable>
         </View>
+        {reply.notSent && (
+          <View style={styles.inset}>
+            <Callout tone="warning" alert testID="quick-reply-not-sent">
+              The connection to this computer changed. Nothing was sent; try again.
+            </Callout>
+          </View>
+        )}
         {reply.unconfirmed && (
           <View style={styles.inset}>
             <Callout tone="warning" alert testID="quick-reply-unconfirmed">

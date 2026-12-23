@@ -51,7 +51,7 @@ body{margin:0}
 
   <section>
     <h2>Color</h2>
-    <p class="lead">Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent shows what can be followed or is chosen.</p>
+    <p class="lead">Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.</p>
     <div class="stage" style="margin-top: 20px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px 40px">
       <sc-for list="{{colors}}" as="c" hint-placeholder-count="12"><div style="display: flex; align-items: center; gap: 14px"><span aria-hidden="true" style="{{c.swatch}}"></span><span style="min-width: 0; display: flex; flex-direction: column"><span class="token">{{c.name}}</span><span style="color: var(--fg-muted)">{{c.use}}</span></span></div></sc-for>
     </div>
@@ -156,7 +156,7 @@ class Component extends DCLogic {
       ],
       colors: [
         ['fg', 'What matters', 'var(--fg)'], ['fg-muted', 'What explains it', 'var(--fg-muted)'], ['fg-subtle', 'What can be ignored', 'var(--fg-subtle)'],
-        ['status-attention', 'Needs you', 'var(--status-attention)'], ['danger', 'An error, or it destroys something', 'var(--danger)'], ['accent', 'A link, the focus, what is chosen', 'var(--accent)'],
+        ['status-attention', 'Needs you', 'var(--status-attention)'], ['danger', 'An error, or it destroys something', 'var(--danger)'], ['accent', 'The focus, ticks, a phone button', 'var(--accent)'],
         ['fill-primary', 'The one filled button', 'var(--fill-primary)'], ['fill-regular', 'Other buttons and options', 'var(--fill-regular)'], ['fill-selected', 'The selected row', 'var(--fill-selected)'],
         ['line', 'The edge of a card', 'var(--line)'], ['fg-diff-added', 'Lines added', 'var(--fg-diff-added)'], ['fg-diff-removed', 'Lines removed', 'var(--fg-diff-removed)']
       ].map(([name, use, value]) => ({ name, use, swatch: swatch(value) })),

@@ -3,6 +3,7 @@ import type {
   OpenSyncSessionOptions,
   SyncCollection,
   SyncCollectionDescriptor,
+  SyncHttpClient,
   SyncSession,
   SyncStoragePort,
 } from "./sync-client-types.ts";
@@ -22,10 +23,12 @@ import {
   type SyncClientMutateInput,
   type SyncOutboxStore,
 } from "./sync-outbox.ts";
+import { SyncRowError } from "./sync-row-error.ts";
 import { rememberSyncReplica, syncDbName } from "./sync-scope.ts";
 import { enqueuePersistentMutation } from "./sync-session-outbox.ts";
 import { createSyncRuntime, type SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { DEFAULT_RECONNECT_BASE_MS, DEFAULT_RECONNECT_MAX_MS } from "./sync-transport.ts";
+import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import { createSyncTabCoordinator, type SyncTabCoordinator } from "./tab-coordinator.ts";
 
 // Headless Sync client (ADR-0059, SIGO-649, SIGO-650).
@@ -70,17 +73,17 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     if (factory) {
       idbStore = createIndexedDbSyncStorage({
         ...options.replica,
-        version: options.upgradeReplica?.version,
         scopeId: scope.id,
         dbName,
         indexedDB: factory,
       });
-      if (dbName === syncDbName(scope)) rememberSyncReplica(scope);
+      rememberSyncReplica(dbName);
     }
   }
   const storage: SyncStoragePort | null = options.storage ?? idbStore;
   const outboxStore: SyncOutboxStore = createSyncOutboxStore(
     idbStore ? idbStore.outboxStorage : createMemoryOutboxStorage(),
+    { contractVersion: options.contractVersion },
   );
 
   const collectionsByName = new Map<string, InternalCollectionState>();
@@ -213,9 +216,19 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
     offlineEventTarget.addEventListener("offline", handleBrowserOffline);
   }
 
+  /** Runs an HTTP call and stops the session when the Service refuses this contract version. */
+  async function overHttp<T>(call: (client: SyncHttpClient) => PromiseLike<T>): Promise<T> {
+    try {
+      return await call(options.transport.createHttpClient());
+    } catch (error) {
+      if (error instanceof SyncUpgradeRequiredError) runtime.requireUpgrade(error);
+      throw error;
+    }
+  }
+
   async function mutateOverHttp(input: SyncMutateInput): Promise<SyncMutateOutput> {
-    const client = options.transport.createHttpClient();
-    return await client.mutate(input);
+    if (runtime.status === "upgrade-required") throw new SyncUpgradeRequiredError();
+    return overHttp((client) => client.mutate(input));
   }
 
   return {
@@ -239,14 +252,22 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         collectionsByName.set(descriptor.name, entry);
       }
       const target = entry;
+      const createFacade = () =>
+        createTypedFacade(target, descriptor, (error) => {
+          // Lists are read while rendering, so report after the current read.
+          queueMicrotask(() => {
+            if (!runtime.closed && !runtime.revoked) runtime.reportProtocolError(error, "replica");
+          });
+        });
       return descriptor.getCachedFacade
-        ? descriptor.getCachedFacade(target, () => createTypedFacade(target, descriptor))
-        : createTypedFacade(target, descriptor);
+        ? descriptor.getCachedFacade(target, createFacade)
+        : createFacade();
     },
     async mutate(input: SyncClientMutateInput): Promise<SyncMutateOutput> {
       if (runtime.closed || runtime.revoked) {
         throw new Error("Sync session is closed.");
       }
+      if (runtime.status === "upgrade-required") throw new SyncUpgradeRequiredError();
       // Honor explicit custom outbox port if provided.
       if (options.outbox) {
         runtime.applyOptimisticOps(input.mutationId, input.optimistic ?? []);
@@ -268,6 +289,7 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
           runtime.notifyMutationAcknowledged(input.type, ack);
           return ack;
         } catch (error) {
+          if (error instanceof SyncRowError) runtime.failProtocol(error);
           runtime.clearOptimisticEverywhere(input.mutationId);
           const rejection = classifySyncMutationRejection(options.permanentRejectionCodes, error, {
             mutationId: input.mutationId,
@@ -290,14 +312,14 @@ export function openSyncSession(options: OpenSyncSessionOptions): SyncSession {
         const response = await runtime.activeRpcClient.query(input);
         return response.result;
       }
-      const httpClient = options.transport.createHttpClient();
-      const response = await httpClient.query(input);
-      return response.result;
+      return (await overHttp((client) => client.query(input))).result;
     },
     reconnect(): void {
       if (runtime.closed || runtime.revoked || !runtime.leader) return;
+      if (runtime.halt === "upgrade_required") return;
       runtime.clearTimers();
       runtime.reconnectAttempt = 0;
+      runtime.halt = null;
       if (runtime.activeSocket && runtime.status === "synced") {
         void outboxStore
           .resetRetryDelays()

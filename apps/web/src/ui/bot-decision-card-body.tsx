@@ -373,7 +373,7 @@ export function DecisionBody({
                   data-slot="decision-changes-more"
                   onClick={() => onOpenFileDiff?.(undefined)}
                   className={cn(
-                    "inline-flex min-h-6.5 cursor-pointer items-center self-start border-0 bg-transparent px-0.5 text-label font-normal outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus",
+                    "inline-flex min-h-6.5 cursor-pointer items-center self-start border-0 bg-transparent px-0.5 text-label font-normal underline underline-offset-2 outline-none focus-visible:ring-2 focus-visible:ring-line-focus",
                     isStale ? "text-fg-subtle" : "text-accent",
                   )}
                 >

@@ -44,6 +44,13 @@ describe("ADR-0087 section 10 post-cutover guard", () => {
       ),
     ).toEqual(["no-terminal-renderer-pkg"]);
 
+    for (const specifier of ["@sigo/bots/server", "@sigo/files/server", "@sigo/bot-tooling"]) {
+      expect(
+        scanFileContent("apps/server/src/x.ts", `import "${specifier}";`).map((v) => v.ruleId),
+      ).toEqual(["no-typescript-daemon-server"]);
+    }
+    expect(scanFileContent("apps/web/src/x.ts", 'import "@sigo/bots/contract";')).toEqual([]);
+
     expect(
       scanFileContent(
         "crates/sigo-access/src/caller.rs",

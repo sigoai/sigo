@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Labels (DeskWorkspaceLabels)
 
 - Source: [DeskWorkspaceLabels.dc.html](../DeskWorkspaceLabels.dc.html)
-- Source hash: `sha256:7f8ff9cedc0a26fd`
+- Source hash: `sha256:381dd6016605c804`
 - Page title: Desktop · Workspace settings · Labels
 - Group: Desktop / Web
 - Preview size: 1440 × 900

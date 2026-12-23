@@ -8,7 +8,7 @@ import {
   type BotTaskInboxEntry,
 } from "@sigo/bots/contract";
 import { permissionPromptCard } from "@sigo/conversations/headless";
-import type { InboxEntry } from "@sigo/terminals/contract";
+import { QUICK_REPLY_KEYS, type InboxEntry, type QuickReplyKey } from "@sigo/terminals/contract";
 import { Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
@@ -20,6 +20,12 @@ import {
   initialTileTone,
 } from "../ui/index.ts";
 import { tileLetter, tileName } from "./inbox-view.ts";
+
+/** The key a request card button sends. The card's own quick keys name Esc `escape`. */
+export function queueReplyKey(pressed: string): QuickReplyKey | undefined {
+  const name = pressed === "escape" ? "esc" : pressed;
+  return QUICK_REPLY_KEYS.find((key) => key === name);
+}
 
 export type MobileQueueItem =
   | { readonly kind: "bot_task"; readonly id: string; readonly entry: BotTaskInboxEntry }
@@ -70,8 +76,8 @@ export function QueueBotItem({
   readonly entry: BotTaskInboxEntry;
   readonly now: number;
   readonly busy: boolean;
-  readonly onAnswer: (answer: BotDecisionAnswer) => void;
-  readonly onReply?: ((text: string) => void) | undefined;
+  readonly onAnswer: (answer: BotDecisionAnswer) => Promise<boolean>;
+  readonly onReply?: ((text: string) => Promise<boolean>) | undefined;
   readonly onOpenTerminal: (reference: NonNullable<BotTaskInboxEntry["terminalRef"]>) => void;
   /** Opens (or with `wake`, wakes) the live preview of a delivery proof. */
   readonly onOpenPreview?: ((proofId: string, wake: boolean) => void) | undefined;
@@ -160,6 +166,8 @@ export function QueueTerminalItem({
       </View>
       <RequestCard
         quickKeys
+        // Without a request there is nothing a key could answer: the card leads to the terminal only.
+        inTerminal={entry.request === null}
         waitedSince={entry.since}
         now={now}
         question={permissionCard?.question ?? entry.message ?? "Waiting for your reply"}

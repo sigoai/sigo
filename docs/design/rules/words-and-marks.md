@@ -1,6 +1,6 @@
 # Rules: words and marks
 
-What holds **now** for every word, number and state mark on every platform. The [glossary](../../../GLOSSARY.md) owns the terms; decisions [0008](../decisions/0008-agent-status-colors.md), [0009](../decisions/0009-unread-bold-no-dot.md), [0164](../decisions/0164-settings-open-list-and-plain-copy.md) and [0176](../decisions/0176-one-dialog-and-plain-words.md) say why.
+What holds **now** for every word, number and state mark on every platform. The [glossary](../../../GLOSSARY.md) owns the terms; decisions [0008](../decisions/0008-agent-status-colors.md), [0009](../decisions/0009-unread-bold-no-dot.md), [0164](../decisions/0164-settings-open-list-and-plain-copy.md) and [0178](../decisions/0178-one-dialog-and-plain-words.md) say why.
 
 ## The test
 

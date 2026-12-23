@@ -73,6 +73,8 @@ export function AddProviderCustomStep({
   const activeModelId = effectiveCustomModelId(state);
   const canSubmit = canSubmitCustomEndpoint(state);
   const isVerifying = state.customVerifying;
+  // Models load over HTTPS only; the shared flow ignores any other address.
+  const canLoadModels = /^https:\/\/[^\s/]+/i.test(state.customBaseUrl.trim());
   const countLabel = customEndpointModelCountLabel(
     state.customDiscoveryStatus,
     state.customDiscoveredModels.length,
@@ -285,15 +287,25 @@ export function AddProviderCustomStep({
                   testID="custom-endpoint-refresh"
                   accessibilityRole="button"
                   accessibilityLabel="Load models"
-                  disabled={isVerifying}
+                  accessibilityState={{ disabled: isVerifying || !canLoadModels }}
+                  disabled={isVerifying || !canLoadModels}
                   onPress={onRefreshModels}
                   style={styles.pasteButton}
                   className="items-center justify-center rounded-full bg-fill-key px-3.5"
                 >
-                  <Text className="text-body font-semibold text-fg">Load</Text>
+                  <Text
+                    className={`text-body font-semibold ${canLoadModels ? "text-fg" : "text-fg-disabled"}`}
+                  >
+                    Load
+                  </Text>
                 </Pressable>
               )}
             </View>
+            {state.customBaseUrl.trim().length > 0 && !canLoadModels && (
+              <Text testID="custom-endpoint-https-note" className="px-1 text-label text-fg-muted">
+                Enter an address that starts with https:// to load models.
+              </Text>
+            )}
             {state.customDiscoveryStatus === "error" && (
               <Text
                 testID="custom-endpoint-discovery-note"

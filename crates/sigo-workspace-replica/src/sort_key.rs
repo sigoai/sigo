@@ -2,22 +2,18 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 
 use serde::Deserialize;
-use serde_json::{Value, json};
 use sigo_types::time::{Clock, SystemClock};
 use uuid::Uuid;
 
-use crate::mutations::ReplicaMutation;
 use crate::project_validation::{is_strict_uuid, is_valid_short_id};
 use crate::projects::slugify_link_reference;
-use crate::types::{MOVE_TASK_MUTATION, TaskRow, UPDATE_TASK_MUTATION, WorkspaceDocumentListItem};
+use crate::types::{TaskRow, WorkspaceDocumentListItem};
 
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 const BASE62_LEN: usize = BASE62.len();
 const FIRST_CHAR: char = '0';
 const LAST_CHAR: char = 'z';
 const MID_CHAR: char = 'V'; // BASE62[31]
-
-pub const LEGACY_TASK_MOVE_MESSAGE: &str = "An older Task change needs review because it edits several fields. Open the Task and reapply any missing changes.";
 
 fn random_base62(len: usize) -> String {
     let bytes = *Uuid::new_v4().as_bytes();
@@ -454,51 +450,4 @@ pub fn preview_task_move(
     }
 
     patches
-}
-
-// ---- Legacy outbox task.update(parentTaskId) upgrade ----
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum UpgradedOutboxMutation {
-    Keep,
-    Replace(ReplicaMutation),
-    Archive,
-}
-
-/// Upgrades legacy pending `tasks.update` mutations carrying `parentTaskId`
-/// (matching `upgradeWorkspaceOutboxMutation` in `contexts/workspaces/src/contract/replica-upgrade.ts`).
-pub fn upgrade_workspace_outbox_mutation(mutation: &ReplicaMutation) -> UpgradedOutboxMutation {
-    if mutation.mutation_type != UPDATE_TASK_MUTATION {
-        return UpgradedOutboxMutation::Keep;
-    }
-    let Some(obj) = mutation.payload.as_object() else {
-        return UpgradedOutboxMutation::Keep;
-    };
-    if !obj.contains_key("parentTaskId") {
-        return UpgradedOutboxMutation::Keep;
-    }
-    // Lossless upgrade only when payload has strictly `{ id, parentTaskId }`.
-    if obj.len() != 2 {
-        return UpgradedOutboxMutation::Archive;
-    }
-    let Some(id) = obj.get("id").and_then(Value::as_str) else {
-        return UpgradedOutboxMutation::Archive;
-    };
-    if id.is_empty() || id.len() > 64 {
-        return UpgradedOutboxMutation::Archive;
-    }
-    let parent_val = match obj.get("parentTaskId") {
-        Some(Value::Null) => Value::Null,
-        Some(Value::String(s)) if !s.is_empty() && s.len() <= 64 => Value::String(s.clone()),
-        _ => return UpgradedOutboxMutation::Archive,
-    };
-    UpgradedOutboxMutation::Replace(ReplicaMutation {
-        mutation_id: mutation.mutation_id.clone(),
-        mutation_type: MOVE_TASK_MUTATION.to_owned(),
-        payload: json!({
-            "ids": [id],
-            "parentTaskId": parent_val,
-            "keepPositionInParent": true,
-        }),
-    })
 }

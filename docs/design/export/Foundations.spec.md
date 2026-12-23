@@ -3,7 +3,7 @@
 # Foundations (Foundations)
 
 - Source: [Foundations.dc.html](../Foundations.dc.html)
-- Source hash: `sha256:efb8997c4fd57ff0`
+- Source hash: `sha256:062db0d55999d79d`
 - Page title: Sigo Foundations
 - Group: Foundations
 - Preview size: 1440 × 3024
@@ -64,7 +64,7 @@ Only semantic elements, control flow (if / each) and component references are ke
   - “The page behind them”
 - section
   - h2 “Color”
-  - p “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent shows what can be followed or is chosen.”
+  - p “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.”
   - each `{{colors}}` as `c`
     - “{{c.name}}”
     - “{{c.use}}”
@@ -163,7 +163,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “surface-grouped”
 - “The page behind them”
 - “Color”
-- “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent shows what can be followed or is chosen.”
+- “Gray carries the interface. Red calls, and nothing else is red except an error and what destroys something. The accent has no hue of its own: it is the text color, and a fill, a weight or an underline says what is chosen or can be followed.”
 - “Type”
 - “Size and weight carry the order of things, never color alone. Regular reads, medium names, semibold is the one title.”
 - “Shape, depth and space”
@@ -209,7 +209,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “What can be ignored”
 - “Needs you”
 - “An error, or it destroys something”
-- “A link, the focus, what is chosen”
+- “The focus, ticks, a phone button”
 - “The one filled button”
 - “Other buttons and options”
 - “The selected row”

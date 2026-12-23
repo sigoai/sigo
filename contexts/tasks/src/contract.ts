@@ -6,6 +6,7 @@ export * from "./contract/task-context.ts";
 export * from "./contract/deleted-tasks.ts";
 export * from "./contract/task-disposition.ts";
 export * from "./contract/task-bulk.ts";
+export { TASKS_SYNC_CONTRACT } from "./contract/task-sync-contract.ts";
 
 export {
   TASK_DUE_SOON_DAYS,

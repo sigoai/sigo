@@ -1,5 +1,4 @@
-//! SSRF and HTTPS transport guard for custom model endpoints + test-only loopback overrides
-//! matching `contexts/model-access/src/domain/endpoint-guard.ts` and `bot-runtime-storage.ts`.
+//! SSRF and HTTPS transport guard for custom model endpoints + test-only loopback overrides.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};

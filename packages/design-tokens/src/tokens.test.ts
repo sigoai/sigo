@@ -73,8 +73,8 @@ test("每个 token 六档齐全，absent 必须写理由（tokens:check 槽位�
 });
 
 test("关键槽取画板值", () => {
-  assert.equal(tokenLiteral("accent", "web-dark"), "#8B93FF");
-  assert.equal(tokenLiteral("accent", "web-light"), "#4F57D9");
+  assert.equal(tokenLiteral("accent", "web-dark"), "#EDEDEF");
+  assert.equal(tokenLiteral("accent", "web-light"), "#18181B");
   assert.equal(tokenLiteral("surface-canvas", "web-dark"), "#0B0B0D");
   assert.equal(tokenLiteral("surface-canvas", "web-light"), "#FFFFFF");
   assert.equal(tokenLiteral("status-attention", "web-dark"), "#F87171");
@@ -83,11 +83,11 @@ test("关键槽取画板值", () => {
   assert.equal(tokenLiteral("status-active", "web-dark"), "#F2A33A");
   assert.equal(tokenLiteral("status-active", "ios-dark"), "#FF9F0A");
   assert.equal(tokenLiteral("status-active", "android-dark"), "#FFB86B");
-  assert.equal(tokenLiteral("accent", "android-dark"), "#BCC2FF");
+  assert.equal(tokenLiteral("accent", "android-dark"), "#E4E4E7");
   assert.equal(tokenLiteral("surface-canvas", "ios-dark"), "#000000");
   assert.equal(tokenLiteral("surface-canvas", "ios-light"), "#FFFFFF");
   assert.equal(tokenLiteral("line-focus", "web-dark"), "var(--accent)");
-  assert.equal(BRAND_ACCENT.light, "#4F57D9");
+  assert.equal(BRAND_ACCENT.light, "#18181B");
 });
 
 test("卡片方案 token 取 MainCards 画板值，web 与 mobile 都产出", () => {
@@ -533,7 +533,7 @@ test("画板样式表由 token 生成：Desk / Web 取 web 档，iOS 取 ios 档
   );
   const android = sheets.get("docs/design/sigo-android.css") ?? "";
   assert.ok(android.includes(".sa-dark {"));
-  assert.ok(android.includes("--surface-canvas: #121318;"));
+  assert.ok(android.includes("--surface-canvas: #121214;"));
   const desk = sheets.get("docs/design/sigo-desk.css") ?? "";
   const ios = sheets.get("docs/design/sigo-ios.css") ?? "";
   for (const sheet of [desk, ios])

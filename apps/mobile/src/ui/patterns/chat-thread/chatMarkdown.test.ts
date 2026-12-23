@@ -8,7 +8,7 @@ test("reads the Markdown an agent answer is made of", () => {
     "## Result",
     "",
     "Merged **SIGO-22** into `main`, see",
-    "[the notes](docs/notes.md).",
+    "[the notes](https://example.test/notes).",
     "",
     "- first",
     "- second *one*",
@@ -40,7 +40,7 @@ test("reads the Markdown an agent answer is made of", () => {
         { kind: "text", text: " into " },
         { kind: "code", text: "main" },
         { kind: "text", text: ", see " },
-        { kind: "link", text: "the notes" },
+        { kind: "link", text: "the notes", href: "https://example.test/notes" },
         { kind: "text", text: "." },
       ],
     },
@@ -107,4 +107,19 @@ test("resolves Bot reference links and preserves nested emphasis and link safety
       ],
     },
   ]);
+});
+
+test("keeps a web or mail address with its link and draws any other target as plain text", () => {
+  const inlines = (source: string) => {
+    const block = parseChatMarkdown(source)[0];
+    return block?.kind === "paragraph" ? block.inlines : [];
+  };
+  expect(inlines('[docs](<https://example.test/a> "Docs")')).toEqual([
+    { kind: "link", text: "docs", href: "https://example.test/a" },
+  ]);
+  expect(inlines("[mail](mailto:help@example.test)")).toEqual([
+    { kind: "link", text: "mail", href: "mailto:help@example.test" },
+  ]);
+  expect(inlines("[main.ts](src/main.ts:12)")).toEqual([{ kind: "text", text: "main.ts" }]);
+  expect(inlines("[run](javascript:alert)")).toEqual([{ kind: "text", text: "run" }]);
 });

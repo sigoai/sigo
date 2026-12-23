@@ -154,24 +154,16 @@ test("Relay Inbox display topic stays ordered and consistent with sigo inbox acr
 
       let sub = startDisplaySubscription();
       try {
-        // 1. Initial display topic snapshot matches `sigo inbox` order and strips non-display fields.
+        // 1. The display topic matches `sigo inbox` order and strips non-display fields. The working
+        //    agent reports last, so the first snapshot may arrive without it.
         await expect
-          .poll(
-            () =>
-              cached?.value.entries
-                .filter((e) => e.group === "attention")
-                .map((e) => e.reference.terminalId) ?? [],
-            { timeout: 15_000 },
-          )
-          .toEqual(initialCliRows.map((a) => a.address));
-
-        expect(cached?.value.entries.map((e) => [e.group, e.reference.terminalId])).toEqual(
-          expect.arrayContaining([
-            ["attention", secondBlocked.address],
-            ["attention", firstBlocked.address],
+          .poll(() => cached?.value.entries.map((e) => [e.group, e.reference.terminalId]) ?? [], {
+            timeout: 15_000,
+          })
+          .toEqual([
+            ...initialCliRows.map((a) => ["attention", a.address]),
             ["active", workingAgent.address],
-          ]),
-        );
+          ]);
         for (const entry of cached?.value.entries ?? []) {
           expect("message" in entry).toBe(false);
           expect("request" in entry).toBe(false);

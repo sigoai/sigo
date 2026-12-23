@@ -1,6 +1,6 @@
 # Rules: phone and tablet
 
-What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0128](../decisions/0128-mobile-terminal-message-box-first.md) and [0175](../decisions/0175-the-phone-follows-the-same-line.md) say why. How answers work is in [answering](./answering.md).
+What holds **now** on iOS, iPadOS and Android. Decisions [0014](../decisions/0014-swipe-harmless-actions-only.md), [0126](../decisions/0126-mobile-native-pinned-navigation-bars.md), [0128](../decisions/0128-mobile-terminal-message-box-first.md) and [0177](../decisions/0177-the-phone-follows-the-same-line.md) say why. How answers work is in [answering](./answering.md).
 
 ## The test
 

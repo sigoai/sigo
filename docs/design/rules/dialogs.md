@@ -1,6 +1,6 @@
 # Rules: dialogs, forms and settings (Desktop and Web)
 
-What holds **now** when Sigo asks for something in a window over the page. Decisions [0156](../decisions/0156-desktop-native-nsmenu-and-anchored-popovers.md), [0167](../decisions/0167-settings-window-on-s2.md), [0170](../decisions/0170-one-primary-button-color.md) and [0176](../decisions/0176-one-dialog-and-plain-words.md) say why.
+What holds **now** when Sigo asks for something in a window over the page. Decisions [0156](../decisions/0156-desktop-native-nsmenu-and-anchored-popovers.md), [0167](../decisions/0167-settings-window-on-s2.md), [0170](../decisions/0170-one-primary-button-color.md) and [0178](../decisions/0178-one-dialog-and-plain-words.md) say why.
 
 ## The test
 

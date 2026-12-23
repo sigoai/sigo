@@ -2,12 +2,13 @@ import type { AccountProvider } from "@sigo/accounts/contract";
 import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useState } from "react";
-import { StyleSheet } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 import { ScreenStack, ScreenStackItem } from "react-native-screens";
 
 import { computerStatus } from "../account/computer-status.ts";
 import { isOfficial } from "../account/service-choice.ts";
 import type { Computer } from "../account/use-computers.ts";
+import { systemDictationAvailable } from "../bots/voice-dictation.ts";
 import type { ComputerInbox } from "../inbox/account-inbox-feed.ts";
 import { useNativeHeaderConfig } from "../page-header/native-header-config.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
@@ -57,6 +58,17 @@ function dictationOptions(
     { value: "keyboard", label: "System keyboard" },
     { value: "off", label: "Off" },
   ];
+}
+
+async function showNotificationSettings() {
+  try {
+    await openNotificationSettings();
+  } catch {
+    Alert.alert(
+      "Could not open notification settings",
+      "Open the system settings and allow notifications for Sigo.",
+    );
+  }
 }
 
 function accountSubtitle(
@@ -121,6 +133,7 @@ export function SettingsScreen({
   const signInProvider = useStore(lastSignInProviderStore, (map) => map[service.origin]);
   const keyBarPageIds = useStore(terminalKeyBarPagesStore, (value) => value);
   const dictationMode = useStore(dictationModeStore, (value) => value);
+  const [canDictate] = useState(systemDictationAvailable);
   const cloudUsage = useMobileCloudUsage(service);
   const modelsSummary = useAccountModelsSummary(service, computers);
 
@@ -264,7 +277,7 @@ export function SettingsScreen({
                 chevron
                 accessibilityRole="button"
                 accessibilityLabel={`Needs you, ${notificationStatus ?? ""}, open system notification settings`}
-                onPress={() => void openNotificationSettings().catch(() => undefined)}
+                onPress={() => void showNotificationSettings()}
                 testID="settings-notification-status"
               />
               <SettingsRow
@@ -298,17 +311,19 @@ export function SettingsScreen({
                 onPress={() => setSubpage("key-bar")}
                 testID="settings-key-bar-row"
               />
-              <SettingsRow
-                label="Dictation"
-                leading={<RowIcon name="mic-outline" tone="danger" />}
-                menu={{
-                  title: "Dictation",
-                  options: dictationOptions(platform),
-                  value: dictationMode,
-                  onSelect: (value) => dictationModeStore.setState(value),
-                  testID: "settings-dictation",
-                }}
-              />
+              {canDictate && (
+                <SettingsRow
+                  label="Dictation"
+                  leading={<RowIcon name="mic-outline" tone="danger" />}
+                  menu={{
+                    title: "Dictation",
+                    options: dictationOptions(platform),
+                    value: dictationMode,
+                    onSelect: (value) => dictationModeStore.setState(value),
+                    testID: "settings-dictation",
+                  }}
+                />
+              )}
             </SettingsGroup>
           </FormScrollView>
         </ScreenStackItem>

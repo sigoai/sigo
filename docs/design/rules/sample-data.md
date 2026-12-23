@@ -20,6 +20,7 @@ All boards show **one** person's day, so two boards can be put side by side and 
 - Only where a board has to show a lot: the computers `Mac Studio`, `vps-berlin` and `build-linux` as well, 30 things that need you, and first `Move the workspace sync contract to version 3 and migrate old data` (Codex, `edgex-web`, 2h).
 - Bots: `Iris` (Cloud computer, needs you, 9m), `Sentry on-call` (Mac mini, in progress), `PR acceptance` (MacBook Pro, idle). Besides `PAY-41`, Iris works on Tasks of `Side project`: `SIDE-12 Add an index to the orders table`, `SIDE-13 Make the checkout page open faster`, `SIDE-11 Let two coupons work together`, `SIDE-14 Remove the old payment code`. Iris uses DeepSeek, Sentry on-call OpenRouter, PR acceptance Anthropic.
 - The terminal of SIGO-13 wrap-up lists `SIGO-19 mobile forms`, `SIGO-20 mobile overlays`, `SIGO-21 mobile display` and `SIGO-22 completeness`, and `pnpm check` with `412 passed`.
+- The official site (`WebHome`) shows the same day.
 - **Three things need you**: SIGO-13 wrap-up, Iris, Computer slowdown check, in this order. One result to look at: Audit terminal shortcuts.
 
 ## The questions, word for word

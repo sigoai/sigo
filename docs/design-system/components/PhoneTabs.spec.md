@@ -4,7 +4,7 @@ board: PhoneTabs
 
 # PhoneTabs (Pending Implementation)
 
-The bottom of every root screen on the phone: the way to hand something off, and Home, Bots and Computers. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0175](../../design/decisions/0175-the-phone-follows-the-same-line.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
+The bottom of every root screen on the phone: the way to hand something off, and Home, Bots and Computers. Board [PhoneTabs](../../design/PhoneTabs.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). It replaces the content of [HomeTabBar](../../../apps/mobile/src/ui/patterns/home-tab-bar/HomeTabBar.spec.md); move this spec there once implemented.
 
 ## Structure
 

@@ -237,8 +237,9 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   },
   accent: {
     usage:
-      "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status.",
-    avoid: "Not for agent status (use status-*) or destructive actions (use danger).",
+      "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status.",
+    avoid:
+      "Not for agent status (use status-*) or destructive actions (use danger). It has no hue, so a link also needs an underline and a selected state also needs a fill or weight.",
     values: family("accent"),
     contrast: {
       on: [

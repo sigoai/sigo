@@ -23,6 +23,7 @@ import {
   applyOptimisticDocumentTitle,
   buildDocumentAwarenessUser,
   closeDocumentSessionGracefully,
+  countPendingDocumentChanges,
   finalizeLocalTitleOverlay,
   subscribeDocumentSearchIndex,
   type LocalTitleOverlay,
@@ -277,14 +278,14 @@ export function DocumentEditor({
     const refresh = () => {
       const next = active.session.getSyncState();
       setSyncState(next);
-      notifyPendingChanges(roomId, next.pendingChangesCount);
+      notifyPendingChanges(roomId, countPendingDocumentChanges(active.session, document.id));
       if (next.size.bytes < next.size.maxBytes - 1024) {
         setSizeRejected(false);
       }
     };
     refresh();
     return active.session.subscribe(refresh);
-  }, [active, roomId]);
+  }, [active, document.id, roomId]);
 
   // Subscribe to remote awareness changes and project header presence stack in join order.
   // Presence is hidden while offline, during sync errors, or when local saving is paused (Decision 0077).

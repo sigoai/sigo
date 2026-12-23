@@ -56,7 +56,7 @@ Mobile-enlarged Decision card for Bot conversations, full-screen Decision inspec
 - `fg-muted`: secondary metadata and summaries
 - `fg-subtle`: timestamps and keycaps
 - `fill-key`: option button surface
-- `accent`: primary action buttons and `"Open terminal"` links
+- `accent`: primary action buttons and underlined `"Open terminal"` links
 - `font-mono`: command snippets and task numbers
 
 ## Accessibility

@@ -4,7 +4,7 @@ board: PhoneHome
 
 # PhoneHome (Pending Implementation)
 
-Home on the phone and beside the iPad sidebar: how things are, the longest wait as one card, and everything else as rows. Board [PhoneHome](../../design/PhoneHome.dc.html), shown in [IOSInbox](../../design/IOSInbox.dc.html) and [AndroidInbox](../../design/AndroidInbox.dc.html), [design decision 0175](../../design/decisions/0175-the-phone-follows-the-same-line.md). Rules: [answering](../../design/rules/answering.md) and [phone](../../design/rules/phone.md).
+Home on the phone and beside the iPad sidebar: how things are, the longest wait as one card, and everything else as rows. Board [PhoneHome](../../design/PhoneHome.dc.html), shown in [IOSInbox](../../design/IOSInbox.dc.html) and [AndroidInbox](../../design/AndroidInbox.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). Rules: [answering](../../design/rules/answering.md) and [phone](../../design/rules/phone.md).
 
 ## Structure
 

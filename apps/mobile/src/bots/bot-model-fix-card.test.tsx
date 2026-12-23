@@ -21,12 +21,13 @@ vi.mock("../ui/index.ts", async () => {
   const { createElement: h } = await import("react");
   const host = (name: string) => (props: Record<string, unknown>) =>
     h(name, props, props.children as never);
-  return { Button: host("Button"), Icon: host("Icon") };
+  const { useCopy } = await import("../ui/infra/use-copy/useCopy.ts");
+  return { Button: host("Button"), Icon: host("Icon"), useCopy };
 });
 vi.mock("../platform/theme/useThemeColors.ts", () => ({
   useThemeColors: () => ({ fgTerminal: "#fff" }),
 }));
-const setStringAsync = vi.fn();
+const setStringAsync = vi.fn(async () => true);
 vi.mock("expo-clipboard", () => ({ setStringAsync }));
 
 const { BotModelFixCard, BotReadinessStatus } = await import("./bot-model-fix-card.tsx");
@@ -77,6 +78,14 @@ describe("mobile Bot model fix card (IOSBotChat model axis)", () => {
     )[0];
     await act(async () => copy?.props.onPress());
     expect(setStringAsync).toHaveBeenCalledWith("npm install -g @openai/codex");
+    const copyStatus = () =>
+      root.container
+        .queryAll((node) => node.props.testID === "bot-chat-model-fix-copy-status")
+        .map(textOf);
+    expect(copyStatus()).toEqual(["Copied the install command."]);
+    setStringAsync.mockRejectedValueOnce(new Error("Clipboard denied"));
+    await act(async () => copy?.props.onPress());
+    expect(copyStatus()).toEqual(["Could not copy the command. Select it and copy it yourself."]);
     await act(async () => buttons[0]?.props.onPress());
     expect(onOpenModelSettings).toHaveBeenCalledOnce();
   });

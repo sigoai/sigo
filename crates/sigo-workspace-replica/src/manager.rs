@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 use sigo_service_client::pat::parse_personal_access_token;
+use sigo_service_client::workspaces::WORKSPACE_SYNC_CONTRACT_VERSION;
 use sigo_service_client::{ServiceClient, ServiceOrigin};
 use sigo_types::id::AccountId;
 use sigo_types::secret::SecretString;
@@ -22,7 +23,7 @@ use tokio_util::task::TaskTracker;
 use zeroize::Zeroizing;
 
 use crate::config::{ActiveAccountLinkPort, Config, ReplicaCredentialPort};
-use crate::error::ReplicaError;
+use crate::error::{ReplicaError, SyncContractMismatch};
 use crate::model::ReadContentError;
 use crate::store::{WorkspaceReplicaStore, pending_services_if_exists};
 use crate::sync::ReplicaCredential;
@@ -91,6 +92,8 @@ pub(crate) struct ManagerState {
     /// Keyed by the SHA-256 digest of `[service, token]`.
     tokens: HashMap<String, CachedToken>,
     generations: HashMap<String, u64>,
+    /// Services that refused this build's contract version, until one of their pulls succeeds.
+    contract_mismatches: HashMap<String, SyncContractMismatch>,
 }
 
 /// Resident Workspace replica coordinator owned by `sigo-daemon`.
@@ -143,6 +146,7 @@ impl WorkspaceReplicaManager {
                     scopes: HashMap::new(),
                     tokens: HashMap::new(),
                     generations: HashMap::new(),
+                    contract_mismatches: HashMap::new(),
                 }),
             }),
         }
@@ -234,6 +238,31 @@ impl WorkspaceReplicaManager {
         .map_err(|err| ReplicaError::failed(format!("Workspace replica store error: {err}")))?;
         guard.store = Some(store.clone());
         Ok(store)
+    }
+
+    /// Why Workspace sync with `service` is stopped, when it refused this build's contract version.
+    pub fn contract_mismatch(&self, service: &str) -> Option<SyncContractMismatch> {
+        let guard = self.inner.state.lock_unpoisoned();
+        guard.contract_mismatches.get(service).copied()
+    }
+
+    fn set_contract_mismatch(&self, service: &str, mismatch: Option<SyncContractMismatch>) {
+        let mut guard = self.inner.state.lock_unpoisoned();
+        let Some(mismatch) = mismatch else {
+            guard.contract_mismatches.remove(service);
+            return;
+        };
+        let known = guard
+            .contract_mismatches
+            .insert(service.to_owned(), mismatch);
+        if known.is_none() {
+            tracing::warn!(
+                service,
+                contract_version = WORKSPACE_SYNC_CONTRACT_VERSION,
+                required_version = mismatch.required_version,
+                "Workspace sync stopped: this Sigo build is out of date"
+            );
+        }
     }
 
     fn generation_of(&self, scope_key: &str) -> u64 {

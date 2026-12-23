@@ -11,7 +11,7 @@ use crate::types::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::workspaces::{WORKSPACE_SYNC_REQUIRED_FIELDS, WorkspaceRole};
 use sigo_types::time::UnixMs;
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -105,6 +105,10 @@ pub enum ReplicaValidationError {
     #[error("unexpected field in tasks.move: {0}")]
     UnexpectedMoveField(String),
 
+    /// A synced row lacks a field the Workspace sync contract requires.
+    #[error("missing required field `{field}`")]
+    MissingRowField { field: &'static str },
+
     #[error("missing id in {0} entity")]
     MissingEntityId(String),
 
@@ -127,6 +131,19 @@ pub enum ReplicaValidationError {
     },
 }
 
+/// Rejects a row without a contract-required field. `serde` alone would read a missing nullable field
+/// as `null`, which turns a contract mismatch into wrong data.
+fn require_contract_fields(collection: &str, value: &Value) -> Result<(), ReplicaValidationError> {
+    let required = WORKSPACE_SYNC_REQUIRED_FIELDS
+        .iter()
+        .find_map(|(name, fields)| (*name == collection).then_some(*fields))
+        .unwrap_or_default();
+    match required.iter().find(|field| value.get(**field).is_none()) {
+        Some(field) => Err(ReplicaValidationError::MissingRowField { field }),
+        None => Ok(()),
+    }
+}
+
 /// Validates and extracts a `ReplicaEntity` from a raw sync item, consuming `value` to avoid extra clones.
 pub fn parse_replica_entity(
     collection: &str,
@@ -135,6 +152,7 @@ pub fn parse_replica_entity(
     if !is_replica_collection(collection) {
         return Ok(None);
     }
+    require_contract_fields(collection, &value)?;
     match collection {
         TASKS_COLLECTION => {
             let task: TaskRow =
@@ -198,12 +216,12 @@ pub fn parse_replica_entity(
         }
         DOCUMENTS_COLLECTION => {
             let doc: WorkspaceDocumentListItem =
-                serde_json::from_value::<WorkspaceDocumentListItem>(value)
-                    .map_err(|source| ReplicaValidationError::Row {
+                serde_json::from_value::<WorkspaceDocumentListItem>(value).map_err(|source| {
+                    ReplicaValidationError::Row {
                         what: "document row",
                         source,
-                    })?
-                    .with_defaults();
+                    }
+                })?;
             if uuid::Uuid::parse_str(&doc.id).is_err() {
                 return Err(ReplicaValidationError::Rule("invalid document id"));
             }

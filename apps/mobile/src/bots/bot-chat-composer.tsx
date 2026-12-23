@@ -97,24 +97,30 @@ export function BotChatComposer({
               {`New events are queued${environment.resetTimeLabel ? ` and resume at ${environment.resetTimeLabel}` : " and resume tomorrow"}. History, tasks, delivery evidence and terminals stay viewable.`}
             </Text>
           </View>
-          <View className="flex-row justify-end gap-2">
-            <Button
-              size="small"
-              variant="secondary"
-              testID="bot-chat-view-plans"
-              onPress={() => environment.onViewPlans?.()}
-            >
-              View plans
-            </Button>
-            <Button
-              size="small"
-              variant="primary"
-              testID="bot-chat-move-local"
-              onPress={() => environment.onMoveBackToLocal?.()}
-            >
-              Move back to local
-            </Button>
-          </View>
+          {(environment.onViewPlans || environment.onMoveBackToLocal) && (
+            <View className="flex-row justify-end gap-2">
+              {environment.onViewPlans && (
+                <Button
+                  size="small"
+                  variant="secondary"
+                  testID="bot-chat-view-plans"
+                  onPress={environment.onViewPlans}
+                >
+                  View plans
+                </Button>
+              )}
+              {environment.onMoveBackToLocal && (
+                <Button
+                  size="small"
+                  variant="primary"
+                  testID="bot-chat-move-local"
+                  onPress={environment.onMoveBackToLocal}
+                >
+                  Move back to local
+                </Button>
+              )}
+            </View>
+          )}
         </View>
       ) : (
         <>
@@ -255,29 +261,32 @@ export function BotChatComposer({
                 )
               ))}
 
-            <Pressable
-              testID="bot-chat-mic"
-              accessibilityRole="button"
-              accessibilityLabel="Hold to talk"
-              accessibilityState={{ busy: voice.phase === "recording" }}
-              disabled={environment.localOffline}
-              onPressIn={input.onMicPressIn}
-              onPressOut={input.onMicPressOut}
-              onResponderMove={input.onMicMove}
-              style={[
-                styles.roundButton,
-                {
-                  backgroundColor: voice.phase === "recording" ? colors.accent : colors.surfaceCard,
-                },
-              ]}
-            >
-              <Icon
-                accessible={false}
-                name={voice.phase === "recording" ? "mic" : "mic-outline"}
-                size={20}
-                color={voice.phase === "recording" ? colors.fgOnAccent : colors.fg}
-              />
-            </Pressable>
+            {voice.available && (
+              <Pressable
+                testID="bot-chat-mic"
+                accessibilityRole="button"
+                accessibilityLabel="Hold to talk"
+                accessibilityState={{ busy: voice.phase === "recording" }}
+                disabled={environment.localOffline}
+                onPressIn={input.onMicPressIn}
+                onPressOut={input.onMicPressOut}
+                onResponderMove={input.onMicMove}
+                style={[
+                  styles.roundButton,
+                  {
+                    backgroundColor:
+                      voice.phase === "recording" ? colors.accent : colors.surfaceCard,
+                  },
+                ]}
+              >
+                <Icon
+                  accessible={false}
+                  name={voice.phase === "recording" ? "mic" : "mic-outline"}
+                  size={20}
+                  color={voice.phase === "recording" ? colors.fgOnAccent : colors.fg}
+                />
+              </Pressable>
+            )}
           </View>
 
           {voice.phase === "recording" && (

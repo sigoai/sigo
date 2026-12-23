@@ -47,7 +47,7 @@ The one status picker behind the status menu of a Task (`S`, the Status property
 - `fg-on-primary`: check in a mark
 - `line-control`: marks that are off
 - `label-gray`, `label-red`, `label-orange`, `label-yellow`, `label-green`, `label-teal`, `label-blue`, `label-violet`: status circles
-- `accent`: caret
+- `accent`: caret, matched text (weight 600, decision 0176)
 - `fill-regular`: clear button
 - `line-overlay`: ring
 - `line-overlay-divider`: dividers under the field, between open and over, above the note and the footer

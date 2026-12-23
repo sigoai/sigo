@@ -69,7 +69,7 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 - `radius-row`: option rows
 - `radius-inner`: keycaps
 - `line-focus`: keyboard focus ring on keys and `Open terminal`
-- `accent`: `Open terminal` text
+- `accent`: `Open terminal` text, underlined at rest (decision 0176)
 - `surface-terminal`, `fg-terminal`: keys mode terminal lines
 - `font-mono`: keycaps and terminal lines
 - `status-done`: settled check

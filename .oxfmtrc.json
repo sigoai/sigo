@@ -18,6 +18,7 @@
     "docs/design-system/tokens.md",
     "docs/design-system/tokens.dtcg.json",
     "apps/server/migrations/**",
+    "contexts/workspaces/sync-contract/**",
     "docs/design/*.dc.html",
     "docs/design/canvas.json",
     "docs/design/export/*.spec.md",

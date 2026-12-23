@@ -7,7 +7,11 @@ import { createTasksWorkspaceModule } from "./server.ts";
 
 async function fixture() {
   const store = openNodeSqliteStore(":memory:");
-  const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+  const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
+    store,
+    modules: [createTasksWorkspaceModule()],
+  });
   await kernel.applyRosterSnapshot({
     workspaceId: "payments",
     workspaceKey: "PAY",

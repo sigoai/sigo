@@ -9,6 +9,7 @@ use sigo_service_client::{ServiceClient, ServiceError, ServiceOrigin};
 use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{Notify, watch};
 
+use crate::error::SyncContractMismatch;
 use crate::mutations::MutationOutcome;
 use crate::store::WorkspaceReplicaStore;
 use crate::sync::ReplicaCredential;
@@ -68,27 +69,29 @@ fn classify_rejection(err: &ServiceError, mutation_type: &str) -> Option<Mutatio
     }
 }
 
-/// Drains all pending outbox mutations for one scope and exits cleanly once empty.
+/// Drains all pending outbox mutations for one scope and exits cleanly once empty. `Err` means the
+/// Service refused this build's contract version: the queued mutations stay in the outbox.
 pub(crate) async fn run_workspace_outbox<F>(
     store: WorkspaceReplicaStore,
     credential: ReplicaCredential,
     mut cancel: watch::Receiver<bool>,
     wake: Arc<Notify>,
     can_send: F,
-) where
+) -> Result<(), SyncContractMismatch>
+where
     F: Fn() -> bool + Send + Sync,
 {
     let Ok(origin) = ServiceOrigin::parse(&credential.scope.service) else {
-        return;
+        return Ok(());
     };
     let Ok(client) = ServiceClient::with_timeout(origin, MUTATE_REQUEST_TIMEOUT) else {
-        return;
+        return Ok(());
     };
 
     let mut retry_ms = INITIAL_RETRY_MS;
     while !*cancel.borrow() && can_send() {
         let Ok(Some(entry)) = store.next_mutation(&credential.scope) else {
-            return;
+            return Ok(());
         };
 
         if let Some(first_attempt_at) = entry.first_attempt_at
@@ -119,7 +122,7 @@ pub(crate) async fn run_workspace_outbox<F>(
 
         let response = tokio::select! {
             res = client.mutate_workspace(credential.bearer.expose_secret(), &entry.workspace_id, &input) => res,
-            _ = cancel.wait_for(|&v| v) => return,
+            _ = cancel.wait_for(|&v| v) => return Ok(()),
         };
 
         match response {
@@ -129,7 +132,7 @@ pub(crate) async fn run_workspace_outbox<F>(
                     tokio::select! {
                         () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                         () = wake.notified() => {}
-                        _ = cancel.wait_for(|&v| v) => return,
+                        _ = cancel.wait_for(|&v| v) => return Ok(()),
                     }
                     retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
                     continue;
@@ -148,7 +151,10 @@ pub(crate) async fn run_workspace_outbox<F>(
             }
             Err(err) => {
                 if *cancel.borrow() {
-                    return;
+                    return Ok(());
+                }
+                if let ServiceError::SyncContractMismatch { required_version } = err {
+                    return Err(SyncContractMismatch { required_version });
                 }
                 if let Some(rejected) = classify_rejection(&err, &entry.mutation.mutation_type) {
                     let _ = store.finish_mutation(&credential.scope, &entry, rejected);
@@ -158,10 +164,11 @@ pub(crate) async fn run_workspace_outbox<F>(
                 tokio::select! {
                     () = tokio::time::sleep(Duration::from_millis(retry_ms)) => {}
                     () = wake.notified() => {}
-                    _ = cancel.wait_for(|&v| v) => return,
+                    _ = cancel.wait_for(|&v| v) => return Ok(()),
                 }
                 retry_ms = (retry_ms * 2).min(MAX_RETRY_MS);
             }
         }
     }
+    Ok(())
 }

@@ -64,6 +64,7 @@ import {
   UNDO_TASK_LABEL_LIFECYCLE_MUTATION,
 } from "../contract/task-label-lifecycle.ts";
 import { MANUAL_ORDER_TASKS_MUTATION } from "../contract/task-manual-order.ts";
+import { TASKS_SYNC_CONTRACT } from "../contract/task-sync-contract.ts";
 import { TASKS_DO_MIGRATIONS } from "./migrations.ts";
 import { handleEditTaskLabelGroups } from "./task-label-group-store.ts";
 import {
@@ -161,6 +162,7 @@ function handleUpdateTask(ctx: WorkspaceMutationContext, rawPayload: unknown): U
 export function createTasksWorkspaceModule(): WorkspaceContentModule {
   return {
     name: "tasks",
+    syncContract: TASKS_SYNC_CONTRACT,
     migrations: TASKS_DO_MIGRATIONS,
     mutations: Object.fromEntries(
       Object.entries({
