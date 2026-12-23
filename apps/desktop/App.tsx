@@ -10,6 +10,7 @@ import {
   SigoScratch,
   SigoShell,
   SigoShortcuts,
+  SigoSidebarChrome,
   SigoUpdater,
   SigoWebSurface,
   SigoWindow,
@@ -24,6 +25,7 @@ import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
+const sidebarChrome = await SigoSidebarChrome.snapshot();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
@@ -90,6 +92,7 @@ mount(() => (
       layout={layout}
       scratch={scratch}
       webSurface={webSurface}
+      sidebarChrome={sidebarChrome}
       terminalCommands={terminalCommands}
     />
     <NativeTrayBridge
@@ -137,6 +140,7 @@ mount(() => (
             <DesktopShell
               snapshot={snapshot}
               windowChrome={windowChrome}
+              sidebarChrome={sidebarChrome}
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}

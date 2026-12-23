@@ -50,6 +50,7 @@ pub mod runtime;
 pub mod scratch;
 pub mod self_host;
 pub mod shortcuts;
+pub mod sidebar_chrome;
 pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
@@ -129,6 +130,8 @@ pub use crate::shortcuts::{
     ShortcutKeyEvent, ShortcutsController, ShortcutsSnapshot, TerminalCommandQueue,
     TerminalCommandRequest,
 };
+use crate::sidebar_chrome::ComputerFold;
+pub use crate::sidebar_chrome::{ComputerFoldVm, SidebarChromeController, SidebarChromeSnapshot};
 pub use crate::state::{
     PaneGridSnapshot, PaneMetricsSnapshot, PaneSummarySnapshot, QuitDialogRecord, ShellError,
     ShellIntent, ShellSnapshot, ShellStore, TrayItemProjection, TrayProjection, TraySnapshot,
@@ -155,6 +158,7 @@ struct CompositionRoot {
     computer: ComputerController,
     shortcuts: ShortcutsController,
     scratch: ScratchController,
+    sidebar_chrome: SidebarChromeController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -233,6 +237,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let computer =
             ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
         let shortcuts = ShortcutsController::from_env();
+        let sidebar_chrome = SidebarChromeController::from_env();
+        shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
         let web_surface = WebSurfaceController::from_env(
             store.clone(),
             layout.clone(),
@@ -269,6 +275,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
         );
         web_surface.attach_projection(projection.clone());
+        projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
         projection.start(&runtime);
         let inbox = InboxController::new(
             workbench.clone(),
@@ -281,6 +288,9 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         let mut files =
             FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());
+        if sidebar_chrome.chrome().files_rail_open {
+            files.restore_rail();
+        }
         {
             let files_for_peek = files.clone();
             workbench.set_file_peek_listener(std::sync::Arc::new(move |state| {
@@ -381,6 +391,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computer,
             shortcuts,
             scratch,
+            sidebar_chrome,
             inbox,
             handoff,
             web_surface,
@@ -405,6 +416,11 @@ pub(crate) fn workbench_handles() -> Result<(tokio::runtime::Handle, WorkbenchMa
 pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), ShellError> {
     let active = root()?;
     Ok((active.runtime.spawner(), active.layout.clone()))
+}
+
+#[cfg(feature = "automation")]
+pub(crate) fn sidebar_chrome() -> Result<SidebarChromeController, ShellError> {
+    Ok(root()?.sidebar_chrome.clone())
 }
 
 /// The Files rail and `FilePeek` slices as the window shows them.
@@ -531,6 +547,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoProjection>();
     registry.module::<SigoFiles>();
     registry.module::<SigoModels>();
+    registry.module::<SigoSidebarChrome>();
     registry.module::<SigoWebSurface>();
     registry.module::<SigoDevices>();
 }
@@ -2925,17 +2942,6 @@ impl SigoProjection {
         sig
     }
 
-    /// Hides a Bot from the native sidebar (local UI preference; never mutates daemon state).
-    #[expect(
-        clippy::needless_pass_by_value,
-        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
-    )]
-    pub fn hide_bot_from_sidebar(bot_id: String) -> Result<(), ShellError> {
-        let active = root()?;
-        active.projection.hide_bot_from_sidebar(&bot_id);
-        Ok(())
-    }
-
     /// Returns a read-only equality-checked accessor for the unified sidebar Inbox slice.
     pub fn sidebar_inbox(_cx: &mut ModuleCx) -> Signal<SidebarInboxSliceVm> {
         let initial = root()
@@ -3041,6 +3047,69 @@ impl SigoProjection {
     }
 }
 
+/// The sidebar, the folded Computers and the hidden Bots, exposed to TSX via
+/// `import { SigoSidebarChrome } from "sigo-native"` (SIGO-1212).
+#[module]
+pub struct SigoSidebarChrome;
+
+#[module]
+impl SigoSidebarChrome {
+    /// Returns a read-only equality-checked accessor for what the person chose.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<SidebarChromeSnapshot> {
+        let Ok(active) = root() else {
+            return signal(SidebarChromeSnapshot::default());
+        };
+        let mut rx = active.sidebar_chrome.subscribe();
+        let sig = signal(SidebarChromeSnapshot::from(&*rx.borrow_and_update()));
+        drop(spawn(async move {
+            while rx.changed().await.is_ok() {
+                let next = SidebarChromeSnapshot::from(&*rx.borrow_and_update());
+                sig.set(next);
+            }
+        }));
+        sig
+    }
+
+    /// Hides or shows the sidebar.
+    pub fn toggle_sidebar() -> Result<(), ShellError> {
+        root()?.sidebar_chrome.toggle_sidebar();
+        Ok(())
+    }
+
+    /// Opens or folds one Computer, in place of what the sidebar would do by itself.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn set_computer_open(environment_id: String, open: bool) -> Result<(), ShellError> {
+        let fold = if open {
+            ComputerFold::Open
+        } else {
+            ComputerFold::Closed
+        };
+        root()?
+            .sidebar_chrome
+            .set_computer_fold(&environment_id, fold);
+        Ok(())
+    }
+
+    /// Leaves a Bot out of the sidebar; its Computer does not learn of it.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn hide_bot(bot_id: String) -> Result<(), ShellError> {
+        root()?.sidebar_chrome.hide_bot(&bot_id);
+        Ok(())
+    }
+
+    /// Lists every hidden Bot again.
+    pub fn show_hidden_bots() -> Result<(), ShellError> {
+        root()?.sidebar_chrome.show_hidden_bots();
+        Ok(())
+    }
+}
+
 /// Native `FilesService` actions exposed to TSX via `import { SigoFiles } from "sigo-native"`
 /// (ADR-0087, SIGO-1112).
 #[module]
@@ -3048,9 +3117,10 @@ pub struct SigoFiles;
 
 #[module]
 impl SigoFiles {
-    /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
+    /// Opens or closes the `Files` right rail and keeps the choice (on-demand `Watch` / `WatchChanges` subscriptions).
     pub fn set_rail_open(open: bool, space_id: String) -> Result<(), ShellError> {
         let active = root()?;
+        active.sidebar_chrome.set_files_rail_open(open);
         active.files.set_rail_open(open, space_id);
         Ok(())
     }

@@ -196,7 +196,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(sidebarCollapsed.action).toBe("toggle-sidebar");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
 
     // Held/repeated `Cmd+B` must be ignored (`repeat: false`).
     const repeatedSidebar = await dispatchShortcutKey(session, {
@@ -207,7 +207,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       focus: "terminal",
     });
     expect(repeatedSidebar.handledBy).toBe("keymap-repeat-ignored");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
     expect((await core.probe()).keys).toBe(beforeSidebar.keys);
 
     // Wait for TSX bootstrap to update native menu title to `Expand sidebar  ⌘B`.
@@ -229,7 +229,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(editorCmdB.handledBy).toBe("editor");
     expect(editorCmdB.consumed).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
 
     // Clicking live native menu item expands sidebar back; stale handle is rejected.
     const liveMenuSnap = await getShortcutsSnapshot(session);
@@ -239,7 +239,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       expectedGeneration: staleGen,
     });
     expect(expandedMenu.outcome).toBe("executed");
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(false);
 
     await expect
       .poll(async () => (await getShortcutsSnapshot(session!)).menuGeneration, { timeout: 10_000 })
@@ -250,7 +250,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(staleToggle.outcome).toBe("stale");
     expect(staleToggle.executed).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(false);
 
     // DP-109: `Cmd+T` (New terminal on its own), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
     // `Shift+Cmd+Enter` (Zoom pane) route through the unified workbench creation flow.
@@ -525,7 +525,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     });
     expect(toggleViaNew.action).toBe("toggle-sidebar");
     expect(toggleViaNew.sentToPty).toBe(false);
-    expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(true);
+    expect((await session.client.sidebarChrome()).sidebarCollapsed).toBe(true);
     expect((await core.probe()).keys).toBe(beforeKeys);
 
     const oldCmdB = await dispatchShortcutKey(session, {

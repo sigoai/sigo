@@ -10,7 +10,7 @@ import {
   StatusIndicator,
   Tooltip,
 } from "../ui/index.ts";
-import type { SidebarRow } from "./sidebar-row.ts";
+import { rowKeyAction, type SidebarRow } from "./sidebar-row.ts";
 
 export interface SidebarTreeRowProps {
   readonly row: Accessor<SidebarRow>;
@@ -183,9 +183,9 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       }}
       onKeyDown={(event) => {
         if (props.renaming()) return;
-        if (event.key === "Enter" || event.key === " ") props.onOpen(row());
-        else if (event.key === "ArrowRight") props.onFold(row(), true);
-        else if (event.key === "ArrowLeft") props.onFold(row(), false);
+        const action = rowKeyAction(event.key);
+        if (action === "open") props.onOpen(row());
+        else if (action) props.onFold(row(), action === "unfold");
       }}
       onContextMenu={(event) => props.onMenu(row(), event.pagePosition)}
     >

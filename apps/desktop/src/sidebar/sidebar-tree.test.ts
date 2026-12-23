@@ -44,6 +44,7 @@ function build(
     inbox: { ...makeFixtureSidebarInbox(), entries },
     bots: undefined,
     current: { home: false, route: "", terminalId: "" },
+    computerFolds: [],
     unfolded: new Set(),
     folded: new Set(),
     verificationCodes: new Map(),
@@ -155,4 +156,19 @@ test("another computer keeps its +, which says why it is off", () => {
   });
   // An offline computer says so in its row.
   expect(rowOf({ ...other, status: "offline", online: false })).toEqual({ label: "", off: false });
+});
+
+test("only the computer in use is open, until the person opens or folds one", () => {
+  const expanded = (
+    activeEnvironmentId: string,
+    computerFolds: SidebarTreeInput["computerFolds"],
+  ) =>
+    build([], [], {
+      spaces: { ...makeFixtureSidebarSpaces(), activeEnvironmentId },
+      computerFolds,
+    }).computers[0]?.expanded;
+  expect(expanded("local", [])).toBe(true);
+  expect(expanded("another", [])).toBe(false);
+  expect(expanded("another", [{ environmentId: "local", open: true }])).toBe(true);
+  expect(expanded("local", [{ environmentId: "local", open: false }])).toBe(false);
 });
