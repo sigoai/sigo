@@ -22,7 +22,7 @@ body{margin:0}
 <script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["menu","menuOff","ready","column","row","limit","changed"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Resize mode and the More submenu (decision 0177). menu = More > Resize pane / menuOff = only this pane is shown, so there is nothing to resize /
+    // Resize mode and the More submenu (decision 0179). menu = More > Resize pane / menuOff = only this pane is shown, so there is nothing to resize /
     // ready = just entered, nothing moved / column = Right three times / row = Down twice in a pane of the right column /
     // limit = the pane is at its smallest and Left does nothing more / changed = another device changed the layout, the mode ended without saving.
     const state = this.props.state ?? 'menu';

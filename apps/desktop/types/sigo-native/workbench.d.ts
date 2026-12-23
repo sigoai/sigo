@@ -1,4 +1,5 @@
 import type { Accessor } from "../nsh/index.d.ts";
+import type { PaneResizeVm } from "./pane-resize.d.ts";
 import type { AgentAvailabilityVm } from "./tab-bar.d.ts";
 
 export interface PaneSummarySnapshot {
@@ -204,6 +205,7 @@ export interface LayoutShellSnapshot {
   readonly stagePanes?: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
+  readonly paneResize?: PaneResizeVm;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
   readonly worktreePicker: WorktreePickerVm;

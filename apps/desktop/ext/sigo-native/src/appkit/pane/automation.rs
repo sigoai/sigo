@@ -24,6 +24,44 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
 }
 
+fn key_event(
+    kind: NSEventType,
+    text: &str,
+    modifiers: NSEventModifierFlags,
+    window_number: isize,
+    key_code: u16,
+) -> Option<Retained<NSEvent>> {
+    let text = NSString::from_str(text);
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        kind,
+        NSPoint::new(0.0, 0.0),
+        modifiers,
+        NSProcessInfo::processInfo().systemUptime(),
+        window_number,
+        None,
+        &text,
+        &text,
+        false,
+        key_code,
+    )
+}
+
+/// Queues a key press for an open native menu, which reads the application's event queue itself.
+pub(crate) async fn post_menu_key(text: String, key_code: u16) {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
+        for kind in [NSEventType::KeyDown, NSEventType::KeyUp] {
+            if let Some(event) = key_event(kind, &text, NSEventModifierFlags::empty(), 0, key_code)
+            {
+                app.postEvent_atStart(&event, false);
+            }
+        }
+        let _ = tx.send(());
+    });
+    let _ = rx.await;
+}
+
 /// Sends a test keystroke through AppKit to the window's current responder.
 pub(crate) async fn send_window_key(
     window_pane_id: String,
@@ -31,41 +69,55 @@ pub(crate) async fn send_window_key(
     key_code: u16,
     expected_pane: String,
     modifiers: NSEventModifierFlags,
+    through_application: bool,
 ) -> Option<String> {
     let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let result = (|| {
-            let window = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
+            let window =
+                LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
             let first_responder = window.firstResponder()?;
-            let focused = LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow().iter().find_map(|(pane_id, view)| {
-                    let responder: &NSResponder = view;
-                    std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
+            let focused = LIVE_PANE_RESPONDERS
+                .with(|cell| {
+                    cell.borrow().iter().find_map(|(pane_id, view)| {
+                        let responder: &NSResponder = view;
+                        std::ptr::eq(responder, &raw const *first_responder)
+                            .then(|| pane_id.clone())
+                    })
                 })
-            }).or_else(|| {
-                crate::appkit::webview::contains_responder(first_responder).then(|| String::from("webview"))
-            })?;
+                .or_else(|| {
+                    crate::appkit::webview::contains_responder(first_responder)
+                        .then(|| String::from("webview"))
+                })
+                // A text field or another part of the shell; `expected_pane` is empty for it.
+                .unwrap_or_default();
             if focused != expected_pane {
                 return None;
             }
-            let text = NSString::from_str(&text);
-            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            let window_number = window.windowNumber();
+            let event = key_event(
                 NSEventType::KeyDown,
-                NSPoint::new(0.0, 0.0),
+                &text,
                 modifiers,
-                NSProcessInfo::processInfo().systemUptime(),
-                window.windowNumber(),
-                None,
-                &text,
-                &text,
-                false,
+                window_number,
                 key_code,
             )?;
-            if command {
-                NSApplication::sharedApplication(crate::appkit::require_main_thread()).sendEvent(&event);
+            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
+            if command || through_application {
+                app.sendEvent(&event);
             } else {
                 window.sendEvent(&event);
+            }
+            if through_application {
+                let release = key_event(
+                    NSEventType::KeyUp,
+                    &text,
+                    modifiers,
+                    window_number,
+                    key_code,
+                )?;
+                app.sendEvent(&release);
             }
             Some(focused)
         })();
@@ -150,7 +202,7 @@ pub(crate) async fn element_label(test_id: String) -> Option<String> {
 
 /// Clicks the center of the shell element with this `testID`. The events go through the window, so
 /// AppKit hit-tests them as it does a user's click.
-pub(crate) async fn click_element(test_id: String) -> bool {
+pub(crate) async fn click_element(test_id: String, through_application: bool) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let clicked = (|| {
@@ -178,7 +230,11 @@ pub(crate) async fn click_element(test_id: String) -> bool {
                     1,
                     1.0,
                 )?;
-                window.sendEvent(&event);
+                if through_application {
+                    app.sendEvent(&event);
+                } else {
+                    window.sendEvent(&event);
+                }
             }
             Some(())
         })()

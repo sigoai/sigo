@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:70cab95cc10767c1`
+- Source hash: `sha256:d82f9d994fbf8e3d`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -70,7 +70,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=changes | desktop | not-started | 0 |
 | drag=none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
 | requestMode=question | desktop | not-started | 0 |
-| resize=none / on / tight | desktop | not-started | 0 |
+| resize=none / on / tight | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 

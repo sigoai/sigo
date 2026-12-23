@@ -653,8 +653,11 @@
         "resize": "none|on|tight"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial"
     },
     {
       "board": "RequestCard",
@@ -2048,8 +2051,21 @@
         "state": "menu|menuOff|ready|column|row|limit|changed"
       },
       "platform": "desktop",
-      "target": {},
-      "status": "not-started"
+      "target": {
+        "component": "apps/desktop/src/workbench/split/PaneResizeOverlay.tsx#PaneResizeOverlay"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|menuOff"
+          },
+          "what": "The menu opens from the pane menu button and keeps its current rows; the More headings are disabled rows, and the reason follows the label of Resize pane.",
+          "reason": "The title menu of decision 0168 is not in code yet, and an NSMenu item has no heading style or note on the right.",
+          "ticket": "SIGO-1204"
+        }
+      ]
     },
     {
       "board": "DeskStateCoreLost",

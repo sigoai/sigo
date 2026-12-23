@@ -53,6 +53,8 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         visible_pane_ids: Vec::new(),
         peek: None,
         divider_drag: None,
+        pane_resize: None,
+        pane_resize_stop: (0, String::new()),
         undo_toast: None,
         closed_history_len: 0,
         chrome: WindowChromeMetrics::compute(false, false),

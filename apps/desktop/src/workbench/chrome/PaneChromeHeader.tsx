@@ -11,7 +11,7 @@ import {
 import { Input } from "nsh/base";
 
 import { type PaneViewMode, PaneViewToggle } from "../../chat/index.ts";
-import { AgentMark, Icon, IconButton } from "../../ui/index.ts";
+import { AgentMark, Button, Icon, IconButton } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
 import { PaneStatusBadge } from "./PaneStatusBadge.tsx";
@@ -35,6 +35,10 @@ export interface PaneChromeHeaderProps {
   readonly surface: Accessor<PaneFocusSurface>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
+  /** Keyboard Resize mode is on this pane (Decision 0179). */
+  readonly resizing: Accessor<boolean>;
+  /** The pane is too narrow for the words of the mode; only the keys show. */
+  readonly resizeTight: Accessor<boolean>;
   /** Optional pane drag payload; undefined disables drag initiation (solo / zoomed / offline). */
   readonly dragPayload?: Accessor<PaneDragPayload | undefined>;
   /** Optional override forcing the drag grip into a board state (used by design fixtures). */
@@ -46,10 +50,44 @@ export interface PaneChromeHeaderProps {
   readonly onFocus: () => void;
   readonly onSetViewMode: (mode: PaneViewMode) => void;
   readonly onOpenMenu: (at?: Point) => void;
+  readonly onCancelResize: () => void;
+  readonly onSaveResize: () => void;
 }
 
 /** Forced drag grip appearance for design fixtures: shown at rest, or highlighted as under the pointer. */
 export type PaneGripPreview = "rest" | "hover";
+
+/** The two ways out of Resize mode, each with its key. */
+function ResizeActions(props: {
+  readonly paneId: string;
+  readonly tight: Accessor<boolean>;
+  readonly onCancel: () => void;
+  readonly onSave: () => void;
+}) {
+  return (
+    <>
+      <Button
+        testID={`pane-resize-cancel-${props.paneId}`}
+        size="sm"
+        variant="ghost"
+        accessibilityLabel="Cancel resize"
+        onPress={props.onCancel}
+      >
+        {() => (props.tight() ? null : <Text class="select-none text-fg-muted">Cancel</Text>)}
+        <Text class="select-none text-(--text-caption) text-fg-subtle">esc</Text>
+      </Button>
+      <Button
+        testID={`pane-resize-save-${props.paneId}`}
+        size="sm"
+        accessibilityLabel="Save size"
+        onPress={props.onSave}
+      >
+        {() => (props.tight() ? null : <Text class="select-none">Save</Text>)}
+        <Text class="select-none text-(--text-caption) text-fg-subtle">↵</Text>
+      </Button>
+    </>
+  );
+}
 
 /**
  * 32px persistent pane header row (`PaneCard.dc.html`, `DeskPaneName.dc.html`, Decision 0115).
@@ -71,7 +109,12 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
   };
 
   const canDrag = computed(
-    () => !props.solo() && !props.zoomed() && !props.offline() && !props.renaming(),
+    () =>
+      !props.solo() &&
+      !props.zoomed() &&
+      !props.offline() &&
+      !props.renaming() &&
+      !props.resizing(),
   );
 
   const activeDragValue = computed(() => (canDrag() ? props.dragPayload?.() : undefined));
@@ -87,8 +130,11 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
       (props.gripOverride?.() !== undefined || headerHovered() || paneDragging()) &&
       !props.solo() &&
       !props.zoomed() &&
-      !props.offline(),
+      !props.offline() &&
+      !props.resizing(),
   );
+  const tightResize = computed(() => props.resizing() && props.resizeTight());
+  const subtitle = computed(() => (props.resizing() ? "Resizing" : props.subtitle()));
 
   // Only the icon tint needs JS; the hover fill itself is a native `hover:` style.
   const gripHighlighted = computed(() => props.gripOverride?.() === "hover" || gripHovered());
@@ -155,15 +201,19 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
               class="flex-row items-center gap-1.5 min-w-0 flex-1 cursor-default"
               onPress={handleTitlePress}
             >
-              <Text
-                testID={`pane-title-${props.paneId}`}
-                class="text-(--text-body-sm) font-medium text-fg shrink-0 select-none"
-              >
-                {props.title()}
-              </Text>
+              {() =>
+                tightResize() ? null : (
+                  <Text
+                    testID={`pane-title-${props.paneId}`}
+                    class="text-(--text-body-sm) font-medium text-fg shrink-0 select-none"
+                  >
+                    {props.title()}
+                  </Text>
+                )
+              }
               {() => {
-                const sub = props.subtitle();
-                if (sub.length === 0) return null;
+                const sub = subtitle();
+                if (sub.length === 0 || tightResize()) return null;
                 return (
                   <Text
                     testID={`pane-subtitle-${props.paneId}`}
@@ -211,25 +261,37 @@ export function PaneChromeHeader(props: PaneChromeHeaderProps) {
 
       <View class="flex-row items-center gap-1.5 shrink-0">
         {() =>
-          props.chatAvailable() ? (
-            <PaneViewToggle
+          props.resizing() ? (
+            <ResizeActions
               paneId={props.paneId}
-              mode={props.viewMode}
-              theme={props.theme}
-              onChange={props.onSetViewMode}
+              tight={props.resizeTight}
+              onCancel={props.onCancelResize}
+              onSave={props.onSaveResize}
             />
-          ) : null
+          ) : (
+            <>
+              {() =>
+                props.chatAvailable() ? (
+                  <PaneViewToggle
+                    paneId={props.paneId}
+                    mode={props.viewMode}
+                    theme={props.theme}
+                    onChange={props.onSetViewMode}
+                  />
+                ) : null
+              }
+              <IconButton
+                testID={`pane-menu-trigger-${props.paneId}`}
+                icon="more-horizontal"
+                size="sm"
+                variant="ghost"
+                tone="muted"
+                accessibilityLabel="Pane menu"
+                onPress={() => props.onOpenMenu()}
+              />
+            </>
+          )
         }
-
-        <IconButton
-          testID={`pane-menu-trigger-${props.paneId}`}
-          icon="more-horizontal"
-          size="sm"
-          variant="ghost"
-          tone="muted"
-          accessibilityLabel="Pane menu"
-          onPress={() => props.onOpenMenu()}
-        />
       </View>
     </View>
   );

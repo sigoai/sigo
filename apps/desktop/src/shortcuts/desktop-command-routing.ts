@@ -9,10 +9,10 @@ import type { LayoutShellSnapshot } from "sigo-native";
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
 
 /**
- * Catalog Commands the NSH workbench does not implement yet: the Explainer ready card (SIGO-1217)
- * and Resize mode (SIGO-1204). They have no key, menu item, palette row or Settings row.
+ * Catalog Commands the NSH workbench does not implement yet: the Explainer ready card
+ * (SIGO-1217). They have no key, menu item, palette row or Settings row.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "resize-split"] as const;
+const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer"] as const;
 export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
 export type NativeDesktopCommandId = Exclude<DesktopCommandId, UnsupportedDesktopCommandId>;
 
@@ -94,6 +94,8 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "next-pane":
     case "toggle-pane-zoom":
       return layout.panes.length > 1;
+    case "resize-split":
+      return layout.panes.length > 1 && !layout.zoomedPaneId;
     case "focus-pane-left":
     case "focus-pane-right":
     case "focus-pane-up":

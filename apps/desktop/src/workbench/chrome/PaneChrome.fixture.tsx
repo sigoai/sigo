@@ -255,6 +255,28 @@ mount(() => (
               onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
             />
             <Button
+              testID="btn-p1-resizing"
+              size="sm"
+              label="Advance Resize"
+              onPress={() => {
+                const current = layoutSnap();
+                const [rect] = current.stagePanes ?? [];
+                if (!rect) return;
+                const resizing = current.paneResize?.paneId === "p1";
+                const tight = resizing && rect.width === 140;
+                layoutSnap.set({
+                  ...current,
+                  stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+                  paneResize: {
+                    paneId: tight ? "" : "p1",
+                    dividers: [],
+                    stoppedId: 0,
+                    stoppedPaneId: "",
+                  },
+                });
+              }}
+            />
+            <Button
               testID="btn-contrast-colors"
               size="sm"
               label="Contrast Colors"
@@ -277,11 +299,14 @@ mount(() => (
               onPress={() => {
                 const snap = getLastPopupMenuSnapshot();
                 const ids = new Set(snap.items.filter((i) => i.kind === "item").map((i) => i.id));
+                const more = snap.items.find((i) => i.id === "more");
                 const copyItem = snap.items.find((i) => i.id === "copy-terminal-id");
                 menuIdLabel.set(`menu:${snap.menuId ?? "none"}`);
                 menuCopyLabel.set(copyItem?.label ?? "copy:none");
                 menuViewFlag.set(
-                  ids.has("view-mode") && ids.has("chat-detail-mode") ? "view:yes" : "view:no",
+                  ids.has("view-mode") && more?.submenu.some((i) => i.id === "chat-normal")
+                    ? "view:yes"
+                    : "view:no",
                 );
                 menuEndFlag.set(ids.has("end-terminal") ? "end:yes" : "end:no");
               }}

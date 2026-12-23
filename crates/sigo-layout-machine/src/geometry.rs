@@ -167,17 +167,17 @@ pub fn solve_layout_geometry(
     stage: StageSize,
     zoomed_pane_id: Option<&str>,
 ) -> SolvedLayoutGeometry {
-    solve_layout_geometry_with_overrides(root, stage, zoomed_pane_id, None)
+    solve_layout_geometry_with_overrides(root, stage, zoomed_pane_id, &[])
 }
 
-/// Like [`solve_layout_geometry`], with optional live divider-drag preview weights
-/// `(split_id, &[(child_id, weight)])` applied without mutating `root`.
+/// Like [`solve_layout_geometry`], with live preview weights `(split_id, &[(child_id, weight)])` of
+/// the splits being resized, applied without mutating `root`.
 #[must_use]
 pub fn solve_layout_geometry_with_overrides(
     root: &SplitNode,
     stage: StageSize,
     zoomed_pane_id: Option<&str>,
-    live_drag: Option<(&str, &[(String, f64)])>,
+    live: &[(&str, &[(String, f64)])],
 ) -> SolvedLayoutGeometry {
     let mut leaves: Vec<&PaneNode> = Vec::new();
     root.collect_panes(&mut leaves);
@@ -196,7 +196,7 @@ pub fn solve_layout_geometry_with_overrides(
     let bounds = StageRect::new(0.0, 0.0, stage.width, stage.height);
     let mut panes = Vec::with_capacity(pane_count);
     let mut dividers = Vec::new();
-    solve_node(root, bounds, gap, live_drag, &mut panes, &mut dividers);
+    solve_node(root, bounds, gap, live, &mut panes, &mut dividers);
 
     if let Some(zid) = zoomed_pane_id
         && panes.iter().any(|entry| entry.pane_id == zid)
@@ -327,14 +327,11 @@ fn subtree_min_size(node: &SplitNode, gap: f64) -> (f64, f64) {
     }
 }
 
-fn child_weight(
-    split_id: &str,
-    child: &SplitNode,
-    live_drag: Option<(&str, &[(String, f64)])>,
-) -> f64 {
-    if let Some((drag_split_id, overrides)) = live_drag
-        && drag_split_id == split_id
-        && let Some((_, w)) = overrides.iter().find(|(id, _)| id == child.id())
+fn child_weight(split_id: &str, child: &SplitNode, live: &[(&str, &[(String, f64)])]) -> f64 {
+    if let Some((_, w)) = live
+        .iter()
+        .find(|(id, _)| *id == split_id)
+        .and_then(|(_, weights)| weights.iter().find(|(id, _)| id == child.id()))
     {
         return normalize_weight(*w);
     }
@@ -458,7 +455,7 @@ fn solve_node(
     node: &SplitNode,
     bounds: StageRect,
     gap: f64,
-    live_drag: Option<(&str, &[(String, f64)])>,
+    live: &[(&str, &[(String, f64)])],
     panes_out: &mut Vec<SolvedPaneRect>,
     dividers_out: &mut Vec<SolvedDividerRect>,
 ) {
@@ -480,7 +477,7 @@ fn solve_node(
                 return;
             }
             if let [only] = valid.as_slice() {
-                solve_node(only, bounds, gap, live_drag, panes_out, dividers_out);
+                solve_node(only, bounds, gap, live, panes_out, dividers_out);
                 return;
             }
 
@@ -499,7 +496,7 @@ fn solve_node(
 
             let weights: Vec<f64> = valid
                 .iter()
-                .map(|child| child_weight(id, child, live_drag))
+                .map(|child| child_weight(id, child, live))
                 .collect();
             let min_extents: Vec<f64> = valid
                 .iter()
@@ -523,7 +520,7 @@ fn solve_node(
                     SplitAxis::Row => StageRect::new(cursor, bounds.y, ext, bounds.height),
                     SplitAxis::Column => StageRect::new(bounds.x, cursor, bounds.width, ext),
                 };
-                solve_node(child, child_rect, gap, live_drag, panes_out, dividers_out);
+                solve_node(child, child_rect, gap, live, panes_out, dividers_out);
                 cursor += ext;
 
                 if i + 1 < n {

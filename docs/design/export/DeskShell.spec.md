@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:cebd9fef89266226`
+- Source hash: `sha256:60006228189eed23`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900

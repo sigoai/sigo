@@ -29,7 +29,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight (Decision 0177; not implemented yet, `SIGO-1204`)
+- `resize`: none / on / tight (Decision 0179; the pane cannot be dragged in this mode)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 

@@ -167,7 +167,7 @@ test("a Command without an implementation is not shown and does not hold its key
   const palette = new Set(
     buildRustCommandInputs(undefined, effective, false).map(({ targetId }) => targetId),
   );
-  for (const hidden of ["open-ready-explainer", "resize-split", "move-tab"]) {
+  for (const hidden of ["open-ready-explainer", "move-tab"]) {
     expect(menu.some((id) => id === hidden)).toBe(false);
     expect(palette.has(hidden)).toBe(false);
   }
@@ -208,6 +208,7 @@ test("the palette says what an unavailable Command needs", () => {
   const alone = reasons({ ...single, closedHistoryLen: 0 });
   expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
   expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
+  expect(alone.get("resize-split")).toBe("Requires a resizable split");
   expect(alone.get("next-tab")).toBe("Requires another tab to switch to");
   expect(alone.get("select-tab-2")).toBe("Requires a tab at this position");
   expect(alone.get("reopen-closed")).toBe("Nothing closed to reopen");
@@ -231,6 +232,9 @@ test("the palette says what an unavailable Command needs", () => {
   expect(beside.get("focus-pane-left")).toBe("Requires a pane to the left");
   expect(beside.get("focus-pane-down")).toBe("Requires a pane below");
   expect(beside.get("toggle-pane-zoom")).toBe(null);
+  expect(beside.get("resize-split")).toBe(null);
+  const zoomed = reasons({ ...split, zoomedPaneId: "p1" });
+  expect(zoomed.get("resize-split")).toBe("Requires a resizable split");
   expect(beside.get("reopen-closed")).toBe(null);
 
   const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false, false));

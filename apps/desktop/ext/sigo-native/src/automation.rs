@@ -77,6 +77,7 @@ const CAPABILITIES: &[&str] = &[
     "test.window.keyDown",
     #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
+    "test.window.menuKey",
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
@@ -1584,7 +1585,11 @@ async fn dispatch_method(
             let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected test ID", None);
             };
-            let clicked = crate::appkit::pane::automation::click_element(test_id.to_owned()).await;
+            let clicked = crate::appkit::pane::automation::click_element(
+                test_id.to_owned(),
+                through_application(&params),
+            )
+            .await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
@@ -1623,9 +1628,23 @@ async fn dispatch_method(
                 key_code,
                 expected_pane.to_owned(),
                 crate::appkit::pane::automation::modifiers(&params),
+                through_application(&params),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.menuKey" => {
+            let text = params.get("text").and_then(Value::as_str);
+            let key_code = params
+                .get("keyCode")
+                .and_then(Value::as_u64)
+                .and_then(|code| u16::try_from(code).ok());
+            let (Some(text), Some(key_code)) = (text, key_code) else {
+                return RpcResponse::err(id, -32602, "expected key text and key code", None);
+            };
+            crate::appkit::pane::automation::post_menu_key(text.to_owned(), key_code).await;
+            RpcResponse::ok(id, json!({ "posted": true }))
         }
         "shortcuts.dispatchKey" => {
             let event: ShortcutKeyEvent = match serde_json::from_value(params) {
@@ -2638,6 +2657,13 @@ fn handle_set_reduced_motion(id: Value, params: &Value, store: &ShellStore) -> R
         Ok(snapshot) => RpcResponse::ok(id, json!({ "reducedMotion": snapshot.reduced_motion })),
         Err(err) => rpc_shell_error(id, &err),
     }
+}
+
+/// Whether a test event goes through `NSApplication`, where event monitors see it as they see a
+/// user's, instead of straight to the window.
+#[cfg(target_os = "macos")]
+fn through_application(params: &Value) -> bool {
+    params.get("throughApplication").and_then(Value::as_bool) == Some(true)
 }
 
 fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {

@@ -1,11 +1,11 @@
 ---
-id: 0177
+id: 0179
 title: "Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less"
 group: Main window (decided 2026-12-23)
 date: 2026-12-23
 ---
 
-# 0177 Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less
+# 0179 Resize a pane with the keyboard: the arrows sit on the dividers they move, the title row says how to leave, and More holds what is used less
 
 > 2026-12-23, drawn for SIGO-1204. The owner confirmed the boards the same day, including that a click elsewhere saves; code follows them.
 
@@ -19,6 +19,7 @@ A split could only be resized with the mouse. The Electron app had a dialog that
 
 - `More` opens beside the title menu: **Chat view** (Normal, Detailed), then **Resize pane**, then **Font size** (its value, Increase, Decrease, Reset). Chat view and Font size are headings, not submenus. A pane without Chat has no Chat view.
 - Font size is one setting for all terminals, as before.
+- In a native `NSMenu` a heading is a disabled row, and the reason follows the label: `Resize pane (show split first)`.
 - When there is nothing to resize, `Resize pane` stays in the menu, disabled, with the reason at its right: `No split`, or `Show split first` while only this pane is shown.
 
 ### Resize mode
@@ -30,7 +31,8 @@ A split could only be resized with the mouse. The Electron app had a dialog that
 - At the smallest size the arrow runs into a bar and the key does nothing. The shares are read out with `smallest size`.
 - **The title row says `Resizing`**, and its tools give their place to `Cancel esc` and `Save ↵`. Both can be clicked. A pane at its smallest shows the two keys only.
 - `↵` saves once. `esc` puts every divider back. Other keys do nothing and never reach the terminal.
-- A click outside the title row saves what is on the screen, as letting go of a dragged divider does. Then the click does its own work.
+- A click outside the title row saves what is on the screen, as letting go of a dragged divider does. Then the click does its own work. An app shortcut (`⌘K`, `⌘T`) does the same. A click on a divider only saves.
+- When both dividers moved, each split is saved with its own edit, the second only after the first.
 - Afterwards the focus is in the same pane.
 - **When another device changes the layout, the mode ends** and nothing is saved. A notice says so and offers `Resize again`.
 

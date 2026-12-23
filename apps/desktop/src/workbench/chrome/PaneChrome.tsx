@@ -27,6 +27,7 @@ import {
   resolvePaneFocusSurface,
   shouldShowAttentionRing,
 } from "./pane-chrome-model.ts";
+import { usePaneResize } from "./pane-resize.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
 import { PaneChromeHeader, type PaneGripPreview } from "./PaneChromeHeader.tsx";
 import {
@@ -262,6 +263,8 @@ export function PaneChrome(props: PaneChromeProps) {
     }
   };
 
+  const resize = usePaneResize(props.paneId, props.layout, focusTerminalSurface);
+
   const startRename = () => {
     renameDraft.set(title());
     renaming.set(true);
@@ -321,6 +324,7 @@ export function PaneChrome(props: PaneChromeProps) {
       viewMode: viewMode(),
       chatDetailMode: chatDetailMode(),
       zoomed: current.zoomed,
+      solo: current.solo,
       fontSizePx: fontSizePx(),
       onSetViewMode: setViewMode,
       onSetChatDetailMode: (mode) => chatDetailMode.set(mode),
@@ -329,6 +333,7 @@ export function PaneChrome(props: PaneChromeProps) {
       onSplitDown: () =>
         dispatchLayout({ type: "createSplit", paneId: props.paneId, direction: "down" }),
       onToggleZoom: () => dispatchLayout({ type: "toggleZoomPane" }),
+      onResize: resize.begin,
       onStepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
       onStartRename: startRename,
       onCopyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
@@ -386,6 +391,8 @@ export function PaneChrome(props: PaneChromeProps) {
         zoomed={zoomed}
         surface={focusSurface}
         renaming={renaming}
+        resizing={resize.active}
+        resizeTight={resize.tight}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
         {...(props.gripOverride ? { gripOverride: props.gripOverride } : {})}
@@ -396,6 +403,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onFocus={focusThisPane}
         onSetViewMode={setViewMode}
         onOpenMenu={openPaneMenu}
+        onCancelResize={resize.cancel}
+        onSaveResize={resize.save}
       />
 
       <PaneUploadBar paneId={props.paneId} transfer={transfer} />

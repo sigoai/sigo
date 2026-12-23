@@ -25,6 +25,7 @@ import type {
 export type * from "./sigo-native/add-phone.d.ts";
 export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/owner-devices.d.ts";
+export type * from "./sigo-native/pane-resize.d.ts";
 export type * from "./sigo-native/platform.d.ts";
 export type * from "./sigo-native/projection.d.ts";
 export type * from "./sigo-native/web-surface.d.ts";

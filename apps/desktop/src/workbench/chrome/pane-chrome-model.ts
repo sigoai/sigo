@@ -156,18 +156,86 @@ export interface PaneMenuBuildContext {
   readonly viewMode: PaneViewMode;
   readonly chatDetailMode: ChatDetailMode;
   readonly zoomed: boolean;
+  /** The tab has no other pane. */
+  readonly solo: boolean;
   readonly fontSizePx: number;
   readonly onSetViewMode: (mode: PaneViewMode) => void;
   readonly onSetChatDetailMode: (mode: ChatDetailMode) => void;
   readonly onSplitRight: () => void;
   readonly onSplitDown: () => void;
   readonly onToggleZoom: () => void;
+  readonly onResize: () => void;
   readonly onStepFontSize: (direction: -1 | 0 | 1) => void;
   readonly onStartRename: () => void;
   readonly onCopyTerminalId: () => void;
   readonly onInsertFile: () => void;
   readonly onClosePane: () => void;
   readonly onEndTerminal: () => void;
+}
+
+/** Why `Resize pane` is off, or `null` when a divider can move. */
+function resizeUnavailable(ctx: PaneMenuBuildContext): string | null {
+  if (ctx.solo) return "no split";
+  return ctx.zoomed ? "show split first" : null;
+}
+
+function chatViewItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[] {
+  return [
+    { id: "chat-view", label: "Chat view", disabled: true },
+    {
+      id: "chat-normal",
+      label: "Normal",
+      checked: ctx.chatDetailMode === "normal",
+      onSelect: () => ctx.onSetChatDetailMode("normal"),
+    },
+    {
+      id: "chat-detailed",
+      label: "Detailed",
+      checked: ctx.chatDetailMode === "detailed",
+      onSelect: () => ctx.onSetChatDetailMode("detailed"),
+    },
+    { type: "separator" },
+  ];
+}
+
+/**
+ * The `More` submenu (Decision 0179): Chat view, Resize pane and Font size, all one level deep. The
+ * headings are disabled rows and a reason follows its label, because an `NSMenu` item has neither
+ * a heading style nor a note on the right.
+ */
+function buildMoreMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[] {
+  const unavailable = resizeUnavailable(ctx);
+  return [
+    ...(ctx.chatAvailable ? chatViewItems(ctx) : []),
+    {
+      id: "resize-pane",
+      label: unavailable ? `Resize pane (${unavailable})` : "Resize pane",
+      disabled: unavailable !== null,
+      onSelect: ctx.onResize,
+    },
+    { type: "separator" },
+    { id: "font-size", label: `Font size (${ctx.fontSizePx}px)`, disabled: true },
+    {
+      id: "font-increase",
+      label: "Increase font size",
+      shortcut: "mod+=",
+      disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
+      onSelect: () => ctx.onStepFontSize(1),
+    },
+    {
+      id: "font-decrease",
+      label: "Decrease font size",
+      shortcut: "mod+-",
+      disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
+      onSelect: () => ctx.onStepFontSize(-1),
+    },
+    {
+      id: "font-reset",
+      label: "Reset font size",
+      shortcut: "mod+0",
+      onSelect: () => ctx.onStepFontSize(0),
+    },
+  ];
 }
 
 /**
@@ -198,25 +266,6 @@ export function buildPaneMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[
           },
         ],
       },
-      {
-        id: "chat-detail-mode",
-        label: "Chat view",
-        icon: "message-square",
-        submenu: [
-          {
-            id: "chat-normal",
-            label: "Normal",
-            checked: ctx.chatDetailMode === "normal",
-            onSelect: () => ctx.onSetChatDetailMode("normal"),
-          },
-          {
-            id: "chat-detailed",
-            label: "Detailed",
-            checked: ctx.chatDetailMode === "detailed",
-            onSelect: () => ctx.onSetChatDetailMode("detailed"),
-          },
-        ],
-      },
       { type: "separator" },
     );
   }
@@ -244,36 +293,6 @@ export function buildPaneMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[
       icon: ctx.zoomed ? "minimize-2" : "maximize-2",
       onSelect: ctx.onToggleZoom,
     },
-    {
-      id: "font-size",
-      label: `Font size (${ctx.fontSizePx}px)`,
-      icon: "sliders-horizontal",
-      submenu: [
-        {
-          id: "font-increase",
-          label: "Increase font size",
-          icon: "zoom-in",
-          shortcut: "mod+=",
-          disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
-          onSelect: () => ctx.onStepFontSize(1),
-        },
-        {
-          id: "font-decrease",
-          label: "Decrease font size",
-          icon: "zoom-out",
-          shortcut: "mod+-",
-          disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
-          onSelect: () => ctx.onStepFontSize(-1),
-        },
-        { type: "separator" },
-        {
-          id: "font-reset",
-          label: "Reset font size",
-          shortcut: "mod+0",
-          onSelect: () => ctx.onStepFontSize(0),
-        },
-      ],
-    },
     { type: "separator" },
     {
       id: "rename-pane",
@@ -297,6 +316,7 @@ export function buildPaneMenuItems(ctx: PaneMenuBuildContext): DesktopMenuEntry[
       shortcut: "mod+shift+o",
       onSelect: ctx.onInsertFile,
     },
+    { id: "more", label: "More", icon: "more-horizontal", submenu: buildMoreMenuItems(ctx) },
     { type: "separator" },
     {
       id: "close-pane",

@@ -1,0 +1,215 @@
+//! Takes the keyboard while a pane is in Resize mode (decision 0179).
+//!
+//! The keys are read before any view gets them, so none can reach the terminal, and the terminal
+//! keeps the keyboard focus the whole time. A click elsewhere saves, as releasing a divider does.
+
+use std::cell::RefCell;
+use std::ptr::NonNull;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use block2::RcBlock;
+use nsh_platform_macos::objc2::rc::Retained;
+use nsh_platform_macos::objc2::runtime::AnyObject;
+use nsh_platform_macos::objc2_app_kit::{
+    NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
+};
+use sigo_layout_client::{SplitDirection, StageSize, hit_test_divider, hit_test_pane};
+
+/// Height of a pane's title row (`PaneChromeHeader`), where Cancel and Save are.
+const TITLE_ROW_HEIGHT: f64 = 32.0;
+
+/// Lets every key press outside the mode through without looking at the layout.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+pub(crate) fn set_active(active: bool) {
+    ACTIVE.store(active, Ordering::Release);
+}
+
+thread_local! {
+    /// The monitor lives as long as the app.
+    static MONITOR: RefCell<Option<Retained<AnyObject>>> = const { RefCell::new(None) };
+    /// Keys pressed in the mode and not released yet. Their release may come after the mode ended,
+    /// and a program that asks for key releases must not see it either.
+    static HELD: RefCell<Vec<u16>> = const { RefCell::new(Vec::new()) };
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ResizeKey {
+    Step(SplitDirection),
+    Save,
+    Cancel,
+    /// Does nothing, and does not reach the terminal.
+    Ignore,
+    /// An app shortcut: save, then let it run.
+    Shortcut,
+}
+
+fn resize_key(key_code: u16, modifiers: NSEventModifierFlags, repeat: bool) -> ResizeKey {
+    if modifiers.contains(NSEventModifierFlags::Command) {
+        return ResizeKey::Shortcut;
+    }
+    if modifiers.intersects(NSEventModifierFlags::Control | NSEventModifierFlags::Option) {
+        return ResizeKey::Ignore;
+    }
+    match key_code {
+        123 => ResizeKey::Step(SplitDirection::Left),
+        124 => ResizeKey::Step(SplitDirection::Right),
+        125 => ResizeKey::Step(SplitDirection::Down),
+        126 => ResizeKey::Step(SplitDirection::Up),
+        // The Enter that chose the Command in the palette may still be held down.
+        36 | 76 if !repeat => ResizeKey::Save,
+        53 if !repeat => ResizeKey::Cancel,
+        _ => ResizeKey::Ignore,
+    }
+}
+
+/// Installs the monitor once, on the main thread.
+pub(crate) fn install() {
+    MONITOR.with(|slot| {
+        if slot.borrow().is_some() {
+            return;
+        }
+        let handler = RcBlock::new(|event: NonNull<NSEvent>| -> *mut NSEvent {
+            // SAFETY: AppKit passes a valid event for the duration of the call.
+            if take_event(unsafe { event.as_ref() }) {
+                std::ptr::null_mut()
+            } else {
+                event.as_ptr()
+            }
+        });
+        let mask = NSEventMask::KeyDown
+            | NSEventMask::KeyUp
+            | NSEventMask::LeftMouseDown
+            | NSEventMask::RightMouseDown;
+        // SAFETY: The block returns the event it got, or null for one it handled.
+        *slot.borrow_mut() =
+            unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(mask, &handler) };
+    });
+}
+
+/// Handles `event` in Resize mode. Returns whether nothing else may see it.
+fn take_event(event: &NSEvent) -> bool {
+    let kind = event.r#type();
+    if kind == NSEventType::KeyUp {
+        let key_code = event.keyCode();
+        let released = HELD.with(|held| {
+            let mut held = held.borrow_mut();
+            let before = held.len();
+            held.retain(|held| *held != key_code);
+            held.len() != before
+        });
+        return released || (ACTIVE.load(Ordering::Acquire) && in_stage_window(event));
+    }
+    if !ACTIVE.load(Ordering::Acquire) || !in_stage_window(event) {
+        return false;
+    }
+    let Ok((spawner, layout)) = crate::layout_handles() else {
+        return false;
+    };
+    if !layout.is_resizing_pane() {
+        return false;
+    }
+    if kind != NSEventType::KeyDown {
+        return match click_target(event, &layout) {
+            ClickTarget::TitleRow => false,
+            ClickTarget::Divider => {
+                // A drag would start from the sizes before this save.
+                layout.finish_pane_resize(&spawner);
+                true
+            }
+            ClickTarget::Elsewhere => {
+                layout.finish_pane_resize(&spawner);
+                false
+            }
+        };
+    }
+    let key = resize_key(event.keyCode(), event.modifierFlags(), event.isARepeat());
+    match key {
+        ResizeKey::Step(direction) => {
+            layout.step_pane_resize(direction);
+        }
+        ResizeKey::Save => layout.finish_pane_resize(&spawner),
+        ResizeKey::Cancel => {
+            layout.cancel_pane_resize();
+        }
+        ResizeKey::Ignore => {}
+        ResizeKey::Shortcut => {
+            layout.finish_pane_resize(&spawner);
+            return false;
+        }
+    }
+    HELD.with(|held| {
+        let mut held = held.borrow_mut();
+        if !held.contains(&event.keyCode()) {
+            held.push(event.keyCode());
+        }
+    });
+    true
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ClickTarget {
+    TitleRow,
+    Divider,
+    Elsewhere,
+}
+
+fn click_target(event: &NSEvent, layout: &crate::layout::LayoutController) -> ClickTarget {
+    let Some(stage) = super::divider::live_stage_view() else {
+        return ClickTarget::Elsewhere;
+    };
+    let point = stage.convertPoint_fromView(event.locationInWindow(), None);
+    let size = stage.bounds().size;
+    let Some((pane_id, geometry)) =
+        layout.pane_resize_geometry(StageSize::new(size.width, size.height))
+    else {
+        return ClickTarget::Elsewhere;
+    };
+    if hit_test_divider(&geometry, point.x, point.y, 0.0).is_some() {
+        return ClickTarget::Divider;
+    }
+    match hit_test_pane(&geometry, point.x, point.y) {
+        Some(pane) if pane.pane_id == pane_id && point.y - pane.rect.y <= TITLE_ROW_HEIGHT => {
+            ClickTarget::TitleRow
+        }
+        _ => ClickTarget::Elsewhere,
+    }
+}
+
+/// Settings and other windows keep their keys.
+fn in_stage_window(event: &NSEvent) -> bool {
+    super::divider::live_stage_view()
+        .and_then(|stage: Retained<NSView>| stage.window())
+        .is_some_and(|window| window.windowNumber() == event.windowNumber())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn keys_map_to_the_mode_and_shortcuts_pass() {
+        let none = NSEventModifierFlags::empty();
+        assert_eq!(
+            resize_key(124, none, true),
+            ResizeKey::Step(SplitDirection::Right)
+        );
+        assert_eq!(
+            resize_key(126, none, false),
+            ResizeKey::Step(SplitDirection::Up)
+        );
+        assert_eq!(resize_key(36, none, false), ResizeKey::Save);
+        assert_eq!(resize_key(53, none, false), ResizeKey::Cancel);
+        // A held Enter is the one that opened the mode.
+        assert_eq!(resize_key(36, none, true), ResizeKey::Ignore);
+        assert_eq!(resize_key(6, none, false), ResizeKey::Ignore);
+        assert_eq!(
+            resize_key(8, NSEventModifierFlags::Control, false),
+            ResizeKey::Ignore
+        );
+        assert_eq!(
+            resize_key(124, NSEventModifierFlags::Command, false),
+            ResizeKey::Shortcut
+        );
+    }
+}

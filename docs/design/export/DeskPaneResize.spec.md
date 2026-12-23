@@ -3,7 +3,7 @@
 # Desktop · Resize a pane with the keyboard (DeskPaneResize)
 
 - Source: [DeskPaneResize.dc.html](../DeskPaneResize.dc.html)
-- Source hash: `sha256:40b525cdeda63cce`
+- Source hash: `sha256:8cf83fbfb02818d6`
 - Page title: Sigo · Resize a pane with the keyboard
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -22,7 +22,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=menu / menuOff / ready / column / row / limit / changed | desktop | not-started | 0 |
+| state=menu / menuOff / ready / column / row / limit / changed | desktop | partial | 1 |
 
 State screenshots (run `pnpm design:render DeskPaneResize` into `docs/design/export/DeskPaneResize/`, 2×, not committed):
 

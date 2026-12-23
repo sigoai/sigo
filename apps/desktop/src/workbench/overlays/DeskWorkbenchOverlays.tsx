@@ -5,6 +5,7 @@ import {
   type ShellSnapshot,
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
+  SigoLayout,
   SigoScratch,
   type WebSurfaceSnapshot,
 } from "sigo-native";
@@ -57,6 +58,31 @@ export function DeskWorkbenchOverlays(props: DeskWorkbenchOverlaysProps) {
     shown = id;
     const title = props.layout?.()?.paneEditNotice;
     if (title) toast({ tone: "attention", title });
+  });
+
+  // Another device changed the layout, so Resize mode ended without saving (Decision 0179).
+  const stoppedId = computed(() => props.layout?.()?.paneResize?.stoppedId ?? 0);
+  let stopped = stoppedId();
+  effect(() => {
+    const id = stoppedId();
+    if (id === stopped) return;
+    stopped = id;
+    if (id === 0) return;
+    const paneId = props.layout?.()?.paneResize?.stoppedPaneId;
+    toast({
+      id: "resize-stopped",
+      title: "Resize stopped",
+      description: "The layout changed on another device. Your sizes were not saved.",
+      action: {
+        label: "Resize again",
+        onPress: () =>
+          void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize", paneId })).catch(
+            () => {
+              // The pane is gone, or the core is disconnected.
+            },
+          ),
+      },
+    });
   });
 
   // `Cmd+Enter` while Scratch owns focus converts the session into a normal pane (`Decision 0113`).

@@ -75,6 +75,7 @@ export const fixturePaneEditDefaults = {
   paneEditFrame: 0,
   paneEditNotice: "",
   paneEditNoticeId: 0,
+  paneResize: { paneId: "", dividers: [], stoppedId: 0, stoppedPaneId: "" },
 };
 
 export function makeFixtureLayoutSnapshot(

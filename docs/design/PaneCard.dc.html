@@ -65,7 +65,7 @@ body{margin:0}
     <!-- Only this one: the other panes keep running and wait here by name; a click brings the split back -->
     <sc-for list="{{tucked}}" as="tk" hint-placeholder-count="0"><button type="button" class="pane-tool" title="Show beside" style="height: 24px; padding: 0 9px; flex: none; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">{{tk}}</button></sc-for>
     <sc-for list="{{tools}}" as="to" hint-placeholder-count="2"><button type="button" class="pane-tool" aria-label="{{to.label}}" title="{{to.label}}" aria-pressed="{{to.pressed}}" onClick="{{to.on}}" style="{{to.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{to.icon}}"></path></svg></button></sc-for>
-    <!-- Resize mode (decision 0177): the tools give their place to the two ways out, each with its key. The smallest pane keeps the keys only -->
+    <!-- Resize mode (decision 0179): the tools give their place to the two ways out, each with its key. The smallest pane keeps the keys only -->
     <sc-for list="{{resizeActions}}" as="ra" hint-placeholder-count="0"><button type="button" class="pane-tool" aria-label="{{ra.label}}" style="{{ra.style}}">{{ra.text}}<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{ra.kbd}}</kbd></button></sc-for>
   </div>
 
@@ -349,7 +349,7 @@ class Component extends DCLogic {
     const menu = this.props.menu ?? null;
     // more: the open More submenu { chat: 'normal' | 'detailed' | '' without Chat, font: px, on: highlighted item key, noResize: why Resize pane is off }
     const more = this.props.more ?? null;
-    // resize: this pane is in Resize mode (decision 0177); tight = at its smallest width, only the keys fit
+    // resize: this pane is in Resize mode (decision 0179); tight = at its smallest width, only the keys fit
     const resize = this.props.resize ?? 'none', resizing = resize !== 'none';
     // terminalId: shown beside "Copy terminal ID"; a terminal on a Remote machine reads <machine>/<id> (decision 0144)
     const terminalId = this.props.terminalId ?? 't7';
@@ -446,14 +446,14 @@ class Component extends DCLogic {
       rule,
       // Identity (decision 0144): the name is for people, the ID is for agents
       menuItem('copyId', 'Copy terminal ID', { kbd: '⌘.', id: terminalId }),
-      // More opens beside the menu (decision 0177)
+      // More opens beside the menu (decision 0179)
       menuItem('more', 'More', { sub: true }),
       rule,
       menuItem('close', 'Close and keep running', { kbd: '⌘W' }),
       // Native NSMenu ignores destructive styling; End terminal confirms via NSAlert (decision 0156)
       menuItem('end', 'End terminal')
     ];
-    // More (decision 0177): Chat view (decision 0150), Resize pane, Font size. Everything is one level deep; a pane without Chat has no Chat view
+    // More (decision 0179): Chat view (decision 0150), Resize pane, Font size. Everything is one level deep; a pane without Chat has no Chat view
     const moreItems = !more ? [] : [
       ...(more.chat ? [head('Chat view'), menuItem('normal', 'Normal', { group: more, on: more.chat === 'normal' }), menuItem('detailed', 'Detailed', { group: more, on: more.chat === 'detailed' }), rule] : []),
       menuItem('resize', 'Resize pane', { group: more, off: !!more.noResize, kbd: more.noResize ?? '' }),

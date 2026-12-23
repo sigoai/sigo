@@ -152,13 +152,34 @@ const RESIZED_SPLIT = makeLayout(
   ],
 );
 
+/** Right was pressed until the right side reached its smallest size. */
+const RESIZING: LayoutShellSnapshot = {
+  ...RESIZED_SPLIT,
+  paneResize: {
+    paneId: "p1",
+    dividers: [
+      {
+        splitId: "row-1",
+        dividerIndex: 0,
+        firstPercent: 88,
+        secondPercent: 12,
+        active: true,
+        firstSmallest: false,
+        secondSmallest: true,
+      },
+    ],
+    stoppedId: 0,
+    stoppedPaneId: "",
+  },
+};
+
 function SplitTreeFixture() {
   const layout = signal<LayoutShellSnapshot>(SINGLE_PANE);
   const stageHidden = signal(false);
 
   return (
     <View testID="split-tree-fixture" class="flex-1 gap-2 p-2">
-      <View class="flex-row gap-2">
+      <View class="flex-row flex-wrap gap-2">
         <View testID="btn-split" role="button" onPress={() => layout.set(SPLIT_PANES)}>
           <Text>Split</Text>
         </View>
@@ -173,6 +194,9 @@ function SplitTreeFixture() {
         </View>
         <View testID="btn-toggle-web" role="button" onPress={() => stageHidden.set(!stageHidden())}>
           <Text>Toggle Web</Text>
+        </View>
+        <View testID="btn-resizing" role="button" onPress={() => layout.set(RESIZING)}>
+          <Text>Resizing</Text>
         </View>
         <View testID="btn-divider-release" role="button" onPress={() => layout.set(RESIZED_SPLIT)}>
           <Text>Divider Release</Text>

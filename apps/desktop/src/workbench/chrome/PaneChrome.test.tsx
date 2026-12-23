@@ -190,3 +190,26 @@ test("terminal keyboard status follows attachment and control while preserving t
   expect(app.shows(status)).toBe(false);
   expect(app.layout(surface)).toEqual(frame);
 });
+
+test("Resize mode puts Cancel and Save in the title row of its pane alone", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", { width: 1120, height: 560 });
+  expect(app.shows("id:pane-menu-trigger-p1")).toBe(true);
+
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("Resizing")).toBe(true);
+  expect(app.shows("Cancel")).toBe(true);
+  expect(app.shows("id:pane-resize-save-p1")).toBe(true);
+  expect(app.shows("id:pane-menu-trigger-p1")).toBe(false);
+  expect(app.shows("id:pane-resize-save-p2")).toBe(false);
+  expect(app.shows("id:pane-menu-trigger-p2")).toBe(true);
+
+  // At its smallest width only the keys fit.
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("esc")).toBe(true);
+  expect(app.shows("Cancel")).toBe(false);
+  expect(app.shows("Resizing")).toBe(false);
+
+  await app.press("id:btn-p1-resizing");
+  expect(app.shows("id:pane-resize-save-p1")).toBe(false);
+  expect(app.shows("id:pane-menu-trigger-p1")).toBe(true);
+});
