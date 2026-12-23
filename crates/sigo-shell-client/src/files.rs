@@ -2,8 +2,8 @@
 //! (`ADR-0087`, `SIGO-1112`, `SIGO-1207`).
 //!
 //! Pure Rust with zero `nsh` dependencies. Subscriptions are strictly on-demand: the rail, the
-//! peek and the file panes that show one root share a single `Watch` ([`live`]), which ends with
-//! the last of them. [`views`] opens, reads and re-reads the files themselves.
+//! peek and the file panes that show one root share a single `Watch` (`live`), which ends with
+//! the last of them. `views` opens, reads and re-reads the files themselves.
 
 mod live;
 mod views;
