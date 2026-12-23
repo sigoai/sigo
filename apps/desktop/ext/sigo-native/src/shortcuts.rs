@@ -414,14 +414,16 @@ impl ShortcutsController {
     }
 
     /// Decides what a focused native terminal does with `keystroke` (canonical NSH order).
+    /// `search_open`: that terminal's search is open.
     #[must_use]
-    pub fn terminal_key_route(&self, keystroke: &str) -> TerminalKeyRoute {
+    pub fn terminal_key_route(&self, keystroke: &str, search_open: bool) -> TerminalKeyRoute {
         let guard = self
             .inner
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         resolve_terminal_key(
             keystroke,
+            search_open,
             &guard.snapshot.registered_bindings,
             &guard.snapshot.terminal_pass_chords,
         )
