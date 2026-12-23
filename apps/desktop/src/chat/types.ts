@@ -9,6 +9,8 @@ export {
   reconcileChatRows,
 } from "./snapshot-parser.ts";
 
+import type { LimitsAgent } from "./chat-usage.ts";
+
 export type PaneViewMode = "terminal" | "chat";
 export type ChatDetailMode = "normal" | "detailed";
 
@@ -205,6 +207,8 @@ export interface ConversationSnapshotVm {
   readonly conversationId: string;
   readonly terminalLabel: string;
   readonly agentName: string;
+  /** The agent whose limits can be read; null until it is known. */
+  readonly limitsAgent?: LimitsAgent | null;
   readonly rows: readonly ChatRowVm[];
   readonly activePermission: PermissionPromptVm | null;
   readonly activePlan: readonly PlanTaskVm[];

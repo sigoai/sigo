@@ -1,6 +1,8 @@
 import { type Accessor, signal, Text, View } from "nsh";
 
 import { Icon, Popover } from "../ui/index.ts";
+import type { ChatUsageVm } from "./chat-usage.ts";
+import { ChatUsageRing } from "./ChatUsageRing.tsx";
 import type { CompletionItem, CompletionTrigger } from "./formatters.ts";
 import type { AgentConfigOptionVm, ChatDetailMode } from "./types.ts";
 
@@ -75,6 +77,9 @@ export interface ChatComposerSettingsBarProps {
   readonly uploadingCount: Accessor<number>;
   /** Send was pressed, and the message waits for its images. */
   readonly sendWaiting: Accessor<boolean>;
+  /** Null when the agent reported no limits. */
+  readonly usage: Accessor<ChatUsageVm | null>;
+  readonly initialUsageOpen?: boolean;
   readonly onSelectConfig: (configId: string, value: string) => void;
   readonly onToggleDetailMode: () => void;
   readonly onOpenTerminal: () => void;
@@ -234,6 +239,16 @@ export function ChatComposerSettingsBar(props: ChatComposerSettingsBarProps) {
             </Text>
           );
         }}
+        <If when={props.usage()}>
+          {(usage) => (
+            <ChatUsageRing
+              usage={usage}
+              {...(props.initialUsageOpen !== undefined && {
+                initialOpen: props.initialUsageOpen,
+              })}
+            />
+          )}
+        </If>
       </View>
     </View>
   );
