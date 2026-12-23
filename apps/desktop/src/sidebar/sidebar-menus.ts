@@ -202,9 +202,7 @@ export function spaceMenu(
       : null,
     ...worktreeRows(target, actions),
     // How long a computer is offline is a fact of the computer, and stands in its own menu.
-    ...footer(
-      computer.isSelf ? [branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ") : "",
-    ),
+    ...footer([branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ")),
   ];
 }
 

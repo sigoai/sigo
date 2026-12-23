@@ -142,13 +142,15 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
   ]);
 });
 
-test("a Space on another computer has no Finder and no footer", () => {
-  expect(spaceRows(git, other)).toEqual([
+test("a Space on another computer has no Finder and says how far behind it is", () => {
+  expect(spaceRows({ ...git, behind: 1 }, other)).toEqual([
     "Rename",
     "Copy path",
     "---",
     "New worktree…",
     "Open worktree…",
+    "---",
+    "main · 1 commit behind remote (off)",
   ]);
   expect(spaceRows(git, { ...other, ...off })).toEqual([
     "Rename (offline) (off)",
@@ -156,6 +158,8 @@ test("a Space on another computer has no Finder and no footer", () => {
     "---",
     "New worktree… (offline) (off)",
     "Open worktree… (offline) (off)",
+    "---",
+    "main (off)",
   ]);
 });
 
