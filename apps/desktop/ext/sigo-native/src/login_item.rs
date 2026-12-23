@@ -23,7 +23,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sigo_environment_client::{LoginItemMachine, LoginItemPolicy};
 
-pub(crate) use self::port::{LoginItemError, LoginItemStatus};
+#[cfg(any(target_os = "macos", test))]
+pub(crate) use self::port::LoginItemError;
+pub(crate) use self::port::LoginItemStatus;
 use self::port::{LoginItemPort, StubLoginItem, SystemLoginItem};
 use crate::state::{ShellError, ShellStore};
 

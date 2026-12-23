@@ -6,16 +6,22 @@ use std::sync::{Mutex, PoisonError};
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub(crate) enum LoginItemError {
     /// `cargo test` and bare binaries must not change the user's login items.
+    #[cfg(target_os = "macos")]
     #[error("not running from an app bundle")]
     NotInAppBundle,
+    #[cfg(target_os = "macos")]
     #[error("ServiceManagement is not available")]
     ServiceManagementUnavailable,
+    #[cfg(target_os = "macos")]
     #[error("SMAppService has no main app")]
     NoMainApp,
+    #[cfg(any(target_os = "macos", test))]
     #[error("macOS refused: {0}")]
     Refused(String),
+    #[cfg(target_os = "macos")]
     #[error("could not run osascript: {0}")]
     ScriptNotRun(String),
+    #[cfg(target_os = "macos")]
     #[error("unexpected osascript answer: {0}")]
     UnexpectedAnswer(String),
     #[cfg(not(target_os = "macos"))]
