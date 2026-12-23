@@ -55,6 +55,7 @@ function resolveIconName(value: string): IconName {
     case "terminal":
     case "inbox":
     case "sparkles":
+    case "target":
       return value;
     default:
       return "command";

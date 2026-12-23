@@ -626,6 +626,7 @@ pub fn decode_bridge_incoming(frame: &[u8]) -> Result<BridgeIncoming, BridgeDeco
                     Ok(PaletteSearchItemKind::Task) => BridgePaletteSearchItemKind::Task,
                     Ok(PaletteSearchItemKind::Document) => BridgePaletteSearchItemKind::Document,
                     Ok(PaletteSearchItemKind::Explainer) => BridgePaletteSearchItemKind::Explainer,
+                    Ok(PaletteSearchItemKind::Project) => BridgePaletteSearchItemKind::Project,
                     _ => {
                         return Err(BridgeDecodeError::InvalidFrame(
                             "PaletteSearchResultItem has invalid or unspecified kind.".into(),
@@ -1127,6 +1128,16 @@ mod tests {
                             unread: false,
                         },
                         sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
+                            kind: PaletteSearchItemKind::Project as i32,
+                            id: "project-1".into(),
+                            title: "Auth cleanup".into(),
+                            subtitle: "Payments · In progress".into(),
+                            route: "/?workspaces=ws-1&project=auth-cleanup-0123456789ab".into(),
+                            workspace_id: "ws-1".into(),
+                            workspace_name: "Payments".into(),
+                            unread: false,
+                        },
+                        sigo_protocol::desktop_bridge::v1::PaletteSearchResultItem {
                             kind: PaletteSearchItemKind::Explainer as i32,
                             id: "exp-1".into(),
                             title: "How auth works".into(),
@@ -1153,6 +1164,16 @@ mod tests {
                         title: "Fix OAuth".into(),
                         subtitle: "Payments".into(),
                         route: "/?workspaces=ws-1&task=task-1".into(),
+                        workspace_id: "ws-1".into(),
+                        workspace_name: "Payments".into(),
+                        unread: false,
+                    },
+                    BridgePaletteSearchResultItem {
+                        kind: BridgePaletteSearchItemKind::Project,
+                        id: "project-1".into(),
+                        title: "Auth cleanup".into(),
+                        subtitle: "Payments · In progress".into(),
+                        route: "/?workspaces=ws-1&project=auth-cleanup-0123456789ab".into(),
                         workspace_id: "ws-1".into(),
                         workspace_name: "Payments".into(),
                         unread: false,

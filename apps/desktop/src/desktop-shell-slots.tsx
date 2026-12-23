@@ -209,6 +209,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
           {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
+          {...(props.webSurface ? { webSurface: props.webSurface } : {})}
         />
       ) : null}
 

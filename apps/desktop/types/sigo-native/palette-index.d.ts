@@ -62,6 +62,8 @@ export interface PaletteBotItemVm {
   readonly status: string;
   readonly unread: boolean;
   readonly route: string;
+  /** Latest message of its one conversation; empty before the first. */
+  readonly lastMessagePreview: string;
 }
 
 export interface PaletteWorkspaceItemVm {

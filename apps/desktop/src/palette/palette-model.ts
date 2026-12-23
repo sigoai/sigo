@@ -22,7 +22,7 @@ import {
   type EffectiveShortcutBindings,
   type ShortcutId,
 } from "@sigo/keymap";
-import type { LayoutShellSnapshot } from "sigo-native";
+import type { LayoutShellSnapshot, PaletteWebResultItemVm } from "sigo-native";
 
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
@@ -30,6 +30,7 @@ import {
   desktopCommandUnavailableReason,
   NATIVE_DESKTOP_COMMAND_IDS,
 } from "../shortcuts/desktop-command-routing.ts";
+import { itemRefForPaletteRow, rowIdsForItemKeys } from "./palette-item-ref.ts";
 import {
   currentTimestampMs,
   decodeInitialScope,
@@ -56,6 +57,7 @@ export {
   decodeInitialScope,
   encodeScopeStack,
   isItemFavorited,
+  itemRefForPaletteRow,
   itemRefKey,
   loadPaletteFavorites,
   loadPaletteMemory,
@@ -207,6 +209,8 @@ export function buildPaletteQueryRequestJson(params: {
   readonly effective: EffectiveShortcutBindings;
   readonly memory: PaletteMemory;
   readonly favorites: Favorites;
+  /** The pages the Web surface listed last. */
+  readonly webResults: readonly PaletteWebResultItemVm[];
   readonly signedIn: boolean;
   readonly sidebarCollapsed: boolean;
 }): string {
@@ -215,10 +219,14 @@ export function buildPaletteQueryRequestJson(params: {
     topScope?.kind === "inside" && topScope.container.kind === "space"
       ? topScope.container.spaceId
       : "";
-  const recentIds = [...params.memory.visits]
-    .toSorted((a, b) => b.visitedAt - a.visitedAt)
-    .map((v) => v.itemId);
-  const favoriteIds = params.favorites.items.map((f) => f.itemId);
+  const recentIds = rowIdsForItemKeys(
+    params.memory.visits.toSorted((a, b) => b.visitedAt - a.visitedAt).map((v) => v.itemId),
+    params.webResults,
+  );
+  const favoriteIds = rowIdsForItemKeys(
+    params.favorites.items.map((f) => f.itemId),
+    params.webResults,
+  );
 
   return JSON.stringify({
     query: params.query,
@@ -273,34 +281,4 @@ export function flatRowsFromProjection(
     for (const row of group.rows) rows.push(row);
   }
   return rows;
-}
-
-export function itemRefForPaletteRow(
-  row: PaletteResultRowVm,
-  coreId = LOCAL_CORE_ID,
-): ItemRef | null {
-  switch (row.itemKind) {
-    case "space":
-      return {
-        kind: "space",
-        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-        coreId: row.coreId ?? coreId,
-        spaceId: row.targetId,
-      };
-    case "terminal":
-    case "inbox":
-      if (row.inboxTarget?.kind === "botTask") return null;
-      return {
-        kind: "terminal",
-        environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-        coreId,
-        address: row.targetId,
-      };
-    case "command":
-      return { kind: "command", commandId: row.targetId };
-    case "settings-page":
-      return { kind: "settings-page", pageId: row.targetId };
-    default:
-      return null;
-  }
 }

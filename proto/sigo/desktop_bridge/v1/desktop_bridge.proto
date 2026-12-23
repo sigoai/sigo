@@ -394,7 +394,7 @@ message ReportExplainerSummary {
   bool has_unread = 3;
 }
 
-// Sent by native to query Web-owned entities (Tasks, Documents, Explainers) for Command palette.
+// Sent by native to query Web-owned entities (Tasks, Projects, Documents, Explainers) for Command palette.
 message PaletteSearchRequest {
   string query = 1;
   uint32 limit = 2;
@@ -405,6 +405,7 @@ enum PaletteSearchItemKind {
   PALETTE_SEARCH_ITEM_KIND_TASK = 1;
   PALETTE_SEARCH_ITEM_KIND_DOCUMENT = 2;
   PALETTE_SEARCH_ITEM_KIND_EXPLAINER = 3;
+  PALETTE_SEARCH_ITEM_KIND_PROJECT = 4;
 }
 
 message PaletteSearchResultItem {
