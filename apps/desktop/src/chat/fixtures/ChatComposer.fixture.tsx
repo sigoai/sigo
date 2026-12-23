@@ -200,6 +200,7 @@ mount(() => (
         attachments={() => attachments}
         detailMode={() => "normal"}
         usage={() => usage}
+        suggestion={() => null}
         initialUsageOpen={state === "usage"}
         nextStep={() => "none"}
         takesKeys={() => true}

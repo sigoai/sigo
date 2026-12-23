@@ -10,6 +10,7 @@ import type {
 
 import { type SpaceRef, spaceRefKey } from "../shell/space-ref.ts";
 import type { IconName } from "../ui/index.ts";
+import { listedParentKey } from "./spaces-model.ts";
 
 /** Red dot, gray spinner, clock, or nothing (decision 0168). */
 export type SidebarMark = "needs" | "work" | "snoozed" | null;
@@ -96,17 +97,12 @@ export interface SpaceGroup {
 }
 
 export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly SpaceGroup[] {
-  const keys = new Set(spaces.map(spaceKey));
-  const parentOf = (space: SidebarSpaceSliceVm) => {
-    if (!space.nested || !space.parentSpaceId) return null;
-    const key = spaceKey({ ...space, spaceId: space.parentSpaceId });
-    return keys.has(key) ? key : null;
-  };
+  const parentOf = (space: SidebarSpaceSliceVm) => listedParentKey(space, spaces);
   return spaces
     .filter((space) => parentOf(space) === null)
     .map((space) => ({
       space,
-      members: [space, ...spaces.filter((other) => parentOf(other) === spaceKey(space))],
+      members: [space, ...spaces.filter((other) => parentOf(other) === spaceRefKey(space))],
     }));
 }
 

@@ -542,6 +542,9 @@ pub struct ConversationSnapshot {
     pub agent_name: String,
     /// The agent whose limits can be read; `None` until the Inbox names one that reports them.
     pub limits_agent: Option<LimitsAgent>,
+    /// Whether the agent drafts the user's next message (decision 0127); `false` until the Inbox
+    /// names the agent.
+    pub suggests_next_message: bool,
     pub rows: Vec<ChatRow>,
     pub active_permission: Option<PermissionPrompt>,
     pub active_plan: Vec<PlanTask>,
@@ -984,6 +987,10 @@ pub enum ConversationChannelCommand {
         sub_id: u64,
         seq: u64,
     },
+    ReadSuggestion {
+        sub_id: u64,
+        seq: u64,
+    },
     SetConfig {
         sub_id: u64,
         seq: u64,
@@ -1072,6 +1079,10 @@ pub enum ConversationChannelEvent {
     ConfigFailed {
         seq: u64,
         reason: ConfigFailureKind,
+    },
+    Suggestion {
+        seq: u64,
+        text: Option<String>,
     },
     ImageSaved {
         seq: u64,

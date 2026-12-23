@@ -209,6 +209,8 @@ export interface ConversationSnapshotVm {
   readonly agentName: string;
   /** The agent whose limits can be read; null until it is known. */
   readonly limitsAgent?: LimitsAgent | null;
+  /** Whether the agent drafts the user's next message (decision 0127). */
+  readonly suggestsNextMessage?: boolean;
   readonly rows: readonly ChatRowVm[];
   readonly activePermission: PermissionPromptVm | null;
   readonly activePlan: readonly PlanTaskVm[];

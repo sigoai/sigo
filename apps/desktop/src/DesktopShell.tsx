@@ -378,6 +378,7 @@ export function DesktopShell(props: DesktopShellProps) {
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
+                  onReveal={() => sidebarMode() === "collapsed" && handleToggleSidebar()}
                   deviceApprovals={homeStore.deviceCount}
                   {...(props.sidebarInbox ? { inbox: () => homeStore.inbox() } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}

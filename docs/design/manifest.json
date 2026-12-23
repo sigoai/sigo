@@ -43,9 +43,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/shortcuts.rs#ShortcutsController"
+        "component": "apps/desktop/src/shortcuts/application-menu.ts#buildApplicationMenuTree"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -55,6 +55,14 @@
           "what": "Native application menu surface",
           "reason": "The board crops the first group to show the install action. The operating system controls native menu metrics, focus, and colors.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "menu"
+          },
+          "what": "The row reads Install sigo command and follows About and the update item.",
+          "reason": "The board was redrawn after the ticket fixed the label and the position. docs/cli.md names the menu item with the same words.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -65,9 +73,9 @@
       },
       "platform": "desktop",
       "target": {
-        "component": "apps/desktop/ext/sigo-native/src/daemon_supervisor.rs#ComputerController"
+        "component": "apps/desktop/src/shortcuts/install-command.ts#createInstallCommand"
       },
-      "fixture": "manual:verify-desktop",
+      "fixture": "e2e:tooling/tests/desktop-native-install-command.spec.ts#the Sigo menu installs the bundled command and says how to use it",
       "status": "partial",
       "exceptions": [
         {
@@ -77,6 +85,14 @@
           "what": "Native result dialog surface",
           "reason": "The board specifies the result message and shell guidance. The operating system renders the message box and its standard button.",
           "ticket": "SIGO-697"
+        },
+        {
+          "state": {
+            "state": "installed|error"
+          },
+          "what": "Both results are a message box with one OK button. A taken name is reported, not replaced.",
+          "reason": "The redrawn board shows a notice, and asks before it moves the other program to the Trash. The command never touches a file it did not write, so a replacement needs a change of the CLI first.",
+          "ticket": "SIGO-1201"
         }
       ]
     },
@@ -3193,6 +3209,18 @@
       },
       "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
       "status": "partial"
+    },
+    {
+      "board": "DeskKeyboardSettings",
+      "state": {
+        "platform": "desktop",
+        "state": "terminalKeys"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
+      },
+      "status": "not-started"
     },
     {
       "board": "DeskKeyboardSettings",

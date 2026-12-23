@@ -1,3 +1,5 @@
+import { execFileSync } from "node:child_process";
+
 import { expect } from "@playwright/test";
 import { z } from "zod";
 
@@ -104,4 +106,18 @@ export async function chooseMenuItem(client: NativeDesktopClient, ...path: strin
     `choose ${path.join(" > ")}`,
   ).toBe(true);
   await expect.poll(() => menuRows(client)).toEqual([]);
+}
+
+const pasteboard = () => execFileSync("pbpaste", { encoding: "utf8" });
+const setPasteboard = (text: string) => execFileSync("pbcopy", { input: text });
+
+/** Runs `copy`, expects `text` on the macOS clipboard, and puts back what was there. */
+export async function expectCopied(copy: () => Promise<unknown>, text: string) {
+  const before = pasteboard();
+  try {
+    await copy();
+    await expect.poll(pasteboard).toBe(text);
+  } finally {
+    setPasteboard(before);
+  }
 }

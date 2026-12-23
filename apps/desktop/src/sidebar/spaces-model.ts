@@ -5,6 +5,8 @@ import type {
   SidebarSpaceSliceVm,
 } from "sigo-native";
 
+import { spaceRefKey } from "../shell/space-ref.ts";
+
 export interface ComputerStatusInfo {
   /** Words at the right of the row, or `null` when there is nothing to say. */
   readonly label: string | null;
@@ -112,6 +114,17 @@ export function resolveComputerStatusInfo(
     label: null,
     offlineVisual: false,
   };
+}
+
+/** Key of the Space a worktree is listed under, or `null` when it has a row of its own. */
+export function listedParentKey(
+  space: SidebarSpaceSliceVm,
+  spaces: readonly SidebarSpaceSliceVm[],
+): string | null {
+  if (!space.nested || !space.parentSpaceId) return null;
+  // Two cores can use the same Space id.
+  const key = spaceRefKey({ ...space, spaceId: space.parentSpaceId });
+  return spaces.some((other) => spaceRefKey(other) === key) ? key : null;
 }
 
 /**

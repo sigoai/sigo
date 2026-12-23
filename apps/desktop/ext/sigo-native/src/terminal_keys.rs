@@ -41,6 +41,8 @@ pub enum TerminalKeyCommand {
     Copy,
     Paste,
     Search,
+    /// The next (`1`) or previous (`-1`) match of the open search.
+    StepSearch(i8),
     Redraw,
     StepFont(i8),
     Scroll(TerminalScrollTarget),
@@ -75,7 +77,10 @@ impl TerminalKeyCommand {
     /// Whether holding the key runs the command again.
     #[must_use]
     pub fn repeats(self) -> bool {
-        matches!(self, Self::StepFont(_) | Self::Scroll(_) | Self::Edit(_))
+        matches!(
+            self,
+            Self::StepSearch(_) | Self::StepFont(_) | Self::Scroll(_) | Self::Edit(_)
+        )
     }
 }
 
@@ -92,10 +97,11 @@ pub enum TerminalKeyRoute {
     Unbound,
 }
 
-/// Resolves `keystroke` for a focused terminal.
+/// Resolves `keystroke` for a focused terminal, whose own search may be open.
 #[must_use]
 pub fn resolve_terminal_key(
     keystroke: &str,
+    search_open: bool,
     bindings: &[RegisteredKeyBindingVm],
     passes: &[String],
 ) -> TerminalKeyRoute {
@@ -103,6 +109,13 @@ pub fn resolve_terminal_key(
     match keystroke {
         "cmd+c" => return TerminalKeyRoute::Terminal(TerminalKeyCommand::Copy),
         "cmd+v" => return TerminalKeyRoute::Terminal(TerminalKeyCommand::Paste),
+        // Fixed as well: the Search keys of the catalog that a terminal can take.
+        "cmd+g" if search_open => {
+            return TerminalKeyRoute::Terminal(TerminalKeyCommand::StepSearch(1));
+        }
+        "shift+cmd+g" if search_open => {
+            return TerminalKeyRoute::Terminal(TerminalKeyCommand::StepSearch(-1));
+        }
         _ => {}
     }
     let binding = bindings.iter().find(|binding| {
@@ -144,11 +157,11 @@ mod tests {
     #[test]
     fn copy_and_paste_belong_to_the_terminal_without_a_configured_binding() {
         assert_eq!(
-            resolve_terminal_key("cmd+c", &[], &[]),
+            resolve_terminal_key("cmd+c", false, &[], &[]),
             TerminalKeyRoute::Terminal(TerminalKeyCommand::Copy)
         );
         assert_eq!(
-            resolve_terminal_key("cmd+v", &[], &[]),
+            resolve_terminal_key("cmd+v", false, &[], &[]),
             TerminalKeyRoute::Terminal(TerminalKeyCommand::Paste)
         );
     }
@@ -161,22 +174,22 @@ mod tests {
             binding("toggle-sidebar", "cmd+b", "application"),
         ];
         assert_eq!(
-            resolve_terminal_key("cmd+=", &bindings, &[]),
+            resolve_terminal_key("cmd+=", false, &bindings, &[]),
             TerminalKeyRoute::Terminal(TerminalKeyCommand::StepFont(1))
         );
         assert_eq!(
-            resolve_terminal_key("cmd+left", &bindings, &[]),
+            resolve_terminal_key("cmd+left", false, &bindings, &[]),
             TerminalKeyRoute::Terminal(TerminalKeyCommand::Edit(b"\x01"))
         );
         assert_eq!(
-            resolve_terminal_key("cmd+b", &bindings, &[]),
+            resolve_terminal_key("cmd+b", false, &bindings, &[]),
             TerminalKeyRoute::Workbench {
                 action: String::from("toggle-sidebar"),
                 repeat: false
             }
         );
         assert_eq!(
-            resolve_terminal_key("cmd+i", &bindings, &[]),
+            resolve_terminal_key("cmd+i", false, &bindings, &[]),
             TerminalKeyRoute::Unbound
         );
     }
@@ -186,15 +199,46 @@ mod tests {
         let passes = [String::from("cmd+b")];
         let workbench_only = [binding("toggle-sidebar", "cmd+b", "workbench")];
         assert_eq!(
-            resolve_terminal_key("cmd+b", &workbench_only, &passes),
+            resolve_terminal_key("cmd+b", false, &workbench_only, &passes),
             TerminalKeyRoute::Program
         );
         // A live terminal binding wins over the default chord it replaced.
         let rebound = [binding("new-tab", "cmd+b", "terminal")];
         assert_eq!(
-            resolve_terminal_key("cmd+b", &rebound, &passes),
+            resolve_terminal_key("cmd+b", false, &rebound, &passes),
             TerminalKeyRoute::Workbench {
                 action: String::from("new-tab"),
+                repeat: false
+            }
+        );
+    }
+
+    #[test]
+    fn an_open_search_takes_its_keys_and_a_closed_one_leaves_them() {
+        let next = TerminalKeyRoute::Terminal(TerminalKeyCommand::StepSearch(1));
+        let previous = TerminalKeyRoute::Terminal(TerminalKeyCommand::StepSearch(-1));
+        assert_eq!(resolve_terminal_key("cmd+g", true, &[], &[]), next);
+        assert_eq!(
+            resolve_terminal_key("shift+cmd+g", true, &[], &[]),
+            previous
+        );
+        assert_eq!(
+            resolve_terminal_key("cmd+g", false, &[], &[]),
+            TerminalKeyRoute::Unbound
+        );
+        // Shift+Enter searches back only in the search field; here it is program input.
+        assert_eq!(
+            resolve_terminal_key("shift+enter", true, &[], &[]),
+            TerminalKeyRoute::Unbound
+        );
+
+        // The keys are fixed, so they win over a rebound Command only while the search is open.
+        let rebound = [binding("toggle-sidebar", "cmd+g", "application")];
+        assert_eq!(resolve_terminal_key("cmd+g", true, &rebound, &[]), next);
+        assert_eq!(
+            resolve_terminal_key("cmd+g", false, &rebound, &[]),
+            TerminalKeyRoute::Workbench {
+                action: String::from("toggle-sidebar"),
                 repeat: false
             }
         );

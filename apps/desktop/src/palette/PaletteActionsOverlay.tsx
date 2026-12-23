@@ -1,6 +1,7 @@
-import { Text, View } from "nsh";
+import { signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
+import { useListSearchKeys } from "./list-search-keys.ts";
 import type { PaletteActionRowVm } from "./palette-types.ts";
 
 export interface PaletteActionsOverlayProps {
@@ -19,6 +20,15 @@ export interface PaletteActionsOverlayProps {
  * (`DeskPalette.dc.html` `actions` view, `⌘K`).
  */
 export function PaletteActionsOverlay(props: PaletteActionsOverlayProps) {
+  const searchFocused = signal(false);
+  useListSearchKeys(searchFocused, {
+    onMove: (delta) => {
+      const count = props.actions.length;
+      if (count > 0) props.onSelectIndex((props.selectedIndex + delta + count) % count);
+    },
+    onEscape: () => props.onEscape(),
+  });
+
   return (
     <View
       testID="command-palette-actions"
@@ -44,11 +54,7 @@ export function PaletteActionsOverlay(props: PaletteActionsOverlayProps) {
               }`}
               onPress={() => props.onRunAction(action())}
             >
-              <Text
-                class={`flex-1 text-(--text-body) truncate ${action().destructive ? "text-danger" : "text-fg"}`}
-              >
-                {action().title}
-              </Text>
+              <Text class="flex-1 text-(--text-body) text-fg truncate">{action().title}</Text>
               {action().kbd ? (
                 <View class="h-[20px] shrink-0 px-2 rounded-(--radius-capsule) bg-fill-regular items-center justify-center">
                   <Text class="text-(--text-caption) text-fg-muted">{action().kbd}</Text>
@@ -76,17 +82,8 @@ export function PaletteActionsOverlay(props: PaletteActionsOverlayProps) {
               const target = props.actions[props.selectedIndex] ?? props.actions[0];
               if (target) props.onRunAction(target);
             }}
-            onKeyPress={({ key }) => {
-              if (key === "Escape") {
-                props.onEscape();
-              } else if (key === "ArrowDown" && props.actions.length > 0) {
-                props.onSelectIndex((props.selectedIndex + 1) % props.actions.length);
-              } else if (key === "ArrowUp" && props.actions.length > 0) {
-                props.onSelectIndex(
-                  (props.selectedIndex - 1 + props.actions.length) % props.actions.length,
-                );
-              }
-            }}
+            onFocus={() => searchFocused.set(true)}
+            onBlur={() => searchFocused.set(false)}
           />
         </View>
       </View>

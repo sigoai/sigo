@@ -25,4 +25,4 @@ Shared NSH UI primitives for the native macOS desktop workbench (`ADR-0087`). Fe
 
 - Use `popupMenu()` (wrapping `Menu.popup`) for context menus and pure action dropdowns; use `setApplicationMenuThrottled()` (wrapping `Menu.setApplicationMenu`) so high-frequency title updates do not rebuild `NSMenu` when structure is unchanged.
 - NSH desktop ignores `destructive` styling on native menu items. Separate destructive actions with `{ type: "separator" }`, explicit verb copy, and follow-up confirmation via `showAlertDialog()` / `confirmAlert()`.
-- Under `--features automation`, `popupMenu()` records the last opened menu model to `SigoMenuProbe` so Playwright tests can inspect `test.menu.snapshot` and invoke items via `test.menu.select`. `AlertDialog.show` preserves existing `test.confirmDialog` and `test.quitDialog` automation probes.
+- Under `--features automation`, `popupMenu()` records the last opened menu model to `SigoMenuProbe` so Playwright tests can inspect `test.menu.snapshot` and invoke items via `test.menu.select`. `showAlertDialog()` records its title and description for `test.alert.list`.

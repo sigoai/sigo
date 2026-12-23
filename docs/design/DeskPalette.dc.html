@@ -103,7 +103,7 @@ class Component extends DCLogic {
       out: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
       open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
       splitRight: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16', splitDown: 'M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM3 12h18', changes: 'M12 5v8M8 9h8M8 18h8',
-      clip: 'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900', enter: 'M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4'
+      clip: 'M21 11.5l-8.6 8.6a5.5 5.5 0 0 1-7.8-7.8l8.6-8.6a3.700 3.700 0 0 1 5.200 5.200l-8.600 8.600a1.800 1.800 0 0 1-2.600-2.600l7.900-7.900', star: 'M12 3l2.7 5.6 6.1.8-4.500 4.300 1.100 6.100L12 16.900l-5.400 2.900 1.100-6.100L3.200 9.400l6.100-.8z', enter: 'M20 5v8a2 2 0 0 1-2 2H5M9 11l-4 4 4 4'
     };
     const query = { results: 'sig', actions: 'sig', 'pane-name': 'auth', 'labels-mixed': 'checkout', 'labels-similar': 'bug', 'labels-empty': 'Stripe v2', explainers: 'control' }[view] ?? '';
     // One row: [mark, name, place, options]. What was typed is marked in the name, or in the place when it was found there
@@ -149,8 +149,8 @@ class Component extends DCLogic {
       offlineMachine: onlySpaces ? 'vps-tokyo' : null, query, chip: { inside: 'sigo', spaces: 'Spaces', 'spaces-switching': 'Spaces', 'pane-commands': 'Actions' }[view] ?? '',
       placeholder: { inside: 'Search in sigo', 'pane-commands': 'Search actions' }[view] ?? (onlySpaces ? 'Search Spaces' : 'Search, or do something'),
       groups: groups[view]().map((g) => ({ label: '', about: '', ...g })),
-      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 276px;' : ''),
-      menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('window', 'Open in new window', '\u2318\u23ce'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')],
+      listStyle: 'padding: 0 8px; display: flex; flex-direction: column;' + (view === 'actions' ? ' min-height: 313px;' : ''),
+      menu: view !== 'actions' ? null : [item('enter', 'Open', '\u23ce', true), item('shell', 'New terminal here'), sep, item('pencil', 'Rename'), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026'), sep, item('star', 'Add to Favorites')],
       hints: { actions: ['\u23ce Choose'], 'spaces-switching': ['\u2318P Next', 'Let go of \u2318 to open'], 'pane-commands': ['\u23ce Do it'], 'labels-empty': ['\u23ce Hand off'], results: ['\u23ce Open', '\u21e5 Look inside', '\u2318K Actions'] }[view] ?? ['\u23ce Open', '\u2318K Actions'],
       leave: { actions: 'esc Back', 'spaces-switching': 'esc Cancel' }[view] ?? (query ? 'esc Clear' : ['inside', 'spaces', 'pane-commands'].includes(view) ? '\u232b Search everything' : 'esc Close')
     };
