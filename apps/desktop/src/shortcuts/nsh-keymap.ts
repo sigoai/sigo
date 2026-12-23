@@ -2,6 +2,7 @@
 // directly from `@sigo/commands` + `@sigo/keymap` with zero hand-copied shortcut tables (SIGO-1057).
 import { desktopMenuOf } from "@sigo/commands";
 import {
+  desktopDefaultChords,
   desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
@@ -11,6 +12,7 @@ import {
   resolveShortcutBindings,
   shortcutTriggerLabel,
   TERMINAL_EDIT_SHORTCUTS,
+  triggerFromDefault,
   type Binding,
   type DesktopCommandId,
   type EffectiveShortcutBindings,
@@ -241,6 +243,14 @@ export function shortcutTriggerToNshKeystroke(trigger: ShortcutTrigger): string 
   const keystroke = parts.join("+");
   if (isMacosReservedKeystroke(keystroke)) return undefined;
   return keystroke;
+}
+
+/** The catalog keys of `action` as NSH keystrokes, for a fixed key bound outside the Command table. */
+export function defaultNshKeystrokes(action: ShortcutId): readonly string[] {
+  return desktopDefaultChords(action, "macos").flatMap((chord) => {
+    const trigger = triggerFromDefault(chord);
+    return (trigger && shortcutTriggerToNshKeystroke(trigger)) ?? [];
+  });
 }
 
 export interface NshKeymapSpec {

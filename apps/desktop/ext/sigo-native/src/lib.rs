@@ -75,7 +75,9 @@ pub use crate::computers::{
 };
 pub use crate::confirm_dialog::{ConfirmationBroker, ConfirmationRecord, PendingConfirmation};
 pub use crate::core_log::CoreLogEntryVm;
-pub use crate::daemon_supervisor::{ComputerController, ComputerSnapshot, ProcessInfoSnapshot};
+pub use crate::daemon_supervisor::{
+    ComputerController, ComputerSnapshot, InstallCommandOutcome, ProcessInfoSnapshot,
+};
 pub use crate::deep_link::{
     WorkbenchDeepLink, WorkbenchDeepLinkOutcome, handle_workbench_deep_link,
     parse_workbench_deep_link,
@@ -99,7 +101,7 @@ use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
-    MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
+    AlertRecord, MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
 };
 pub use crate::native_metrics::{
     DesktopLoopMetricsSnapshot, RuntimeMetrics, RuntimeMetricsSnapshot, TrayMetricsSnapshot,
@@ -296,6 +298,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             projection.clone(),
         );
         inbox.start_auto_attach(&runtime);
+        let window_foreground = workbench.window_foreground();
+        inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
+        #[cfg(target_os = "macos")]
+        appkit::window_focus::observe_window_foreground(window_foreground);
         let mut files =
             FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());
@@ -707,6 +713,15 @@ impl SigoMenuProbe {
             let _ = payload_json;
             Ok(0)
         }
+    }
+
+    /// Records a native alert when `automation` is enabled. AppKit draws it, so no tree shows it.
+    pub fn record_alert(title: String, description: String) -> Result<(), ShellError> {
+        #[cfg(feature = "automation")]
+        menu_probe::shared().record_alert(title, description)?;
+        #[cfg(not(feature = "automation"))]
+        drop((title, description));
+        Ok(())
     }
 
     /// Marks the active popup menu closed while preserving its recorded model.
@@ -1772,6 +1787,21 @@ impl SigoComputer {
         Ok(active.computer.snapshot())
     }
 
+    /// Whether the app ships a runtime that `install_sigo_command` can install.
+    pub fn can_install_sigo_command() -> bool {
+        root().is_ok_and(|active| active.computer.can_install_sigo_command())
+    }
+
+    /// Installs the bundled CLI as `~/.local/bin/sigo`.
+    pub async fn install_sigo_command() -> Result<InstallCommandOutcome, ShellError> {
+        let active = root()?;
+        let computer = active.computer.clone();
+        active
+            .runtime
+            .run_tracked(async move { computer.install_sigo_command().await })
+            .await
+    }
+
     /// Stops the service, unregisters OS registration, and disables launch-at-login (`DP-007`).
     pub fn remove_sigo(_cx: &mut ModuleCx) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
@@ -2362,6 +2392,17 @@ impl SigoChat {
             .run_tracked(async move { chat.read_agent_limits(&session_id).await })
             .await??;
         serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Reads the next message that the terminal's agent suggests now: `null` when it suggests none.
+    pub async fn read_suggestion(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let chat = active.chat.clone();
+        let suggestion = active
+            .runtime
+            .run_tracked(async move { chat.read_suggestion(&session_id).await })
+            .await??;
+        serde_json::to_string(&suggestion).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// Clears a `HasDraft` conflict banner without sending.

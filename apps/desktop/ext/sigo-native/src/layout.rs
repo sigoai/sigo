@@ -22,7 +22,7 @@ use sigo_environment_client::{AgentAvailabilityInfo, AgentPresetAvailabilityInfo
 use sigo_layout_client::DividerDragSession;
 use sigo_layout_client::{
     AgentPreset, AgentState, CloseDisposition, ClosedEntry, ClosedHistoryStore, LayoutClient,
-    LayoutClientConfig, LayoutIntent, LayoutSceneView, MovePaneTarget, MovePaneZone,
+    LayoutClientConfig, LayoutIntent, LayoutModel, LayoutSceneView, MovePaneTarget, MovePaneZone,
     PeekControlMode, PeekFitMode, PeekStackFrame, SolvedLayoutGeometry, SplitChildSize,
     SplitDirection, SplitNode, StageSize, TerminalLaunch, ThemeMode, presize_grid_from_rect,
     solve_layout_geometry_with_overrides,
@@ -514,6 +514,7 @@ pub enum LayoutShellIntent {
         #[serde(rename = "paneId")]
         pane_id: Option<String>,
     },
+    /// Closes `paneId` wherever it is, or the focused pane.
     ClosePane {
         #[serde(rename = "spaceId")]
         space_id: Option<String>,
@@ -721,7 +722,11 @@ pub enum LayoutShellIntent {
         direction: Option<SplitDirection>,
     },
     ClosePeek,
-    CopyTerminalId,
+    /// Copies `terminalId` as given, or the ID of the terminal in front.
+    CopyTerminalId {
+        #[serde(rename = "terminalId")]
+        terminal_id: Option<String>,
+    },
     SetFullScreen {
         #[serde(rename = "fullScreen")]
         full_screen: bool,
@@ -1772,15 +1777,15 @@ impl LayoutController {
                 disposition,
             } => {
                 let snap = client.snapshot();
-                let sp = space_id
-                    .or(snap.active_space_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
-                let tb = tab_id
-                    .or(snap.active_tab_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no active Tab")))?;
-                let pn = pane_id
-                    .or(snap.focused_pane_id)
-                    .ok_or_else(|| ShellError::Workbench(String::from("no focused Pane")))?;
+                let (sp, tb, pn) = pane_to_close(
+                    &snap.model,
+                    (space_id, tab_id, pane_id),
+                    (
+                        snap.active_space_id,
+                        snap.active_tab_id,
+                        snap.focused_pane_id,
+                    ),
+                )?;
                 let disposition = disposition.unwrap_or(CloseDisposition::Keep);
                 match client.close_pane(sp, tb, pn, disposition).await {
                     Err(error) => {
@@ -2258,8 +2263,21 @@ impl LayoutController {
                 }
                 Ok(self.reconcile_and_publish().await)
             }
-            LayoutShellIntent::CopyTerminalId => {
-                let copied = client.active_copy_terminal_id().unwrap_or_default();
+            LayoutShellIntent::CopyTerminalId { terminal_id } => {
+                let copied = terminal_id
+                    .or_else(|| client.active_copy_terminal_id())
+                    .filter(|id| !id.is_empty())
+                    .ok_or_else(|| ShellError::Workbench(String::from("no terminal to copy")))?;
+                if !self
+                    .inner
+                    .workbench
+                    .interactions()
+                    .write_clipboard_text(&copied)
+                {
+                    return Err(ShellError::Workbench(String::from(
+                        "the clipboard refused the terminal ID",
+                    )));
+                }
                 *self
                     .inner
                     .clipboard
@@ -3218,6 +3236,35 @@ impl LayoutController {
     }
 }
 
+/// The Space, Tab and pane a close is about: what the intent names, then where the layout has that
+/// pane, then what is in front. A pane does not have to be in front to be closed by its ID alone.
+fn pane_to_close(
+    model: &LayoutModel,
+    named: (Option<String>, Option<String>, Option<String>),
+    front: (Option<String>, Option<String>, Option<String>),
+) -> Result<(String, String, String), ShellError> {
+    let missing = |what: &str| ShellError::Workbench(String::from(what));
+    let pane = named
+        .2
+        .or(front.2)
+        .ok_or_else(|| missing("no focused Pane"))?;
+    let (at_space, at_tab) = model
+        .locate_pane(&pane)
+        .map(|(space, tab, _)| (space.id.clone(), tab.id.clone()))
+        .unzip();
+    let space = named
+        .0
+        .or(at_space)
+        .or(front.0)
+        .ok_or_else(|| missing("no active Space"))?;
+    let tab = named
+        .1
+        .or(at_tab)
+        .or(front.1)
+        .ok_or_else(|| missing("no active Tab"))?;
+    Ok((space, tab, pane))
+}
+
 /// Preview weights of the splits being resized by the mouse or the keyboard.
 fn live_weights(view: &LayoutSceneView) -> Vec<(&str, &[(String, f64)])> {
     let mut live: Vec<_> = view
@@ -3419,6 +3466,49 @@ mod tests {
                 .is_err_and(|err| err.to_string().contains("unknown variant"))
         });
         assert!(sent.keys().eq(UNHANDLED), "without a variant: {sent:?}");
+    }
+
+    #[test]
+    fn a_close_finds_its_pane_anywhere_in_the_layout() {
+        let model = sigo_layout_client::VersionedLayoutDocument::from_value(
+            1,
+            Some(serde_json::json!({ "spaces": [
+                { "id": "sp-a", "name": "a", "tabs": [{ "id": "tb-a", "name": "a",
+                    "root": { "id": "p-a", "type": "block", "content": { "terminal": "t1" } } }] },
+                { "id": "sp-b", "name": "b", "tabs": [{ "id": "tb-b", "name": "b",
+                    "root": { "id": "p-b", "type": "block", "content": { "terminal": "t2" } } }] },
+            ] })),
+        )
+        .unwrap()
+        .model;
+        let id = |value: &str| Some(String::from(value));
+        let ids = |space: &str, tab: &str, pane: &str| {
+            (space.to_owned(), tab.to_owned(), pane.to_owned())
+        };
+        let front = || (id("sp-a"), id("tb-a"), id("p-a"));
+        assert_eq!(
+            pane_to_close(&model, (None, None, id("p-b")), front()).unwrap(),
+            ids("sp-b", "tb-b", "p-b")
+        );
+        assert_eq!(
+            pane_to_close(&model, (None, None, None), front()).unwrap(),
+            ids("sp-a", "tb-a", "p-a")
+        );
+        assert!(pane_to_close(&model, (None, None, None), (None, None, None)).is_err());
+    }
+
+    #[test]
+    fn copy_terminal_id_parses_with_and_without_a_terminal() {
+        assert_eq!(
+            intent(r#"{"type":"copyTerminalId","terminalId":"t9"}"#),
+            LayoutShellIntent::CopyTerminalId {
+                terminal_id: Some(String::from("t9"))
+            }
+        );
+        assert_eq!(
+            intent(r#"{"type":"copyTerminalId"}"#),
+            LayoutShellIntent::CopyTerminalId { terminal_id: None }
+        );
     }
 
     #[test]

@@ -1,4 +1,5 @@
 import { buildExtendedDeskPaletteFixtureScene } from "./palette-fixture-label-views.ts";
+import { SPACE_ACTIONS } from "./palette-fixture-row-actions.ts";
 import type { QuickSwitchPhase } from "./palette-model.ts";
 import type {
   DeskPaletteViewId,
@@ -43,6 +44,8 @@ function row(
     targetId: opts?.targetId ?? id,
     targetRoute: opts?.targetRoute ?? "",
     inboxTarget: opts?.inboxTarget ?? null,
+    paneId: opts?.paneId ?? null,
+    copyId: opts?.copyId ?? null,
     environmentId: opts?.environmentId ?? "local",
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
@@ -52,16 +55,6 @@ function row(
 const tile = (value: string, tone: number) => ({ kind: "tile", value, tone });
 const icon = (value: string) => ({ kind: "icon", value, tone: 0 });
 const plain = (pre: string) => ({ pre, hit: "", post: "" });
-
-const SPACE_ACTIONS: readonly PaletteActionRowVm[] = [
-  { id: "space.open", title: "Open", kbd: "↵" },
-  { id: "space.open-new-window", title: "Open in new window", kbd: "⌘↵" },
-  { id: "space.new-tab", title: "New terminal here", kbd: "⌘T" },
-  { id: "space.rename", title: "Rename", kbd: "⌘R" },
-  { id: "space.copy-path", title: "Copy path", kbd: "⇧⌘C" },
-  { id: "space.favorite", title: "Add to Favorites", kbd: "⇧⌘F" },
-  { id: "space.close", title: "Close Space", destructive: true },
-];
 
 const RESULTS_ROWS: readonly PaletteResultRowVm[] = [
   row(
@@ -236,7 +229,7 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
           listLabel: "Results",
           chips: [],
           defaultSelectedId: "space:sp-sigo",
-          hintsLeft: ["↑↓ Select", "↵ Open", "⌘↵ Open in new window", "⌘K Actions"],
+          hintsLeft: ["↑↓ Select", "↵ Open", "⌘K Actions"],
           hintsRight: ["esc Clear"],
           groups: [{ id: "results", label: "Results", rows: [...RESULTS_ROWS] }],
         },
@@ -400,6 +393,8 @@ export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
             botId: "iris",
             taskId: "task-ask",
           },
+          paneId: null,
+          copyId: null,
           environmentId: "env-local",
           spaceId: null,
           spaceName: "Iris",

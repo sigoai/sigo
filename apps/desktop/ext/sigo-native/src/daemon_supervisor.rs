@@ -12,11 +12,11 @@
 //! - Distinct `Go offline`, `Go online`, `Remove Sigo`, and quit confirmation lifecycles (`DP-007..009`, `DP-016..017`, `DP-022`)
 
 use std::path::Path;
-use std::process::Child;
+use std::process::{Child, ExitStatus};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use nsh_core::prelude::JsObject;
+use nsh_core::prelude::{JsObject, PropEnum};
 use serde::{Deserialize, Serialize};
 use sigo_environment_client::{
     BackoffConfig, CoreDisconnectCause, CoreHealthEvent, CoreHealthSnapshot, CoreLogEntryInfo,
@@ -37,7 +37,7 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
-use crate::bundled_runtime::{BundledRuntimeError, RuntimeSource};
+use crate::bundled_runtime::{BundledRuntimeError, RuntimeSource, VerifiedRuntime};
 use crate::layout::LayoutController;
 use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -50,6 +50,15 @@ use crate::workbench::WorkbenchManager;
 /// Test-mode environment variable controlling managed daemon respawn backoff delay (`DP-024`).
 const TEST_RESTART_MS_ENV: &str = "SIGO_TEST_HOST_DAEMON_RESTART_MS";
 const STARTUP_RECOVERY_DELAY: Duration = Duration::from_secs(10);
+const INSTALL_COMMAND_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// Result of "Install sigo command". The dialog text for each one is fixed, so the reason goes to
+/// the log only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PropEnum)]
+pub enum InstallCommandOutcome {
+    Installed,
+    Failed,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
@@ -859,23 +868,9 @@ impl ComputerController {
             ))
         })?;
         self.workbench.allow_local_connection(false);
-        let outcome = tokio::task::spawn_blocking(move || {
-            runtime
-                .command(&state_dir)
-                .args(["update", "--bootstrap"])
-                .status()
-        })
-        .await;
+        let outcome = self.run_bundled_update(&runtime, &[], None).await;
         self.workbench.allow_local_connection(true);
-        if let Some(pid) = desktop_daemon_pid(&self.workbench.state_dir())
-            && pid != old_pid
-        {
-            self.host_port.adopt_replacement_pid(pid);
-            self.workbench.adopt_managed_daemon_pid(pid);
-        }
-        let status = outcome
-            .map_err(|err| ShellError::Workbench(err.to_string()))?
-            .map_err(|err| ShellError::Workbench(err.to_string()))?;
+        let status = outcome.map_err(|err| ShellError::Workbench(err.to_string()))?;
         if !status.success() {
             return Err(ShellError::Workbench(String::from(
                 "Could not install the computer service. Try again.",
@@ -890,6 +885,82 @@ impl ComputerController {
             )));
         }
         Ok(())
+    }
+
+    /// Runs `update --bootstrap` with `extra_args`, and adopts the daemon if the update replaced the
+    /// one Desktop owns, so that quitting stops it. After `limit` the update is stopped.
+    async fn run_bundled_update(
+        &self,
+        runtime: &VerifiedRuntime,
+        extra_args: &[&str],
+        limit: Option<Duration>,
+    ) -> std::io::Result<ExitStatus> {
+        let state_dir = self.workbench.state_dir();
+        let old_pid = desktop_daemon_pid(&state_dir);
+        let mut command = tokio::process::Command::from(runtime.command(&state_dir));
+        let mut child = command
+            .args(["update", "--bootstrap"])
+            .args(extra_args)
+            .spawn()?;
+        let status = match limit {
+            None => child.wait().await,
+            Some(limit) => match tokio::time::timeout(limit, child.wait()).await {
+                Ok(status) => status,
+                Err(elapsed) => {
+                    child.kill().await?;
+                    Err(elapsed.into())
+                }
+            },
+        };
+        if let Some(pid) = desktop_daemon_pid(&state_dir)
+            && old_pid.is_some_and(|old_pid| old_pid != pid)
+        {
+            self.host_port.adopt_replacement_pid(pid);
+            self.workbench.adopt_managed_daemon_pid(pid);
+        }
+        status
+    }
+
+    /// Whether this app ships a runtime to install. Development builds may have none.
+    pub fn can_install_sigo_command(&self) -> bool {
+        self.workbench
+            .bundled_runtime()
+            .is_present(RuntimeSource::Bundle)
+    }
+
+    /// Installs the bundled CLI as `~/.local/bin/sigo`.
+    pub async fn install_sigo_command(&self) -> InstallCommandOutcome {
+        self.install_sigo_command_within(INSTALL_COMMAND_TIMEOUT)
+            .await
+    }
+
+    async fn install_sigo_command_within(&self, limit: Duration) -> InstallCommandOutcome {
+        let runtime = match self
+            .workbench
+            .bundled_runtime()
+            .verify(RuntimeSource::Bundle)
+            .await
+        {
+            Ok(runtime) => runtime,
+            Err(error) => {
+                tracing::warn!(%error, "could not install the sigo command");
+                return InstallCommandOutcome::Failed;
+            }
+        };
+        match self
+            .run_bundled_update(&runtime, &["--install-command"], Some(limit))
+            .await
+        {
+            Ok(status) if status.success() => InstallCommandOutcome::Installed,
+            Ok(status) => {
+                tracing::warn!(%status, "could not install the sigo command");
+                InstallCommandOutcome::Failed
+            }
+            Err(error) => {
+                tracing::warn!(%error, "could not install the sigo command");
+                InstallCommandOutcome::Failed
+            }
+        }
     }
 
     fn begin_action(&self) -> bool {
@@ -2283,6 +2354,8 @@ fn configured_restart_backoff() -> BackoffConfig {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
     use crate::bundled_runtime::BundledRuntime;
     use crate::bundled_runtime::testing::FakeRuntime;
@@ -2314,18 +2387,20 @@ mod tests {
         trusted.stop_managed_daemon(Some(pid)).expect("stop");
     }
 
-    #[test]
-    fn a_rejected_runtime_cannot_update_the_computer_and_the_shell_says_what_to_do() {
-        let fake = FakeRuntime::new("exit 0");
-        let runtime = ShellRuntime::new().expect("runtime");
+    /// A controller bound to the state directory of `fake`. `trust` rejects the first check, so
+    /// connecting binds the directory without starting a daemon.
+    fn computer_controller(
+        runtime: &ShellRuntime,
+        fake: &FakeRuntime,
+        trust: impl Fn(&Path) -> bool + Send + Sync + 'static,
+    ) -> ComputerController {
         let store = ShellStore::new();
         let workbench = WorkbenchManager::with_runtime(
             store.clone(),
-            BundledRuntime::enforcing(fake.executable(), |_| false),
+            BundledRuntime::enforcing(fake.executable(), trust),
         );
-        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+        let account = AccountController::from_env_with_override(runtime, store.clone(), None)
             .expect("account");
-        // The first connection is refused, and binds the controller to the isolated state directory.
         runtime
             .handle()
             .block_on(
@@ -2334,12 +2409,66 @@ mod tests {
                 }),
             )
             .expect_err("an untrusted runtime must not start");
-        let controller = ComputerController::from_env(
+        ComputerController::from_env(
             workbench,
             account,
             store.clone(),
             UpdaterStore::disabled(store),
+        )
+    }
+
+    #[test]
+    fn install_sigo_command_runs_the_bundled_runtime_and_reports_its_result() {
+        let runtime = ShellRuntime::new().expect("runtime");
+        let install = |then: &str, limit| {
+            let fake = FakeRuntime::new(then);
+            let trusted = Arc::new(AtomicBool::new(false));
+            let controller = computer_controller(&runtime, &fake, {
+                let trusted = Arc::clone(&trusted);
+                move |_| trusted.load(Ordering::Relaxed)
+            });
+            trusted.store(true, Ordering::Relaxed);
+            assert!(controller.can_install_sigo_command());
+            let outcome = runtime
+                .handle()
+                .block_on(controller.install_sigo_command_within(limit));
+            // The script records into `SIGO_STATE_DIR` and starts the line with `SIGO_DAEMON_HOST`.
+            (outcome, fake.recorded())
+        };
+        let ran = Some(String::from("desktop update --bootstrap --install-command"));
+        let limit = Duration::from_secs(20);
+
+        assert_eq!(
+            install("exit 0", limit),
+            (InstallCommandOutcome::Installed, ran.clone())
         );
+        assert_eq!(
+            install("exit 1", limit),
+            (InstallCommandOutcome::Failed, ran.clone())
+        );
+        assert_eq!(
+            install("exec sleep 60", Duration::from_secs(2)),
+            (InstallCommandOutcome::Failed, ran)
+        );
+    }
+
+    #[test]
+    fn install_sigo_command_never_runs_a_rejected_runtime() {
+        let fake = FakeRuntime::new("exit 0");
+        let runtime = ShellRuntime::new().expect("runtime");
+        let controller = computer_controller(&runtime, &fake, |_| false);
+        assert_eq!(
+            runtime.handle().block_on(controller.install_sigo_command()),
+            InstallCommandOutcome::Failed
+        );
+        assert_eq!(fake.recorded(), None);
+    }
+
+    #[test]
+    fn a_rejected_runtime_cannot_update_the_computer_and_the_shell_says_what_to_do() {
+        let fake = FakeRuntime::new("exit 0");
+        let runtime = ShellRuntime::new().expect("runtime");
+        let controller = computer_controller(&runtime, &fake, |_| false);
 
         let error = runtime
             .handle()

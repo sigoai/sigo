@@ -400,10 +400,13 @@ export interface ConfirmAlertOptions {
 }
 
 /**
- * Displays a native macOS `NSAlert` sheet via `nsh/base` `AlertDialog.show`.
- * Preserves existing Rust `test.confirmDialog` and `test.quitDialog` automation probes.
+ * Displays a native macOS `NSAlert` sheet via `nsh/base` `AlertDialog.show`. Automation builds
+ * record its text for `test.alert.list`.
  */
 export async function showAlertDialog(options: AlertDialogOptions): Promise<AlertDialogResult> {
+  if (SigoShell.automationEnabled()) {
+    SigoMenuProbe.recordAlert(options.title ?? "", options.description ?? "");
+  }
   return NshAlertDialog.show(options);
 }
 

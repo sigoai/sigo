@@ -208,6 +208,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
           sidebarCollapsed={props.sidebarCollapsed}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.paletteIndex ? { paletteIndex: props.paletteIndex } : {})}
+          {...(props.sidebarSpaces ? { sidebarSpaces: props.sidebarSpaces } : {})}
         />
       ) : null}
 

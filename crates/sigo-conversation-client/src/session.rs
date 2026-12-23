@@ -89,6 +89,9 @@ enum SessionCommand {
         id: String,
     },
     ListCommands,
+    ReadSuggestion {
+        reply: oneshot::Sender<Option<String>>,
+    },
     ClearDraftConflict,
     Retry,
     Close,
@@ -291,6 +294,16 @@ impl ConversationSession {
         let _ = self.cmd_tx.send(SessionCommand::ListCommands);
     }
 
+    /// Reads the next message that the agent suggests in its own input now (decision 0127). `None`
+    /// when it suggests nothing, never drafts one, or the channel goes away before the reply.
+    pub async fn read_suggestion(&self) -> Option<String> {
+        let (tx, rx) = oneshot::channel();
+        self.cmd_tx
+            .send(SessionCommand::ReadSuggestion { reply: tx })
+            .ok()?;
+        rx.await.ok().flatten()
+    }
+
     /// Dismisses a `HasDraft` conflict banner without replacing the terminal's draft.
     pub fn clear_draft_conflict(&self) {
         let _ = self.cmd_tx.send(SessionCommand::ClearDraftConflict);
@@ -422,6 +435,7 @@ struct PendingRequests {
     stops: HashMap<u64, PendingStop>,
     older: HashMap<u64, oneshot::Sender<Result<LoadOlderOutcome, ConversationClientError>>>,
     configs: HashMap<u64, PendingConfig>,
+    suggestions: HashMap<u64, oneshot::Sender<Option<String>>>,
     images: ImageUploads,
 }
 
@@ -475,6 +489,8 @@ impl PendingRequests {
                 .reply
                 .send(SetConfigOutcome::Failed(ConfigFailureKind::Unknown.into()));
         }
+        // Dropping a reply answers `None`: what the old channel read is no suggestion any more.
+        self.suggestions.clear();
         self.images.fail_all();
     }
 }
@@ -769,6 +785,22 @@ async fn run_session_actor(
                             }).await;
                         }
                     }
+                    SessionCommand::ReadSuggestion { reply } => {
+                        // Dropping `reply` answers `None`.
+                        if let Some(ref stream) = active
+                            && proj.suggests_next_message()
+                        {
+                            let seq = next_seq;
+                            next_seq += 1;
+                            pending.suggestions.insert(seq, reply);
+                            if stream.sender.send(ConversationChannelCommand::ReadSuggestion {
+                                sub_id: SUB_ID,
+                                seq,
+                            }).await.is_err() {
+                                pending.suggestions.remove(&seq);
+                            }
+                        }
+                    }
                     SessionCommand::ClearDraftConflict => {
                         proj.clear_draft_conflict();
                         publish(&mut proj, &snap_tx);
@@ -935,6 +967,12 @@ async fn run_session_actor(
                             ConversationChannelEvent::ConfigFailed { seq, reason } => {
                                 if let Some(pending) = pending.configs.remove(&seq) {
                                     let _ = pending.reply.send(SetConfigOutcome::Failed(reason.into()));
+                                }
+                                false
+                            }
+                            ConversationChannelEvent::Suggestion { seq, text } => {
+                                if let Some(reply) = pending.suggestions.remove(&seq) {
+                                    let _ = reply.send(text);
                                 }
                                 false
                             }
@@ -2214,6 +2252,90 @@ mod tests {
             assert!(session.snapshot().rows.iter().any(|row| row.id == "u1"));
             session.close().await;
         }
+    }
+
+    fn suggestion_seq(command: &ConversationChannelCommand) -> Option<u64> {
+        match command {
+            ConversationChannelCommand::ReadSuggestion { seq, .. } => Some(*seq),
+            _ => None,
+        }
+    }
+
+    fn read_suggestion(session: &ConversationSession) -> tokio::task::JoinHandle<Option<String>> {
+        let caller = session.clone();
+        tokio::spawn(async move { caller.read_suggestion().await })
+    }
+
+    fn suggestion(seq: u64, text: Option<&str>) -> ConversationChannelEvent {
+        ConversationChannelEvent::Suggestion {
+            seq,
+            text: text.map(str::to_owned),
+        }
+    }
+
+    #[tokio::test]
+    async fn each_suggestion_read_gets_the_reply_with_its_own_sequence_number() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        let first = read_suggestion(&session);
+        let first_seq = sent_seq(&transport, 0, suggestion_seq).await;
+        let second = read_suggestion(&session);
+        let second_seq = sent_seq(&transport, 1, suggestion_seq).await;
+
+        channel.push(suggestion(second_seq, Some("run the tests")));
+        assert_eq!(second.await.unwrap().as_deref(), Some("run the tests"));
+        assert!(!first.is_finished());
+        channel.push(suggestion(first_seq, None));
+        assert_eq!(first.await.unwrap(), None);
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn a_reopened_channel_does_not_bring_back_an_old_suggestion() {
+        let (transport, channel, session) = open_working("claude-code", vec![]).await;
+        let reopened = transport.enqueue_channel();
+        let before = read_suggestion(&session);
+        let old_seq = sent_seq(&transport, 0, suggestion_seq).await;
+        channel.push_err("host daemon exited");
+        assert_eq!(before.await.unwrap(), None);
+
+        reopened.push(opened(vec![]));
+        wait_for(&session, |s| {
+            s.reopen_count == 1 && s.status == ConversationStatus::Connected
+        })
+        .await;
+        let after = read_suggestion(&session);
+        let new_seq = sent_seq(&transport, 1, suggestion_seq).await;
+        reopened.push(suggestion(old_seq, Some("run the tests")));
+        reopened.push(suggestion(new_seq, Some("commit it")));
+        assert_eq!(after.await.unwrap().as_deref(), Some("commit it"));
+        session.close().await;
+    }
+
+    #[tokio::test]
+    async fn only_claude_code_is_asked_for_a_suggestion() {
+        for (agent, asked) in [
+            ("claude-code", true),
+            ("codex", false),
+            ("antigravity", false),
+        ] {
+            let (transport, _channel, session) = open_working(agent, vec![]).await;
+            assert_eq!(session.snapshot().suggests_next_message, asked, "{agent}");
+            if !asked {
+                assert_eq!(session.read_suggestion().await, None, "{agent}");
+                let sent = transport.sent_commands.lock().unwrap();
+                assert_eq!(sent.iter().find_map(suggestion_seq), None, "{agent}");
+            }
+            session.close().await;
+            assert_eq!(session.read_suggestion().await, None, "{agent}");
+        }
+    }
+
+    #[tokio::test]
+    async fn no_suggestion_is_read_while_the_channel_reconnects() {
+        let transport = Arc::new(FakeTransport::new());
+        let session = open_session(&transport);
+        assert_eq!(session.read_suggestion().await, None);
+        session.close().await;
     }
 
     #[tokio::test]

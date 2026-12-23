@@ -484,6 +484,11 @@ export class NativeDesktopClient {
     return windowLifecycleSnapshotSchema.parse(await this.call("window.lifecycle"));
   }
 
+  /** Replaces the real focus state of the main window from now on. */
+  async windowSetForeground(foreground: boolean): Promise<void> {
+    await this.call("window.setForeground", { foreground });
+  }
+
   async windowMinimize(): Promise<WindowPlacementSnapshot> {
     return windowPlacementSnapshotSchema.parse(await this.call("window.minimize"));
   }
@@ -688,6 +693,13 @@ export class NativeDesktopClient {
       .object({ enabled: z.boolean().nullable() })
       .parse(await this.call("test.applicationMenu.item", { path, choose }));
     return result.enabled;
+  }
+
+  /** Every native alert Sigo showed, oldest first. */
+  async alerts() {
+    return z
+      .object({ alerts: z.array(z.object({ title: z.string(), description: z.string() })) })
+      .parse(await this.call("test.alert.list")).alerts;
   }
 
   async webviewState(): Promise<WebSurfaceSnapshot> {

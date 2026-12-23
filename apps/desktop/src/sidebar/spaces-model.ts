@@ -114,6 +114,17 @@ export function resolveComputerStatusInfo(
   };
 }
 
+/** The Space a worktree is listed under in the sidebar, or `null` when it has a row of its own. */
+export function listedParentId(
+  space: SidebarSpaceSliceVm,
+  spaces: readonly SidebarSpaceSliceVm[],
+): string | null {
+  const { nested, parentSpaceId } = space;
+  return nested && parentSpaceId && spaces.some((other) => other.spaceId === parentSpaceId)
+    ? parentSpaceId
+    : null;
+}
+
 /**
  * Returns true when the given Space is backed by a Git checkout (enabling New Worktree).
  */

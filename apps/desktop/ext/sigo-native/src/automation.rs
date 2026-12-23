@@ -133,6 +133,7 @@ const CAPABILITIES: &[&str] = &[
     "test.quitDialog",
     "test.confirmDialog",
     "test.menu",
+    "test.alert",
     "test.tray",
     "test.runtimeMetrics",
     "test.motion",
@@ -143,6 +144,7 @@ const CAPABILITIES: &[&str] = &[
     "window.lifecycle",
     "window.minimize",
     "window.restore",
+    "window.setForeground",
     "window.settingsSnapshot",
     "window.setSize",
     "window.screenshot",
@@ -1386,6 +1388,10 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
+        "test.alert.list" => match crate::menu_probe::shared().alerts() {
+            Ok(alerts) => RpcResponse::ok(id, json!({ "alerts": alerts })),
+            Err(err) => rpc_shell_error(id, &err),
+        },
         "test.tray.snapshot" => match store.with_hooks(|h| h.tray.clone()) {
             Ok(tray) => RpcResponse::ok(id, json!(tray)),
             Err(err) => rpc_shell_error(id, &err),
@@ -2046,6 +2052,13 @@ async fn dispatch_method(
                     None,
                 )
             }
+        }
+        "window.setForeground" => {
+            let Some(foreground) = params.get("foreground").and_then(Value::as_bool) else {
+                return RpcResponse::err(id, -32602, "missing boolean param: foreground", None);
+            };
+            workbench.window_foreground().script(foreground);
+            RpcResponse::ok(id, json!({ "foreground": foreground }))
         }
         "window.setSize" => {
             #[cfg(target_os = "macos")]
