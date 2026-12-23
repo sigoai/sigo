@@ -24,13 +24,13 @@ import { ServiceFooter, serviceProblemMessage } from "./service-switch.tsx";
 // Sign-in page (WebPair board, route `/login`). After sign-in, returns to `returnPath` (original path from the guard) or falls back to "My computers".
 
 export const PROVIDERS = {
-  github: { label: "Continue with GitHub", icon: <GitHubMark />, variant: "accent" },
+  github: { label: "Continue with GitHub", icon: <GitHubMark />, variant: "primary" },
   google: { label: "Continue with Google", icon: <GoogleMark />, variant: "secondary" },
   // Offered on Web when the service has Apple configured.
   apple: { label: "Continue with Apple", icon: <AppleMark />, variant: "secondary" },
 } as const satisfies Record<
   AccountProvider,
-  { label: string; icon: ReactNode; variant: "accent" | "secondary" }
+  { label: string; icon: ReactNode; variant: "primary" | "secondary" }
 >;
 
 type DesktopSignInApproval = {
@@ -193,7 +193,7 @@ export function SignInPage({
               <div className="flex flex-col gap-2">
                 <Button
                   type="button"
-                  variant="accent"
+                  variant="primary"
                   size="large"
                   loading={authorize.isPending}
                   leftIcon={
@@ -237,7 +237,7 @@ export function SignInPage({
                       size="large"
                       leftIcon={icon}
                       className={
-                        variant === "accent"
+                        variant === "primary"
                           ? "gap-2.5 text-body-lg font-semibold [&_svg]:size-4"
                           : "gap-2.5 text-body-lg font-medium [&_svg]:size-4"
                       }
@@ -252,8 +252,8 @@ export function SignInPage({
                       {lastUsedProvider === provider && (
                         <span
                           className={
-                            variant === "accent"
-                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-accent/15 px-2 text-caption font-medium text-fg-on-accent"
+                            variant === "primary"
+                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-primary/15 px-2 text-caption font-medium text-fg-on-primary"
                               : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
                           }
                         >

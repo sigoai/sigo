@@ -1684,7 +1684,7 @@ impl ScratchController {
                     route: web.peek_route,
                 });
             }
-            WebSurfacePresentation::Workbench => {}
+            WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => {}
         }
         let pane_id = self.layout.snapshot().focused_pane_id;
         if pane_id.is_empty() {
@@ -2170,7 +2170,7 @@ impl ScratchController {
                     let shown = match ws.presentation {
                         WebSurfacePresentation::Page => Some((ws.active_tab_id, ws.active_route)),
                         WebSurfacePresentation::Peek => Some((ws.peek_tab_id, ws.peek_route)),
-                        WebSurfacePresentation::Workbench => None,
+                        WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => None,
                     };
                     if let Some((active_id, active_route)) = shown {
                         let same_page = allow_restore_caret
@@ -2200,7 +2200,7 @@ impl ScratchController {
                             .await;
                         this.web_surface
                             .emit_web_focus_state_guarded(true, focus_token);
-                    } else {
+                    } else if ws.presentation.shows_web() {
                         // The user moved to a Workspace page while Scratch was open: hide returns
                         // focus to the current page, not the old Workbench pane.
                         let _ = this.web_surface.focus_web_guarded(focus_token, false).await;

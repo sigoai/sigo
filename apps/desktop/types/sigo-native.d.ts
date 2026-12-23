@@ -1,5 +1,6 @@
 import type { SigoAddPhoneModule } from "./sigo-native/add-phone.d.ts";
 import type { SigoFilesModule } from "./sigo-native/files.d.ts";
+import type { SigoInboxModule } from "./sigo-native/inbox.d.ts";
 import type { SigoModelsModule } from "./sigo-native/models.d.ts";
 import type { SigoDevicesModule } from "./sigo-native/owner-devices.d.ts";
 import type {
@@ -16,13 +17,13 @@ import type { SigoProjectionModule } from "./sigo-native/projection.d.ts";
 import type { SigoWebSurfaceModule } from "./sigo-native/web-surface.d.ts";
 import type {
   SigoChatModule,
-  SigoInboxModule,
   SigoLayoutModule,
   SigoScratchModule,
   SigoShellModule,
 } from "./sigo-native/workbench.d.ts";
 
 export type * from "./sigo-native/add-phone.d.ts";
+export type * from "./sigo-native/inbox.d.ts";
 export type * from "./sigo-native/models.d.ts";
 export type * from "./sigo-native/owner-devices.d.ts";
 export type * from "./sigo-native/platform.d.ts";

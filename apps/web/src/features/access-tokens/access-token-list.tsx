@@ -123,7 +123,7 @@ export function AccessTokensEmpty({ onCreate }: { onCreate: () => void }) {
         </p>
         <Button
           type="button"
-          variant="accent"
+          variant="primary"
           size="small"
           aria-haspopup="dialog"
           className="mt-2 px-3 font-semibold"
@@ -252,7 +252,7 @@ export function AccessTokenList({
         actions={
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             aria-haspopup="dialog"
             className="px-3 font-semibold"

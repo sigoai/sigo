@@ -11,7 +11,12 @@ export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
  * Catalog Commands the NSH workbench does not implement yet. They get no key and a disabled menu
  * and palette row, so a press never disappears silently.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "move-tab", "resize-split"] as const;
+const UNSUPPORTED_DESKTOP_COMMANDS = [
+  "open-ready-explainer",
+  "move-tab",
+  "rename-tab",
+  "resize-split",
+] as const;
 export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
 
 export function isUnsupportedDesktopCommand(

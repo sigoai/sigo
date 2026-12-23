@@ -332,6 +332,9 @@ impl InboxService {
             ProtoInboxMarkAction::Snooze => {
                 self.persist_mark(PersistedMarkAction::Snooze, &identity)?;
             }
+            ProtoInboxMarkAction::Unsnooze => {
+                self.persist_mark(PersistedMarkAction::Unsnooze, &identity)?;
+            }
             ProtoInboxMarkAction::Mute => {
                 self.persist_mark(PersistedMarkAction::Mute, &identity)?;
             }

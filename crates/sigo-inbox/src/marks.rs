@@ -84,6 +84,7 @@ pub enum PersistedMarkAction {
     Read,
     Unread,
     Snooze,
+    Unsnooze,
     Mute,
     Unmute,
 }
@@ -395,6 +396,12 @@ impl InboxMarksStore {
                 PersistedMarkAction::Unread => {
                     conn.execute(
                         "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = 'read'",
+                        params![core_id, address],
+                    )?;
+                }
+                PersistedMarkAction::Unsnooze => {
+                    conn.execute(
+                        "DELETE FROM inbox_marks WHERE core_id = ?1 AND address = ?2 AND kind = 'snooze'",
                         params![core_id, address],
                     )?;
                 }
@@ -817,6 +824,14 @@ mod tests {
         assert_eq!(dec.entries[0].mark.snoozed_until, Some(70_000));
         assert_eq!(dec.entries[0].mark.reminded_at, None);
         assert_eq!(store.next_due_ms(), Some(70_000));
+
+        // Cancelled: back at once, still read, and nothing is due.
+        store.mark(PersistedMarkAction::Unsnooze, &id).unwrap();
+        let cancelled = store.decorate(&p1.inbox);
+        assert_eq!(cancelled.entries[0].mark.snoozed_until, None);
+        assert!(cancelled.entries[0].mark.read);
+        assert_eq!(store.next_due_ms(), None);
+        store.mark(PersistedMarkAction::Snooze, &id).unwrap();
 
         // 1ms before due: still snoozed.
         clock.set(UnixMs(69_999));

@@ -15,8 +15,7 @@ export interface DeskStateCoreLostViewProps {
 /**
  * Local core disconnect & recovery card (`DeskStateCoreLost.dc.html`, SIGO-1104).
  *
- * Floats above the dimmed Main Stage pane area while keeping the 44px TitleBar and 264px
- * Sidebar permanently mounted and usable.
+ * Floats above the dimmed panes; the sidebar stays mounted and usable.
  */
 export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
   const phase = computed<CoreLostPhase>(() =>
@@ -33,7 +32,7 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
   });
 
   return (
-    <View testID="desk-state-core-lost-root" class="w-full px-2 pt-2">
+    <View testID="desk-state-core-lost-root" class="w-full px-4 items-center">
       {() => {
         const current = phase();
         if (current === "connected" || current === "grace") {
@@ -45,10 +44,9 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
               testID="desktop-core-reconnecting"
               role="status"
               accessibilityLabel="Reconnecting to local core"
-              class="flex-row items-center gap-2 px-3 py-2 bg-surface-card border border-line-hair rounded-(--radius-row) corner-squircle"
+              class="px-3.5 py-1.5 bg-surface-popover rounded-(--radius-capsule) shadow-md"
             >
-              <Icon name="refresh-cw" size="xs" tone="muted" />
-              <Text class="text-(--text-body-sm) text-fg-muted">Reconnecting...</Text>
+              <Text class="text-(--text-body) text-fg-muted">Reconnecting…</Text>
             </View>
           );
         }
@@ -57,13 +55,13 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
             testID="desktop-core-lost-warning"
             role="region"
             accessibilityLabel="Can't reach local core"
-            class="flex-col gap-2 p-4 bg-surface-card border border-line-hair rounded-(--radius-card) corner-squircle"
+            class="w-full max-w-[560px] flex-col gap-2 p-4 bg-surface-popover border-[0.5px] border-line-hair rounded-(--radius-card) corner-squircle shadow-md"
           >
             <View class="flex-row items-center gap-2">
-              <Icon name="alert-triangle" size="sm" tone="attention" />
+              <Icon name="alert-triangle" size="md" tone="danger" />
               <Text
                 testID="desktop-core-lost-title"
-                class="text-(--text-body) font-semibold text-status-attention"
+                class="text-(--text-body) font-semibold text-fg"
               >
                 Can't reach local core
               </Text>

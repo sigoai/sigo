@@ -267,7 +267,7 @@ function LinkedAddPhoneBody({ account, onDone }: { account: AddPhoneAccount; onD
               </Button>
               <Button
                 type="button"
-                variant="accent"
+                variant="primary"
                 className="px-4 text-body font-semibold"
                 onClick={onDone}
               >
@@ -376,7 +376,7 @@ export function AddPhoneButton() {
     <>
       <Button
         type="button"
-        variant="accent"
+        variant="primary"
         size="small"
         aria-haspopup="dialog"
         className="px-3 font-semibold"

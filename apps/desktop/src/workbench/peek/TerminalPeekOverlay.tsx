@@ -171,8 +171,8 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
   const insetClass = computed(() => {
     const collapsed = props.sidebarCollapsed?.() ?? props.layout().sidebarCollapsed;
     return collapsed
-      ? "absolute top-[48px] bottom-[6px] left-[6px] right-[6px]"
-      : "absolute top-[48px] bottom-[6px] left-[272px] right-[6px]";
+      ? "absolute top-[8px] bottom-[8px] left-[8px] right-[8px]"
+      : "absolute top-[8px] bottom-[8px] left-[264px] right-[8px]";
   });
 
   return (

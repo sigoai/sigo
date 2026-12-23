@@ -24,8 +24,6 @@ import {
 
 export type PaneDragBoardState =
   | "none"
-  | "grip"
-  | "gripHover"
   | "dragSource"
   | "ghost"
   | "dropLeft"
@@ -45,8 +43,6 @@ export const FIXTURE_SIZE = { width: 720, height: 240 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
   { drag: "none" },
-  { drag: "grip" },
-  { drag: "gripHover" },
   { drag: "dragSource" },
   { drag: "ghost" },
   { drag: "dropLeft" },
@@ -65,8 +61,6 @@ interface DragFixtureBoot {
 
 const VALID_DRAG_STATES = new Set<PaneDragBoardState>([
   "none",
-  "grip",
-  "gripHover",
   "dragSource",
   "ghost",
   "dropLeft",
@@ -198,8 +192,6 @@ activeStageDropZone.set(dropZoneForState(boot.drag, FIXTURE_SIZE.width, FIXTURE_
 /** Interactive buttons that force each board state: test ID, state, label. */
 const BOARD_STATE_BUTTONS: ReadonlyArray<readonly [string, PaneDragBoardState, string]> = [
   ["btn-drag-none", "none", "none"],
-  ["btn-drag-grip", "grip", "grip"],
-  ["btn-drag-grip-hover", "gripHover", "gripHover"],
   ["btn-drag-source", "dragSource", "source"],
   ["btn-drag-ghost", "ghost", "ghost"],
   ["btn-drop-left", "dropLeft", "left"],
@@ -371,12 +363,6 @@ mount(() => (
           paneSlice={paneSlice}
           offline={offlineMode}
           skipNativeMenuPopup={true}
-          gripOverride={() => {
-            const state = dragState();
-            if (state === "grip") return "rest";
-            if (state === "gripHover") return "hover";
-            return undefined;
-          }}
           dragSourceOverride={() => dragState() === "dragSource" || dragState() === "ghost"}
         />
 

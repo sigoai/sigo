@@ -218,7 +218,7 @@ export function WorkspaceStarterLabelAction({ onAdd }: { readonly onAdd: () => v
           </div>
         ))}
       </div>
-      <Button type="button" variant="accent" size="small" onClick={onAdd}>
+      <Button type="button" variant="primary" size="small" onClick={onAdd}>
         Add starter labels
       </Button>
     </section>

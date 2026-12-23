@@ -16,7 +16,6 @@ export interface WindowChromeSliceVm {
   readonly viewerPresence: string;
   readonly reducedMotion: boolean;
   readonly signedIn: boolean;
-  readonly computerFilter: string;
   readonly themePreference: string;
   readonly theme: string;
   readonly density: string;

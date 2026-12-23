@@ -345,7 +345,7 @@ export function AddProviderCustomStep({
             FOOTER_CAPSULE,
             "font-semibold",
             canSubmit
-              ? "cursor-pointer bg-accent text-fg-on-accent hover:opacity-90"
+              ? "cursor-pointer bg-fill-primary text-fg-on-primary hover:opacity-90"
               : "cursor-default bg-fill-faint text-fg-disabled",
           )}
         >

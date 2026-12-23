@@ -30,10 +30,6 @@ function isMovePaneZoneName(value: unknown): value is MovePaneZoneName {
 function parsePaneDropTarget(value: unknown): PaneDropTarget | null {
   if (!isJsonRecord(value)) return null;
   const kind = value["kind"];
-  if (kind === "tabBarEmpty") return { kind: "tabBarEmpty" };
-  if (kind === "tab" && typeof value["tabId"] === "string") {
-    return { kind: "tab", tabId: value["tabId"] };
-  }
   if (kind === "outer") {
     const zone = value["zone"];
     if (zone === "left" || zone === "right" || zone === "top" || zone === "bottom") {

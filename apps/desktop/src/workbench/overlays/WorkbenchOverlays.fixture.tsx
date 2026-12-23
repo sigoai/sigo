@@ -117,8 +117,8 @@ function OverlayTestHarness() {
   return (
     <Window id="fixture" title="Workbench Overlays Test" defaultSize={{ width: 1440, height: 900 }}>
       <View class="relative flex-1 flex-col bg-surface-ground">
-        {/* Underlying stage telemetry */}
-        <View class="flex-row flex-wrap items-center gap-2 p-2 bg-surface-ground">
+        {/* Where the sidebar is, so no overlay covers it. */}
+        <View class="w-[256px] flex-col gap-1 p-2 bg-surface-ground">
           <Text testID="overlay-harness-stage-size">
             {`stage:${stageRect()?.width ?? 0}x${stageRect()?.height ?? 0}`}
           </Text>

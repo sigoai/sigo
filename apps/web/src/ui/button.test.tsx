@@ -29,11 +29,11 @@ describe("Button", () => {
     expect(clicks).toBe(0);
   });
 
-  test("accent 变体走品牌强调色", () => {
-    render(<Button variant="accent">新建终端</Button>);
+  test("the primary variant uses the neutral primary fill", () => {
+    render(<Button variant="primary">新建终端</Button>);
     const button = screen.getByRole("button", { name: "新建终端" });
-    expect(button).toHaveClass("bg-accent", "text-fg-on-accent");
-    expect(button).toHaveAttribute("data-variant", "accent");
+    expect(button).toHaveClass("bg-fill-primary", "text-fg-on-primary");
+    expect(button).toHaveAttribute("data-variant", "primary");
   });
 
   test("float variant renders elevated popover capsule with 0.5px hairline ring", () => {

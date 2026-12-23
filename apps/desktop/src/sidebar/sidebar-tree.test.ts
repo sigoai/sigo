@@ -1,0 +1,121 @@
+import { expect, test } from "nsh/test";
+import type {
+  ComputerGroupSliceVm,
+  InboxEntrySliceVm,
+  SidebarSpaceSliceVm,
+  SidebarTerminalSliceVm,
+} from "sigo-native";
+
+import {
+  makeFixtureInboxEntry,
+  makeFixtureSidebarInbox,
+  makeFixtureSidebarSpaces,
+} from "../shell/fixture-snapshots.ts";
+import type { SidebarRow } from "./sidebar-row.ts";
+import { buildSidebarTree, type SidebarTreeInput } from "./sidebar-tree.ts";
+
+const terminal = (over: Partial<SidebarTerminalSliceVm>): SidebarTerminalSliceVm => ({
+  coreId: "core",
+  terminalId: "t1",
+  title: "",
+  programKey: "claude",
+  isAgent: true,
+  resting: false,
+  ...over,
+});
+
+function build(
+  terminals: readonly SidebarTerminalSliceVm[],
+  entries: InboxEntrySliceVm[],
+  over: Partial<SidebarTreeInput> = {},
+  extraSpaces: (space: SidebarSpaceSliceVm) => readonly SidebarSpaceSliceVm[] = () => [],
+) {
+  const slice = makeFixtureSidebarSpaces();
+  const computers = slice.computers.map((computer): ComputerGroupSliceVm => {
+    const [space] = computer.spaces;
+    if (!space) return computer;
+    return Object.assign(computer, {
+      spaces: [Object.assign(space, { terminals }), ...extraSpaces(space)],
+    });
+  });
+  return buildSidebarTree({
+    spaces: { ...slice, computers },
+    inbox: { ...makeFixtureSidebarInbox(), entries },
+    bots: undefined,
+    current: { home: false, route: "", terminalId: "" },
+    unfolded: new Set(),
+    folded: new Set(),
+    verificationCodes: new Map(),
+    deviceApprovals: 0,
+    nowMs: 0,
+    ...over,
+  });
+}
+
+const outline = (rows: readonly SidebarRow[]) =>
+  rows.map((row) => `${"  ".repeat(row.level)}${row.name}${row.mark ? ` (${row.mark})` : ""}`);
+
+test("lists the agents of a Space and of its worktrees under one folder", () => {
+  const tree = build(
+    [
+      terminal({ terminalId: "t1" }),
+      terminal({ terminalId: "dev", title: "pnpm dev", programKey: "pnpm", isAgent: false }),
+      terminal({ terminalId: "rest", title: "zsh", isAgent: false, resting: true }),
+    ],
+    [
+      makeFixtureInboxEntry({ terminalId: "t1", title: "Fix login" }),
+      makeFixtureInboxEntry({ terminalId: "t2", title: "Audit keys", state: "In progress" }),
+    ],
+    {},
+    (space) => [
+      {
+        ...space,
+        spaceId: "space-2",
+        displayName: "sigo-keys",
+        nested: true,
+        parentSpaceId: "space-1",
+        terminals: [terminal({ terminalId: "t2" })],
+      },
+    ],
+  );
+  expect(outline(tree.computers)).toEqual([
+    "This computer (needs)",
+    "  sigo (needs)",
+    "    Fix login (needs)",
+    "    pnpm dev (work)",
+    "    Audit keys (work)",
+  ]);
+  // A plain terminal has no agent, so its row draws the terminal mark.
+  expect(tree.computers.map((row) => row.program)).toEqual(["", "", "claude", "", "claude"]);
+  expect(tree.home.extra).toBe("1");
+});
+
+test("lists a pinned agent once, and nothing inside a folder that is closed", () => {
+  const terminals = [terminal({ terminalId: "t1" }), terminal({ terminalId: "t2" })];
+  const entries = [
+    makeFixtureInboxEntry({ terminalId: "t1", title: "Fix login", pinned: true }),
+    makeFixtureInboxEntry({ terminalId: "t2", title: "Audit keys", state: "In progress" }),
+  ];
+  const tree = build(terminals, entries, { folded: new Set(["space:local:space-1"]) });
+  expect(outline(tree.pinned)).toEqual(["Fix login (needs)"]);
+  expect(outline(tree.computers)).toEqual(["This computer (work)", "  sigo (work)"]);
+});
+
+test("shows the helpers of the agent in front only, one level in", () => {
+  const terminals = [terminal({ terminalId: "t1" })];
+  const entries = [
+    makeFixtureInboxEntry({ terminalId: "t1", title: "Fix login", state: "In progress" }),
+    makeFixtureInboxEntry({
+      terminalId: "h1",
+      title: "Read the tests",
+      state: "In progress",
+      parentCoreId: "core",
+      parentTerminalId: "t1",
+    }),
+  ];
+  expect(outline(build(terminals, entries).computers)).not.toContain("      Read the tests (work)");
+  const current = { home: false, route: "", terminalId: "h1" };
+  const rows = build(terminals, entries, { current }).computers;
+  expect(outline(rows).at(-1)).toBe("      Read the tests (work)");
+  expect(rows.filter((row) => row.selected).map((row) => row.name)).toEqual(["Read the tests"]);
+});

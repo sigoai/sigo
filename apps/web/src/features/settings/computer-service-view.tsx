@@ -205,7 +205,7 @@ export function ComputerServiceView(props: ComputerServiceViewProps) {
             <Button
               type="button"
               size="small"
-              variant={action.accent ? "accent" : "secondary"}
+              variant={action.accent ? "primary" : "secondary"}
               disabled={busy}
               onClick={() => onAction(action.action)}
             >

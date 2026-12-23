@@ -92,7 +92,7 @@ function createDesktopItemActionRegistry(): CommandRegistry<PaletteActionContext
     },
     {
       id: "space.new-tab",
-      title: "New tab here",
+      title: "New terminal here",
       subject: "space",
       defaultBindings: macBindings("Meta+t"),
       availability: () => ({ available: true }),
