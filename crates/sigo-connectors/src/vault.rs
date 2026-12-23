@@ -1,6 +1,6 @@
 //! Local AES-256-GCM envelope encryption vault for connector tokens and MCP credentials.
 //!
-//! Wire-compatible with `contexts/connectors/src/infrastructure/vault.ts`:
+//! Stored format:
 //! - Master KEK stored at `<state_dir>/connectors-vault.key` (`0600`, 32 bytes base64url + `\n`).
 //! - Per-record random 32-byte DEK wrapped with the KEK using AES-256-GCM.
 //! - Secret payload encrypted with the DEK using AES-256-GCM and AAD

@@ -228,7 +228,10 @@ describe("Android menu bar items", () => {
             kind: "menu",
             icon: "ellipsis-horizontal",
             accessibilityLabel: "More options",
-            actions: [{ title: "Copy", onPress: vi.fn() }],
+            actions: [
+              { title: "Copy", onPress: vi.fn() },
+              { title: "New tab", onPress: vi.fn(), disabled: true },
+            ],
           },
         ],
       },
@@ -245,6 +248,13 @@ describe("Android menu bar items", () => {
       "page-header-menu-more-options",
     ]);
     expect(menus[0]?.props.value).toBeUndefined();
+    // The sheet has no disabled look, so an action that cannot run now is not offered.
+    expect(menus[1]?.props.options).toEqual([{ value: "0", label: "Copy" }]);
+    // The menu's own touch target opens it: a pressable trigger inside would take the tap and do nothing.
+    for (const menu of menus) {
+      expect(menu.queryAll((node) => node.type === "Pressable")).toHaveLength(0);
+      expect(menu.queryAll((node) => node.type === "View").length).toBeGreaterThan(0);
+    }
     act(() => items.unmount());
     act(() => renderer.unmount());
   });

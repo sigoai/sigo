@@ -22,29 +22,22 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 
 ## States
 
-- `requestMode`: options / question / terminal
-- `status`: open / sent / loading / notStarted / unavailable / error
-- `loadingOlder`: true / false
-- `jumpToLatest`: true / false
-- `activity`: none / agents / collapsed
-- `plan`: none / open / folded / done
-- `next`: none / next / home
-- `notice`: none / stop / send / answer / setting
+- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed
+- `textSize`: 12 / 14 / 18
+
+The board has one `state` axis. The code still has separate values; the Props mapping says which one draws a state.
 
 ## Props mapping
 
-| Board          | Code                                                         | Notes                                                                      |
-| -------------- | ------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| `requestMode`  | `ConversationSnapshotVm.activePermission` / `activeApproval` | Rendered inside `ChatComposer` via `ChatRequestCard`                       |
-| `status`       | `ConversationSnapshotVm.status`                              | Drives `ChatStatusNotice` vs virtualized `<List>`                          |
-| `loadingOlder` | `ConversationSnapshotVm.loadingOlder`                        | Renders top `<List>` status header                                         |
-| `jumpToLatest` | `awayFromBottom` / `initialJumpToLatest`                     | Centered floating capsule pill over list bottom                            |
-| `activity`     | `ConversationSnapshotVm.liveActivity` / `backgroundItems`    | Drives `ChatLiveActivityRow` and `ChatBackgroundStrip`                     |
-| `plan`         | `ConversationSnapshotVm.activePlan`                          | Drives `ChatTaskBoard` (auto-folds on open request)                        |
-| `notice`       | `ChatActions.notice` (`chat-actions.ts`) / `initialNotice`   | `ChatNotice`; copy and typed reason come from `sigo-conversation-client`   |
-| `onTerminal`   | `ChatPaneProps.onSwitchToTerminal`                           | Visibility-only switch back to `sigo.pane`                                 |
-| `bare`         | Embedded inside `TerminalPaneView`                           | Native pane surface provides the card frame                                |
-| `next`         | None yet (Decision 0169)                                     | What comes next, above the message field: `Next: <name>` or `Back to Home` |
+| Board         | Code                                                                                                | Notes                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ------------- | --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `state`       | `ConversationSnapshotVm.status`, `liveActivity`, `activePlan`, `activePermission`, `awayFromBottom` | Waiting states from the request; `working`, `plan`, `agents` from the live activity, plan and background items; `older` from `loadingOlder`; `newMessages` from `awayFromBottom`; `stopFailed`, `sendFailed`, `answerFailed` and `settingFailed` from `ChatActions.notice` (`chat-actions.ts`) / `initialNotice`, drawn by `ChatNotice` with copy and a typed reason from `sigo-conversation-client`; `next` and `home` have no code yet (decision 0169) |
+| `textSize`    | —                                                                                                   | Pending: the pane font size; text only, never icons or buttons                                                                                                                                                                                                                                                                                                                                                                                           |
+| `requestMode` | `activePermission` / `activeApproval`                                                               | Passed by PaneCard                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| `plan`        | `activePlan`                                                                                        | Passed by PaneCard: `done` is `result`, `open` is `plan`                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `next`        | —                                                                                                   | Passed by PaneCard: `next` or `home`                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `onTerminal`  | `ChatPaneProps.onSwitchToTerminal`                                                                  | Visibility-only switch back to `sigo.pane`                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `bare`        | Embedded inside `TerminalPaneView`                                                                  | The pane surface provides the card frame                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 ## Tokens
 

@@ -106,6 +106,7 @@ export class WorkspaceStore extends WorkspaceStoreWithExplainers {
       store,
       sockets: this.sockets,
       modules: this.contentModules(env),
+      verifyOutgoing: env.SIGO_VERIFY_SYNC_CONTRACT === "1",
       now: () => this.now(),
       resetPurgedState: () => {
         this.migratedInInstance = false;

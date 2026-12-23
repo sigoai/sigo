@@ -24,26 +24,30 @@ class Component extends DCLogic {
   renderVals() {
     // Decision 0111: insert local paths on this computer, or upload regular files across computers and paste the landed paths together.
     // Entry points: pane menu "Insert file…" ⌘⇧O, same-named command in the command palette, drag a file into the pane. Reuses image-paste target binding, authorization, cancel and receipt (ADR-0027)
-    // Feedback shows in the strip at the top of the pane; the terminal stays usable during upload, and the user's later input takes priority
+    // What happened is said at the bottom of the pane (rule M7) and leaves by itself after five seconds unless it asks for something; the terminal stays usable meanwhile
     const step = this.props.step ?? 'menu';
     const zsh = {};
     if (step === 'menu') zsh.menu = 'insertFile';
-    if (step === 'drop') zsh.drop = { title: 'Upload to target and insert path', detail: "Won't press Enter" };
-    if (step === 'localDrop') zsh.drop = { title: 'Insert path into zsh', detail: "Won't press Enter" };
-    if (step === 'observingDrop') zsh.drop = { title: 'Take control to insert' };
+    if (step === 'drop') zsh.drop = { title: 'Send to vps-tokyo and insert the path', detail: 'Nothing runs until you press ⏎.' };
+    if (step === 'localDrop') zsh.drop = { title: 'Insert the path', detail: 'Nothing runs until you press ⏎.' };
+    if (step === 'observingDrop') zsh.drop = { title: 'Continue here and insert the path', detail: 'iPhone typed here last.' };
     const t = {
-      uploading: { state: 'uploading', title: 'Sending crash report.log', meta: '1.8 MiB / 4.2 MiB · target', progress: 43 },
-      done: { state: 'done', title: 'Path inserted' },
-      batch: { state: 'partial', title: '2 paths inserted', detail: 'logs: Folders can only be inserted into terminals on this computer' },
-      failed: { state: 'failed', title: 'Could not insert paths', detail: 'large.log exceeds the 8 MiB limit.' },
-      unknown: { state: 'unknown', title: 'Path may have been inserted', detail: 'Check the terminal command line before trying again.' }
+      uploading: { state: 'uploading', title: 'Sending crash report.log to vps-tokyo', meta: '1.8 of 4.2 MB', progress: 43 },
+      done: { state: 'done', title: 'The path is inserted', detail: 'Nothing runs until you press ⏎.' },
+      batch: { state: 'partial', title: '2 paths are inserted, logs is not', detail: 'It is a folder. Folders can only be inserted on this computer.' },
+      failed: { state: 'failed', title: 'large.log was not sent', detail: 'It is larger than 8 MB.' },
+      unknown: { state: 'unknown', title: 'The path may be in the line already', detail: 'The connection dropped. Look at the line before you insert it again.' }
     }[step];
     if (t) zsh.transfer = t;
-    if (step === 'done') zsh.lines = [
-      [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) gst']],
-      [['nothing to commit, working tree clean']],
-      [['➜', 'done'], [' '], ['sigo', 'accent'], [" git:(feat/sigo-13) tail -n 200 ~/.local/state/herdr/files/t7/'crash report.log'"], ['', 'cursor']]
-    ];
+    // A file is only sent when the terminal is on another computer; then the pane says which
+    if (!['menu', 'localDrop', 'observingDrop'].includes(step)) {
+      const path = { done: "'/tmp/sigo/crash report.log' ", batch: '/tmp/sigo/api.log /tmp/sigo/web.log ' }[step] ?? '';
+      Object.assign(zsh, { place: 'service-api · vps-tokyo', meta: 'zsh · service-api · vps-tokyo', lines: [
+        [['➜', 'done'], [' '], ['service-api', 'accent'], [' git:(main) ls']],
+        [['Cargo.toml  README.md  api  migrations  scripts']],
+        [['➜', 'done'], [' '], ['service-api', 'accent'], [' git:(main) tail -n 200 ' + path], ['', 'cursor']]
+      ] });
+    }
     return { theme: this.props.theme ?? 'dark', paneProps: { zsh } };
   }
 }

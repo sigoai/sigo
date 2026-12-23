@@ -1,4 +1,4 @@
-import { Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
+import { computed, Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
 import {
   Command as NshCommand,
   Dialog as NshDialog,
@@ -113,6 +113,9 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
  * Centered modal dialog wrapping `nsh/base` `Dialog`.
  */
 export function Dialog(props: DialogProps) {
+  // Closed dialogs are mounted with the shell. Building their content only once one opens keeps
+  // its text fields and layout out of the startup path; it then stays for the close animation.
+  const opened = computed<boolean>((previous) => previous === true || props.open !== false);
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "md"];
     const surface =
@@ -147,7 +150,7 @@ export function Dialog(props: DialogProps) {
       {...(props.onClose !== undefined && { onClose: props.onClose })}
       {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
     >
-      {props.children}
+      {() => (opened() ? props.children : null)}
     </NshDialog>
   );
 }

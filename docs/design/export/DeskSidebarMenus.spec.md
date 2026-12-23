@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:db7339497ffa0404`
+- Source hash: `sha256:849707165c94a9fd`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 900
@@ -126,10 +126,10 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy path”
 - “New worktree…”
 - “Open worktree…”
-- “main · 3 commits behind remote”
+- “main · 3 commits behind”
 - “Space on another computer”
 - “Offline: what it can’t do stays, with the reason”
-- “Offline 12 min”
+- “Offline for 12 minutes”
 - “+ of a Space”
 - “Click. The + of a computer makes a Space”
 - “New agent”
@@ -137,12 +137,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Terminal”
 - “⌘T”
 - “New terminal…”
-- “New Scratch Terminal”
+- “New scratch terminal”
 - “⌘J”
 - “New in sigo”
 - “Agent”
 - “The same under a Bot, a Space or Pinned”
-- “Check GitHub Runner”
+- “Audit terminal shortcuts”
 - “Pin”
 - “Mark as unread”
 - “Remind in 1 hour”
@@ -154,17 +154,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computers”
 - “New Bot”
 - “Hide from sidebar”
-- “Name in a title row”
-- “Click: the agents of this Space first. PaneCard draws the rest”
-- “Computer slowdown check”
-- “pnpm dev:web”
-- “Split right”
-- “⌘D”
-- “Split down”
-- “⇧⌘D”
-- “Changes”
-- “Insert file…”
-- “⇧⌘O”
 - “Account”
 - “Click. Signed out, the row is Sign in with Settings beside it”
 - “Z”

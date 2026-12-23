@@ -65,6 +65,8 @@ fn sample_task_entity(id: &str, number: i64, title: &str, priority: &str) -> Rep
             "descriptionSource": "client",
             "projectId": null,
             "parentTaskId": null,
+            "subTaskOrderKey": null,
+            "manualOrderKey": "aV",
             "createdBy": "acct-1",
             "createdAt": 1_700_000_000_000_i64 + number,
             "updatedAt": 1_700_000_000_000_i64 + number,
@@ -451,6 +453,8 @@ fn document_projection_merges_synced_entities_and_offline_outbox_overlay() {
         DOCUMENTS_COLLECTION,
         json!({
             "id": synced_id,
+            "shortId": document_short_id_from_id(&synced_id),
+            "sortKey": "aV",
             "title": "Field guide",
             "parentId": null,
             "projectId": null,
@@ -605,6 +609,8 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "descriptionSource": "client",
             "projectId": synced_pid,
             "parentTaskId": null,
+            "subTaskOrderKey": null,
+            "manualOrderKey": "aV",
             "createdBy": "acct_1",
             "createdAt": 1000,
             "updatedAt": 1000,
@@ -630,6 +636,8 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "descriptionSource": "client",
             "projectId": null,
             "parentTaskId": parent_tid,
+            "subTaskOrderKey": null,
+            "manualOrderKey": "aV",
             "createdBy": "acct_1",
             "createdAt": 1000,
             "updatedAt": 1000,
@@ -655,6 +663,8 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "descriptionSource": "client",
             "projectId": synced_pid,
             "parentTaskId": null,
+            "subTaskOrderKey": null,
+            "manualOrderKey": "aV",
             "createdBy": "acct_1",
             "createdAt": 1000,
             "updatedAt": 1000,
@@ -783,7 +793,8 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
     let restored_list = store.read_project_list(&scope, "ws-pay").unwrap().unwrap();
     assert_eq!(restored_list.projects.len(), 2);
 
-    // Downgrade DB to v3 and reopen: migration 4..6 invalidate checkpoint while preserving offline view.
+    // A v3 database predates contract versions: it opens, takes a new snapshot, and never replays its
+    // queued changes.
     store.close();
     {
         let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
@@ -791,6 +802,8 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
             "DELETE FROM replica_entities WHERE collection = 'project_events';
              ALTER TABLE replica_sync DROP COLUMN needs_content_snapshot;
              ALTER TABLE replica_outbox DROP COLUMN archived;
+             ALTER TABLE replica_outbox DROP COLUMN contract_version;
+             DROP TABLE replica_contract;
              DROP TABLE IF EXISTS replica_snapshot_staging;
              DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 4;",
         )
@@ -799,12 +812,7 @@ fn project_optimistic_lifecycle_progress_and_task_auto_start() {
     let upgraded =
         WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("reopen upgraded store");
     assert_eq!(upgraded.checkpoint(&scope, "ws-pay").unwrap(), None);
-    let offline_after_upgrade = upgraded
-        .read_project_view(&scope, "ws-pay", &offline_pid)
-        .unwrap()
-        .unwrap();
-    assert_eq!(offline_after_upgrade.project.name, "Offline Project");
-    assert_eq!(offline_after_upgrade.project.status, ProjectStatus::Paused);
+    assert_eq!(upgraded.next_mutation(&scope).unwrap(), None);
 
     upgraded.close();
     let _ = fs::remove_dir_all(&dir);
@@ -938,99 +946,8 @@ fn documents_v4_metadata_only_soft_delete_and_offline_create_projection() {
 }
 
 #[test]
-fn subtasks_move_optimistic_tree_and_legacy_outbox_migration() {
-    verify_subtasks_migration(false);
-}
-
-#[test]
-fn sub_task_order_rename_preserves_existing_replica_keys() {
-    verify_subtasks_migration(true);
-}
-
-#[test]
-fn sub_task_order_rename_upgrades_retained_mutation_receipts() {
-    let dir = temp_state_dir("sub-task-order-receipts");
-    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
-    let scope = WorkspaceReplicaScope {
-        service: "https://api.example.test".to_owned(),
-        account_id: acct("acct_owner"),
-        receipt_id: Some("rcpt_1".to_owned()),
-    };
-    let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
-    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
-    store.close();
-    let old_task = json!({"id": "task-1", "parentTaskId": "parent", "sortKey": "a1"});
-    let old_root = json!({"id": "root", "parentTaskId": null, "sortKey": null});
-    let document = json!({"id": "doc", "parentDocumentId": null, "sortKey": "a0"});
-    let receipts = [
-        ("move", "tasks.move", json!({"tasks": [old_task, old_root]})),
-        (
-            "batch",
-            "tasks.createBatch",
-            json!({"tasks": [{"task": old_task}]}),
-        ),
-        ("edit", "tasks.update", json!({"task": old_root})),
-        ("document", "documents.move", json!({"document": document})),
-        ("empty", "tasks.delete", json!(null)),
-    ];
-    {
-        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
-        conn.execute_batch(
-            "DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 7;",
-        )
-        .unwrap();
-        for (id, kind, result) in receipts {
-            conn.execute(
-                "INSERT INTO replica_outbox
-                   (scope_id, workspace_id, mutation_id, mutation, queued_at, ack_seq, result, finished_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, 5, ?6, ?5)",
-                params![
-                    scope.scope_key(), ws.id, id,
-                    json!({"mutationId": id, "type": kind, "payload": {}}).to_string(),
-                    1_700_000_000_000_i64, result.to_string(),
-                ],
-            ).unwrap();
-        }
-        conn.execute(
-            "INSERT INTO replica_outbox
-               (scope_id, workspace_id, mutation_id, mutation, queued_at, result, error_code, finished_at)
-             VALUES (?1, ?2, 'rejected', ?3, ?4, ?5, 'invalid', ?4)",
-            params![scope.scope_key(), ws.id,
-                json!({"mutationId": "rejected", "type": "tasks.update", "payload": {}}).to_string(),
-                1_700_000_000_000_i64, json!("sortKey was invalid").to_string()],
-        ).unwrap();
-    }
-    let upgraded = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
-    let task = json!({"id": "task-1", "parentTaskId": "parent", "subTaskOrderKey": "a1"});
-    let root = json!({"id": "root", "parentTaskId": null, "subTaskOrderKey": null});
-    for (id, expected) in [
-        ("move", json!({"tasks": [task, root]})),
-        ("batch", json!({"tasks": [{"task": task}]})),
-        ("edit", json!({"task": root})),
-        ("document", json!({"document": document})),
-        ("empty", json!(null)),
-    ] {
-        assert_eq!(
-            upgraded.outcome(&scope, &ws.id, id).unwrap(),
-            Some(MutationOutcome::Confirmed {
-                seq: 5,
-                result: expected
-            })
-        );
-    }
-    assert_eq!(
-        upgraded.outcome(&scope, &ws.id, "rejected").unwrap(),
-        Some(MutationOutcome::Rejected {
-            code: "invalid".to_owned(),
-            message: Some("sortKey was invalid".to_owned())
-        })
-    );
-    upgraded.close();
-    let _ = fs::remove_dir_all(&dir);
-}
-
-fn verify_subtasks_migration(pre_rename: bool) {
-    let dir = temp_state_dir("subtasks-upgrade");
+fn subtasks_move_optimistic_tree() {
+    let dir = temp_state_dir("subtasks-move");
     let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("open store");
     let scope = WorkspaceReplicaScope {
         service: "https://api.example.test".to_owned(),
@@ -1067,6 +984,7 @@ fn verify_subtasks_migration(pre_rename: bool) {
             "projectId": project,
             "parentTaskId": parent,
             "subTaskOrderKey": parent.map(|_| format!("b{num:020}V")),
+            "manualOrderKey": "aV",
             "createdBy": "acct_owner",
             "createdAt": 100,
             "updatedAt": 100,
@@ -1098,100 +1016,31 @@ fn verify_subtasks_migration(pre_rename: bool) {
         )
         .unwrap();
 
-    // Simulate either a legacy v5 database or a v6 database before the field rename.
-    let converted_id = Uuid::new_v4().to_string();
-    let unsafe_id = Uuid::new_v4().to_string();
-    let scope_id = scope.scope_key();
-    store.close();
-    {
-        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
-        if pre_rename {
-            conn.execute_batch(
-                "UPDATE replica_entities SET data = json_remove(json_set(data, '$.sortKey',
-                   json_extract(data, '$.subTaskOrderKey')), '$.subTaskOrderKey') WHERE collection = 'tasks';
-                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 7;",
-            ).unwrap();
-        } else {
-            conn.execute_batch(
-                "UPDATE replica_entities SET data = json_remove(data, '$.subTaskOrderKey') WHERE collection = 'tasks';
-                 ALTER TABLE replica_outbox DROP COLUMN archived;
-                 DELETE FROM schema_migrations WHERE namespace = 'workspace_replica' AND version >= 6;",
-            ).unwrap();
-        }
-        let now = 1_700_000_000_000_i64;
-        conn.execute(
-            "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                scope_id,
-                ws.id,
-                converted_id,
-                serde_json::to_string(&json!({
-                    "mutationId": converted_id,
-                    "type": "tasks.update",
-                    "payload": { "id": "third", "parentTaskId": null }
-                }))
-                .unwrap(),
-                now,
-            ],
-        )
-        .unwrap();
-        conn.execute(
-            "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![
-                scope_id,
-                ws.id,
-                unsafe_id,
-                serde_json::to_string(&json!({
-                    "mutationId": unsafe_id,
-                    "type": "tasks.update",
-                    "payload": { "id": "first", "parentTaskId": null, "title": "Keep this title" }
-                }))
-                .unwrap(),
-                now,
-            ],
-        )
-        .unwrap();
-    }
-
-    // Reopen refreshes the snapshot and upgrades outbox mutations.
-    let upgraded =
-        WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).expect("reopen upgraded store");
-    assert_eq!(upgraded.checkpoint(&scope, &ws.id).unwrap(), None);
-
-    // Pending lossless parent edit was converted to tasks.move and projects cleanly in read_task_view!
-    let next = upgraded
-        .next_mutation(&scope)
-        .unwrap()
-        .expect("pending mutation");
-    assert_eq!(next.mutation.mutation_id, converted_id);
-    assert_eq!(next.mutation.mutation_type, MOVE_TASK_MUTATION);
-
-    let third_view = upgraded
+    // An offline tasks.move to the top level clears the parent and its Sub-task order.
+    assert_eq!(
+        store
+            .enqueue(
+                &scope,
+                &ws.id,
+                ReplicaMutation {
+                    mutation_id: Uuid::new_v4().to_string(),
+                    mutation_type: MOVE_TASK_MUTATION.to_owned(),
+                    payload: json!({ "ids": ["third"], "parentTaskId": null }),
+                },
+            )
+            .unwrap(),
+        EnqueueResult::Ok
+    );
+    let third_view = store
         .read_task_view(&scope, &ws.id, None, Some("third"))
         .unwrap()
         .unwrap();
     assert_eq!(third_view.task.parent_task_id, None);
     assert_eq!(third_view.task.sub_task_order_key, None);
 
-    // The rename preserves a v6 key; v5 receives a provisional key.
-    let first_view = upgraded
-        .read_task_view(&scope, &ws.id, None, Some("first"))
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        first_view.task.sub_task_order_key.as_deref(),
-        Some(if pre_rename {
-            "b00000000000000000002V"
-        } else {
-            "a00000000000000000002V"
-        })
-    );
-
     // Offline tasks.move reparenting "third" back under "parent" before "second" shows up in read_task_view!
     assert_eq!(
-        upgraded
+        store
             .enqueue(
                 &scope,
                 &ws.id,
@@ -1208,7 +1057,7 @@ fn verify_subtasks_migration(pre_rename: bool) {
             .unwrap(),
         EnqueueResult::Ok
     );
-    let moved_view = upgraded
+    let moved_view = store
         .read_task_view(&scope, &ws.id, None, Some("third"))
         .unwrap()
         .unwrap();
@@ -1219,7 +1068,7 @@ fn verify_subtasks_migration(pre_rename: bool) {
     // Child tasks.create inherits parent's projectId and computes a subTaskOrderKey.
     let child_id = Uuid::new_v4().to_string();
     assert_eq!(
-        upgraded
+        store
             .enqueue(
                 &scope,
                 &ws.id,
@@ -1236,54 +1085,114 @@ fn verify_subtasks_migration(pre_rename: bool) {
             .unwrap(),
         EnqueueResult::Ok
     );
-    let child_view = upgraded
+    let child_view = store
         .read_task_view(&scope, &ws.id, None, Some(&child_id))
         .unwrap()
         .unwrap();
     assert_eq!(child_view.task.project_id.as_deref(), Some("proj_1"));
     assert!(child_view.task.sub_task_order_key.is_some());
 
-    // Unsafe multi-field edit was archived and survives outbox pruning after one day.
-    upgraded.close();
+    store.close();
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn contract_version_change_rebuilds_the_replica_and_keeps_queued_changes() {
+    let dir = temp_state_dir("contract-rebuild");
+    let scope = WorkspaceReplicaScope {
+        service: "https://api.example.test".to_owned(),
+        account_id: acct("acct_owner"),
+        receipt_id: Some("rcpt_1".to_owned()),
+    };
+    let ws = sample_workspace("ws-1", "PAY", "Payments", WorkspaceRole::Owner);
+    let edit = |title: &str| ReplicaMutation {
+        mutation_id: Uuid::new_v4().to_string(),
+        mutation_type: UPDATE_TASK_MUTATION.to_owned(),
+        payload: json!({ "id": "task-1", "title": title }),
+    };
+    let queued = edit("Edited before the update");
+
+    let store = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    store.save_catalog(&scope, vec![ws.clone()]).unwrap();
+    store
+        .apply_snapshot(
+            &scope,
+            &ws.id,
+            5,
+            vec![sample_task_entity("task-1", 1, "Synced", "none")],
+            WorkspaceSyncMetadata {
+                key: ws.key.clone(),
+                role: ws.role,
+            },
+        )
+        .unwrap();
+    store.enqueue(&scope, &ws.id, queued.clone()).unwrap();
+    store.close();
+
+    // Reopening with the same contract keeps the replica and still sends the queued change.
+    let same = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    assert_eq!(same.checkpoint(&scope, &ws.id).unwrap(), Some(5));
+    assert!(same.next_mutation(&scope).unwrap().is_some());
+    same.close();
+
     {
+        // The state a build with an older contract version leaves behind.
         let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
-        conn.execute(
-            "UPDATE replica_outbox SET finished_at = 1 WHERE mutation_id = ?1",
-            params![unsafe_id],
+        conn.execute_batch(
+            "UPDATE replica_contract SET version = version - 1;
+             UPDATE replica_outbox SET contract_version = contract_version - 1;",
         )
         .unwrap();
     }
-    let future_clock = Arc::new(FakeClock::new(UnixMs(
+
+    let updated = WorkspaceReplicaStore::open_with_clock(&dir, test_clock()).unwrap();
+    assert_eq!(
+        updated.checkpoint(&scope, &ws.id).unwrap(),
+        None,
+        "the next pull must take a full snapshot"
+    );
+    assert_eq!(
+        updated
+            .read_task_view(&scope, &ws.id, None, Some("task-1"))
+            .unwrap(),
+        Err(ReadContentError::SyncPending),
+        "rows in the older shape are gone"
+    );
+    assert!(updated.catalog(&scope).unwrap().is_some());
+
+    // The queued change is never replayed, and its content stays on this device.
+    assert_eq!(updated.next_mutation(&scope).unwrap(), None);
+    let Some(MutationOutcome::Rejected { code, message }) = updated
+        .outcome(&scope, &ws.id, &queued.mutation_id)
+        .unwrap()
+    else {
+        panic!("the outdated change must be reported as rejected");
+    };
+    assert_eq!(code, "sync_contract_mismatch");
+    assert!(message.unwrap().contains("older version of Sigo"));
+
+    // New changes carry the current contract version and outlive the pruning of finished entries.
+    let current = edit("Edited after the update");
+    updated.enqueue(&scope, &ws.id, current.clone()).unwrap();
+    let next = updated.next_mutation(&scope).unwrap().unwrap();
+    assert_eq!(next.mutation, current);
+    updated.close();
+    let later = Arc::new(FakeClock::new(UnixMs(
         1_700_000_000_000 + 2 * 24 * 60 * 60 * 1000,
     )));
-    let pruner = WorkspaceReplicaStore::open_with_clock(&dir, future_clock).unwrap();
-    assert_eq!(
-        pruner
-            .enqueue(
-                &scope,
-                &ws.id,
-                ReplicaMutation {
-                    mutation_id: Uuid::new_v4().to_string(),
-                    mutation_type: UPDATE_TASK_MUTATION.to_owned(),
-                    payload: json!({ "id": "first", "title": "Prune trigger" }),
-                },
-            )
-            .unwrap(),
-        EnqueueResult::Ok
-    );
-    pruner.close();
-    {
-        let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
-        let (result, archived): (String, i64) = conn
-            .query_row(
-                "SELECT result, archived FROM replica_outbox WHERE mutation_id = ?1",
-                params![unsafe_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .unwrap();
-        assert_eq!(archived, 1);
-        assert!(result.contains("reapply"));
-    }
-
+    let pruned = WorkspaceReplicaStore::open_with_clock(&dir, later).unwrap();
+    pruned
+        .enqueue(&scope, &ws.id, edit("Prune trigger"))
+        .unwrap();
+    pruned.close();
+    let conn = Connection::open(dir.join(REPLICA_DATABASE_FILE)).unwrap();
+    let kept: String = conn
+        .query_row(
+            "SELECT mutation FROM replica_outbox WHERE mutation_id = ?1",
+            params![queued.mutation_id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(kept.contains("Edited before the update"));
     let _ = fs::remove_dir_all(&dir);
 }

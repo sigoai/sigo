@@ -45,26 +45,30 @@ async function chooseService(input: string): Promise<URL | ChoiceProblem> {
   return probe.ok ? service : probe;
 }
 
-/** Validates the entered Service address and passes it to onChoose on success. */
+const NOT_SAVED = "Could not save this server on the phone. Try again.";
+
+/** Validates the entered Service address and passes it to onChoose, which returns whether it was saved. */
 export function ServiceForm({
   onChoose,
   onCancel,
 }: {
-  onChoose: (service: URL) => void;
+  onChoose: (service: URL) => boolean;
   onCancel?: () => void;
 }) {
   const [address, setAddress] = useState("");
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<ChoiceProblem>();
+  const [notSaved, setNotSaved] = useState(false);
 
   function submit() {
     if (checking) return;
     setChecking(true);
     setProblem(undefined);
+    setNotSaved(false);
     void chooseService(address).then((result) => {
       setChecking(false);
-      if (result instanceof URL) onChoose(result);
-      else setProblem(result);
+      if (!(result instanceof URL)) setProblem(result);
+      else if (!onChoose(result)) setNotSaved(true);
     });
   }
 
@@ -83,6 +87,7 @@ export function ServiceForm({
         onSubmitEditing={submit}
       />
       {problem && <FieldError testID="service-problem">{serviceProblemText(problem)}</FieldError>}
+      {notSaved && <FieldError testID="service-not-saved">{NOT_SAVED}</FieldError>}
       <View style={styles.buttons}>
         {onCancel && (
           <Button variant="ghost" onPress={onCancel}>
@@ -103,17 +108,19 @@ export function ServiceSwitch({
   onChange,
 }: {
   service: URL;
-  onChange: (service: URL) => void;
+  onChange: (service: URL) => boolean;
 }) {
   const [editing, setEditing] = useState(false);
+  const [notSaved, setNotSaved] = useState(false);
   const official = isOfficial(service);
   const fallback = official ? undefined : officialService;
   if (editing)
     return (
       <ServiceForm
         onChoose={(next) => {
-          setEditing(false);
-          onChange(next);
+          const saved = onChange(next);
+          if (saved) setEditing(false);
+          return saved;
         }}
         onCancel={() => setEditing(false)}
       />
@@ -123,14 +130,22 @@ export function ServiceSwitch({
       <Text className="text-label text-fg-subtle">
         Server · {official ? "official" : service.host}
       </Text>
-      <Button size="small" variant="ghost" onPress={() => setEditing(true)}>
+      <Button
+        size="small"
+        variant="ghost"
+        onPress={() => {
+          setNotSaved(false);
+          setEditing(true);
+        }}
+      >
         {official ? "Use self-hosted server" : "Change server"}
       </Button>
       {fallback && (
-        <Button size="small" variant="ghost" onPress={() => onChange(fallback)}>
+        <Button size="small" variant="ghost" onPress={() => setNotSaved(!onChange(fallback))}>
           Switch back to official
         </Button>
       )}
+      {notSaved && <FieldError testID="service-not-saved">{NOT_SAVED}</FieldError>}
     </View>
   );
 }

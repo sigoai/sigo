@@ -30,24 +30,24 @@ class Component extends DCLogic {
     // failed: the program ended in the meantime; the layout stays and the next undo reopens the close before it
     const undo = this.props.undo ?? 'offer';
     const toasts = {
-      offer: { text: 'Closed "zsh", still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      several: { text: 'Closed 3 terminals, still running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
-      fallback: { text: 'Reopened "zsh" on its own', detail: 'Its place in the split is gone.', action: '', kbd: '' },
-      partial: { text: 'Reopened 2 terminals', detail: '1 ended terminal was left out.', action: '', kbd: '' },
-      failed: { text: 'Could not reopen "zsh"', detail: 'Its program has ended.', action: '', kbd: '' }
+      offer: { text: 'zsh is closed and keeps running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      several: { text: '3 terminals are closed and keep running', detail: '', action: 'Undo', kbd: '⇧⌘T' },
+      fallback: { text: 'zsh is open again, on its own', detail: 'The split it was in is gone.', action: '', kbd: '' },
+      partial: { text: '2 terminals are open again', detail: 'The third one had ended.', action: '', kbd: '' },
+      failed: { text: 'zsh could not be opened again', detail: 'It has ended in the meantime.', action: '', kbd: '' }
     };
     const panes = [
-      { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: false, footer: 'Waiting for reply · 4 min' },
-      { id: 'dev', title: 'pnpm dev:web', meta: 'sigo-13', status: 'active', chatAvailable: false, span: false, lines: [
+      { id: 'claude', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · feat/sigo-13', status: 'attention', chatAvailable: true, span: false },
+      { id: 'dev', title: 'pnpm dev:web', meta: 'zsh · sigo-13', status: 'idle', chatAvailable: false, span: false, lines: [
         [['VITE', 'active'], [' v7.1.3  ready in 412 ms']], [],
         [['  ➜  Local:   http://127.0.0.1:5173/']], [],
-        [['10:42:30', 'dim'], [' '], ['hmr update', 'done'], [' /src/terminal-reply.tsx']]
+        [['09:40:30', 'dim'], [' '], ['hmr update', 'done'], [' /src/terminal-reply.tsx']]
       ] }
     ];
     return {
       theme: this.props.theme ?? 'dark',
       // After close, two cells sit side by side; in fallback, the split was changed to a single cell, so the restored zsh opens on its own
-      panes: undo === 'fallback' ? [{ ...panes[1], id: 'zsh', title: 'zsh', meta: 'sigo-13', status: 'idle', lines: [
+      panes: undo === 'fallback' ? [{ ...panes[1], id: 'zsh', title: 'zsh', meta: 'zsh · sigo-13', status: 'idle', lines: [
         [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(feat/sigo-13) '], ['', 'cursor']]
       ], span: false }] : panes,
       toast: toasts[undo]

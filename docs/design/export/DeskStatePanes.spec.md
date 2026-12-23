@@ -3,7 +3,7 @@
 # Desktop · Pane error states (DeskStatePanes)
 
 - Source: [DeskStatePanes.dc.html](../DeskStatePanes.dc.html)
-- Source hash: `sha256:777c2faa0a7d603d`
+- Source hash: `sha256:fe62717c16a609be`
 - Page title: Sigo · Pane error states
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,30 +16,36 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `platform` | enum | web / desktop | "web" |
+| `state` | enum | typedElsewhere / observing / ended / offline / restarted / restartedNew | "typedElsewhere" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop | desktop | partial | 1 |
-| — | ios | partial | 0 |
-| platform=web | web | not-started | 1 |
+| state=typedElsewhere / observing / ended / offline | desktop | partial | 1 |
+| state=restarted / restartedNew | desktop | not-started | 0 |
+| state=typedElsewhere | ios | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStatePanes` into `docs/design/export/DeskStatePanes/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop | dark | `DeskStatePanes/platform-desktop.dark.png` |
-| platform=desktop | light | `DeskStatePanes/platform-desktop.light.png` |
-| default | dark | `DeskStatePanes/default.dark.png` |
-| default | light | `DeskStatePanes/default.light.png` |
-| platform=web | dark | `DeskStatePanes/platform-web.dark.png` |
-| platform=web | light | `DeskStatePanes/platform-web.light.png` |
+| state=typedElsewhere | dark | `DeskStatePanes/state-typedElsewhere.dark.png` |
+| state=typedElsewhere | light | `DeskStatePanes/state-typedElsewhere.light.png` |
+| state=observing | dark | `DeskStatePanes/state-observing.dark.png` |
+| state=observing | light | `DeskStatePanes/state-observing.light.png` |
+| state=ended | dark | `DeskStatePanes/state-ended.dark.png` |
+| state=ended | light | `DeskStatePanes/state-ended.light.png` |
+| state=offline | dark | `DeskStatePanes/state-offline.dark.png` |
+| state=offline | light | `DeskStatePanes/state-offline.light.png` |
+| state=restarted | dark | `DeskStatePanes/state-restarted.dark.png` |
+| state=restarted | light | `DeskStatePanes/state-restarted.light.png` |
+| state=restartedNew | dark | `DeskStatePanes/state-restartedNew.dark.png` |
+| state=restartedNew | light | `DeskStatePanes/state-restartedNew.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, focus=claude, panes={{panes}}, offline-machine={{offlineMachine}}, offline-for=unreachable for 3 min)
+- **DeskShell** (theme={{theme}}, focus={{focus}}, current={{current}}, panes={{panes}}, pane-props={{paneProps}}, viewer={{viewer}}, offline-machine={{offlineMachine}}, offline-for=offline for 12 minutes, inbox={{inbox}})
 
 ## Token
 
@@ -59,29 +65,33 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “About to tick SIGO-13 in the issue tracker”
-- “acceptance. Android verified only up to the pairing page, observing”
-- “/ take control / input not tested on a real device.”
-- “record them as ‘unverified items’ and move on”
-- “done?”
-- “❯ 2 Wait for me to finish testing on Android”
+- “All four sub-tickets are merged and check”
+- “passes. Android was only tested up to the”
+- “pairing page.”
+- “Mark the Android items as unverified and”
+- “move on to done?”
+- “❯ 2 Wait for Android”
+- “git:(feat/sigo-13) pnpm test:e2e”
 - “Running 24 tests using 4 workers”
-- “pairing › invite once only”
-- “observe › keeps PTY size”
-- “takeover › generation race”
+- “pairing › an invitation works once”
+- “observing › the size stays”
+- “typing › the last one to type wins”
 - “· 23 passed (41s)”
-- “go test ./metrics/...”
-- “ok metrics/collector 0.42s”
-- “ok metrics/export 1.08s”
-- “Adding pagination params to /v1/metrics…”
-- “SIGO-13 wrap-up”
-- “claude · sigo-13 · feat/sigo-13”
-- “Waiting for reply · 4 min”
-- “iPhone just typed”
-- “iPhone 17 Pro just typed in this terminal”
-- “The view now lays out at the other device’s size; type here to switch back to this computer’s size.”
-- “pnpm test:e2e”
-- “Process exited · code 1 · 2 min ago”
 - “Metrics API”
-- “claude · service-api · vps-tokyo”
-- “vps-tokyo unreachable for 3 min · this is the view from before it went offline; the agent keeps running”
+- “agy · service-api · vps-tokyo”
+- “service-api · vps-tokyo”
+- “cargo test --package metrics”
+- “Adding pages to /v1/metrics…”
+- “vps-tokyo is offline”
+- “This is how it looked 12 minutes ago. Its agents keep running.”
+- “iPhone is typing here”
+- “Your y was not sent. The terminal has the width of the phone until you continue here.”
+- “Continue here”
+- “Stopped when the computer restarted”
+- “The conversation is saved. Claude Code can go on from there.”
+- “Continue”
+- “New terminal”
+- “There is no saved conversation. A new terminal opens in the same folder.”
+- “Observing on iPhone”
+- “pnpm test:e2e”
+- “Ended with an error”

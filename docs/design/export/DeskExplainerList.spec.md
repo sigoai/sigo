@@ -3,8 +3,8 @@
 # Desktop · Explainer list (DeskExplainerList)
 
 - Source: [DeskExplainerList.dc.html](../DeskExplainerList.dc.html)
-- Source hash: `sha256:1f75d9f2b0397164`
-- Page title: Desktop / Web - Explainers list
+- Source hash: `sha256:c6a7c12c1bc666a3`
+- Page title: Desktop · Explainers
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,7 +16,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `view` | enum | mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | "mine" |
+| `view` | enum | mine / needs-you / older / card-menu / after-delete / recently-deleted / shared / search / no-match / empty / workspace | "mine" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -24,6 +24,8 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | desktop | partial | 4 |
 | view=mine / older / card-menu / after-delete / recently-deleted / shared / search / empty / workspace | web | partial | 4 |
+| view=needs-you / no-match | desktop | not-started | 0 |
+| view=needs-you / no-match | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/export/DeskExplainerList/`, 2×, not committed):
 
@@ -47,51 +49,55 @@ State screenshots (run `pnpm design:render DeskExplainerList` into `docs/design/
 | view=empty | light | `DeskExplainerList/view-empty.light.png` |
 | view=workspace | dark | `DeskExplainerList/view-workspace.dark.png` |
 | view=workspace | light | `DeskExplainerList/view-workspace.light.png` |
+| view=needs-you | dark | `DeskExplainerList/view-needs-you.dark.png` |
+| view=needs-you | light | `DeskExplainerList/view-needs-you.light.png` |
+| view=no-match | dark | `DeskExplainerList/view-no-match.dark.png` |
+| view=no-match | light | `DeskExplainerList/view-no-match.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus=none, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}})
-- **DeskWorkspaceBar** (theme={{theme}}, explainer-tab={{workspace}})
+- **DeskShell** (theme={{theme}}, focus=none, inbox={{inbox}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{workspace}})
 - **ExplainerPage** (theme={{theme}}, paper={{c.paper}}, sample={{c.sample}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter={{c.letter}}, size=16)
 - **ExplainerPage** (theme={{theme}}, sample={{r.sample}})
 - **ExplainerPage** (theme={{theme}}, sample=build)
 - **ExplainerPage** (theme={{theme}}, sample=plan)
 - **ExplainerPage** (theme={{theme}}, sample=sign-in)
+- **DeskWorkspaceBar** (theme={{theme}}, explainer-tab={{workspace}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-active-dim`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-1`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- if `{{workspace}}`
-  - component **DeskWorkspaceBar**
-- if `{{personal}}`
-  - header
-    - h1 “Explainers”
-    - div role=“tablist” aria-label=“Explainers”
-      - button role=“tab” aria-selected=“{{mineOn}}” type=“button” “Mine”
-      - button role=“tab” aria-selected=“{{sharedOn}}” type=“button” “Shared with me”
-    - if `{{tools}}`
-      - button type=“button”
-        - “All repositories”
-        - svg
-      - div role=“search”
-        - svg
-        - “{{searchText}}”
-        - if `{{searching}}`
-          - button aria-label=“Clear search” type=“button”
-            - svg
-      - button aria-label=“More, recently deleted” type=“button”
-        - svg
 - main aria-label=“{{label}}”
-  - if `{{deletedView}}`
-    - button aria-label=“Back to Explainers” type=“button”
-      - svg
-    - h2 “Recently deleted”
+  - header
+    - if `{{personal}}`
+      - if `{{listing}}`
+        - h1 “Explainers”
+        - div role=“tablist” aria-label=“Explainers”
+          - button role=“tab” aria-selected=“{{mineOn}}” type=“button” “Mine”
+          - button role=“tab” aria-selected=“{{sharedOn}}” type=“button” “Shared with me”
+      - if `{{deletedView}}`
+        - button aria-label=“Back to Explainers” type=“button” title=“Back to Explainers”
+          - svg
+        - h1 “Recently deleted”
+        - “Kept for 30 days”
+      - if `{{searching}}`
+        - div role=“search”
+          - svg
+          - span role=“searchbox” aria-label=“Find an Explainer” “{{query}}”
+          - button aria-label=“Clear” type=“button” title=“Clear”
+            - svg
+      - if `{{tools}}`
+        - button aria-label=“Find” type=“button” title=“Find”
+          - svg
+        - button aria-label=“More: one repository only, recently deleted” type=“button” title=“More: one repository only, recently deleted”
+          - svg
   - if `{{cards}}`
     - ul
       - each `{{cards}}` as `c`
@@ -100,26 +106,19 @@ Only semantic elements, control flow (if / each) and component references are ke
             - if `{{c.sample}}`
               - component **ExplainerPage**
             - if `{{c.plain}}` “{{c.name}}”
-            - if `{{c.unread}}`
-              - span role=“img” aria-label=“Unread”
             - “{{c.name}}”
-            - if `{{c.letter}}` “{{c.letter}}”
+            - if `{{c.letter}}`
+              - component **MarkIcon**
             - “{{c.where}}”
-            - “{{c.when}}”
             - if `{{c.needs}}` “Needs you”
             - if `{{c.working}}`
               - svg
               - “In progress”
-            - if `{{c.team}}`
-              - svg
-              - “{{c.team}}”
-            - if `{{c.public}}`
-              - svg
-              - “{{c.public}}”
+            - if `{{c.seen}}` “{{c.seen}}”
           - if `{{c.menu}}`
-            - button aria-label=“Actions for {{c.name}}” aria-expanded=“true” type=“button”
+            - button aria-label=“More for this page” aria-expanded=“true” type=“button”
               - svg
-            - div role=“menu” aria-label=“{{c.name}}”
+            - div role=“menu” aria-label=“More”
               - button role=“menuitem” type=“button”
                 - svg
                 - “Share…”
@@ -131,16 +130,16 @@ Only semantic elements, control flow (if / each) and component references are ke
                 - “Open its conversation”
               - button role=“menuitem” type=“button”
                 - svg
-                - “Add to Project…”
+                - “Add to a Project…”
               - div role=“separator”
               - button role=“menuitem” type=“button”
                 - svg
-                - “Delete…”
+                - “Delete”
   - if `{{older}}`
     - button aria-expanded=“{{olderOpen}}” type=“button”
-      - svg
       - “Older”
-      - “14”
+      - “{{olderCount}}”
+      - svg
   - if `{{rows}}`
     - ul
       - each `{{rows}}` as `r`
@@ -157,24 +156,27 @@ Only semantic elements, control flow (if / each) and component references are ke
                   - mark “{{p.text}}”
                 - if `{{p.rest}}` “{{p.text}}”
             - “{{r.where}}”
-            - “{{r.when}}”
             - if `{{r.restore}}`
-              - button type=“button” “Restore”
-  - if `{{deletedView}}`
-    - p “Deleted pages can be restored for 30 days. Public links stay off after restoring.”
+              - button type=“button” “Bring back”
   - if `{{empty}}`
     - component **ExplainerPage**
     - component **ExplainerPage**
     - component **ExplainerPage**
-    - h2 “Ask an agent to explain something”
-    - p “The page it makes is kept here, so you can read it again, ask about it, and send it to someone.”
-    - button type=“button”
-      - “Explain how sign-in works in this repo”
-      - svg
+    - h2 “Have something explained”
+    - p “An agent reads the code and makes a page with pictures. You read it here, ask about it, and send it to others.”
+    - button type=“button” “Ask an agent”
+  - if `{{none}}`
+    - h2 “No page mentions “{{query}}””
+    - p “An agent can read the code and make one.”
+    - button type=“button” “Ask an agent”
+- if `{{workspace}}`
+  - component **DeskWorkspaceBar**
 - if `{{undo}}`
   - div role=“status”
-    - “Deleted “Why the build takes 9 minutes””
-    - button type=“button” “Undo”
+    - ““Why the build takes 9 minutes” is deleted”
+    - button type=“button”
+      - “Undo”
+      - kbd “⌘Z”
 
 ## Copy
 
@@ -183,71 +185,81 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explainers”
 - “Mine”
 - “Shared with me”
-- “All repositories”
-- “Clear search”
-- “More, recently deleted”
 - “Back to Explainers”
 - “Recently deleted”
-- “Unread”
+- “Kept for 30 days”
+- “Find an Explainer”
+- “Clear”
+- “Find”
+- “More: one repository only, recently deleted”
 - “Needs you”
 - “In progress”
-- “Actions for {{c.name}}”
+- “More for this page”
+- “More”
 - “Share…”
 - “Copy link”
 - “Open its conversation”
-- “Add to Project…”
-- “Delete…”
+- “Add to a Project…”
+- “Delete”
 - “Older”
-- “14”
-- “Restore”
-- “Deleted pages can be restored for 30 days. Public links stay off after restoring.”
-- “Ask an agent to explain something”
-- “The page it makes is kept here, so you can read it again, ask about it, and send it to someone.”
-- “Explain how sign-in works in this repo”
-- “Deleted “Why the build takes 9 minutes””
+- “Bring back”
+- “Have something explained”
+- “An agent reads the code and makes a page with pictures. You read it here, ask about it, and send it to others.”
+- “Ask an agent”
+- “No page mentions “{{query}}””
+- “An agent can read the code and make one.”
+- ““Why the build takes 9 minutes” is deleted”
 - “Undo”
+- “⌘Z”
 
 ### Script (default data and state-switched copy)
 
 - “How a terminal reaches your phone”
+- “sigo, 29m”
 - “Why the build takes 9 minutes”
+- “edgex-web, 1h”
 - “Moving the Host daemon to Rust”
-- “Yesterday”
+- “sigo, 1d”
 - “Payments”
 - “What happens when you sign in”
-- “Dec 12”
+- “sigo, Dec 12”
+- “Public”
 - “Which agent answers your question”
-- “Dec 11”
+- “sigo, Dec 11”
 - “Where each setting is stored”
-- “Dec 9”
+- “acme-app, Dec 9”
 - “Why a card is never charged twice”
-- “Dec 8”
-- “Mei”
+- “service-api, Dec 8”
+- “Mei, 2h”
 - “M”
 - “How a refund reaches the card”
-- “Ken”
+- “Ken, 1d”
 - “K”
 - “Checkout before and after”
-- “Dec 10”
-- “You”
-- “L”
-- “Oct 28”
-- “Oct 21”
-- “Oct 3”
-- “How tasks are assigned to Bots”
-- “Sep 19”
+- “Ana, Dec 10”
+- “A”
+- “Design Crit”
+- “You, 1d”
+- “Z”
+- “How retries are counted”
+- “service-api, Oct 28”
+- “Where people leave the checkout”
+- “edgex-web, Oct 21”
+- “What a partial refund does”
+- “service-api, Oct 3”
+- “How Tasks are given to Bots”
+- “sigo, Sep 19”
 - “el-row on”
 - “Only one device”
-- “the terminal at a time, and that device decides how many columns it has.”
+- “s the terminal at a time, and that device decides how many columns it has.”
 - “A trusted device can”
 - “your terminals. A signed-in one cannot yet.”
 - “Who”
-- “a feature flag”
-- “Oct 2”
+- “s a feature flag”
+- “acme-app, Oct 2”
 - “Three places can turn a flag on. The last one wins.”
-- “Deleted today”
-- “Draft: agent routing”
-- “Nov 26”
+- “Draft: who gets a question”
 - “Payments Explainers”
 - “Explainers”
-- “Search titles and text”
+- “Audit terminal shortcuts”
+- “Kerberos”

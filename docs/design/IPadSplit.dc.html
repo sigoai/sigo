@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iPad split view</title>
+<title>iPad · Home and an agent</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
@@ -13,160 +13,75 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 1180px; height: 820px; overflow: hidden; display: flex; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-
-  <aside style="width: 340px; flex: none; background: var(--surface-sidebar); display: flex; flex-direction: column; padding: 24px 0 0; box-sizing: border-box; border-right: 0.5px solid var(--line-hair)">
-    <div style="display: flex; align-items: center; padding: 0 8px 6px 20px">
-      <h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Spaces</h2>
-      <button type="button" aria-label="Jump to terminal or Space" aria-keyshortcuts="Meta+K" style="width: 44px; height: 44px; display: grid; place-items: center; border: 0; border-radius: 10px; background: transparent; color: var(--accent)">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-      </button>
+<!-- iPad (rule T12): the Desktop sidebar at touch size, and one card beside it. Home is the same as on the phone, in a column that is comfortable to read. Upright, the sidebar slides over the card; in a narrow window Sigo is the phone layout -->
+<div class="{{themeClass}}" style="position: relative; width: 1180px; height: 820px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
+  <nav aria-label="Main navigation" style="position: absolute; left: 0; top: 0; bottom: 0; width: 304px; box-sizing: border-box; display: flex; flex-direction: column; padding: 26px 10px 0 12px">
+    <div style="flex: none; height: 44px; display: flex; justify-content: flex-end">
+      <button type="button" aria-label="Search" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button>
+      <button type="button" aria-label="Hide sidebar" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM9.500 5v14"></path></svg></button>
     </div>
-    <div style="flex: none; max-height: 45%; overflow: auto; display: flex; flex-direction: column">
-      <sc-for list="{{spaces}}" as="s" hint-placeholder-count="3">
-        <a href="#" style="margin: 0 8px; min-height: 44px; display: flex; align-items: center; gap: 12px; padding: 0 12px; border-radius: 12px; text-decoration: none; color: var(--fg)">
-          <span style="{{s.tileStyle}}">{{s.letter}}</span>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-            <span style="font-size: 15px; font-weight: 600">{{s.name}}</span>
-            <span style="font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{s.meta}}</span>
-          </span>
-          <span style="{{s.dotStyle}}"></span>
-        </a>
+    <div style="flex: 1; min-height: 0; overflow: hidden">
+      <sc-for list="{{tree}}" as="r" hint-placeholder-count="15">
+        <sc-if value="{{r.head}}" hint-placeholder-val="{{ false }}"><div style="height: 36px; display: flex; align-items: center; padding-left: 12px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--fg-muted)"><span style="flex: 1">{{r.head}}</span><button type="button" aria-label="{{r.add}}" style="{{icon}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></div></sc-if>
+        <sc-if value="{{r.name}}" hint-placeholder-val="{{ true }}">
+          <button type="button" aria-label="{{r.label}}" aria-current="{{r.current}}" style="{{r.style}}"><sc-if value="{{r.who}}" hint-placeholder-val="{{ false }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="{{r.who}}" letter="" quiet="{{r.off}}" size="20" hint-size="20px,20px"></dc-import></sc-if><sc-if value="{{r.icon}}" hint-placeholder-val="{{ true }}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{r.iconStyle}}"><path d="{{r.icon}}"></path></svg></sc-if><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.name}}</span><sc-if value="{{r.count}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 14px; font-weight: 400; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if></button>
+        </sc-if>
       </sc-for>
     </div>
-    <h2 style="margin: 12px 0 0; padding: 12px 20px 0; border-top: 0.5px solid var(--line-hair); font-size: 22px; line-height: 28px; font-weight: 700">Inbox</h2>
-    <div style="flex: 1; min-height: 0; overflow: auto; padding-bottom: 14px">
-      <div style="display: flex; flex-direction: column; gap: 8px; padding: 0 12px">
-        <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
-          <button type="button" aria-expanded="{{g.expanded}}" onClick="{{g.toggle}}" style="display: flex; align-items: center; gap: 6px; width: 100%; border: 0; background: transparent; padding: 12px 4px 4px; color: var(--fg); font: inherit; font-size: 14px; text-align: left">
-            <span>{{g.label}}</span>
-            <span style="flex: 1"></span>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.5" aria-hidden="true" style="{{g.chevron}}"><path d="m4 6 4 4 4-4"></path></svg>
-          </button>
-          <sc-for list="{{g.items}}" as="a" hint-placeholder-count="2">
-            <article aria-label="{{a.label}}" aria-current="{{a.current}}" style="{{a.cardStyle}}">
-              <a href="#" style="display: flex; flex-direction: column; gap: 6px; text-decoration: none; color: var(--fg)">
-                <span style="display: flex; align-items: center; gap: 10px">
-                  <span style="{{a.tileStyle}}">{{a.letter}}</span>
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                    <span style="{{a.titleStyle}}">{{a.title}}</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{a.meta}}</span>
-                  </span>
-                  <span style="{{a.elapsedStyle}}">{{a.elapsed}}</span>
-                </span>
-                <span style="{{a.textStyle}}"><sc-if value="{{a.isNeeds}}" hint-placeholder-val="{{ false }}"><span style="color: var(--status-attention); font-weight: 600">? </span></sc-if>{{a.text}}</span>
-              </a>
-            </article>
-          </sc-for>
-        </sc-for>
+    <button type="button" aria-label="Settings, zio-314" style="flex: none; height: 52px; display: flex; align-items: center; gap: 10px; padding: 0 12px 8px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 20px; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="person" letter="Z" quiet="false" size="24" hint-size="24px,24px"></dc-import><span style="flex: 1">zio-314</span></button>
+  </nav>
+
+  <main aria-label="{{page}}" style="{{card}}">
+    <sc-if value="{{home}}" hint-placeholder-val="{{ true }}">
+      <div style="width: 560px; margin: 0 auto; padding-top: 44px"><dc-import name="PhoneHome" theme="{{theme}}" platform="ios" state="{{home}}" hint-size="560px,900px"></dc-import></div>
+      <!-- The same button as above the tabs on the phone. The sheet it opens (IOSCompose) stands in the middle of the window here -->
+      <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 32px 0 20px; background: linear-gradient(transparent, var(--surface-grouped) 60%)"><button type="button" style="width: 528px; height: 50px; margin: 0 auto; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 16px; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating); color: var(--fg-muted); font: inherit; font-size: 17px; line-height: 22px; text-align: left"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--accent)"><path d="M12 5v14M5 12h14"></path></svg>Hand something off</button></div>
+    </sc-if>
+    <sc-if value="{{agent}}" hint-placeholder-val="{{ false }}">
+      <!-- Title row as on Desktop (rule M2): what this is at the left, one button at the right -->
+      <header style="flex: none; height: 64px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 10px 0 20px"><dc-import name="MarkIcon" theme="{{theme}}" platform="ios" who="claude" letter="" quiet="false" size="24" hint-size="24px,24px"></dc-import><h1 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 600">SIGO-13 wrap-up</h1><span style="flex: 1; font-size: 15px; line-height: 20px; color: var(--fg-muted)">sigo · MacBook Pro</span><button type="button" aria-label="More for SIGO-13 wrap-up" aria-haspopup="menu" style="{{icon}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></header>
+      <pre aria-label="Terminal" style="flex: 1; min-height: 0; margin: 0; padding: 4px 24px 12px; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; color: var(--fg-terminal); font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 22px"><sc-for list="{{lines}}" as="l" hint-placeholder-count="16"><span style="{{l.style}}">{{l.text}}</span></sc-for></pre>
+      <div style="flex: none; display: flex; flex-direction: column; gap: 10px; padding: 8px 20px 20px">
+        <!-- The end of the terminal is in view, so the options carry their numbers (rules A3, T11) -->
+        <div role="group" aria-label="Options" style="display: flex; flex-wrap: wrap; gap: 8px"><sc-for list="{{options}}" as="o" hint-placeholder-count="3"><button type="button" style="min-height: 44px; display: flex; align-items: center; gap: 9px; padding: 8px 18px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 16px; line-height: 22px; font-weight: 500; text-align: left"><sc-if value="{{o.key}}" hint-placeholder-val="{{ true }}"><span style="font-weight: 400; color: var(--fg-muted)">{{o.key}}</span></sc-if>{{o.text}}</button></sc-for></div>
+        <div style="display: flex; align-items: center; min-height: 52px; padding: 0 4px; border-radius: 26px; background: var(--fill-faint); box-shadow: 0 0 0 .5px var(--line)"><button type="button" aria-label="Add photo or file" aria-haspopup="menu" style="{{icon}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button><span style="flex: 1; font-size: 17px; line-height: 22px; color: var(--fg-muted)">Or answer in your own words</span><button type="button" aria-label="Dictate" style="{{icon}}"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6a3 3 0 0 1 6 0v5a3 3 0 0 1-6 0zM5.500 11a6.500 6.500 0 0 0 13 0M12 17.500V21"></path></svg></button><button type="button" aria-label="Send" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg-muted)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button></div>
       </div>
-    </div>
-  </aside>
-
-  <main style="flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--surface-terminal)">
-    <header style="height: 64px; flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 20px 0">
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <span style="font-size: 17px; font-weight: 600">SIGO-13 wrap-up</span>
-        <span style="font-size: 12px; color: var(--fg-subtle)">sigo · sigo-13 · MacBook Pro</span>
-      </span>
-      <div role="tablist" aria-label="Panes" style="display: flex; gap: 4px">
-        <button type="button" role="tab" aria-selected="true" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--accent-dim); color: var(--fg); font: inherit; font-size: 13px; font-weight: 600"><span style="width: 7px; height: 7px; border-radius: 999px; background: var(--status-attention)"></span>claude</button>
-        <button type="button" role="tab" aria-selected="false" style="height: 32px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px">zsh</button>
-        <button type="button" role="tab" aria-selected="false" style="height: 32px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px"><span style="width: 7px; height: 7px; border-radius: 999px; background: var(--status-active)"></span>dev:web</button>
-      </div>
-      <span style="height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 999px; background: var(--fill-key); font-size: 12px; color: var(--fg-muted)">MacBook Pro typed recently</span>
-    </header>
-    <pre style="flex: 1; margin: 0; padding: 16px 24px; overflow: hidden; font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 20px; color: var(--fg-terminal); white-space: pre-wrap">SIGO-22 merged into the integration branch <span style="color: var(--accent)">5a993123</span>, Standards and Spec reviews running in parallel.
-
-<span style="color: var(--status-done)">●</span> pnpm check
-  <span style="color: var(--fg-terminal-dim)">lint ✓   types ✓   boundaries ✓   tests 412 passed · 0 failed
-
-</span><span style="color: var(--status-done)">●</span> Sub-ticket status
-  <span style="color: var(--fg-terminal-dim)">SIGO-19  mobile forms     done    merged 9ff0c9f7
-  SIGO-20  mobile overlays  done    merged bdadb3f1
-  SIGO-21  mobile display   done    merged abca62a0
-  SIGO-22  completeness     done    merged 5d1375e7</span>
-
-Ready to tick SIGO-13 acceptance in the issue tracker. Android only verified up to the pairing page; observing / take control / input not tested on a real device.
-
-<span style="color: var(--status-attention)">?</span> Record them as "unverified" and move to done?
-
-  <span style="color: var(--fg)">❯ 1  Record as unverified, move to done</span>
-    <span style="color: var(--fg-terminal-dim)">2  Wait until I finish testing on Android
-    3  Other reply…</span></pre>
-    <div style="flex: none; display: flex; gap: 10px; align-items: center; padding: 12px 20px 22px">
-      <div role="toolbar" aria-label="Terminal keys" style="display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--surface-glass); border: 0.5px solid var(--line-glass)">
-        <sc-for list="{{keys}}" as="k" hint-placeholder-count="6">
-          <button type="button" style="height: 36px; min-width: 40px; padding: 0 10px; border: 0; border-radius: 999px; background: transparent; color: var(--fg); font-family: 'JetBrains Mono', monospace; font-size: 14px">{{k}}</button>
-        </sc-for>
-      </div>
-      <span style="flex: 1"></span>
-      <!-- Terminal view types straight into the terminal (decision 0060); long text, paste and images go through compose -->
-      <div style="height: 46px; flex: none; display: flex; border-radius: 999px; background: var(--surface-glass); border: 0.5px solid var(--line-glass)">
-        <button type="button" aria-label="Type in terminal" style="width: 50px; height: 46px; border: 0; border-radius: 999px; background: transparent; color: var(--fg); display: grid; place-items: center">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5" width="19" height="12" rx="2"></rect><path d="M6 9h1M10 9h1M14 9h1M18 9h0M6 13h12"></path><path d="M10 20.5l2 1.5 2-1.5"></path></svg>
-        </button>
-        <span aria-hidden="true" style="width: 0.5px; margin: 11px 0; background: var(--line-hair)"></span>
-        <a href="IOSCompose.dc.html" aria-label="Compose" style="width: 48px; height: 46px; display: grid; place-items: center; color: var(--fg)">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6"></path><path d="M18.4 2.6a2 2 0 0 1 2.9 2.9L12 14.8 8.5 15.5l.7-3.5z"></path></svg>
-        </a>
-      </div>
-    </div>
+    </sc-if>
   </main>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1180,"height":820}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["home","agent","calm","offline"],"default":"home"},"$preview":{"width":1180,"height":820}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const dot = (c) => 'width: 8px; height: 8px; flex: none; border-radius: 999px; background: ' + c + ';';
-    const tile = (k) => 'width: 34px; height: 34px; flex: none; border-radius: 10px; display: grid; place-items: center; font-size: 15px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');';
-    // Each sidebar Inbox row is a summary card, same as desktop (decisions 0035 / 0057): no reply keys; tap to open and reply in the right column
-    const card = (o) => {
-      const needs = o.kind === 'needs';
-      return {
-        letter: o.letter, title: o.title, meta: o.meta, elapsed: o.elapsed, text: o.text, isNeeds: needs,
-        current: o.sel ? 'true' : 'false',
-        label: o.title + ', ' + ({ needs: 'Needs you', done: 'Done', idle: 'Idle', work: 'In progress' })[o.kind],
-        tileStyle: tile(o.tile),
-        titleStyle: 'white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; line-height: 20px;' + (o.unread ? ' font-weight: 700;' : ' font-weight: 500; color: var(--fg-muted);'),
-        elapsedStyle: 'flex: none; align-self: flex-start; font-size: 12px; line-height: 20px; white-space: nowrap; ' + (needs ? 'color: var(--status-attention); font-weight: 600;' : 'color: var(--fg-subtle);'),
-        textStyle: 'font-size: 14px; line-height: 19px; color: ' + (needs ? 'var(--fg)' : 'var(--fg-muted)') + '; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
-        cardStyle: 'padding: 12px; border-radius: 16px; background: ' + (o.sel ? 'var(--accent-dim)' : 'var(--surface-card)') + ';' + (needs ? ' box-shadow: 0 0 0 1px var(--status-attention-ring);' : '')
-      };
-    };
-    const groups = [
-      { label: 'Needs you 2', items: [
-        card({ kind: 'needs', tile: 'h', letter: 'H', title: 'SIGO-13 wrap-up', meta: 'claude · sigo-13 · MacBook Pro', elapsed: '4 min', unread: true, sel: true, text: 'Record Android observing, take control and input as "unverified" and move to done?' }),
-        card({ kind: 'needs', tile: 'h', letter: 'H', title: 'Computer lag investigation', meta: 'claude · sigo · MacBook Pro', elapsed: '12 min', unread: true, text: 'Reading powermetrics needs sudo, continue?' })
-      ]},
-      { label: 'Done 1', items: [
-        card({ kind: 'done', tile: 'h', letter: 'S', title: 'Audit terminal shortcuts', meta: 'sigo · MacBook Pro', elapsed: '1 hr', unread: true, text: 'Common shortcuts compiled.' })
-      ]},
-      { label: 'In progress 3', items: [
-        card({ kind: 'work', tile: 'e', letter: 'E', title: 'Review MR 769', meta: 'codex · edgex-web · MacBook Pro', elapsed: '6 min', text: 'Checking expiry logic in src/auth/session.ts, found 2 suspicious spots.' })
-      ]},
-      { label: 'Idle 1', items: [
-        card({ kind: 'idle', tile: 's', letter: 'S', title: 'Check GitHub Runner', meta: 'acme · MacBook Pro', elapsed: '1 hr', text: 'Waiting for the next task.' })
-      ]}
-    ].map((group) => {
-      const closed = this.state.closedInboxGroups ?? {};
-      const expanded = !closed[group.label];
-      return { ...group, expanded: String(expanded), items: expanded ? group.items : [],
-        chevron: expanded ? '' : 'transform: rotate(-90deg)',
-        toggle: () => this.setState({ closedInboxGroups: { ...closed, [group.label]: expanded } }) };
-    });
-    const keys = ['esc', 'ctrl', 'tab', '↑', '↓', '⏎'];
-    const sp = (k, letter, name, meta, c) => ({ letter, name, meta, tileStyle: tile(k).replace('34px; height: 34px', '28px; height: 28px'), dotStyle: c ? dot(c) : 'display: none;' });
-    const spaces = [
-      sp('h', 'H', 'sigo', 'MacBook Pro · sigo-13, desktop-fix', 'var(--status-attention)'),
-      sp('e', 'E', 'edgex-web', 'MacBook Pro · 2 worktrees · ↓4', 'var(--status-active)'),
-      sp('s', 'S', 'service-api', 'vps-tokyo · metrics', 'var(--status-active)')
+    // home, calm and offline are states of PhoneHome beside the same tree; agent = a row of the tree is open
+    const state = this.props.state ?? 'home';
+    const agent = state === 'agent', offline = state === 'offline', calm = state === 'calm' || offline;
+    const icons = { home: 'm3.500 11 8.500-7 8.500 7M5.500 9.500V20h4.500v-6h4v6h4.500V9.500', space: 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
+    // [name, level, mark or icon, state]: needs, runs, done (not opened yet, so 600) or nothing
+    const rows = [
+      ['Home', 0, 'home', calm ? '' : 'needs', calm ? '' : '3'], { head: 'Bots', add: 'New Bot' },
+      ['Iris', 0, 'iris', calm ? '' : 'needs'], ['Sentry on-call', 0, 'sentry', 'runs'], ['PR acceptance', 0, 'acceptance'], { head: 'Computers', add: 'Add computer' },
+      ['MacBook Pro', 0, 'laptop'], ['sigo', 1, 'space'], ['SIGO-13 wrap-up', 2, 'claude', calm ? '' : 'needs'], ['Computer slowdown check', 2, 'agy', calm ? '' : 'needs'], ['Audit terminal shortcuts', 2, 'claude', 'done'], ['pnpm dev:web', 2, 'shell', 'runs'],
+      ['edgex-web', 1, 'space', 'runs'], ['acme-app', 1, 'space'], ['Mac mini', 0, 'mini'], ['vps-tokyo', 0, 'server', offline ? 'off' : 'runs']
     ];
-    return { themeClass: theme === 'light' ? 'si-light' : 'si-dark', groups, keys, spaces };
+    const tree = rows.map((r) => {
+      if (r.head) return { ...r, name: '' };
+      const [name, level, look, mark, count] = r, on = name === (agent ? 'SIGO-13 wrap-up' : 'Home'), off = mark === 'off';
+      return { head: '', name, off, who: icons[look] ? '' : look, icon: icons[look] ?? '', iconStyle: 'flex: none; color: ' + (off ? 'var(--fg-subtle)' : 'var(--fg-muted)') + ';', count: count ?? (off ? 'Offline' : ''), needs: mark === 'needs', runs: mark === 'runs', current: on ? 'page' : 'false',
+        label: [name, mark === 'needs' ? (count ? count + ' need you' : 'Needs you') : mark === 'runs' ? 'In progress' : mark === 'done' ? 'Done' : off ? 'Offline' : ''].filter(Boolean).join(', '),
+        style: 'width: 100%; height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 ' + (12 + level * 20) + 'px; border: 0; border-radius: 14px; background: ' + (on ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg)') + '; font: inherit; font-size: 16px; line-height: 22px; font-weight: ' + (mark === 'needs' || mark === 'done' ? 600 : 400) + '; text-align: left;' };
+    });
+    const dim = 'white-space: pre; min-height: 22px; color: var(--fg-terminal-dim);', plain = 'white-space: pre; min-height: 22px;';
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark', tree, agent, home: agent ? '' : state === 'home' ? 'needsYou' : state, page: agent ? 'SIGO-13 wrap-up' : 'Home',
+      icon: 'width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted);',
+      card: 'position: absolute; left: 304px; right: 10px; top: 26px; bottom: 10px; display: flex; flex-direction: column; overflow: hidden; border-radius: 26px; box-shadow: 0 0 0 .5px var(--line); background: ' + (agent ? 'var(--surface-pane)' : 'var(--surface-grouped)') + ';',
+      lines: [['● All four sub-tickets are merged.'], ['  SIGO-19  mobile forms      merged', 1], ['  SIGO-20  mobile overlays   merged', 1], ['  SIGO-21  mobile display    merged', 1], ['  SIGO-22  completeness      merged', 1], [''], ['● pnpm check'], ['  lint ✓   types ✓   tests ✓   412 passed', 1], [''], ['● Android was only tested up to the pairing page.'], [''], ['? Mark the Android items as unverified and move on to done?'], ['❯ 1  Mark as unverified'], ['  2  Wait for Android'], ['  3  Other reply…']].map(([text, quiet]) => ({ text, style: quiet ? dim : plain })),
+      options: [{ key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }]
+    };
   }
 }
 </script>

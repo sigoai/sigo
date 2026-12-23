@@ -6,7 +6,7 @@ import { shownTitle, type TerminalReference } from "@sigo/terminals/contract";
 import { useEffect, useEffectEvent, useRef, useState, type ComponentProps } from "react";
 import { Platform, View } from "react-native";
 
-import { ComputerUpdateCallout, refusalMessages } from "./account/computer-screen.tsx";
+import { ComputerUpdateCallout } from "./account/computer-screen.tsx";
 import { conversationsClientFor } from "./conversations-channel.ts";
 import type { EnvironmentConnection } from "./environment/connection.ts";
 import { useEnvironmentProjection } from "./environment/environment-projection.ts";
@@ -33,6 +33,7 @@ import { terminalPlaceSubtitle, type TerminalLink, type TerminalPlace } from "./
 import { TerminalObserver } from "./terminal-observer.tsx";
 import { forgetClosedPanes, livePaneSignature } from "./terminal-pane-input.ts";
 import { useTerminalPanes } from "./terminal-panes.tsx";
+import { TerminalRefused } from "./terminal-refused.tsx";
 import {
   TerminalToolsMenu,
   useTerminalTools,
@@ -40,7 +41,7 @@ import {
   type TerminalViewSwitch,
 } from "./terminal-tools-menu.tsx";
 import { terminalToolId, type TerminalView } from "./terminal-tools.ts";
-import { Button, Callout, FormScrollView } from "./ui/index.ts";
+import { FormScrollView } from "./ui/index.ts";
 
 export function TerminalScreen({
   link,
@@ -162,7 +163,8 @@ export function TerminalScreen({
       setRefusal(undefined);
       setAttempt((current) => current + 1);
     } catch (error) {
-      if (error instanceof AccessRefused) setRefusal(error.reason);
+      if (!(error instanceof AccessRefused)) throw error;
+      setRefusal(error.reason);
     }
   }
 
@@ -172,19 +174,11 @@ export function TerminalScreen({
     return (
       <View style={styles.screen}>
         <PageHeaderDeclaration header={terminalPageHeader({ title, subtitle })} />
-        <FormScrollView contentContainerClassName="gap-3 p-4">
-          <Callout tone="destructive" alert testID="terminal-refused">
-            {refusalMessages[accessRefusal]}
-          </Callout>
-          {pasteNotice && (
-            <Callout tone="warning" alert testID="terminal-paste-notice">
-              {pasteNotice}
-            </Callout>
-          )}
-          <Button variant="ghost" onPress={() => void reconnectRefused()}>
-            Reconnect
-          </Button>
-        </FormScrollView>
+        <TerminalRefused
+          refusal={accessRefusal}
+          pasteNotice={pasteNotice}
+          onReconnect={reconnectRefused}
+        />
       </View>
     );
   }

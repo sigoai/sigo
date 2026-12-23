@@ -136,7 +136,7 @@ describe("IOSInbox Workspace items (workspaceItems=true)", () => {
     act(() => root.unmount());
   });
 
-  it("shows Upgrade to join for over-quota invitations and opens IOSWorkspaceJoin sheet", async () => {
+  it("opens the invitation instead of offering an upgrade for over-quota invitations", async () => {
     const handlers = makeHandlers();
     const item: WorkspaceInboxItem = {
       kind: "invitation",
@@ -153,13 +153,46 @@ describe("IOSInbox Workspace items (workspaceItems=true)", () => {
     act(() => {
       root.render(<WorkspaceInboxNeedsYouCards items={[item]} handlers={handlers} />);
     });
-    expect(allText(root)).toContain("Upgrade to join");
+    expect(allText(root)).not.toContain("Upgrade");
+    expect(allText(root)).toContain("View invitation");
 
     await act(async () => {
       (byTestId(root, "inbox-workspace-join-inv-quota").props.onPress as () => void)();
     });
     expect(handlers.onOpenInvitation).toHaveBeenCalledWith(item);
     expect(handlers.onAcceptInvitation).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
+  it("explains why an ownership transfer cannot be accepted on Free and keeps Decline", async () => {
+    const handlers = makeHandlers();
+    const item: WorkspaceInboxItem = {
+      kind: "ownership_transfer",
+      id: "transfer-1",
+      workspace: { id: "sp-1", name: "Payments", color: "tile-1" },
+      fromName: "Leen",
+      canOwn: false,
+      ownedWorkspaceCount: 1,
+      createdAt: 8 * 60_000,
+    };
+    const root = createRoot();
+    act(() => {
+      root.render(<WorkspaceInboxNeedsYouCards items={[item]} handlers={handlers} />);
+    });
+    expect(allText(root)).not.toContain("Upgrade");
+    expect(
+      root.container.queryAll(
+        (node) => node.props.testID === "inbox-workspace-accept-transfer-transfer-1",
+      ),
+    ).toHaveLength(0);
+    expect(byTestId(root, "inbox-workspace-limit-transfer-1").props.children).toBe(
+      "You already own a Workspace, and Free includes one. You can't buy a plan yet, so you can't accept this one.",
+    );
+
+    await act(async () => {
+      (byTestId(root, "inbox-workspace-decline-transfer-1").props.onPress as () => void)();
+    });
+    expect(handlers.onDeclineTransfer).toHaveBeenCalledWith(item);
     act(() => root.unmount());
   });
 

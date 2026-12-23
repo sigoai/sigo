@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,44 +47,56 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
-.themes{display:flex;gap:18px}
-.set-kit .theme{display:flex;flex-direction:column;align-items:center;gap:8px;color:var(--fg-muted)}
-.set-kit .theme[aria-checked=true]{color:var(--fg)}
-.shot{width:148px;height:92px;display:flex;overflow:hidden;border-radius:var(--radius-row);box-shadow:0 0 0 .5px var(--line)}
-.theme[aria-checked=true] .shot{box-shadow:0 0 0 2px var(--surface-pane),0 0 0 4px var(--accent)}
+/* The chosen one lies on a fill; it gets no colored frame (rule D7). The row reaches 10px past the column so the pictures stay on its line */
+.themes{display:flex;gap:4px;margin:0 -10px}
+.set-kit .theme{flex:1;display:flex;flex-direction:column;align-items:center;gap:8px;padding:10px 10px 8px;border-radius:var(--radius-card);color:var(--fg-muted)}
+.set-kit .theme:hover{background:var(--fill-hover)}
+.set-kit .theme[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.shot{width:100%;height:92px;display:flex;overflow:hidden;border-radius:var(--radius-row);box-shadow:0 0 0 .5px var(--line)}
 /* A small workbench in each theme's own tokens: the window ground, the list, and the raised card (decision 0168) */
 .half{flex:1;min-width:0;display:flex;gap:7px;padding:7px 0 7px 7px;overflow:hidden;background:var(--surface-ground)}
 .half i{display:block;height:3px;border-radius:var(--radius-capsule);background:var(--fill-strong)}
@@ -93,7 +106,6 @@ body{margin:0}
 .half .c i:nth-child(3){width:40%;background:var(--accent)}
 .term{height:104px;margin-bottom:8px;padding:14px 16px;overflow:hidden;border-radius:var(--radius-row);background:var(--surface-terminal);box-shadow:0 0 0 .5px var(--line);color:var(--fg-terminal);font:14px/21px var(--font-mono);white-space:pre}
 .term .ok{color:var(--status-done)}
-.term .ask{color:var(--status-attention)}
 .term .dim{color:var(--fg-terminal-dim)}
 .range{appearance:none;width:150px;height:18px;margin:0;background:none}
 .range::-webkit-slider-runnable-track{height:4px;border-radius:var(--radius-capsule);background:var(--fill-strong)}
@@ -128,9 +140,9 @@ body{margin:0}
         <section class="set-group" aria-labelledby="terminal-label">
           <h2 class="set-label" id="terminal-label">Terminal</h2>
           <!-- The preview answers every choice below it, so none of them needs a sentence -->
-          <div class="term {{termTheme}}" role="img" aria-label="Terminal preview"><div><span class="ok">➜</span> sigo <span class="dim">git:(</span>main<span class="dim">)</span> pnpm check</div><div><span class="ok">●</span> 312 passed</div><div><span class="ask">?</span> Merge this branch</div></div>
+          <div class="term {{termTheme}}" role="img" aria-label="Terminal preview"><div><span class="ok">➜</span> sigo <span class="dim">git:(</span>main<span class="dim">)</span> pnpm check</div><div><span class="ok">●</span> All checks passed</div><div><span class="dim">❯</span> Type here, or answer an agent</div></div>
           <div class="set-row"><span class="set-text"><span id="colors">Colors</span></span><span class="set-at"><button type="button" class="set-btn" aria-haspopup="menu" aria-expanded="{{colorsOpen}}" aria-labelledby="colors">Follow theme<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button><sc-if value="{{colors}}" hint-placeholder-val="{{ true }}">
-            <div class="set-menu" role="menu" aria-labelledby="colors" style="right: -9px; top: 30px">
+            <div class="set-menu" role="menu" aria-labelledby="colors" style="right: -10px; top: 32px">
             <sc-for list="{{schemes}}" as="c" hint-placeholder-count="3">
               <button type="button" role="menuitemradio" aria-checked="{{c.on}}"><span class="set-text">{{c.name}}</span><sc-if value="{{c.isOn}}" hint-placeholder-val="{{ true }}">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>

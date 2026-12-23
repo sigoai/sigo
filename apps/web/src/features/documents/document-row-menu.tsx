@@ -234,7 +234,7 @@ export function DocumentRowMenu({
           aria-hidden="true"
           className={cn(
             "box-border flex h-4 w-6.5 flex-none items-center rounded-capsule p-0.5 transition-colors",
-            availableOffline ? "justify-end bg-accent" : "justify-start bg-fill-strong",
+            availableOffline ? "justify-end bg-fill-switch-on" : "justify-start bg-fill-strong",
           )}
         >
           <span className="block size-3 rounded-capsule bg-surface-card" />

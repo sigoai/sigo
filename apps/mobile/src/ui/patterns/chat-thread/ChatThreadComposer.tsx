@@ -25,6 +25,8 @@ import Animated, {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useElevations } from "../../../platform/theme/elevation.ts";
+import { textSelectionColors } from "../../../platform/theme/palette.ts";
+import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { hitSlopFor } from "../../foundation/hitTarget.ts";
 import type { IconName } from "../../foundation/iconName.ts";
@@ -117,6 +119,7 @@ export function ChatThreadComposer({
   testID,
 }: ChatThreadComposerProps) {
   const colors = useThemeColors();
+  const platform = useMobilePlatform();
   const elevation = useElevations().floating;
   const bottom = useChatThreadComposerBottomInset();
   const editor = useEditorGeometry(value);
@@ -178,7 +181,7 @@ export function ChatThreadComposer({
                 accessibilityLabel={placeholder}
                 placeholder={placeholder}
                 placeholderTextColor={colors.fgSubtle}
-                selectionColor={colors.fillPrimary}
+                {...textSelectionColors(colors, platform)}
                 value={value}
                 onChangeText={onChangeText}
                 selection={selection}

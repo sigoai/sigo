@@ -87,7 +87,7 @@ export function DecisionActions({
                 onClick={onOpenTerminal}
                 className={cn(
                   BTN_BASE,
-                  "bg-transparent px-1.5 font-medium text-accent hover:bg-fill-hover disabled:text-fg-disabled",
+                  "bg-transparent px-1.5 font-medium text-accent underline underline-offset-2 hover:bg-fill-hover disabled:text-fg-disabled",
                 )}
               >
                 Open terminal

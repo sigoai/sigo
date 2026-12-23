@@ -55,7 +55,8 @@ function EntityInline({
     return (
       <Text
         testID={entity.self === true ? "chat-mention-self" : "chat-mention"}
-        className={`font-semibold ${tone === "theirs" ? "text-fill-primary" : ""}`}
+        // The key-fill chip sets a mention apart from bold prose; it has no contrast on my primary-filled bubble.
+        className={`font-semibold ${tone === "theirs" ? "rounded-sm bg-fill-key text-fill-primary" : ""}`}
       >
         {inline.text}
       </Text>
@@ -67,7 +68,7 @@ function EntityInline({
       testID={`chat-entity-${entity.kind}`}
       accessibilityRole={entity.kind === "link" ? "link" : "button"}
       onPress={() => onOpenEntity(entity)}
-      className={`${entity.kind === "link" ? "underline" : "font-semibold"} ${
+      className={`underline ${entity.kind === "link" ? "" : "font-semibold"} ${
         entity.kind !== "link" && tone === "theirs" ? "text-fill-primary" : ""
       }`}
       style={entity.kind === "link" ? { textDecorationLine: "underline" } : undefined}

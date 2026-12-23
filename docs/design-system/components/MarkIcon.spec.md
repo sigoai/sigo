@@ -1,0 +1,50 @@
+---
+board: MarkIcon
+---
+
+# MarkIcon (Pending Implementation)
+
+Who does the work, drawn the same on every screen: an agent's logo, a Bot's dots, a person's letter or the terminal glyph. Board [MarkIcon](../../design/MarkIcon.dc.html), [design decision 0177](../../design/decisions/0177-the-phone-follows-the-same-line.md). Desktop has the marks inside its sidebar code already; the phone still draws the first letter of a Space. Move next to the component and add `component:` once implemented.
+
+## Structure
+
+- A square of `size` (16 in a Desktop row, 18 on a Desktop card, 24 in a phone row, 26 on a phone card) without a background.
+- Inside it one of: the agent's logo in its own colors, the Bot's dots in its `fg-bot-*` color, a letter on `fill-strong`, or the terminal glyph in `fg-subtle`.
+
+## Variants
+
+`platform` only picks the stylesheet; the drawing is the same.
+
+## States
+
+- `platform`: desk / ios / android
+- `who`: claude / codex / agy / shell / iris / sentry / acceptance / person
+- `quiet`: true / false
+
+`quiet` is an agent that is not chosen, or a Bot that is offline or paused: no color, half as strong.
+
+## Props mapping
+
+| Board      | Code | Notes                                                        |
+| ---------- | ---- | ------------------------------------------------------------ |
+| `platform` | -    | Follows the shell                                            |
+| `who`      | -    | Pending: the agent's kind, the Bot, the member or a terminal |
+| `quiet`    | -    | Pending                                                      |
+| `size`     | -    | Pending: 16, 18, 24 or 26                                    |
+| `letter`   | -    | Pending: the first letter of the person's name               |
+
+## Tokens
+
+- `fg-bot-1`: a Bot's dots, one color per Bot
+- `fill-strong`: behind a person's letter
+- `fg-muted`: a person's letter
+- `fg-subtle`: the terminal glyph
+
+## Accessibility
+
+- `role="img"` with the name of the agent, Bot or person. Hide it from screen readers where the name is written beside it.
+
+## Do not
+
+- Do not draw the first letter of a Space or a computer.
+- Do not put a colored tile behind it.

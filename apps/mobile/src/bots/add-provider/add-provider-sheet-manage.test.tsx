@@ -388,6 +388,35 @@ describe("mobile AddProviderSheet manage, replace, disconnect, and custom steps 
     });
     expect(allTexts(root)).toContain("Custom endpoint");
 
+    const { Alert } = await import("react-native");
+    // An empty or blocked clipboard says what to do instead of leaving Paste silent.
+    const paste = async () =>
+      act(async () => {
+        root.container
+          .queryAll((node) => node.props.testID === "custom-endpoint-paste")[0]
+          ?.props.onPress();
+      });
+    clipboardRead.mockResolvedValueOnce("  ");
+    await paste();
+    expect(Alert.alert).toHaveBeenLastCalledWith("Nothing to paste", "Copy the API key first.");
+    clipboardRead.mockRejectedValueOnce(new Error("Denied"));
+    await paste();
+    expect(Alert.alert).toHaveBeenLastCalledWith(
+      "Could not read the clipboard",
+      "Paste into the field instead.",
+    );
+
+    // Load needs an HTTPS address, so it waits for one.
+    const load = () =>
+      root.container.queryAll((node) => node.props.testID === "custom-endpoint-refresh")[0];
+    await act(async () => {
+      root.container
+        .queryAll((node) => node.props.testID === "custom-endpoint-base-url")[0]
+        ?.props.onChangeText("http://localhost:11434/v1");
+    });
+    expect(load()?.props.disabled).toBe(true);
+    expect(allTexts(root)).toContain("Enter an address that starts with https:// to load models.");
+
     // Enter HTTPS Base URL and blur -> discovers models.
     await act(async () => {
       root.container

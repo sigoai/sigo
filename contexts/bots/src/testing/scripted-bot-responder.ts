@@ -3,10 +3,7 @@
 // agent answers with them. `sigo/no-test-doubles` keeps them out of production code.
 import { randomBytes } from "node:crypto";
 
-/**
- * Pure request shape accepted by `createDefaultBotResponder`, mirroring `FauxRecordedRequest`
- * without importing `@sigo/pi-brain-adapter` (preserving ADR-0031 package boundaries).
- */
+/** Request shape accepted by `createDefaultBotResponder`. */
 export interface DefaultBotResponderRequest {
   readonly systemPrompt: string;
   readonly messages: readonly {

@@ -5,6 +5,10 @@ import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 
 import { createTestAccount } from "../../apps/server/test/accounts.ts";
 import { addWorkspaceMember } from "../../apps/server/test/workspaces.ts";
+import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+} from "../../contexts/workspaces/src/contract.ts";
 import { openCollabDocument } from "../../packages/collab/src/client.ts";
 import {
   COLLAB_COMPACTION_THRESHOLD_BYTES,
@@ -50,6 +54,7 @@ async function createSeededTask(
     headers: {
       Authorization: `Bearer ${sessionToken}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: {

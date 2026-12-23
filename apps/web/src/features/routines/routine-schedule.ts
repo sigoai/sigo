@@ -77,7 +77,7 @@ function sameDays(a: readonly number[], b: readonly number[]): boolean {
 
 /**
  * The UTC cron for a local preset at `time` (`HH:MM`): the scheduler evaluates cron in UTC only
- * (contexts/routines/src/domain/schedule.ts), so the form converts before saving.
+ * (crates/sigo-routines/src/schedule.rs), so the form converts before saving.
  * shortcut: the offset is fixed at save time, so DST moves the local run time by an hour;
  * upgrade by honouring `trigger.timezone` in computeNextScheduleAt.
  */

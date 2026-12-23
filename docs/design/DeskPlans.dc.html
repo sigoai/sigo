@@ -13,153 +13,125 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate;pointer-events:none}
+
+/* The one dialog (rules D1 to D8), the same as in DeskAddMachine */
+.scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:400px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.shut{position:absolute;top:22px;right:20px}
+
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.dialog{width:880px}
+.head{display:flex;align-items:flex-start;gap:16px;padding-right:44px}
+.head div{flex:1;min-width:0}
+.seg{flex:none;display:flex;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-segment)}
+.seg button{height:28px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font:inherit}
+.seg button[aria-checked=true]{background:var(--fill-segment-on);box-shadow:var(--elevation-rest);color:var(--fg);font-weight:500}
+.plans{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:20px -8px 0}
+.plan{display:flex;flex-direction:column;padding:20px;border-radius:var(--radius-card)}
+.plan.aim{background:var(--fill-faint)}
+.plan h3{margin:0;font-size:15px;line-height:20px;font-weight:600}
+.for{min-height:60px;margin:4px 0 16px;color:var(--fg-muted)}
+.price{display:flex;align-items:baseline;gap:6px;font-size:28px;line-height:34px;font-weight:600;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.price span{font-size:13px;line-height:20px;font-weight:400;letter-spacing:0;color:var(--fg-muted)}
+.billed{min-height:16px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.plan .btn{width:100%;margin:16px 0 18px}
+.yours{height:32px;margin:16px 0 18px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--fg-muted)}
+.plan ul{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.plan .not{color:var(--fg-subtle)}
+.foot{display:flex;align-items:center;gap:16px;margin-top:16px;color:var(--fg-subtle);font-size:12px;line-height:16px}
+.foot p{flex:1;margin:0}
+.foot .btn{height:28px;margin-right:-14px;font-size:13px}
+.table{margin-top:12px;display:flex;flex-direction:column}
+.line{min-height:30px;display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));align-items:center;color:var(--fg-muted);font-variant-numeric:tabular-nums}
+.line :first-child{color:var(--fg)}
+.line.top,.line.top :first-child{font-size:12px;color:var(--fg-subtle)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- One sheet for every Upgrade entry (Plan settings, limit notices); opens over the workbench -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
-  </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-labelledby="plans-title" style="width: 100%; max-width: 1000px; height: 836px; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 24px 32px 24px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-
-      <header style="flex: none; display: flex; align-items: flex-start; gap: 16px">
-        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
-          <h2 id="plans-title" style="margin: 0; font-size: 20px; line-height: 26px; font-weight: 700">Choose a plan</h2>
-          <span style="color: var(--fg-muted)">Plans unlock what Sigo can do. AI models aren’t sold: chat runs on Sigo’s free model or your own key.</span>
-        </span>
-        <!-- Billing period: segmented control -->
-        <span role="radiogroup" aria-label="Billing period" style="flex: none; display: inline-flex; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-strong)">
-          <button type="button" role="radio" aria-checked="{{monthlyOn}}" style="{{monthlyStyle}}">Monthly</button>
-          <button type="button" role="radio" aria-checked="{{yearlyOn}}" style="{{yearlyStyle}}">Yearly<span style="font-size: 11px; font-weight: 600; color: var(--status-done)">Save 20%</span></button>
-        </span>
-        <button type="button" aria-label="Close" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-        </button>
-      </header>
-
-      <!-- Comparison grid: label column + 3 plan columns; Pro column tinted top to bottom -->
-      <div role="table" aria-label="Plan comparison" style="display: flex; flex-direction: column">
-        <div role="row" style="{{gridRow}}">
-          <span role="cell" style="align-self: end; padding: 0 12px 12px 0; font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{headNote}}</span>
-          <sc-for list="{{plans}}" as="p" hint-placeholder-count="3">
-            <div role="columnheader" style="{{p.headStyle}}">
-              <span style="display: flex; align-items: center; gap: 8px; font-size: 15px; line-height: 20px; font-weight: 600">{{p.name}}<span style="{{p.badgeStyle}}">{{p.badge}}</span></span>
-              <span style="display: flex; align-items: baseline; gap: 4px">
-                <span style="font-size: 28px; line-height: 34px; font-weight: 700; font-variant-numeric: tabular-nums">{{p.price}}</span>
-                <span style="font-size: 12px; color: var(--fg-muted)">{{p.per}}</span>
-              </span>
-              <span style="min-height: 16px; font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{p.billed}}</span>
-              <span style="min-height: 36px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{p.pitch}}</span>
-              <button type="button" aria-disabled="{{p.isCurrent}}" style="{{p.ctaStyle}}">{{p.cta}}</button>
-            </div>
-          </sc-for>
-        </div>
-        <sc-for list="{{groups}}" as="g" hint-placeholder-count="2">
-          <div role="rowgroup" style="display: flex; flex-direction: column">
-            <div role="row" style="{{gridRow}}">
-              <span role="rowheader" style="padding: 16px 0 6px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-muted)">{{g.name}}</span>
-              <span aria-hidden="true"></span>
-              <span aria-hidden="true" style="background: var(--fill-faint)"></span>
-              <span aria-hidden="true"></span>
-            </div>
-            <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="5">
-              <div role="row" style="{{gridRow}}">
-                <span role="rowheader" style="height: 34px; display: flex; align-items: center; padding-right: 12px; border-top: .5px solid var(--line-hair); font-weight: 500">{{r.name}}</span>
-                <sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3">
-                  <span role="cell" style="{{c.style}}">
-                    <sc-if value="{{c.isCheck}}" hint-placeholder-val="{{ false }}">
-                      <svg role="img" aria-label="Included" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-                    </sc-if>
-                    <sc-if value="{{c.isDash}}" hint-placeholder-val="{{ false }}">
-                      <span role="img" aria-label="Not included" style="color: var(--fg-disabled)">—</span>
-                    </sc-if>
-                    <sc-if value="{{c.isText}}" hint-placeholder-val="{{ true }}">{{c.text}}</sc-if>
-                  </span>
-                </sc-for>
-              </div>
-            </sc-for>
-          </div>
-        </sc-for>
+<!-- Compare plans, opened from every Upgrade button. It answers one question: which of the three is for me. Each plan says who it is for in the person's words, then the four lines that differ, in the same order.
+     Everything else is behind Compare everything. One filled button: the next plan up, or the change of billing the person came for -->
+<div class="{{themeClass}} page">
+  <div class="behind" aria-hidden="true"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import></div>
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="plans-title">
+    <header class="head">
+      <div><h2 id="plans-title">Choose a plan</h2><p class="lead">Every plan runs agents on your own computers, as many as you like.</p></div>
+      <span class="seg" role="radiogroup" aria-label="Billing"><button type="button" role="radio" aria-checked="{{yearlyOn}}">Yearly, 20% less</button><button type="button" role="radio" aria-checked="{{monthlyOn}}">Monthly</button></span>
+    </header>
+    <button type="button" class="btn icon shut" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    <div class="plans">
+      <sc-for list="{{plans}}" as="p" hint-placeholder-count="3">
+        <section class="plan {{p.aim}}" aria-label="{{p.name}}">
+          <h3>{{p.name}}</h3>
+          <p class="for">{{p.who}}</p>
+          <div class="price">{{p.price}}<span>{{p.per}}</span></div>
+          <span class="billed">{{p.billed}}</span>
+          <sc-if value="{{p.yours}}" hint-placeholder-val="{{ false }}"><span class="yours"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>Your plan</span></sc-if>
+          <sc-if value="{{p.action}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn {{p.tone}}">{{p.action}}</button></sc-if>
+          <ul><sc-for list="{{p.lines}}" as="l" hint-placeholder-count="4"><li class="{{l.tone}}">{{l.text}}</li></sc-for></ul>
+        </section>
+      </sc-for>
+    </div>
+    <sc-if value="{{all}}" hint-placeholder-val="{{ false }}">
+      <div class="table" role="table" aria-label="Everything in each plan">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="6"><div class="line {{r.tone}}" role="row"><span role="rowheader">{{r.name}}</span><sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3"><span role="cell">{{c}}</span></sc-for></div></sc-for>
       </div>
-
-      <footer style="margin-top: auto; flex: none; display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-radius: var(--radius-card); background: var(--fill-regular)">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-        <span style="flex: 1; display: flex; flex-direction: column; gap: 2px; color: var(--fg-muted)"><span><span style="font-weight: 600; color: var(--fg)">On every plan:</span> Sigo’s free model, your own model key, official connectors, Bots on this computer, and full export of your data.</span><span style="font-size: 12px; line-height: 16px">Upgrades start right away and you pay only the difference for this period. Moving to a smaller plan takes effect when the period ends.</span></span>
-      </footer>
-    </section>
-  </div>
+    </sc-if>
+    <footer class="foot"><p>{{note}}</p><button type="button" class="btn plain" aria-expanded="{{allOpen}}">{{allLabel}}</button></footer>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"billing":{"editor":"enum","options":["monthly","yearly"],"default":"yearly"},"current":{"editor":"enum","options":["free","pro","max"],"default":"free"},"currentBilling":{"editor":"enum","options":["monthly","yearly"],"default":"monthly"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["free","freeMonthly","pro","proToYearly","max","compare"],"default":"free"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const yearly = (this.props.billing ?? 'yearly') === 'yearly';
-    const current = this.props.current ?? 'free';
-    const currentYearly = (this.props.currentBilling ?? 'monthly') === 'yearly';
 
-    const seg = (on) => 'height: 26px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; color: var(--fg); background: ' + (on ? 'var(--surface-card); box-shadow: var(--elevation-rest);' : 'transparent;');
-    const capsule = 'width: 100%; height: 32px; margin-top: 4px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 600;';
-    const rank = { free: 0, pro: 1, max: 2 };
-
-    // Pro is the highlighted column; each plan head sits in a tinted cell so the column reads as one unit
+    // free and freeMonthly: on Free, prices by the year or by the month. pro: Pro paid by the year. proToYearly: Pro paid by the month, looking at the yearly price. max: the top plan. compare: the full list is open
+    const state = this.props.state ?? 'free';
+    const yearly = state !== 'freeMonthly';
+    const current = { pro: 'Pro', proToYearly: 'Pro', max: 'Max' }[state] ?? 'Free';
+    const names = ['Free', 'Pro', 'Max'];
+    const all = state === 'compare';
     const plans = [
-      { key: 'free', name: 'Free', month: 0, year: 0, pitch: 'For one person getting started.' },
-      { key: 'pro', name: 'Pro', month: 10, year: 8, pitch: 'For working across many Workspaces, with Bots that run in the background.' },
-      { key: 'max', name: 'Max', month: 25, year: 20, pitch: 'For heavy automation and more cloud computer time.' }
-    ].map((p) => {
-      const isCurrent = p.key === current, lower = rank[p.key] < rank[current];
-      // Current paid plan seen with the other billing period: offer the switch instead of a dead button
-      const periodSwitch = isCurrent && p.month > 0 && yearly !== currentYearly;
-      const inactive = isCurrent && !periodSwitch;
-      const highlight = p.key === 'pro';
-      const price = '$' + (yearly ? p.year : p.month);
+      ['Free', 0, 0, 'You are trying Sigo on your own.', ['1 Bot', '1 Workspace you own, 1 you join', '-No cloud computer', '7 days of history']],
+      ['Pro', 10, 8, 'You work with others, or want Bots that keep going while your computers sleep.', ['5 Bots', 'Any number of Workspaces', 'Cloud computer, 1 hour a day', '90 days of history']],
+      ['Max', 25, 20, 'Your Bots work most of the day.', ['20 Bots', 'Any number of Workspaces', 'Cloud computer, 4 hours a day', 'All history']]
+    ].map(([name, month, year, who, lines], i) => {
+      const at = names.indexOf(current), yours = name === current;
+      const billing = yours && state === 'proToYearly';
+      const next = state === 'proToYearly' ? billing : i === at + 1;
       return {
-        name: p.name, price, pitch: p.pitch,
-        per: p.month ? 'per month' : 'forever',
-        billed: p.month ? (yearly ? '$' + p.year * 12 + ' billed yearly' : 'billed monthly') : '',
-        badge: isCurrent ? 'Current' : highlight ? 'Popular' : '',
-        badgeStyle: isCurrent || highlight ? 'height: 18px; display: inline-flex; align-items: center; padding: 0 7px; border-radius: var(--radius-capsule); font-size: 11px; font-weight: 600; ' + (isCurrent ? 'background: var(--fill-strong); color: var(--fg-muted);' : 'background: var(--accent-dim); color: var(--accent);') : 'display: none;',
-        isCurrent: String(inactive),
-        cta: periodSwitch ? (yearly ? 'Switch to yearly' : 'Switch to monthly') : isCurrent ? 'Current plan' : lower ? 'Switch to ' + p.name : 'Upgrade to ' + p.name,
-        ctaStyle: capsule + (inactive ? ' background: var(--fill-regular); color: var(--fg-muted);' : highlight ? ' background: var(--fill-primary); color: var(--fg-on-primary);' : ' background: var(--fill-strong); color: var(--fg);'),
-        headStyle: 'display: flex; flex-direction: column; gap: 6px; padding: 14px 14px 16px; border-top-left-radius: var(--radius-card); border-top-right-radius: var(--radius-card); background: ' + (highlight ? 'var(--fill-faint)' : 'transparent') + ';'
+        name, who, price: '$' + (yearly ? year : month), per: month ? 'a month' : '', billed: !month ? 'For as long as you like' : yearly ? '$' + year * 12 + ' once a year' : 'Every month',
+        yours: yours && !billing, action: billing ? 'Switch to yearly' : yours ? '' : (i > at ? 'Upgrade to ' : 'Switch to ') + name,
+        aim: next ? 'aim' : '', tone: next ? 'primary' : i > at ? '' : 'plain',
+        lines: lines.map((l) => ({ text: l.replace(/^-/, ''), tone: l[0] === '-' ? 'not' : '' }))
       };
     });
-
-    const C = '✓', D = '—';
-    const cell = (v, i) => ({
-      isCheck: v === C, isDash: v === D, isText: v !== C && v !== D, text: v,
-      style: 'height: 34px; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; border-top: .5px solid var(--line-hair); font-variant-numeric: tabular-nums; color: var(--fg-muted);' + (i === 1 ? ' background: var(--fill-faint);' : '')
-    });
-    const rows = (list) => list.map(([name, ...v]) => ({ name, cells: v.map(cell) }));
-    const groups = [
-      { name: 'Workspaces and collaboration', rows: rows([
-        ['Workspaces you own', '1', 'Unlimited', 'Unlimited'],
-        ['Workspaces you join as a Member', '1', 'Unlimited', 'Unlimited'],
-        ['Active Tasks', '250', 'Unlimited', 'Unlimited'],
-        ['Version history', '7 days', '90 days', 'Unlimited'],
-        ['Storage', '1 GB', '50 GB', '250 GB']
-      ]) },
-      { name: 'Bots', rows: rows([
-        ['Bots', '1', '5', '20'],
-        ['Routines', '5', '50', '200'],
-        ['Custom MCP servers', '1', '10', '50'],
-        ['Cloud computer', D, '1 h a day', '4 h a day']
-      ]) }
-    ];
-
+    const row = (name, ...cells) => ({ name, cells, tone: '' });
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform: this.props.platform ?? 'desktop',
-      headNote: 'Prices in USD. Every Workspace has unlimited members. Guests are free on every plan.',
-      monthlyOn: String(!yearly), yearlyOn: String(yearly),
-      monthlyStyle: seg(!yearly), yearlyStyle: seg(yearly),
-      plans, groups,
-      gridRow: 'display: grid; grid-template-columns: 232px repeat(3, minmax(0, 1fr));'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      yearlyOn: String(yearly), monthlyOn: String(!yearly), plans, all, allOpen: String(all), allLabel: all ? 'Show less' : 'Compare everything',
+      rows: [
+        { ...row('', 'Free', 'Pro', 'Max'), tone: 'top' },
+        row('Active Tasks', '250', 'No limit', 'No limit'), row('Files', '1 GB', '50 GB', '250 GB'), row('Routines', '5', '50', '200'), row('MCP servers of your own', '1', '10', '50'),
+        row('Guests in your Workspaces', 'No limit', 'No limit', 'No limit'), row('Sigo’s free model, or your own', 'Included', 'Included', 'Included')
+      ],
+      note: current === 'Free' ? 'You pay in your browser and can stop any time. Nothing you made is ever deleted. Prices in US dollars.' : 'Moving up starts now and costs only the difference. Moving down waits until the time you paid for is over.'
     };
   }
 }

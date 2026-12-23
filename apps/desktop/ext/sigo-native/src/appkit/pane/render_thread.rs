@@ -10,7 +10,7 @@
 //! - Dropping [`PaneRenderHandle`] signals shutdown and joins the render thread cleanly.
 
 use std::ffi::c_void;
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -90,13 +90,32 @@ impl Default for CursorMetricsSnapshot {
     }
 }
 
+/// Where the pane's window is, as last reported by AppKit on the main thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub(crate) enum WindowVisibility {
+    /// Hidden, minimized, or fully covered: the pane draws nothing.
+    Hidden,
+    /// The window is about to appear. The pane may prepare [`OPENING_FRAMES`] frames, so the
+    /// window shows terminal content from its first composited frame.
+    Opening,
+    /// At least part of the window is on a display.
+    OnScreen,
+}
+
+/// Frames a pane may present before its window is on screen. A window's drawables are not recycled
+/// until it is composited, so this must stay below `CAMetalLayer.maximumDrawableCount` (3).
+const OPENING_FRAMES: u8 = 2;
+
 /// State shared between the main-thread `SigoPaneSurfaceView`/`SigoPaneImeView` and the pane's render thread.
 pub(crate) struct PaneRenderShared {
     wake: Mutex<bool>,
     cv: Condvar,
     quit: AtomicBool,
     prop_visible: AtomicBool,
-    window_visible: AtomicBool,
+    window_visibility: AtomicU8,
+    /// Frames presented since the window started opening.
+    opening_frames: AtomicU8,
     width: AtomicU32,
     height: AtomicU32,
     scale_bits: AtomicU32,
@@ -127,7 +146,8 @@ impl PaneRenderShared {
             cv: Condvar::new(),
             quit: AtomicBool::new(false),
             prop_visible: AtomicBool::new(true),
-            window_visible: AtomicBool::new(true),
+            window_visibility: AtomicU8::new(WindowVisibility::Hidden as u8),
+            opening_frames: AtomicU8::new(0),
             width: AtomicU32::new(0),
             height: AtomicU32::new(0),
             scale_bits: AtomicU32::new(2.0_f32.to_bits()),
@@ -301,10 +321,32 @@ impl PaneRenderShared {
         }
     }
 
-    pub(crate) fn set_window_visible(&self, visible: bool) {
-        let prev = self.window_visible.swap(visible, Ordering::AcqRel);
-        if visible != prev {
+    pub(crate) fn set_window_visibility(&self, visibility: WindowVisibility) {
+        let next = visibility as u8;
+        let prev = self.window_visibility.swap(next, Ordering::AcqRel);
+        if next != prev {
+            if visibility == WindowVisibility::Opening {
+                self.opening_frames.store(0, Ordering::Release);
+            }
             self.signal();
+        }
+    }
+
+    pub(crate) fn window_is_opening(&self) -> bool {
+        self.window_visibility.load(Ordering::Acquire) == WindowVisibility::Opening as u8
+    }
+
+    fn window_accepts_frames(&self) -> bool {
+        let visibility = self.window_visibility.load(Ordering::Acquire);
+        visibility == WindowVisibility::OnScreen as u8
+            || (visibility == WindowVisibility::Opening as u8
+                && self.opening_frames.load(Ordering::Acquire) < OPENING_FRAMES)
+    }
+
+    /// Counts a presented frame against the opening budget.
+    fn record_opening_frame(&self) {
+        if self.window_is_opening() {
+            self.opening_frames.fetch_add(1, Ordering::AcqRel);
         }
     }
 
@@ -334,7 +376,7 @@ impl PaneRenderShared {
 
     pub(crate) fn effective_visible(&self, pane: &TerminalPane) -> bool {
         self.prop_visible.load(Ordering::Acquire)
-            && self.window_visible.load(Ordering::Acquire)
+            && self.window_accepts_frames()
             && pane.is_visible()
             && self.width.load(Ordering::Acquire) > 0
             && self.height.load(Ordering::Acquire) > 0
@@ -1100,6 +1142,7 @@ fn render_loop(
             submitted_frames = submitted_frames.saturating_sub(1);
             break;
         }
+        shared.record_opening_frame();
         shared.presented_seq.fetch_add(1, Ordering::Release);
         last_present = Some(Instant::now());
         last_rendered_gen = captured_gen;
@@ -1205,13 +1248,13 @@ mod tests {
         let shared = PaneRenderShared::new();
         *shared.wake.lock().unwrap() = false;
 
-        shared.set_window_visible(false);
+        shared.set_window_visibility(WindowVisibility::OnScreen);
         assert!(*shared.wake.lock().unwrap());
         *shared.wake.lock().unwrap() = false;
-        shared.set_window_visible(false);
+        shared.set_window_visibility(WindowVisibility::OnScreen);
         assert!(!*shared.wake.lock().unwrap());
 
-        shared.set_window_visible(true);
+        shared.set_window_visibility(WindowVisibility::Hidden);
         assert!(*shared.wake.lock().unwrap());
         *shared.wake.lock().unwrap() = false;
         shared.set_prop_visible(false);
@@ -1219,5 +1262,26 @@ mod tests {
         *shared.wake.lock().unwrap() = false;
         shared.set_prop_visible(true);
         assert!(*shared.wake.lock().unwrap());
+    }
+
+    #[test]
+    fn an_opening_window_accepts_a_bounded_number_of_frames_until_it_is_on_screen() {
+        let shared = PaneRenderShared::new();
+        assert!(!shared.window_accepts_frames());
+
+        shared.set_window_visibility(WindowVisibility::Opening);
+        assert!(shared.window_accepts_frames());
+        shared.record_opening_frame();
+        assert!(shared.window_accepts_frames());
+        // Geometry updates while opening do not refill the budget.
+        shared.set_window_visibility(WindowVisibility::Opening);
+        shared.record_opening_frame();
+        assert!(!shared.window_accepts_frames());
+
+        shared.set_window_visibility(WindowVisibility::OnScreen);
+        shared.record_opening_frame();
+        assert!(shared.window_accepts_frames());
+        shared.set_window_visibility(WindowVisibility::Hidden);
+        assert!(!shared.window_accepts_frames());
     }
 }

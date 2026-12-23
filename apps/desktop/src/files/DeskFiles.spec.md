@@ -25,21 +25,23 @@ Native macOS `Files` right sidebar ([DeskFiles.dc.html](../../../../docs/design/
 
 ## States
 
-- `files`: ready / changed / filter / loading / drag / menu / offline / error
+- `files`: ready / changed / clean / filter / loading / drag / menu / offline / error
 - `titlebar`: mac / windows
+- `width`: wide / narrow (narrow = a 720px window: the rail lies over the pane, below its title row)
 
 ## Props mapping
 
-| Board       | Code                                                                          | Notes                                                                            |
-| ----------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
-| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`, `error`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline`, `error` |
-| `titlebar`  | macOS fused 44px `DeskTitleBar`                                               | `mac` implemented; `windows` out of scope for SIGO-1101                          |
-| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                          | Controls inline vs. narrow overlay rail visibility                               |
-| `selected`  | `FilesRailSliceVm.selectedPath`                                               | Highlights selected tree or change row                                           |
-| `focus`     | `PaneChromeSliceVm.focused`                                                   | Underlying workbench focus managed by `SplitTree`                                |
-| `panes`     | `LayoutShellSnapshot.stagePanes`                                              | Underlying flat pane stage (never unmounts when rail toggles)                    |
-| `grid`      | `LayoutShellSnapshot.stageDividers`                                           | Rust-solved flat pane stage geometry                                             |
-| `paneProps` | `PaneChromeProps`                                                             | Passed through `SplitTree`                                                       |
+| Board       | Code                                                                          | Notes                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| `files`     | `FilesRailSliceVm` (`activeTab`, `loading`, `filterOpen`, `offline`, `error`) | Maps `ready`, `changed`, `filter`, `loading`, `drag`, `menu`, `offline`, `error`                      |
+| `titlebar`  | macOS fused 44px `DeskTitleBar`                                               | `mac` implemented; `windows` out of scope for SIGO-1101                                               |
+| `width`     | `resolveNarrowWindowLayout`                                                   | Overlay below `1080px`; the board starts it below the title row and veils the pane instead of a scrim |
+| `rail`      | `DesktopShell` `rightRailOpen` / `DeskRightRailHost`                          | Controls inline vs. narrow overlay rail visibility                                                    |
+| `selected`  | `FilesRailSliceVm.selectedPath`                                               | Highlights selected tree or change row                                                                |
+| `focus`     | `PaneChromeSliceVm.focused`                                                   | Underlying workbench focus managed by `SplitTree`                                                     |
+| `panes`     | `LayoutShellSnapshot.stagePanes`                                              | Underlying flat pane stage (never unmounts when rail toggles)                                         |
+| `grid`      | `LayoutShellSnapshot.stageDividers`                                           | Rust-solved flat pane stage geometry                                                                  |
+| `paneProps` | `PaneChromeProps`                                                             | Passed through `SplitTree`                                                                            |
 
 ## Tokens
 
