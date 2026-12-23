@@ -3,7 +3,7 @@
 # Desktop · Keyboard settings (DeskKeyboardSettings)
 
 - Source: [DeskKeyboardSettings.dc.html](../DeskKeyboardSettings.dc.html)
-- Source hash: `sha256:2e903b2aacf41f4f`
+- Source hash: `sha256:41fd95e8e12bc209`
 - Page title: Desktop · Keyboard settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -92,7 +92,7 @@ State screenshots (run `pnpm design:render DeskKeyboardSettings` into `docs/desi
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -117,7 +117,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“menuitem” type=“button” “Test a shortcut…”
         - button role=“menuitem” type=“button” “Export…”
         - button role=“menuitem” type=“button” “Import…”
-        - button role=“menuitem” type=“button” “Restore defaults…”
+        - button role=“menuitem” type=“button” “Restore defaults”
     - if `{{isWeb}}`
       - button aria-label=“Close Settings” type=“button”
         - svg
@@ -132,7 +132,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - if `{{isDesktop}}`
         - label “Secure Keyboard Entry”
-        - “Other apps can't read what you type”
+        - “Other apps can't read what you type.”
         - button role=“switch” aria-checked=“false” type=“button”
     - section
       - h2 “Shortcuts”
@@ -140,7 +140,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
         - input aria-label=“Search shortcuts by name or key” type=“search” placeholder=“Search by name or key”
       - if `{{isWeb}}`
-        - “In a terminal, 3 shortcuts take over browser keys”
+        - “In a terminal, 3 shortcuts take over browser keys.”
         - button aria-expanded=“{{conflictsOpen}}” type=“button” “{{conflictToggle}}”
       - ul aria-label=“Shortcuts”
         - each `{{rows}}` as `r`
@@ -177,12 +177,12 @@ Only semantic elements, control flow (if / each) and component references are ke
               - button type=“button” “Cancel”
               - button type=“button” “{{save}}”
   - if `{{dimmed}}`
-  - if `{{restoring}}`
-    - div role=“alertdialog” aria-modal=“true”
-      - h2 “Restore default shortcuts?”
-      - p “{{restoreBody}}”
-      - button type=“button” “Cancel”
-      - button type=“button” “Restore”
+  - if `{{restored}}`
+    - div role=“status”
+      - “Shortcuts are back to the defaults”
+      - button type=“button”
+        - “Undo”
+        - “⌘Z”
 
 ## Copy
 
@@ -198,17 +198,17 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Test a shortcut…”
 - “Export…”
 - “Import…”
-- “Restore defaults…”
+- “Restore defaults”
 - “In terminals”
 - “Copy on select”
 - “Use Option as Alt”
 - “Off”
 - “Secure Keyboard Entry”
-- “Other apps can't read what you type”
+- “Other apps can't read what you type.”
 - “Shortcuts”
 - “Search shortcuts by name or key”
 - “Search by name or key”
-- “In a terminal, 3 shortcuts take over browser keys”
+- “In a terminal, 3 shortcuts take over browser keys.”
 - “Change {{r.name}}”
 - “Current key”
 - “Follow”
@@ -219,32 +219,38 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pass to terminal”
 - “Options”
 - “Cancel”
-- “Restore default shortcuts?”
-- “Restore”
+- “Shortcuts are back to the defaults”
+- “Undo”
+- “⌘Z”
 
 ### Script (default data and state-switched copy)
 
-- “Esc cancels”
+- “Esc cancels.”
 - “Save”
 - “Ctrl+Shift+M”
-- “Follows the place of the key, whatever the layout prints on it”
+- “Follows the place of the key, whatever is printed on it.”
 - “⌘J”
-- “Next needs you uses ⌘J. It will be left without a key”
+- “New Scratch Terminal uses ⌘J. It will be left without a key.”
 - “Use anyway”
 - “⌘K”
-- “Command palette uses ⌘K. It will be left without a key”
+- “Command palette uses ⌘K. It will be left without a key.”
 - “Pass to terminal”
 - “Ctrl+C”
-- “Terminal programs use Ctrl+C. They won't receive it any more”
+- “Programs in a terminal stop with Ctrl+C. They won't get it any more.”
 - “⌘Q”
-- “The browser keeps ⌘Q. Try another”
-- “⌘Q quits Sigo. Try another”
+- “The browser keeps ⌘Q. Try another.”
+- “⌘Q quits Sigo. Try another.”
 - “No key”
 - “Goes to the terminal”
 - “Off in this keyboard layout”
+- “Home”
+- “⌘N”
+- “Next that needs you”
+- “⇧⌘J”
 - “Command palette”
 - “New terminal”
 - “⌘T”
+- “New Scratch Terminal”
 - “Split right”
 - “⌘D”
 - “Instead of the browser's bookmark”
@@ -271,6 +277,3 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Replace ⌘B”
 - “In terminals”
 - “Everywhere”
-- “Shortcuts, copy on select and the Option keys go”
-- “Every shortcut goes”
-- “back to how Sigo shipped. The key you tested for leaving a terminal stays.”

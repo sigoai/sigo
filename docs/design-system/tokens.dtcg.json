@@ -179,12 +179,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.6314,
-            0.6314,
-            0.6667
+            0.6627,
+            0.6627,
+            0.698
           ],
           "alpha": 1,
-          "hex": "#a1a1aa"
+          "hex": "#a9a9b2"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
       },
@@ -192,12 +192,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5725,
-            0.5725,
-            0.6118
+            0.6196,
+            0.6196,
+            0.6588
           ],
           "alpha": 1,
-          "hex": "#92929c"
+          "hex": "#9e9ea8"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },
@@ -300,14 +300,14 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5451,
-            0.5765,
-            1
+            0.9294,
+            0.9294,
+            0.9373
           ],
           "alpha": 1,
-          "hex": "#8b93ff"
+          "hex": "#ededef"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -326,12 +326,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5451,
-            0.5765,
+            1,
+            1,
             1
           ],
-          "alpha": 0.14,
-          "hex": "#8b93ff"
+          "alpha": 0.1,
+          "hex": "#ffffff"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -1104,8 +1104,8 @@
         "$description": "Switch track when off."
       },
       "fill-switch-on": {
-        "$value": "{web-dark.color.accent}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$value": "{web-dark.color.status-done}",
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {
@@ -1940,12 +1940,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.4118,
-            0.4157,
-            0.451
+            0.4,
+            0.4039,
+            0.4353
           ],
           "alpha": 1,
-          "hex": "#696a73"
+          "hex": "#66676f"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },
@@ -2048,14 +2048,14 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3098,
-            0.3412,
-            0.851
+            0.0941,
+            0.0941,
+            0.1059
           ],
           "alpha": 1,
-          "hex": "#4f57d9"
+          "hex": "#18181b"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -2074,12 +2074,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3098,
-            0.3412,
-            0.851
+            0,
+            0,
+            0
           ],
-          "alpha": 0.1,
-          "hex": "#4f57d9"
+          "alpha": 0.07,
+          "hex": "#000000"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -2861,8 +2861,8 @@
         "$description": "Switch track when off."
       },
       "fill-switch-on": {
-        "$value": "{web-light.color.accent}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$value": "{web-light.color.status-done}",
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {
@@ -3763,25 +3763,25 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5451,
-            0.5765,
+            1,
+            1,
             1
           ],
           "alpha": 1,
-          "hex": "#8b93ff"
+          "hex": "#ffffff"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.0431,
-            0.0431,
-            0.051
+            0,
+            0,
+            0
           ],
           "alpha": 1,
-          "hex": "#0b0b0d"
+          "hex": "#000000"
         },
         "$description": "Text and icons on an accent fill."
       },
@@ -3789,12 +3789,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.5451,
-            0.5765,
+            1,
+            1,
             1
           ],
-          "alpha": 0.16,
-          "hex": "#8b93ff"
+          "alpha": 0.14,
+          "hex": "#ffffff"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -4642,7 +4642,7 @@
       },
       "fill-switch-on": {
         "$value": "{ios-dark.color.status-done}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {
@@ -5167,7 +5167,7 @@
             0.2353,
             0.2627
           ],
-          "alpha": 0.72,
+          "alpha": 0.75,
           "hex": "#3c3c43"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
@@ -5248,14 +5248,14 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3098,
-            0.3412,
-            0.851
+            0,
+            0,
+            0
           ],
           "alpha": 1,
-          "hex": "#4f57d9"
+          "hex": "#000000"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -5274,12 +5274,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3098,
-            0.3412,
-            0.851
+            0,
+            0,
+            0
           ],
-          "alpha": 0.1,
-          "hex": "#4f57d9"
+          "alpha": 0.07,
+          "hex": "#000000"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -5413,7 +5413,16 @@
         "$description": "Text on a danger fill."
       },
       "fg-diff-added": {
-        "$value": "{ios-light.color.status-done}",
+        "$value": {
+          "colorSpace": "srgb",
+          "components": [
+            0.0784,
+            0.4784,
+            0.2275
+          ],
+          "alpha": 1,
+          "hex": "#147a3a"
+        },
         "$description": "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done."
       },
       "fill-diff-added": {
@@ -6118,7 +6127,7 @@
       },
       "fill-switch-on": {
         "$value": "{ios-light.color.status-done}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {
@@ -6524,11 +6533,11 @@
           "colorSpace": "srgb",
           "components": [
             0.0706,
-            0.0745,
-            0.0941
+            0.0706,
+            0.0784
           ],
           "alpha": 1,
-          "hex": "#121318"
+          "hex": "#121214"
         },
         "$description": "Page canvas, the lowest surface. Web is near-black / white; iOS is pure black / white; Android is the M3 surface."
       },
@@ -6553,12 +6562,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 1,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Primary text and icons on surface-canvas, surface-card, surface-popover and surface-modal."
       },
@@ -6567,11 +6576,11 @@
           "colorSpace": "srgb",
           "components": [
             0.1176,
-            0.1216,
-            0.1451
+            0.1176,
+            0.1333
           ],
           "alpha": 1,
-          "hex": "#1e1f25"
+          "hex": "#1e1e22"
         },
         "$description": "Raised panels and grouped sections (web --surface, iOS card, Android surface-container)."
       },
@@ -6631,11 +6640,11 @@
           "colorSpace": "srgb",
           "components": [
             0.1608,
-            0.1647,
-            0.1882
+            0.1608,
+            0.1765
           ],
           "alpha": 1,
-          "hex": "#292a30"
+          "hex": "#29292d"
         },
         "$description": "Raised surface for dialogs and sheets (web --raised, iOS sheet, Android surface-container-high)."
       },
@@ -6643,12 +6652,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.7765,
-            0.7725,
-            0.8157
+            0.7804,
+            0.7804,
+            0.8
           ],
           "alpha": 1,
-          "hex": "#c6c5d0"
+          "hex": "#c7c7cc"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
       },
@@ -6656,12 +6665,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.6275,
-            0.6235,
-            0.6667
+            0.6314,
+            0.6314,
+            0.6588
           ],
           "alpha": 1,
-          "hex": "#a09faa"
+          "hex": "#a1a1a8"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },
@@ -6673,12 +6682,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.2745,
-            0.2745,
-            0.3098
+            0.2784,
+            0.2784,
+            0.298
           ],
           "alpha": 1,
-          "hex": "#46464f"
+          "hex": "#47474c"
         },
         "$description": "Hairline divider that reads on any surface (iOS separator, Android outline-variant)."
       },
@@ -6686,12 +6695,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.2745,
-            0.2745,
-            0.3098
+            0.2784,
+            0.2784,
+            0.298
           ],
           "alpha": 1,
-          "hex": "#46464f"
+          "hex": "#47474c"
         },
         "$description": "Control and container borders."
       },
@@ -6715,25 +6724,25 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.7373,
-            0.7608,
-            1
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 1,
-          "hex": "#bcc2ff"
+          "hex": "#e4e4e7"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.1373,
-            0.1647,
-            0.5569
+            0.1059,
+            0.1059,
+            0.1176
           ],
           "alpha": 1,
-          "hex": "#232a8e"
+          "hex": "#1b1b1e"
         },
         "$description": "Text and icons on an accent fill."
       },
@@ -6742,11 +6751,11 @@
           "colorSpace": "srgb",
           "components": [
             0.2275,
-            0.2549,
-            0.651
+            0.2275,
+            0.2471
           ],
           "alpha": 1,
-          "hex": "#3a41a6"
+          "hex": "#3a3a3f"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -6754,12 +6763,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8745,
-            0.8784,
-            1
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 1,
-          "hex": "#dfe0ff"
+          "hex": "#e4e4e7"
         },
         "$description": "Icons and text on an accent-dim fill: the selected Android navigation icon (M3 on-secondary-container). Web and iOS follow the accent."
       },
@@ -7342,12 +7351,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.11,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Input-well border at rest: foreground at 11% alpha."
       },
@@ -7355,12 +7364,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.26,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Input-well border while focused: foreground at 26% alpha."
       },
@@ -7368,12 +7377,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.32,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Unchecked checkbox and radio ring drawn on a transparent fill."
       },
@@ -7381,12 +7390,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.13,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Scrollbar thumb on a transparent track."
       },
@@ -7394,12 +7403,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.24,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Scrollbar thumb on hover."
       },
@@ -7419,12 +7428,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.09,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Outer hairline of a floating surface, translucent over any backdrop."
       },
@@ -7432,12 +7441,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8902,
-            0.8863,
-            0.9137
+            0.8941,
+            0.8941,
+            0.9059
           ],
           "alpha": 0.14,
-          "hex": "#e3e2e9"
+          "hex": "#e4e4e7"
         },
         "$description": "Dividers inside an overlay."
       },
@@ -7523,17 +7532,17 @@
           "colorSpace": "srgb",
           "components": [
             0.2039,
-            0.2078,
-            0.2314
+            0.2039,
+            0.2196
           ],
           "alpha": 1,
-          "hex": "#34353b"
+          "hex": "#343438"
         },
         "$description": "Switch track when off."
       },
       "fill-switch-on": {
-        "$value": "{android-dark.color.accent}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$value": "{android-dark.color.status-done}",
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {
@@ -7877,12 +7886,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.9843,
-            0.9725,
-            1
+            0.9804,
+            0.9804,
+            0.9843
           ],
           "alpha": 1,
-          "hex": "#fbf8ff"
+          "hex": "#fafafb"
         },
         "$description": "Page canvas, the lowest surface. Web is near-black / white; iOS is pure black / white; Android is the M3 surface."
       },
@@ -7907,12 +7916,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 1,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Primary text and icons on surface-canvas, surface-card, surface-popover and surface-modal."
       },
@@ -7921,11 +7930,11 @@
           "colorSpace": "srgb",
           "components": [
             0.9373,
-            0.9294,
-            0.9569
+            0.9373,
+            0.9451
           ],
           "alpha": 1,
-          "hex": "#efedf4"
+          "hex": "#efeff1"
         },
         "$description": "Raised panels and grouped sections (web --surface, iOS card, Android surface-container)."
       },
@@ -7985,11 +7994,11 @@
           "colorSpace": "srgb",
           "components": [
             0.8941,
-            0.8824,
-            0.9176
+            0.8941,
+            0.9059
           ],
           "alpha": 1,
-          "hex": "#e4e1ea"
+          "hex": "#e4e4e7"
         },
         "$description": "Raised surface for dialogs and sheets (web --raised, iOS sheet, Android surface-container-high)."
       },
@@ -7997,12 +8006,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.2745,
-            0.2745,
-            0.3098
+            0.2784,
+            0.2784,
+            0.298
           ],
           "alpha": 1,
-          "hex": "#46464f"
+          "hex": "#47474c"
         },
         "$description": "Secondary text: labels, column headers, timestamps."
       },
@@ -8011,11 +8020,11 @@
           "colorSpace": "srgb",
           "components": [
             0.3725,
-            0.3686,
-            0.4118
+            0.3725,
+            0.4
           ],
           "alpha": 1,
-          "hex": "#5f5e69"
+          "hex": "#5f5f66"
         },
         "$description": "Tertiary text and idle status. Never for essential information."
       },
@@ -8027,12 +8036,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.7765,
-            0.7725,
-            0.8157
+            0.7804,
+            0.7804,
+            0.8
           ],
           "alpha": 1,
-          "hex": "#c6c5d0"
+          "hex": "#c7c7cc"
         },
         "$description": "Hairline divider that reads on any surface (iOS separator, Android outline-variant)."
       },
@@ -8040,12 +8049,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.7765,
-            0.7725,
-            0.8157
+            0.7804,
+            0.7804,
+            0.8
           ],
           "alpha": 1,
-          "hex": "#c6c5d0"
+          "hex": "#c7c7cc"
         },
         "$description": "Control and container borders."
       },
@@ -8069,14 +8078,14 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.3098,
-            0.3412,
-            0.851
+            0.1059,
+            0.1059,
+            0.1176
           ],
           "alpha": 1,
-          "hex": "#4f57d9"
+          "hex": "#1b1b1e"
         },
-        "$description": "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status."
+        "$description": "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status."
       },
       "fg-on-accent": {
         "$value": {
@@ -8095,12 +8104,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.8745,
-            0.8784,
-            1
+            0.8627,
+            0.8627,
+            0.8784
           ],
           "alpha": 1,
-          "hex": "#dfe0ff"
+          "hex": "#dcdce0"
         },
         "$description": "Accent tinted fill: selected chip, iPad sidebar selection, Android primary-container."
       },
@@ -8108,12 +8117,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0,
-            0.0627,
-            0.3608
+            0.1059,
+            0.1059,
+            0.1176
           ],
           "alpha": 1,
-          "hex": "#00105c"
+          "hex": "#1b1b1e"
         },
         "$description": "Icons and text on an accent-dim fill: the selected Android navigation icon (M3 on-secondary-container). Web and iOS follow the accent."
       },
@@ -8696,12 +8705,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.11,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Input-well border at rest: foreground at 11% alpha."
       },
@@ -8709,12 +8718,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.26,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Input-well border while focused: foreground at 26% alpha."
       },
@@ -8722,12 +8731,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.3,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Unchecked checkbox and radio ring drawn on a transparent fill."
       },
@@ -8735,12 +8744,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.16,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Scrollbar thumb on a transparent track."
       },
@@ -8748,12 +8757,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.28,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Scrollbar thumb on hover."
       },
@@ -8773,12 +8782,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.09,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Outer hairline of a floating surface, translucent over any backdrop."
       },
@@ -8786,12 +8795,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.102,
             0.1059,
-            0.1294
+            0.1059,
+            0.1176
           ],
           "alpha": 0.14,
-          "hex": "#1a1b21"
+          "hex": "#1b1b1e"
         },
         "$description": "Dividers inside an overlay."
       },
@@ -8877,17 +8886,17 @@
           "colorSpace": "srgb",
           "components": [
             0.8902,
-            0.8824,
-            0.9176
+            0.8902,
+            0.902
           ],
           "alpha": 1,
-          "hex": "#e3e1ea"
+          "hex": "#e3e3e6"
         },
         "$description": "Switch track when off."
       },
       "fill-switch-on": {
-        "$value": "{android-light.color.accent}",
-        "$description": "Switch track when on. Follows system green (status-done) on iOS (IOSSettings board / HIG) and accent on Web and Android."
+        "$value": "{android-light.color.status-done}",
+        "$description": "Switch track when on. Green (status-done) on every platform: the accent has no hue (decision 0176), and the white thumb needs a track it can be seen on."
       },
       "fill-switch-thumb": {
         "$value": {

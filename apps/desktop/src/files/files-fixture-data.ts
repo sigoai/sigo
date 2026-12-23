@@ -64,6 +64,10 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
     isLocal: true,
     loading: state === "loading",
     offline: state === "offline",
+    error:
+      state === "error"
+        ? "The folder is not available. Open a terminal in it and try again."
+        : null,
     offlineDetail:
       state === "offline"
         ? "Showing files from 4 min ago. Files open again when the computer is back."
@@ -77,7 +81,7 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
           ? null
           : "apps/web/src/features/workbench/workbench-layout.tsx",
     entries:
-      state === "loading"
+      state === "loading" || state === "error"
         ? []
         : state === "filter"
           ? [
@@ -196,53 +200,64 @@ export function makeFixtureFilesRailSlice(state: string): FilesRailSliceVm {
                 matchEnd: null,
               },
             ],
-    changes: [
-      {
-        path: "apps/web/src/features/workbench/workbench-layout.tsx",
-        name: "workbench-layout.tsx",
-        dir: "apps/web/src/features/workbench",
-        status: "M",
-        untracked: false,
-        added: 18,
-        removed: 4,
-        binary: false,
-        liveAgent: "claude",
-      },
-      {
-        path: "apps/web/src/features/workbench/pane-drop.ts",
-        name: "pane-drop.ts",
-        dir: "apps/web/src/features/workbench",
-        status: "A",
-        untracked: true,
-        added: 22,
-        removed: 0,
-        binary: false,
-        liveAgent: null,
-      },
-      {
-        path: "apps/web/src/ui/pane-frame.tsx",
-        name: "pane-frame.tsx",
-        dir: "apps/web/src/ui",
-        status: "M",
-        untracked: false,
-        added: 6,
-        removed: 8,
-        binary: false,
-        liveAgent: null,
-      },
-    ],
-    changesFileCount: 5,
+    changes:
+      state === "error"
+        ? []
+        : [
+            {
+              path: "apps/web/src/features/workbench/workbench-layout.tsx",
+              name: "workbench-layout.tsx",
+              dir: "apps/web/src/features/workbench",
+              status: "M",
+              untracked: false,
+              added: 18,
+              removed: 4,
+              binary: false,
+              liveAgent: "claude",
+            },
+            {
+              path: "apps/web/src/features/workbench/pane-drop.ts",
+              name: "pane-drop.ts",
+              dir: "apps/web/src/features/workbench",
+              status: "A",
+              untracked: true,
+              added: 22,
+              removed: 0,
+              binary: false,
+              liveAgent: null,
+            },
+            {
+              path: "apps/web/src/ui/pane-frame.tsx",
+              name: "pane-frame.tsx",
+              dir: "apps/web/src/ui",
+              status: "M",
+              untracked: false,
+              added: 6,
+              removed: 8,
+              binary: false,
+              liveAgent: null,
+            },
+          ],
+    changesFileCount: state === "error" ? 0 : 5,
     changesAdded: 46,
     changesRemoved: 12,
   };
   return base;
 }
 
+/** Board states drawn as a pane beside terminals instead of the floating peek. */
+export function isPaneState(state: string): boolean {
+  return state === "pane" || state === "paneError";
+}
+
+export const SAMPLE_FILE_ERROR =
+  "The file is outside the folders of your terminals. Open a terminal in its folder and try again.";
+
 export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
   const base: FilePeekSliceVm = {
     ...EMPTY_FILE_PEEK_SLICE,
-    open: state !== "pane",
-    source: state === "fromTerminal" ? "terminal" : state === "pane" ? "pane" : "rail",
+    open: !isPaneState(state),
+    source: state === "fromTerminal" ? "terminal" : isPaneState(state) ? "pane" : "rail",
     environmentId: "env-local",
     rootHandle: "root-1",
     path: "apps/web/src/features/workbench/workbench-layout.tsx",
@@ -272,12 +287,15 @@ export function makeFixtureFilePeekSlice(state: string): FilePeekSliceVm {
     sizeBytes: state === "binary" ? 2_400_000 : state === "image" ? 412_000 : 2_048,
     isLocal: true,
     canOpenExternally: true,
-    canPinAsPane: state !== "pane",
+    canPinAsPane: !isPaneState(state) && state !== "error",
     liveAgent: state === "file" ? "claude" : null,
     originLabel: state === "fromTerminal" ? "Opened from pnpm dev:web" : null,
     highlightLine: state === "fromTerminal" ? 14 : null,
   };
 
+  if (state === "error" || state === "paneError") {
+    return { ...base, kind: "error", content: "", lineCount: 0, error: SAMPLE_FILE_ERROR };
+  }
   if (state === "markdown") {
     return {
       ...base,

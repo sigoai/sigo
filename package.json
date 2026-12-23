@@ -56,6 +56,7 @@
     "gallery:linux": "node tooling/tests/gallery-linux.mjs",
     "check": "node tooling/check/quick-check.mjs",
     "check:affected": "node tooling/check/check-affected.mjs",
+    "check:sync-contract": "node --conditions=@sigo/source tooling/check/sync-contract.mjs",
     "rust:check": "node tooling/check/rust-check.mjs",
     "rust:bloat": "cargo bloat --profile bloat --locked -p sigo --crates -n 20",
     "terms:check": "node tooling/check/terminology.mjs",

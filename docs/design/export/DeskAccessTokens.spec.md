@@ -3,7 +3,7 @@
 # Desktop · Personal access tokens (DeskAccessTokens)
 
 - Source: [DeskAccessTokens.dc.html](../DeskAccessTokens.dc.html)
-- Source hash: `sha256:bc81d0290deb4d4b`
+- Source hash: `sha256:b18dc07455a125d2`
 - Page title: Desktop · Personal access tokens
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -82,7 +82,7 @@ State screenshots (run `pnpm design:render DeskAccessTokens` into `docs/design/e
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -111,15 +111,16 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
   - main
     - if `{{isEmpty}}`
-      - p “Let a script or a server sign in as you, without a browser”
+      - h2 “No tokens yet”
+      - p “A token lets a script or a server sign in as you, without a browser.”
       - button type=“button” “Create token”
     - if `{{isLoading}}`
       - section aria-label=“Loading tokens”
         - each `{{bars}}` as `b`
     - if `{{isError}}`
       - div role=“alert”
-        - “Couldn't load your tokens”
-        - “Check your network”
+        - “Your tokens could not be loaded”
+        - “Check your network. They keep working.”
         - button type=“button” “Try again”
     - if `{{hasList}}`
       - ul aria-label=“Personal access tokens”
@@ -138,39 +139,40 @@ Only semantic elements, control flow (if / each) and component references are ke
   - if `{{creating}}`
     - form role=“dialog” aria-modal=“true”
       - h2 “Create token”
-      - label “What will use it”
+      - p “It signs in as you, so treat it like a password.”
+      - label “Name”
       - input type=“text”
       - “Expires”
-      - “{{expiryHelp}}”
       - button type=“button”
         - “{{expiry}}”
         - svg
-      - p
-        - if `{{noExpiry}}` “If it leaks, it works until you revoke it.”
-        - “It signs in as you, so treat it like a password. It can't manage tokens or your account”
+      - p “{{expiryNote}}”
       - if `{{atLimit}}`
-        - p role=“alert” “You have 50 tokens, the most an account can have. Revoke one first”
+        - p role=“alert” “You have 50 tokens, the most an account can have. Revoke one first.”
       - button type=“button” “Cancel”
-      - button type=“submit” “Create”
+      - button type=“submit”
+        - “Create token”
+        - “⌘⏎”
   - if `{{created}}`
     - div role=“dialog” aria-modal=“true”
       - h2 “Copy your token now”
-      - p “You won't be able to see it again.”
+      - p “Sigo shows it only this once.”
       - code aria-label=“Personal access token” “{{fullToken}}”
-      - button type=“button” “Copy”
-      - “Link a computer”
-      - “{{linkCommand}}”
-      - button type=“button” “Copy command”
-      - “Scripts and CI”
-      - “SIGO_TOKEN=…”
-      - button type=“button” “Copy line”
-      - button type=“button” “Done”
+      - p
+        - “A script finds it when you put it in”
+        - “SIGO_TOKEN”
+        - “.”
+      - button type=“button”
+        - “Copy and close”
+        - “⌘⏎”
   - if `{{revoking}}`
     - div role=“alertdialog” aria-modal=“true”
       - h2 “Revoke GitHub Actions deploy?”
-      - p “Scripts and apps using this token stop working immediately. This can't be undone.”
+      - p “Whatever uses it stops working now. This can't be undone.”
       - button type=“button” “Cancel”
-      - button type=“button” “Revoke token”
+      - button type=“button”
+        - “Revoke token”
+        - “⌘⏎”
 
 ## Copy
 
@@ -184,34 +186,31 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Back to Account”
 - “Personal access tokens”
 - “Create token”
-- “Let a script or a server sign in as you, without a browser”
+- “No tokens yet”
+- “A token lets a script or a server sign in as you, without a browser.”
 - “Loading tokens”
-- “Couldn't load your tokens”
-- “Check your network”
+- “Your tokens could not be loaded”
+- “Check your network. They keep working.”
 - “Try again”
 - “More for {{t.name}}”
 - “sigo_pat_Ab3x…”
 - “Created Nov 12, expires Feb 10”
 - “Revoke…”
-- “What will use it”
+- “It signs in as you, so treat it like a password.”
+- “Name”
 - “Expires”
-- “If it leaks, it works until you revoke it.”
-- “It signs in as you, so treat it like a password. It can't manage tokens or your account”
-- “You have 50 tokens, the most an account can have. Revoke one first”
+- “You have 50 tokens, the most an account can have. Revoke one first.”
 - “Cancel”
-- “Create”
+- “⌘⏎”
 - “Copy your token now”
-- “You won't be able to see it again.”
+- “Sigo shows it only this once.”
 - “Personal access token”
-- “Copy”
-- “Link a computer”
-- “Copy command”
-- “Scripts and CI”
-- “SIGO_TOKEN=…”
-- “Copy line”
-- “Done”
+- “A script finds it when you put it in”
+- “SIGO_TOKEN”
+- “.”
+- “Copy and close”
 - “Revoke GitHub Actions deploy?”
-- “Scripts and apps using this token stop working immediately. This can't be undone.”
+- “Whatever uses it stops working now. This can't be undone.”
 - “Revoke token”
 
 ### Script (default data and state-switched copy)
@@ -220,14 +219,13 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “0eXq2B”
 - “GitHub Actions deploy”
 - “Used today”
-- “staging agent”
-- “nightly backup”
+- “Nightly backup”
 - “Expires in 3 days”
 - “vps-tokyo setup”
 - “Never used”
-- “old laptop CI”
+- “Old laptop”
 - “Expired”
+- “If someone else gets it, it works until you revoke it.”
+- “After Mar 22, 2027, whatever uses it stops working.”
 - “Never”
 - “In 90 days”
-- “Mar 22, 2027”
-- “sigo computer link --token …”

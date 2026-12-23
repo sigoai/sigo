@@ -114,16 +114,16 @@ function renderGate2Startup(gate: Gate2StartupResult): string[] {
   const lines = [
     "## Gate 2a: Cold & Warm Startup Latency",
     "",
-    `- Cold median to interactive prompt: **${gate.coldMedianPromptMs.toFixed(0)} ms**`,
-    `- Warm median to interactive prompt: **${gate.warmMedianPromptMs.toFixed(0)} ms**`,
+    `- Cold median to on-screen prompt: **${gate.coldMedianPromptMs.toFixed(0)} ms**`,
+    `- Warm to on-screen prompt: p50 **${gate.warmMedianPromptMs.toFixed(0)} ms**, p95 ${gate.warmP95PromptMs.toFixed(0)} ms`,
     `- Quiet guard: ${formatQuietCell(gate.quiet)}`,
     "",
-    "| Kind | Trial | Health (ms) | Connected (ms) | First Render (ms) | Interactive Prompt (ms) |",
-    "|---|---:|---:|---:|---:|---:|",
+    "| Kind | Trial | Health (ms) | Connected (ms) | First Render (ms) | Prompt Text (ms) | On-Screen Prompt (ms) |",
+    "|---|---:|---:|---:|---:|---:|---:|",
   ];
   for (const t of gate.trials) {
     lines.push(
-      `| ${t.kind} | ${t.trialIndex + 1} | ${t.processSpawnToHealthMs.toFixed(0)} | ${t.processSpawnToConnectedMs.toFixed(0)} | ${t.processSpawnToFirstRenderMs.toFixed(0)} | **${t.processSpawnToPromptMs.toFixed(0)}** |`,
+      `| ${t.kind} | ${t.trialIndex + 1} | ${t.processSpawnToHealthMs.toFixed(0)} | ${t.processSpawnToConnectedMs.toFixed(0)} | ${t.processSpawnToFirstRenderMs.toFixed(0)} | ${t.processSpawnToPromptTextMs.toFixed(0)} | **${t.processSpawnToPromptMs.toFixed(0)}** |`,
     );
   }
   lines.push("");

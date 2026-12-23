@@ -12,18 +12,20 @@ import { useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Icon, StatusDot } from "../ui/index.ts";
+import { Button, Callout, Icon, StatusDot } from "../ui/index.ts";
 import { botHomeStyles as styles } from "./bot-home-styles.ts";
 
 function TaskGroup({
   label,
   status,
   tasks,
+  openableTaskIds,
   onSelectTask,
 }: {
   readonly label: string;
   readonly status: "attention" | "active" | "done" | "idle";
   readonly tasks: readonly BotTask[];
+  readonly openableTaskIds: ReadonlySet<string>;
   readonly onSelectTask: (task: BotTask) => void;
 }) {
   const colors = useThemeColors();
@@ -40,7 +42,8 @@ function TaskGroup({
             <Pressable
               key={task.id}
               testID={`bot-home-task-${task.number}`}
-              accessibilityRole="button"
+              accessibilityRole={openableTaskIds.has(task.id) ? "button" : undefined}
+              disabled={!openableTaskIds.has(task.id)}
               onPress={() => onSelectTask(task)}
               style={[
                 styles.taskRow,
@@ -68,9 +71,12 @@ function TaskGroup({
 
 export function BotHomeTasksTab({
   tasks,
+  openableTaskIds,
   onSelectTask,
 }: {
   readonly tasks: readonly BotTask[];
+  /** Tasks with a decision card in the loaded chat; the other rows have nowhere to go and are not pressable. */
+  readonly openableTaskIds: ReadonlySet<string>;
   readonly onSelectTask: (task: BotTask) => void;
 }) {
   const colors = useThemeColors();
@@ -83,6 +89,7 @@ export function BotHomeTasksTab({
           label="Needs you"
           status="attention"
           tasks={groups.needsYou}
+          openableTaskIds={openableTaskIds}
           onSelectTask={onSelectTask}
         />
       )}
@@ -91,6 +98,7 @@ export function BotHomeTasksTab({
           label="In progress"
           status="active"
           tasks={groups.inProgress}
+          openableTaskIds={openableTaskIds}
           onSelectTask={onSelectTask}
         />
       )}
@@ -99,6 +107,7 @@ export function BotHomeTasksTab({
           label="Planned"
           status="idle"
           tasks={groups.planned}
+          openableTaskIds={openableTaskIds}
           onSelectTask={onSelectTask}
         />
       )}
@@ -125,6 +134,7 @@ export function BotHomeTasksTab({
               label="Completed"
               status="done"
               tasks={groups.done}
+              openableTaskIds={openableTaskIds}
               onSelectTask={onSelectTask}
             />
           )}
@@ -154,18 +164,23 @@ export function BotHomeMaterialsTab({
   const [editingDoc, setEditingDoc] = useState<BotDocumentKind | null>(null);
   const [docDraft, setDocDraft] = useState("");
   const [savingDoc, setSavingDoc] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
 
   function openDocumentEditor(doc: BotDocument) {
     setEditingDoc(doc.kind);
     setDocDraft(doc.content);
+    setSaveFailed(false);
   }
 
   async function saveActiveDocument() {
     if (!editingDoc || savingDoc) return;
     setSavingDoc(true);
+    setSaveFailed(false);
     try {
       await onSaveDocument(editingDoc, docDraft);
       setEditingDoc(null);
+    } catch {
+      setSaveFailed(true);
     } finally {
       setSavingDoc(false);
     }
@@ -233,6 +248,11 @@ export function BotHomeMaterialsTab({
               multiline
               className="min-h-[140px] rounded-xl bg-surface-card-dim p-3 font-mono text-label text-fg"
             />
+            {saveFailed && (
+              <Callout tone="destructive" alert testID="bot-doc-error">
+                {`Could not save ${editingDoc === "soul" ? "SOUL.md" : "MEMORY.md"}. Check the connection to this Bot and try again.`}
+              </Callout>
+            )}
             <View className="flex-row justify-end gap-2">
               <Button size="small" variant="ghost" onPress={() => setEditingDoc(null)}>
                 Cancel

@@ -118,9 +118,7 @@ export function ServiceFooter({ service }: { service: URL }) {
           </Button>
         )}
         {!official && officialService && (
-          <a href={serviceHome(officialService)} className="no-underline">
-            Switch back to Official
-          </a>
+          <a href={serviceHome(officialService)}>Switch back to Official</a>
         )}
       </span>
       {editing && <ServiceForm onCancel={() => setEditing(false)} />}

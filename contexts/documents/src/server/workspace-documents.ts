@@ -29,6 +29,7 @@ import {
 } from "../document-contract.ts";
 import { documentShortIdFromId } from "../document-ids.ts";
 import { SEARCH_DOCUMENTS_QUERY } from "../document-search.ts";
+import { DOCUMENTS_SYNC_CONTRACT } from "../document-sync-contract.ts";
 import { handleSearchDocumentsQuery, upsertDocumentSearchIndex } from "./document-search-index.ts";
 import {
   handleListDocumentBacklinksQuery,
@@ -84,6 +85,7 @@ function assertActiveProject(tx: SqliteExecutor, projectId: string): void {
 export function createWorkspaceDocumentsModule(): WorkspaceContentModule {
   return {
     name: "documents",
+    syncContract: DOCUMENTS_SYNC_CONTRACT,
     onClearProjectReferences: (ctx, projectId) => {
       const rows = ctx.tx.all(
         `UPDATE documents SET project_id = NULL WHERE project_id = ? RETURNING ${documentReturningColumns}`,

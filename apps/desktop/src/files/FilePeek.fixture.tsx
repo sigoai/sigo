@@ -5,7 +5,7 @@ import type { FilePeekSliceVm } from "sigo-native";
 import { ToastViewport } from "../ui/index.ts";
 import { FilePaneContent } from "./FilePaneContent.tsx";
 import { FilePeekOverlay } from "./FilePeekOverlay.tsx";
-import { makeFixtureFilePeekSlice } from "./files-fixture-data.ts";
+import { isPaneState, makeFixtureFilePeekSlice } from "./files-fixture-data.ts";
 
 /**
  * Screenshot & interactive fixture for `FilePeek` (`docs/design/FilePeek.dc.html`, SIGO-1112).
@@ -26,6 +26,8 @@ export const FIXTURE_STATES = [
   { peek: "oversized" },
   { peek: "fromTerminal" },
   { peek: "pane" },
+  { peek: "error" },
+  { peek: "paneError" },
 ] as const;
 
 async function readBootState(): Promise<{
@@ -47,7 +49,7 @@ async function readBootState(): Promise<{
 
 const boot = await readBootState();
 const peekSlice = signal<FilePeekSliceVm>(makeFixtureFilePeekSlice(boot.peek));
-const isPaneState = boot.peek === "pane";
+const showsPane = isPaneState(boot.peek);
 const initialSelection = boot.peek === "selection" ? { start: 8, end: 13 } : null;
 
 mount(() => (
@@ -58,12 +60,15 @@ mount(() => (
     titleBar={{ style: "hidden", height: 44 }}
   >
     <View class="relative flex-1 bg-surface-ground overflow-hidden">
-      {isPaneState ? (
+      {showsPane ? (
         <View class="flex-1 m-3 rounded-(--radius-panel) overflow-hidden">
           <FilePaneContent
             paneId="pane-file-1"
+            environmentId={() => peekSlice().environmentId}
+            coreId={() => "core-local"}
             filePath={() => peekSlice().path}
             fixtureFile={peekSlice}
+            onRetry={() => peekSlice.set(makeFixtureFilePeekSlice("pane"))}
           />
         </View>
       ) : (
@@ -72,6 +77,7 @@ mount(() => (
           windowWidth={() => FIXTURE_SIZE.width}
           targetTerminalName={() => "SIGO-13 wrap-up"}
           initialSelectedRange={initialSelection}
+          onRetry={() => peekSlice.set(makeFixtureFilePeekSlice("file"))}
           onClose={() => peekSlice.set({ ...peekSlice(), open: false })}
           onSetViewMode={(mode) => peekSlice.set({ ...peekSlice(), viewMode: mode })}
           skipNativeMenuPopup

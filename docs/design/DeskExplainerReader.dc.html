@@ -2,296 +2,204 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop / Web - Explainer reader and terminal</title>
+<title>Desktop · Explainer reader</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-body { margin: 0 }
-/* Shared Explainers kit: the same rules appear in every Explainers board. */
-.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
-.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
-.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
-.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
-.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
-.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
-.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
-.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
-.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
-.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
-.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
-.xs-icon.sm { width: 24px; height: 24px }
-.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
-.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
-.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
-.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
-.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
-.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
-.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
-.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.xs-grow { flex: 1; min-width: 0 }
-.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
-.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
-.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
-.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
-.xs-spin { flex: none; display: block }
-.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-/* Menu row (decision 0166): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
-.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
-.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
-.xs-menu .xs-item.on { background: var(--fill-strong) }
-.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
-.xs-menu .xs-item.danger > svg { color: inherit }
-.xs-menu .xs-small { line-height: 16px }
-.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
-.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
-.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
-.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
-.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
-.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
-.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
-.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
-.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
-.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
-.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
-.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
-.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
-.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
-.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
-.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
-.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
-.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
-.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
-.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-/* Reader: one 44px title row, then the page edge to edge (decision 0168). Nothing of Sigo sits inside the page. */
-.er-card { position: absolute; z-index: 2; inset: 8px 8px 8px 264px; box-sizing: border-box; padding-top: 44px; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line) }
-.er-card.peek { inset: 16px 16px 16px auto; padding-top: 0; width: 820px; box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay) }
-.er-card.pane { inset: 8px 8px 8px 857px; padding-top: 0; border-radius: var(--radius-card) }
-.er-bar { display: flex; align-items: center; gap: 4px }
-.er-bar.band { position: absolute; z-index: 10; top: 8px; right: 8px; left: 264px; height: 44px; box-sizing: border-box; padding: 0 10px }
-.er-bar.inset { height: 44px; flex: none; padding: 0 10px 0 8px; box-shadow: inset 0 -1px 0 var(--line-hair) }
-.er-bar h1 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 600 }
-.er-crumb { display: flex; align-items: center; gap: 8px; min-width: 0; margin-left: 2px }
-.er-crumb > a { color: var(--fg-muted); font-size: 14px; text-decoration: none }
-.er-version { margin-left: 4px }
-.er-share { padding: 0 4px 0 12px; gap: 10px }
-.er-share b { height: 22px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: var(--elevation-rest); color: var(--fg); font-weight: 600; font-size: 12px }
-.er-share.locked { padding: 0 12px }
-.er-strip { flex: none; min-height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 20px; box-shadow: inset 0 -1px 0 var(--line-hair) }
-.er-body { flex: 1; min-height: 0; display: flex }
-.er-frame { position: relative; flex: 1; min-width: 0; overflow: hidden; background: var(--surface-canvas) }
-.er-rail { flex: none; border-left: 1px solid var(--line-hair); box-sizing: border-box }
-.er-new { position: absolute; z-index: 3; top: 12px; left: 50%; transform: translateX(-50%); height: 36px; display: flex; align-items: center; gap: 10px; padding: 0 5px 0 14px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-.er-find { position: absolute; z-index: 3; top: 12px; right: 16px; height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.er-empty { flex: 1; display: grid; place-content: center; justify-items: center; gap: 4px; padding: 32px; text-align: center }
-.er-empty h2 { margin: 8px 0 0; font-size: 15px; line-height: 22px; font-weight: 600 } .er-empty p { max-width: 44ch; margin: 0 0 12px; color: var(--fg-muted) }
-.er-skel { width: min(720px, 78%); margin: 64px auto; display: grid; gap: 14px } .er-skel i { display: block; height: 14px; border-radius: var(--radius-inner); background: var(--fill-regular) }
-/* Ready card: bottom corner of the terminal that published it. It never takes focus and leaves on its own. */
-.er-ready { position: absolute; z-index: 5; right: 512px; bottom: 24px; width: 304px; padding: 8px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.er-ready .row { display: flex; align-items: center; gap: 8px; padding: 10px 4px 4px 8px }
-.er-files { margin: 0; padding: 0; list-style: none } .er-files li { display: flex; align-items: center; gap: 10px; min-height: 28px; font: 12px/18px var(--font-mono) } .er-files em { flex: none; font-style: normal; color: var(--status-done) } .er-files em + em { color: var(--danger) }
+body{margin:0}
+/* Explainers kit, the same in every Explainers board. Around a page there is one 44px title row and nothing else (rule M2) */
+.xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.xs button{margin:0;border:0;font:inherit}
+.xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
+.xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
+.xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.xs .xs-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500;white-space:nowrap;text-decoration:none}
+.xs .xs-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.xs .xs-btn.on{background:var(--fill-selected);color:var(--fg)}
+.xs .xs-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.xs .xs-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.xs .xs-btn.big{height:32px;padding:0 14px;gap:8px}
+.xs .xs-btn[disabled]{background:var(--fill-regular);color:var(--fg-disabled)}
+.xs-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.xs .xs-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.xs .xs-icon.on{background:var(--fill-selected);color:var(--fg)}
+.xs-muted{color:var(--fg-muted)} .xs-subtle{color:var(--fg-subtle)} .xs-small{font-size:12px;line-height:16px}
+.xs-cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-grow{flex:1;min-width:0}
+.xs-dot{width:7px;height:7px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)}
+.xs-state{flex:none;display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.xs-pop{position:absolute;z-index:30;box-sizing:border-box;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.xs-menu{padding:4px}
+.xs .xs-item{width:100%;min-height:28px;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:0 8px;border-radius:var(--radius-row);background:transparent;color:inherit;line-height:18px;text-align:left}
+.xs .xs-item.two{padding:6px 8px}
+.xs .xs-item.on{background:var(--fill-strong)} .xs .xs-item.on .xs-subtle{color:var(--fg-muted)}
+.xs-item svg{flex:none;color:var(--fg-muted)}
+.xs-rule{height:1px;margin:4px;background:var(--line-overlay-divider)}
+.xs .xs-switch{width:32px;height:18px;flex:none;box-sizing:border-box;display:flex;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.xs-switch i{width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.xs .xs-switch[aria-checked=true]{justify-content:flex-end;background:var(--fill-switch-on)}
+.xs-tabs{display:flex;gap:2px}
+.xs .xs-tabs button{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500}
+.xs .xs-tabs button[aria-selected=true]{background:var(--fill-selected);color:var(--fg)}
+.xs-tabs small{font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.xs-thumb{position:relative;display:block;flex:none;overflow:hidden;border-radius:var(--radius-row);background:var(--surface-canvas);box-shadow:0 0 0 .5px var(--line)}
+.xs-thumb>div{position:absolute;top:0;left:0;width:1040px;transform-origin:0 0;pointer-events:none}
+.xs-scrim{position:absolute;z-index:40;inset:0;display:grid;place-items:center;background:var(--fill-scrim)}
+/* The one dialog (rules D1 to D4) */
+.xs-dialog{width:400px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.xs-dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.xs-dialog p{margin:6px 0 0;color:var(--fg-muted)}
+.xs-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+/* One notice at the bottom center: a sentence and at most one button (rule M8) */
+.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
+.xs-ask .xs-thumb{width:152px;height:96px}
+.er.peek{inset:16px 16px 16px auto;width:820px;box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay)}
+.er.pane{inset:8px 8px 8px 857px}
+/* The discussion is a card of its own beside the page (rule M1); its board draws it in this gap */
+.er.rail{right:372px}
+/* A 720px window (rule M15): the sidebar is folded, and its button and the window controls stand before the title */
+.xs.narrow{width:720px;box-shadow:var(--elevation-modal),0 0 0 .5px var(--line-hair)}
+.narrow .xs-shell{isolation:auto}
+.narrow .xs-ground{left:0}
+.narrow .er{left:8px}
+.narrow .xs-bar{padding-left:112px}
+.er-page{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--surface-pane)}
+.er-find{top:46px;right:12px;height:44px;display:flex;align-items:center;gap:4px;padding:0 8px 0 14px}
+.er-new{left:50%;bottom:14px}
+.er-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0 32px 60px;text-align:center}
+.er-empty h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.er-empty p{max-width:44ch;margin:6px 0 20px;color:var(--fg-muted)}
+.er-skel{width:min(720px,78%);margin:44px auto;display:grid;gap:14px}
+.er-skel i{display:block;height:14px;border-radius:var(--radius-inner);background:var(--fill-regular)}
+.er-files{margin:12px 0 0;padding:0;list-style:none}
+.er-files li{display:flex;align-items:center;gap:10px;min-height:26px;font:12px/18px var(--font-mono)}
+.er-files em{flex:none;font-style:normal;color:var(--fg-diff-added)}
+.er-files em+em{color:var(--fg-diff-removed)}
+.er-pop{padding:16px 18px}
+.er-pop h2{margin:0;font-size:14px;line-height:20px;font-weight:600}
+.er-pop p{margin:3px 0 0;color:var(--fg-muted)}
+.er-pop dl{margin:14px 0 0}.er-pop dt{font-size:12px;line-height:16px;color:var(--fg-subtle)}.er-pop dd{margin:1px 0 0}
 </style>
 </helmet>
-<div class="{{themeClass}}">
-<div class="xs">
-  <div class="xs-shell"><dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" explainer-entry="{{entry}}" workspaces="{{workspaces}}" workspaces-active="{{fromWorkspace}}" inbox="{{inbox}}" panes="{{panes}}" grid="{{grid}}" hint-size="100%,900px"></dc-import></div>
+<div class="{{themeClass}}" style="height: 900px; background: var(--surface-ground)">
+<div class="{{windowClass}}">
+  <div class="{{shellClass}}"><dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" current="{{current}}" inbox="{{inbox}}" offline-machine="{{away}}" explainer-entry="{{entry}}" workspaces="shared" workspaces-active="{{fromWorkspace}}" panes="{{panes}}" grid="{{grid}}" hint-size="100%,900px"></dc-import></div>
   <sc-if value="{{standalone}}" hint-placeholder-val="{{ true }}"><div class="xs-ground" aria-hidden="true"></div></sc-if>
-  <!-- Opened from a Workspace: its top bar stays, so the way back is the tab you came from -->
-  <sc-if value="{{fromWorkspace}}" hint-placeholder-val="{{ false }}">
-    <div style="position: absolute; z-index: 10; inset: 0 0 auto; height: 52px; pointer-events: none"><dc-import name="DeskWorkspaceBar" theme="{{theme}}" explainer-tab="{{fromWorkspace}}" hint-size="100%,52px"></dc-import></div>
-  </sc-if>
 
-  <sc-if value="{{readyCard}}" hint-placeholder-val="{{ false }}">
-    <aside class="er-ready" role="status" aria-label="Explainer ready">
-      <span class="xs-thumb" style="height: 164px"><div style="transform: scale(.277)"><dc-import name="ExplainerPage" theme="{{theme}}" hint-size="1040px,600px"></dc-import></div></span>
-      <div class="row"><div class="xs-grow"><div class="xs-cut" style="font-weight: 600">How a terminal reaches your phone</div><div class="xs-small xs-subtle">Explainer ready</div></div><button type="button" class="xs-btn sm">Open<kbd>⌘⇧X</kbd></button><button type="button" class="xs-icon sm" aria-label="Dismiss"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></div>
-    </aside>
-  </sc-if>
+  <sc-if value="{{readyCard}}" hint-placeholder-val="{{ false }}"><!-- It never takes the focus, and leaves when the terminal is used again -->
+  <aside class="xs-ask" role="status" aria-label="Explainer ready"><div class="xs-grow"><h2>“How a terminal reaches your phone” is ready</h2><p>Read it, ask about any part of it, and share it if you like.</p><div style="display: flex; gap: 8px; margin-top: 16px"><button type="button" class="xs-btn big main">Open<kbd>⌘⇧X</kbd></button><button type="button" class="xs-btn big">Later</button></div></div><span class="xs-thumb" data-content><div style="transform: scale(0.1462)"><dc-import name="ExplainerPage" theme="{{theme}}" sample="terminal" hint-size="1040px,640px"></dc-import></div></span></aside></sc-if>
 
-  <sc-if value="{{hasReader}}" hint-placeholder-val="{{ true }}">
-  <sc-if value="{{band}}" hint-placeholder-val="{{ true }}">
-    <header class="er-bar band">
-      <button type="button" class="xs-icon" aria-label="Back to Explainers"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg></button>
-      <div class="er-crumb"><a href="DeskExplainerList.dc.html">Explainers</a><span class="xs-subtle" aria-hidden="true">/</span><h1 class="xs-cut">{{title}}</h1></div>
-      <sc-if value="{{showVersion}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{versionClass}}" aria-haspopup="dialog" aria-expanded="{{historyExpanded}}" aria-label="{{version}}, version history">{{version}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button></sc-if>
+  <sc-if value="{{hasReader}}" hint-placeholder-val="{{ true }}"><main class="{{cardClass}}" role="{{cardRole}}" aria-label="{{title}}">
+    <!-- One quiet row for every place a page is read in: what it is and who can see it, then what to do with it. While an older version or the differences are shown, the row belongs to them -->
+    <header class="xs-bar">
+      <sc-if value="{{back}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-icon" aria-label="{{backLabel}}" title="{{backLabel}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></sc-if><sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><span class="xs-subtle" style="display: grid; margin: 0 2px 0 6px"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6"></path></svg></span></sc-if>
+      <h1 class="xs-cut">{{title}}</h1><span class="xs-place">{{place}}</span>
       <span class="xs-grow"></span>
-      <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}"><span class="xs-state quiet" role="status" style="margin-right: 8px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12.5h7a2.75 2.75 0 0 0 .4-5.47A4 4 0 0 0 4.3 6.1 3.25 3.25 0 0 0 4.5 12.5z"></path><path d="M2.5 2.5l11 11"></path></svg>Offline</span></sc-if>
-      <sc-if value="{{sourceText}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{sourceClass}}" aria-haspopup="dialog" aria-expanded="{{sourcesExpanded}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.8" r="1.6"></circle><circle cx="4.5" cy="12.2" r="1.6"></circle><circle cx="11.5" cy="5.2" r="1.6"></circle><path d="M4.5 5.4v5.2M11.5 6.8c0 2.4-3.5 1.8-6.2 3.9"></path></svg>{{sourceText}}</button></sc-if>
-      <sc-if value="{{showActions}}" hint-placeholder-val="{{ true }}">
-        <button type="button" class="{{chatClass}}" aria-label="Discussion, {{discussionCount}} open" aria-pressed="{{chatPressed}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7.5L4.5 13.5V11a2 2 0 0 1-2-2z"></path></svg>{{discussionCount}}</button>
-        <button type="button" class="xs-btn er-share" aria-haspopup="dialog" aria-expanded="{{shareExpanded}}" aria-label="Visible to {{audience}}. Share" style="margin-left: 4px"><span class="xs-state quiet" style="font-size: 13px"><sc-if value="{{isPrivate}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg></sc-if><sc-if value="{{inWorkspace}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5.5" r="2.4"></circle><path d="M1.8 13c.5-2.3 2.1-3.6 4.2-3.6s3.7 1.3 4.2 3.6M10.6 3.3a2.4 2.4 0 0 1 0 4.4M12.2 9.8c1.1.6 1.8 1.7 2.1 3.2"></path></svg></sc-if><sc-if value="{{isPublic}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M2.2 8h11.6M8 2.2c2 1.7 2.9 3.6 2.9 5.8S10 12.1 8 13.8M8 2.2C6 3.9 5.1 5.8 5.1 8S6 12.1 8 13.8"></path></svg></sc-if>{{audience}}</span><b>Share</b></button>
-        <button type="button" class="{{moreClass}}" aria-label="More actions" aria-haspopup="menu" aria-expanded="{{moreExpanded}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
-      </sc-if>
+      <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}"><span class="xs-place" role="status" style="margin-right: 6px">Offline</span></sc-if><sc-if value="{{differences}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-label="Change before" title="Change before" style="rotate: 90deg"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><span class="xs-small xs-muted">1 of 2</span><button type="button" class="xs-icon" aria-label="Next change" title="Next change" style="rotate: -90deg"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><button type="button" class="xs-btn soft" style="margin-left: 6px">Done</button></sc-if><sc-if value="{{earlier}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn">Compare with v5</button><button type="button" class="xs-btn">Restore</button><button type="button" class="xs-btn soft">Back to v5</button></sc-if><sc-if value="{{actions}}" hint-placeholder-val="{{ true }}"><sc-if value="{{sourceText}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{sourceClass}}" aria-haspopup="dialog">{{sourceText}}</button></sc-if><button type="button" class="{{chatClass}}" aria-label="Discussion, {{count}} open" aria-pressed="{{chatPressed}}" title="Discussion"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3v7a3 3 0 0 1-3 3h-6l-4 3v-3a3 3 0 0 1-3-3z"></path></svg>{{count}}</button><sc-if value="{{canShare}}" hint-placeholder-val="{{ true }}"><button type="button" class="{{shareClass}}" aria-haspopup="dialog">Share</button></sc-if><button type="button" class="{{moreClass}}" aria-label="More" aria-haspopup="menu" aria-expanded="{{moreOpen}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></sc-if><sc-if value="{{peek}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-label="Open as a pane" title="Open as a pane"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM12 4v16"></path></svg></button></sc-if><sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-label="{{closeLabel}}" title="{{closeLabel}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
     </header>
-  </sc-if>
+    <sc-if value="{{hasContent}}" hint-placeholder-val="{{ true }}"><div class="er-page" role="document" aria-label="Page content" data-content>
+      <div style="{{scrollStyle}}"><dc-import name="ExplainerPage" theme="{{theme}}" sample="{{sample}}" paper="{{paper}}" mark="{{mark}}" revised="{{revised}}" diff="{{differences}}" hint-size="100%,1400px"></dc-import></div>
+    </div></sc-if>
+    <sc-if value="{{newVersion}}" hint-placeholder-val="{{ false }}"><div class="xs-toast er-new" role="status">A new version is ready<button type="button" class="xs-btn soft">Show</button></div></sc-if>
+    <sc-if value="{{find}}" hint-placeholder-val="{{ false }}"><div class="xs-pop er-find" role="search"><span class="xs-subtle" style="display: grid"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0M20 20l-4-4"></path></svg></span><span style="width: 156px; margin-left: 6px">controls the terminal</span><span class="xs-small xs-subtle" style="margin-right: 4px">1 of 2</span><button type="button" class="xs-icon" aria-label="Match before" title="Match before" style="rotate: 90deg"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><button type="button" class="xs-icon" aria-label="Next match" title="Next match" style="rotate: -90deg"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button><button type="button" class="xs-icon" aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></div></sc-if>
+    <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}"><div class="er-skel" role="status" aria-label="Opening the page"><i style="width: 96px; height: 10px"></i><i style="width: 72%; height: 34px"></i><i style="width: 52%; height: 34px; margin-bottom: 8px"></i><i></i><i style="width: 88%"></i><i style="height: 260px; margin-top: 20px; border-radius: var(--radius-card)"></i></div></sc-if>
+    <sc-if value="{{message}}" hint-placeholder-val="{{ false }}"><div class="er-empty"><h2>{{message.title}}</h2><p>{{message.text}}</p><button type="button" class="xs-btn big main">{{message.action}}</button></div></sc-if>
+  </main></sc-if>
 
-  <main class="{{cardClass}}" role="{{cardRole}}" aria-label="{{title}}">
-    <sc-if value="{{inset}}" hint-placeholder-val="{{ false }}">
-      <header class="er-bar inset">
-        <sc-if value="{{fromWorkspace}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-label="Back to Payments Explainers"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg></button></sc-if>
-        <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><span class="xs-muted" style="display: grid; margin: 0 4px 0 8px"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg></span></sc-if>
-        <h1 class="xs-cut">{{title}}</h1>
-        <sc-if value="{{insetVersion}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn sm ghost er-version" aria-haspopup="dialog" aria-label="{{version}}, version history">{{version}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button></sc-if>
-        <sc-if value="{{memberByline}}" hint-placeholder-val="{{ false }}"><span class="xs-small xs-subtle">{{byline}}</span></sc-if>
-        <span class="xs-grow"></span>
-        <sc-if value="{{memberNote}}" hint-placeholder-val="{{ false }}"><span class="xs-state quiet" style="margin-right: 8px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="4.5" cy="3.8" r="1.6"></circle><circle cx="4.5" cy="12.2" r="1.6"></circle><circle cx="11.5" cy="5.2" r="1.6"></circle><path d="M4.5 5.4v5.2M11.5 6.8c0 2.4-3.5 1.8-6.2 3.9"></path></svg>3 source files changed</span></sc-if>
-        <sc-if value="{{hasPage}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn ghost" aria-label="Discussion, {{discussionCount}} open"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4.5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v4.5a2 2 0 0 1-2 2H7.5L4.5 13.5V11a2 2 0 0 1-2-2z"></path></svg>{{discussionCount}}</button></sc-if>
-        <sc-if value="{{peek}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn er-share" aria-haspopup="dialog" aria-label="Visible to Only you. Share" style="margin: 0 4px"><span class="xs-state quiet" style="font-size: 13px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>Only you</span><b>Share</b></button><button type="button" class="xs-btn">Open as pane<kbd>↵</kbd></button></sc-if>
-        <sc-if value="{{pane}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-haspopup="dialog" aria-label="Visible to Only you. Share"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg></button></sc-if>
-        <sc-if value="{{hasPage}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-icon" aria-label="More actions"><svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></sc-if>
-        <sc-if value="{{terminal}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" aria-label="{{closeLabel}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></sc-if>
-      </header>
-    </sc-if>
+  <sc-if value="{{sources}}" hint-placeholder-val="{{ false }}"><section class="xs-pop er-pop" role="dialog" aria-labelledby="er-src" style="{{sources.place}}">
+    <h2 id="er-src">{{sources.title}}</h2><p>{{sources.text}}</p>
+    <sc-if value="{{sources.files}}" hint-placeholder-val="{{ false }}"><ul class="er-files" data-content><sc-for list="{{sources.files}}" as="f" hint-placeholder-count="3"><li><span class="xs-cut xs-grow">{{f.path}}</span><em>{{f.add}}</em><em>{{f.del}}</em><span class="xs-subtle">{{f.note}}</span></li></sc-for></ul></sc-if>
+    <sc-if value="{{sources.note}}" hint-placeholder-val="{{ false }}"><dl><dt>What the agent was not sure about</dt><dd>40 ms was measured on one Mac and one iPhone.</dd></dl></sc-if>
+    <sc-if value="{{sources.canCheck}}" hint-placeholder-val="{{ true }}"><div style="display: flex; gap: 4px; margin: 14px 0 0 -11px"><sc-if value="{{sources.files}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn">View changes</button></sc-if><span class="xs-grow"></span><button type="button" class="xs-btn main" title="Claude reads the code and makes a new version if something no longer holds">Check the page</button></div></sc-if>
+  </section></sc-if>
 
-    <sc-if value="{{earlier}}" hint-placeholder-val="{{ false }}">
-      <div class="er-strip" role="status"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg><span class="xs-grow"><strong style="font-weight: 600">Viewing v3</strong> <span class="xs-muted">from Dec 12. This is the version the public link shows.</span></span><button type="button" class="xs-btn sm ghost"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="5" height="10" rx="1.2"></rect><rect x="9" y="3" width="5" height="10" rx="1.2"></rect></svg>Compare with v5</button><button type="button" class="xs-btn sm ghost">Restore as v6</button><button type="button" class="xs-btn sm">Back to v5</button></div>
-    </sc-if>
-    <sc-if value="{{differences}}" hint-placeholder-val="{{ false }}">
-      <div class="er-strip"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="5" height="10" rx="1.2"></rect><rect x="9" y="3" width="5" height="10" rx="1.2"></rect></svg><span class="xs-grow"><strong style="font-weight: 600">v4 to v5</strong> <span class="xs-muted">1 passage added, 1 removed</span></span><button type="button" class="xs-icon sm" aria-label="Previous change" style="rotate: 90deg"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg></button><span class="xs-small xs-muted">1 of 2</span><button type="button" class="xs-icon sm" aria-label="Next change" style="rotate: 90deg"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg></button><button type="button" class="xs-btn sm">Done</button></div>
-    </sc-if>
+  <sc-if value="{{history}}" hint-placeholder-val="{{ false }}"><section class="xs-pop" role="dialog" aria-labelledby="er-ver" style="top: 56px; right: 18px; width: 412px; padding: 14px 8px 8px">
+    <h2 id="er-ver" style="margin: 0 0 6px 10px; font-size: 14px; line-height: 20px; font-weight: 600">Versions</h2>
+    <sc-for list="{{versions}}" as="v" hint-placeholder-count="5"><button type="button" class="{{v.cls}}" aria-current="{{v.current}}" style="padding: 7px 10px"><span class="xs-subtle" style="width: 20px; flex: none">{{v.name}}</span><span class="xs-cut xs-grow">{{v.why}}</span><span class="xs-small xs-subtle">{{v.when}}</span></button></sc-for>
+    <sc-if value="{{historyLimited}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; gap: 12px; padding: 10px 4px 2px 10px"><span class="xs-grow xs-small xs-muted">2 older ones are kept. Free shows 7 days.</span><button type="button" class="xs-btn soft">See Pro</button></div></sc-if>
+  </section></sc-if>
 
-    <div class="er-body">
-      <sc-if value="{{hasContent}}" hint-placeholder-val="{{ true }}">
-        <div class="er-frame" role="document" aria-label="Page content">
-          <div style="{{scrollStyle}}"><dc-import name="ExplainerPage" theme="{{theme}}" sample="{{sample}}" paper="{{paper}}" mark="{{mark}}" revised="{{revised}}" diff="{{differences}}" hint-size="100%,1400px"></dc-import></div>
-          <sc-if value="{{newVersion}}" hint-placeholder-val="{{ false }}"><div class="er-new" role="status"><span class="xs-dot" aria-hidden="true"></span>v6 is ready<button type="button" class="xs-btn sm ghost" style="margin-left: 2px">What changed</button><button type="button" class="xs-btn sm primary" style="margin-left: -6px">Show</button></div></sc-if>
-          <sc-if value="{{find}}" hint-placeholder-val="{{ false }}"><div class="er-find" role="search"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2 13.5 13.5"></path></svg><span style="width: 150px">controls the terminal</span><span class="xs-small xs-subtle">1 of 2</span><button type="button" class="xs-icon sm" aria-label="Previous match" style="rotate: 90deg"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"></path></svg></button><button type="button" class="xs-icon sm" aria-label="Next match" style="rotate: 90deg"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg></button><button type="button" class="xs-icon sm" aria-label="Close find"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></div></sc-if>
-        </div>
-      </sc-if>
-      <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}"><div class="er-skel" role="status" aria-label="Opening Explainer"><i style="width: 96px; height: 10px"></i><i style="width: 72%; height: 34px"></i><i style="width: 52%; height: 34px; margin-bottom: 8px"></i><i></i><i style="width: 88%"></i><i style="height: 260px; margin-top: 20px; border-radius: var(--radius-panel)"></i></div></sc-if>
-      <sc-if value="{{message}}" hint-placeholder-val="{{ false }}"><div class="er-empty"><span class="xs-subtle"><svg width="24" height="24" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg></span><h2>{{message.title}}</h2><p>{{message.text}}</p><button type="button" class="xs-btn">{{message.action}}</button></div></sc-if>
-      <sc-if value="{{rail}}" hint-placeholder-val="{{ false }}"><div class="er-rail" style="width: 348px"></div></sc-if>
-    </div>
-  </main>
-  </sc-if>
+  <sc-if value="{{more}}" hint-placeholder-val="{{ false }}"><div class="xs-pop xs-menu" role="menu" aria-label="More" style="top: 56px; right: 18px; width: 224px"><button type="button" class="xs-item on" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0M20 20l-4-4"></path></svg><span class="xs-grow">Find in the page</span><span class="xs-small xs-subtle">⌘F</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2"></path></svg><span class="xs-grow">Versions</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l5 5v13H6zM14 3v5h5"></path></svg><span class="xs-grow">What it is based on</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 7 5 5-5 5M12.5 18H19"></path></svg><span class="xs-grow">Open its conversation</span></button><div class="xs-rule" role="separator"></div><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path></svg><span class="xs-grow">Copy link</span></button><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 4.5v9L12 21l-8-4.500v-9zM4 7.500l8 4.500 8-4.500M12 12v9"></path></svg><span class="xs-grow">Add to a Project…</span></button><div class="xs-rule" role="separator"></div><button type="button" class="xs-item" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"></path></svg><span class="xs-grow">Delete…</span></button></div></sc-if>
 
-  <sc-if value="{{sources}}" hint-placeholder-val="{{ false }}">
-    <section class="xs-pop" role="dialog" aria-label="Source files" style="top: 46px; right: 250px; width: 400px; padding: 16px">
-      <div style="font-size: 14px; font-weight: 600">{{sources.title}}</div>
-      <p class="xs-muted" style="margin: 2px 0 0">{{sources.text}}</p>
-      <sc-if value="{{sources.files}}" hint-placeholder-val="{{ true }}"><ul class="er-files" style="margin-top: 12px"><sc-for list="{{sources.files}}" as="f" hint-placeholder-count="3"><li><span class="xs-cut xs-grow">{{f.path}}</span><sc-if value="{{f.note}}" hint-placeholder-val="{{ false }}"><span class="xs-small xs-muted">{{f.note}}</span></sc-if><sc-if value="{{f.add}}" hint-placeholder-val="{{ true }}"><em>{{f.add}}</em><em>{{f.del}}</em></sc-if></li></sc-for></ul></sc-if>
-      <sc-if value="{{sources.canCheck}}" hint-placeholder-val="{{ true }}">
-      <div style="display: flex; gap: 8px; margin-top: 14px"><sc-if value="{{sources.files}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn">View differences</button></sc-if><button type="button" class="{{sources.checkClass}}">Check against current code</button></div>
-      <p class="xs-small xs-subtle" style="margin: 10px 0 0">Claude reads the code and publishes a new version if the page no longer holds.</p>
-      </sc-if>
-    </section>
-  </sc-if>
-
-  <sc-if value="{{history}}" hint-placeholder-val="{{ false }}">
-    <section class="xs-pop" role="dialog" aria-label="Version history" style="top: 46px; left: 556px; width: 400px; padding: 6px">
-      <div style="padding: 8px 10px 6px; font-size: 14px; font-weight: 600">Versions</div>
-      <sc-for list="{{versions}}" as="v" hint-placeholder-count="5"><button type="button" class="{{v.cls}}" aria-current="{{v.current}}" style="min-height: 52px"><span style="width: 24px; flex: none; font: 500 12px/18px var(--font-mono)">{{v.name}}</span><span class="xs-grow"><span class="xs-cut" style="display: block">{{v.why}}</span><span class="xs-small xs-subtle">{{v.when}}</span></span><sc-if value="{{v.tag}}" hint-placeholder-val="{{ false }}"><span class="xs-small xs-muted">{{v.tag}}</span></sc-if></button></sc-for>
-      <sc-if value="{{historyLimited}}" hint-placeholder-val="{{ false }}"><div style="display: flex; align-items: center; gap: 12px; margin-top: 4px; padding: 10px; box-shadow: 0 -1px 0 var(--line-hair)"><span class="xs-grow xs-small xs-muted">2 older versions are kept. Free shows the last 7 days.</span><button type="button" class="xs-btn sm">Compare plans</button></div></sc-if>
-    </section>
-  </sc-if>
-
-  <sc-if value="{{more}}" hint-placeholder-val="{{ false }}">
-    <div class="xs-pop xs-menu" role="menu" aria-label="Explainer actions" style="top: 46px; right: 8px; width: 248px">
-      <button type="button" class="xs-item on" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M4.8 6.3 6.8 8l-2 1.7M8.5 10h2.5"></path></svg>Open its conversation</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.8 9.2a2.6 2.6 0 0 0 3.7 0l2-2a2.6 2.6 0 0 0-3.7-3.7l-.8.8M9.2 6.8a2.6 2.6 0 0 0-3.7 0l-2 2a2.6 2.6 0 0 0 3.7 3.7l.8-.8"></path></svg>Copy link</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="7" cy="7" r="4.2"></circle><path d="M10.2 10.2 13.5 13.5"></path></svg>Find in page<span class="xs-grow"></span><span class="xs-small xs-subtle">⌘F</span></button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="5" height="10" rx="1.2"></rect><rect x="9" y="3" width="5" height="10" rx="1.2"></rect></svg>Compare versions</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>Source note</button>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 1.8 13.5 5v6L8 14.2 2.5 11V5z"></path><path d="M2.7 5.1 8 8.1l5.3-3M8 8.1v6"></path></svg>Add to Project…</button>
-      <div class="xs-rule" role="separator"></div>
-      <button type="button" class="xs-item" role="menuitem"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.3 4.5V3h3.4v1.5M4.3 4.5l.6 8.5h6.2l.6-8.5"></path></svg>Delete…</button>
-    </div>
-  </sc-if>
-
-  <sc-if value="{{note}}" hint-placeholder-val="{{ false }}">
-    <section class="xs-pop" role="dialog" aria-label="Source note" style="top: 46px; right: 8px; width: 400px; padding: 16px">
-      <div style="display: flex; align-items: center"><span class="xs-grow" style="font-size: 14px; font-weight: 600">Source note</span><span class="xs-state quiet"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>Only you</span></div>
-      <dl style="margin: 10px 0 0; display: grid; gap: 10px"><div><dt class="xs-small xs-subtle">Relied on</dt><dd style="margin: 0">The attach path in <code>core</code>, the Relay frame format, and the taking-control decision.</dd></div><div><dt class="xs-small xs-subtle">Ruled out</dt><dd style="margin: 0">The old polling client. It is still in the tree but nothing starts it.</dd></div><div><dt class="xs-small xs-subtle">Unsure about</dt><dd style="margin: 0">40 ms was measured on one Mac and one iPhone.</dd></div></dl>
-    </section>
-  </sc-if>
-
-  <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
-    <div class="xs-scrim"><section class="xs-dialog" role="alertdialog" aria-modal="true" aria-labelledby="er-delete" style="width: 400px; padding: 22px"><h2 id="er-delete">Delete this Explainer?</h2><p>Its public link and its place in Payments turn off now. You can restore the page for 30 days.</p><div class="xs-actions"><button type="button" class="xs-btn">Cancel</button><button type="button" class="xs-btn danger">Delete</button></div></section></div>
-  </sc-if>
+  <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}"><div class="xs-scrim"><section class="xs-dialog" role="alertdialog" aria-modal="true" aria-labelledby="er-delete" aria-describedby="er-delete-body"><h2 id="er-delete">Delete this Explainer?</h2><p id="er-delete-body">Payments and everyone with the public link lose it now. You can bring the page back for 30 days, but not the link.</p><div class="xs-actions"><button type="button" class="xs-btn big" style="color: var(--fg)">Cancel</button><button type="button" class="xs-btn big danger">Delete<kbd aria-hidden="true">⌘⏎</kbd></button></div></section></div></sc-if>
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["private","shared","member","light-page","ready","peek","pane","new-version","differences","history","history-limited","earlier-version","sources","sources-unchanged","sources-unavailable","no-sources","checked","source-note","find","menu","delete-confirm","deleted","loading","offline","offline-uncached","error"],"default":"private"},"mark":{"editor":null},"scroll":{"editor":null},"rail":{"editor":null},"share":{"editor":null},"count":{"editor":null},"audience":{"editor":null},"inbox":{"editor":null},"card":{"editor":null},"copy":{"editor":null},"gone":{"editor":null},"publishLine":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["private","shared","member","light-page","ready","peek","pane","new-version","differences","history","history-limited","earlier-version","sources","sources-unchanged","sources-unavailable","no-sources","find","menu","delete-confirm","deleted","loading","loading-long","offline","offline-uncached","error"],"default":"private"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"mark":{"editor":null},"scroll":{"editor":null},"rail":{"editor":null},"share":{"editor":null},"count":{"editor":null},"audience":{"editor":null},"asking":{"editor":null},"away":{"editor":null},"card":{"editor":null},"copy":{"editor":null},"gone":{"editor":null},"publishLine":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'private';
     const is = (...names) => names.includes(view);
-    const peek = is('peek');
-    const pane = is('pane');
-    const ready = is('ready');
-    const terminal = peek || pane || ready;
+    const peek = is('peek'), pane = is('pane'), ready = is('ready'), terminal = peek || pane || ready;
     const fromWorkspace = is('member');
-    const message = {
-      deleted: { title: 'This Explainer was deleted', text: 'You can restore it until Jan 14. Its public link stays off.', action: 'Restore' },
-      'offline-uncached': { title: 'Not saved on this device', text: 'Pages you opened recently can be read offline. This one opens when you are back online.', action: 'Try again' },
-      error: { title: 'This page did not open', text: 'Sigo could not load v5. Your page is safe.', action: 'Try again' }
-    }[view];
-    const loading = is('loading');
-    // copy: the version a Workspace kept after its owner left; gone: a Workspace link after sharing stopped
-    const copy = !!this.props.copy;
-    const gone = !!this.props.gone;
-    const blocked = loading || !!message || gone;
-    const earlier = is('earlier-version');
-    const differences = is('differences');
-    const find = is('find');
-    // rail, share, mark, scroll, count and audience come from the boards that draw their own layer over this reader
-    const rail = !!this.props.rail;
-    const audience = this.props.audience ?? (is('shared', 'earlier-version', 'history', 'history-limited', 'delete-confirm') ? 'Payments, public v3' : 'Only you');
-    const isPublic = audience.includes('ublic');
-    const sharing = !!this.props.share;
+    // rail, share, mark, scroll, count and audience come from the boards that draw their own layer over this reader; copy and gone from DeskExplainerWorkspace, asking, away and card from DeskExplainerEntry
+    const copy = !!this.props.copy, gone = !!this.props.gone, rail = !!this.props.rail, sharing = !!this.props.share;
+    const message = gone ? { title: 'Leen no longer shares this page', text: 'Ask Leen if you still need it.', action: 'Back to Payments' } : {
+      deleted: { title: 'This page is deleted', text: 'You can bring it back until Jan 22. Its public link stays off.', action: 'Bring it back' },
+      'loading-long': { title: 'Still opening', text: 'The page has not arrived yet. You can wait, or try again.', action: 'Try again' },
+      'offline-uncached': { title: 'This page is not on this computer', text: 'Pages you have opened can be read offline. This one opens when you are back online.', action: 'Try again' },
+      error: { title: 'The page did not open', text: 'Nothing is lost. Try again in a moment.', action: 'Try again' }
+    }[view] ?? null;
+    const loading = is('loading'), blocked = loading || !!message;
+    const earlier = is('earlier-version'), differences = is('differences'), find = is('find');
+    const audience = this.props.audience ?? (is('shared', 'history', 'history-limited', 'delete-confirm') ? 'Payments, public' : 'Only you');
     const scroll = this.props.scroll ?? (find ? 440 : differences ? 560 : 0);
+    // The agent that wrote the page is one of the day's own (sample data). It takes the place of a pane the shell knows, so its row in the sidebar is the open one
     const claude = {
-      id: 'claude', title: 'Explain phone access', meta: 'claude · sigo · main', status: 'idle', chatAvailable: true,
+      id: 'dev', title: 'Audit terminal shortcuts', meta: 'claude · sigo · main', status: this.props.asking ? 'attention' : 'idle', chatAvailable: true,
       lines: [
         [['❯ ', 'accent'], ['How does my terminal end up on my phone? Make it something I can send to Mei.']], [],
         [['●', 'done'], [' Read core/src/attach.rs']], [['●', 'done'], [' Read contexts/access/src/control.ts']], [['●', 'done'], [' Read 10 more files', 'dim']], [],
-        [['●', 'done'], [' sigo explainer publish terminal-on-phone.html']], this.props.publishLine ? [['  ' + this.props.publishLine, 'dim']] : [['  Published v5 ', 'dim'], ['How a terminal reaches your phone', 'accent']], [],
-        [['The short version: the agent never leaves your Mac. The phone is a second']], [['screen on the same terminal, and whoever types last sets its size.']], [],
+        [['●', 'done'], [' sigo explainer publish terminal-on-phone.html']], this.props.publishLine ? [['  ' + this.props.publishLine, 'dim']] : [['  Published ', 'dim'], ['How a terminal reaches your phone', 'accent']], [],
+        [['The short version: the agent never leaves your Mac. The phone is a second screen on the same terminal, and whoever types last sets its size.']], [],
         [['The page walks through one keystroke, then what happens when a link drops.']], [],
         [['❯ ', 'accent'], ['', 'cursor']]
       ]
     };
     const tests = { id: 'zsh', title: 'zsh', meta: 'sigo', status: 'idle', lines: [[['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(main) cargo test -p core attach']], [['running 38 tests']], [['test attach::observer_keeps_size ... ', 'dim'], ['ok', 'done']], [['test attach::first_key_takes_control ... ', 'dim'], ['ok', 'done']], [], [['test result: '], ['ok', 'done'], ['. 38 passed; 0 failed']], [], [['➜', 'done'], [' '], ['sigo', 'accent'], [' git:(main) '], ['', 'cursor']]] };
-    const version = earlier ? 'v3' : 'v5';
-    const history = is('history', 'history-limited');
+    const history = is('history', 'history-limited'), more = is('menu');
     const file = (path, add, del, note) => ({ path, add, del, note: note || '' });
-    const sourceState = {
-      sources: { chip: '3 source files changed', title: '3 of 12 source files changed', text: 'Since commit 5a99312 on Dec 15. Compared with main today at 9:35 AM.', files: [file('core/src/attach.rs', '+41', '−12'), file('contexts/access/src/control.ts', '+8', '−3'), file('docs/adr/0004-taking-control.md', '', '', 'Deleted')] },
-      'sources-unchanged': { chip: 'No source changes', title: 'No changes in the 12 listed files', text: 'Since commit 5a99312 on Dec 15. Compared with main today at 9:35 AM.' },
-      'sources-unavailable': { chip: 'Sources not compared', title: 'Source files not compared', text: 'None of your online computers has the sigo repository. Last compared on Dec 14, with no changes.' },
-      'no-sources': { chip: 'No source files', title: 'No source files listed', text: 'The agent did not say which files this page relies on, so Sigo cannot tell when they change.' }
-    }[view];
-    const sources = sourceState ? { files: null, canCheck: !is('sources-unavailable'), ...sourceState, checkClass: 'xs-btn' + (sourceState.files ? ' primary' : '') } : null;
-    const more = is('menu');
-    const row = (name, why, when, tag) => ({ name, why, when, tag: tag || '', current: name === 'v5' ? 'true' : null, cls: 'xs-item' + (name === 'v5' ? ' on' : '') });
+    const base = { files: null, note: false, canCheck: true, place: 'top: 56px; width: 384px; right: ' + (is('sources') ? 128 : 18) + 'px' };
+    const sources = {
+      sources: { ...base, title: 'The code has changed since', text: '3 of the 12 files this page is based on, since Dec 15.', files: [file('core/src/attach.rs', '+41', '−12'), file('contexts/access/src/control.ts', '+8', '−3'), file('docs/adr/0004-taking-control.md', '', '', 'Deleted')] },
+      'sources-unchanged': { ...base, title: 'Nothing has changed since', text: 'It is based on 12 files in sigo, as they were on Dec 15.', note: true, canCheck: false },
+      'sources-unavailable': { ...base, title: 'Sigo cannot compare the code now', text: 'No computer that is online has sigo. On Dec 14 nothing had changed.', canCheck: false },
+      'no-sources': { ...base, title: 'The agent did not say what it read', text: 'So Sigo cannot tell when the code changes. You can have the page checked.' }
+    }[view] ?? null;
+    const row = (name, why, when, on) => ({ name, why, when, current: on ? 'true' : null, cls: 'xs-item' + (on ? ' on' : '') });
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title: gone ? 'Explainer' : copy ? 'How a refund reaches the card' : 'How a terminal reaches your phone', focus: terminal ? 'claude' : 'none',
-      entry: fromWorkspace ? 'available' : ready ? 'unread' : terminal ? 'available' : 'active', workspaces: 'shared',
-      terminal, peek, pane, ready, hasReader: !ready, standalone: !terminal, band: !terminal && !fromWorkspace, inset: peek || pane || fromWorkspace, fromWorkspace,
+      width: this.props.width ?? 'wide', shellClass: 'xs-shell', windowClass: this.props.width === 'narrow' ? 'xs narrow' : 'xs',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title: gone ? 'Explainer' : copy ? 'How a refund reaches the card' : 'How a terminal reaches your phone', focus: terminal ? 'dev' : 'none', current: terminal ? 'Audit terminal shortcuts' : '', away: this.props.away ?? '', inbox: this.props.asking ? { asking: ['Audit terminal shortcuts'] } : {}, entry: fromWorkspace || terminal ? 'available' : 'active',
+      place: gone || message || loading ? '' : earlier ? 'v3, from Dec 20' : differences ? 'What changed from v4 to v5' : copy ? 'Payments, from a former member' : fromWorkspace ? 'Leen, in Payments' : audience,
+      terminal, peek, pane, hasReader: !ready, readyCard: ready && this.props.card !== false, standalone: !terminal, back: !terminal, backLabel: fromWorkspace ? 'Back to Payments' : 'Back to Explainers', fromWorkspace,
       panes: terminal ? (pane ? [claude, { id: 'explainer', title: '', meta: '', status: 'idle', lines: [] }] : [claude, tests]) : null,
       grid: terminal ? { cols: pane ? 'minmax(0, 1fr) minmax(0, 1fr)' : 'minmax(0, 1.4fr) minmax(0, 1fr)', rows: 'minmax(0, 1fr)' } : null,
-      cardClass: 'er-card' + (peek ? ' peek' : pane ? ' pane' : ''), cardRole: peek ? 'dialog' : null, closeLabel: peek ? 'Close Peek' : 'Close pane',
-      version, showVersion: !blocked, versionClass: 'xs-btn sm ghost er-version' + (history ? ' on' : ''), historyExpanded: String(history),
-      sourceText: blocked || is('offline') ? '' : is('checked') ? 'Checked today' : sources ? sources.chip : '3 source files changed', sourceClass: 'xs-btn ghost' + (sources ? ' on' : ''), sourcesExpanded: String(!!sources),
-      showActions: !blocked, discussionCount: this.props.count ?? (fromWorkspace ? 2 : 3), chatClass: 'xs-btn ghost' + (rail ? ' on' : ''), chatPressed: String(rail),
-      audience, isPrivate: audience === 'Only you', inWorkspace: audience.startsWith('Payments'), isPublic: isPublic && !audience.startsWith('Payments'),
-      shareExpanded: String(sharing), moreClass: 'xs-icon' + (more || is('source-note') ? ' on' : ''), moreExpanded: String(more),
-      earlier, differences, find, rail, sources, history, more, note: is('source-note'), deleting: is('delete-confirm'), newVersion: is('new-version'), historyLimited: is('history-limited'), loading, message: gone ? { title: 'No longer shared', text: 'Leen stopped sharing this page with Payments. Ask them if you still need it.', action: 'Back to Explainers' } : message ?? null, copy, byline: copy ? 'by Ana, former member' : 'by Leen', memberNote: fromWorkspace && !copy && !gone, memberByline: fromWorkspace && !gone, hasPage: !gone, insetVersion: !gone && !copy, sample: copy ? 'refund' : 'terminal', readyCard: ready && this.props.card !== false, inbox: this.props.inbox ?? {}, offline: is('offline', 'offline-uncached'),
+      cardClass: 'xs-card er' + (peek ? ' peek' : pane ? ' pane' : rail ? ' rail' : ''), cardRole: peek ? 'dialog' : null, closeLabel: peek ? 'Close' : 'Close pane',
+      actions: !blocked && !earlier && !differences, canShare: !fromWorkspace && !terminal,
+      // That nothing changed is the normal case, so the row says nothing then (rule W3)
+      // In a narrow window it is only in the menu, as What it is based on: the title and who can see the page come first
+      sourceText: this.props.width === 'narrow' || copy || terminal || is('offline', 'sources-unchanged', 'sources-unavailable', 'no-sources', 'new-version') ? '' : 'Code changed since', sourceClass: 'xs-btn' + (is('sources') ? ' on' : ''),
+      count: this.props.count ?? (fromWorkspace ? 2 : 3), chatClass: 'xs-btn' + (rail ? ' on' : ''), chatPressed: String(rail), shareClass: 'xs-btn' + (sharing ? ' on' : ''), moreClass: 'xs-icon' + (more || history || (sources && !is('sources')) ? ' on' : ''), moreOpen: String(more),
+      earlier, differences, find, sources, history, more, deleting: is('delete-confirm'), newVersion: is('new-version'), historyLimited: is('history-limited'), loading, message, sample: copy ? 'refund' : 'terminal', offline: is('offline', 'offline-uncached'),
       hasContent: !blocked, mark: this.props.mark ?? (find ? 'find' : ''), revised: !earlier,
       // A page that supports light only keeps its own paper in the dark app; Sigo never recolors content
-      paper: is('light-page') ? 'light' : theme,
-      scrollStyle: 'margin-top: -' + scroll + 'px',
-      versions: [
-        row('v5', 'You asked what changes on your Mac', 'Today, 9:12 AM', 'Current'), row('v4', 'Added what happens when the Mac sleeps', 'Dec 14, 4:40 PM'),
-        row('v3', 'You asked for a diagram of one keystroke', 'Dec 12, 11:05 AM', 'Public'), row('v2', 'Shorter introduction', 'Dec 11, 6:21 PM'), row('v1', 'First version', 'Dec 10, 2:30 PM')
-      ].slice(0, is('history-limited') ? 3 : 5)
+      paper: is('light-page') ? 'light' : theme, scrollStyle: 'margin-top: -' + scroll + 'px',
+      versions: [row('v5', 'You asked what changes on your Mac', '29m', true), row('v4', 'Added what happens when the Mac sleeps', '1d'), row('v3', 'You asked for a diagram of one keystroke', 'Public, 3d'), row('v2', 'Shorter introduction', '4d'), row('v1', 'First version', 'Dec 15')].slice(0, is('history-limited') ? 3 : 5)
     };
   }
 }

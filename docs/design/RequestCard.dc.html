@@ -6,6 +6,7 @@
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
@@ -16,168 +17,136 @@
 body{margin:0}
 </style>
 </helmet>
-<section aria-label="{{label}}" class="{{themeClass}}" style="{{s.box}}">
-  <sc-if value="{{approval}}" hint-placeholder-val="{{false}}">
-    <div role="status" style="{{s.head}}"><span style="{{s.waited}}">{{approvalHead}}</span></div>
-    <p style="{{s.question}}">Restart Computer service</p>
-    <dl style="{{s.details}}">
-      <div style="{{s.fact}}"><dt>Agent</dt><dd style="margin:0">Claude Code</dd></div>
-      <div style="{{s.fact}}"><dt>From</dt><dd style="margin:0">MacBook Pro</dd></div>
-      <div style="{{s.fact}}"><dt>Target</dt><dd style="margin:0">Build Server</dd></div>
-    </dl>
-    <sc-if value="{{approvalOpen}}" hint-placeholder-val="{{false}}">
-      <div role="group" aria-label="Approval decision" style="{{s.controls}}">
-        <button type="button" style="{{s.approvalButton}}">Decline</button>
-        <button type="button" style="{{s.approveButton}}">Approve</button>
+<!-- The question an agent waits on, inside its own chat, so who and where are already on the screen and the question is enough (rule A1). Desktop: the chat or its message box draws the frame. Phone: the same card as on Home, above the message field -->
+<section class="{{themeClass}}" aria-label="{{label}}" style="{{s.box}}">
+  <!-- An operation on another computer that an agent asks for. Sigo names the action itself, so Approve is filled; Return alone never approves (rule A8) -->
+  <sc-if value="{{approval}}" hint-placeholder-val="{{ false }}">
+    <p style="{{s.question}}">Restart Sigo on Mac mini?</p>
+    <p style="{{s.about}}">Claude Code asks for this in SIGO-13 wrap-up on MacBook Pro.</p>
+    <sc-if value="{{approvalOpen}}" hint-placeholder-val="{{ true }}">
+      <div role="group" aria-label="Approval" style="{{s.controls}}">
+        <button type="button" style="{{s.approve}}">Approve</button>
+        <button type="button" style="{{s.decline}}">Decline</button>
       </div>
     </sc-if>
-    <sc-if value="{{approvalUnavailable}}" hint-placeholder-val="{{false}}">
-      <p style="{{s.hint}}">Ask the agent to submit another Request.</p>
-    </sc-if>
+    <sc-if value="{{approvalNote}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.note}}">{{approvalNote}}</p></sc-if>
   </sc-if>
-  <!-- Answered elsewhere: the first answer wins on every device (ADR-0012); the card turns neutral, shows who answered and what, then leaves (decision 0092) -->
+
+  <!-- Answered on another device: the first answer wins. The card turns neutral, says where and what, then leaves; it takes no tap (rule A13) -->
   <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
-    <div role="status" style="{{s.head}}">
-      <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6"></circle><path d="M5.5 8.2l1.8 1.8 3.2-3.6"></path></svg>
-      <span style="color: var(--fg-muted)">Answered on iPhone · just now</span>
-    </div>
     <p style="{{s.settledQuestion}}">{{question}}</p>
-    <p style="{{s.settledAnswer}}"><span style="{{s.optionKey}}">{{answer.key}}</span><span>{{answer.text}}</span></p>
+    <p role="status" style="{{s.settledAnswer}}"><span style="color: var(--fg-muted)">{{answeredOn}}</span><span>{{answer}}</span></p>
   </sc-if>
+
   <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
-  <!-- Decision 0169: with short options the question and its buttons are all there is; how long it waits is on Home and in the sidebar -->
-  <sc-if value="{{hasWait}}" hint-placeholder-val="{{ true }}">
-  <div style="{{s.head}}">
-    <!-- Decision 0148: Desk drops the wait icon, the words say it; iOS keeps it until the mobile pass -->
-    <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}"><svg width="13" height="13" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--fg-muted)" stroke-width="1.6"></circle><circle cx="8" cy="8" r="2.4" fill="var(--fg-muted)"></circle></svg></sc-if>
-    <span style="{{s.waited}}">{{waited}}</span>
-    <!-- Decision 0116: desktop drops "N more needs you ⌘J" (sidebar and Inbox count them); iOS keeps its link -->
-    <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
-      <span style="flex: 1"></span>
-      <a href="IOSInbox.dc.html" style="color: var(--fg-muted); text-decoration: none">{{more}}</a>
+    <!-- How long it has waited is on Home and in the sidebar; Desktop repeats it only above options that are rows -->
+    <sc-if value="{{hasWait}}" hint-placeholder-val="{{ false }}"><p style="{{s.waited}}">{{waited}}</p></sc-if>
+    <p style="{{s.question}}">{{question}}</p>
+    <sc-if value="{{about}}" hint-placeholder-val="{{ false }}"><p style="{{s.about}}">{{about}}</p></sc-if>
+    <!-- An answer that did not leave brings the card back; Sigo never sends it again by itself (rule A14) -->
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.problem}}">{{problem}}</p></sc-if>
+    <!-- The agent's own words in its own order, whole and all alike (rules A2, A5). Keys only where there is a keyboard (rule T11) -->
+    <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
+      <div role="group" aria-label="Options" style="{{optionGroup}}">
+        <sc-for list="{{pills}}" as="o" hint-placeholder-count="3"><button type="button" aria-label="{{o.label}}" style="{{s.pill}}">{{o.text}}<span aria-hidden="true" style="font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6">{{o.key}}</span></button></sc-for>
+        <sc-for list="{{rows}}" as="o" hint-placeholder-count="0">
+          <button type="button" aria-label="{{o.label}}" style="{{s.option}}"><sc-if value="{{isDesk}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{s.keycap}}">{{o.key}}</span></sc-if><span style="{{s.optionBody}}"><span style="min-width: 0; overflow-wrap: anywhere">{{o.text}}</span><sc-if value="{{o.description}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
+        </sc-for>
+      </div>
     </sc-if>
-  </div>
-  </sc-if>
-  <p style="{{s.question}}">{{question}}</p>
-  <!-- Claude Code's question tool (decision 0119): header, question and each option's label and description come from the tool call in its transcript -->
-  <sc-if value="{{isOptions}}" hint-placeholder-val="{{ true }}">
-    <div role="group" aria-label="Options" style="{{optionGroup}}">
-      <sc-for list="{{pills}}" as="o" hint-placeholder-count="0"><button type="button" aria-label="{{o.label}}" style="{{o.style}}">{{o.text}}<span aria-hidden="true" style="font-size: 12px; font-variant-numeric: tabular-nums; opacity: .6">{{o.key}}</span></button></sc-for>
-      <sc-for list="{{rows}}" as="o" hint-placeholder-count="3">
-        <button type="button" aria-label="{{o.label}}" style="{{o.style}}"><span aria-hidden="true" style="{{s.pointer}}">{{o.pointer}}</span><span style="{{s.keycap}}">{{o.key}}</span><span style="{{s.optionBody}}"><span style="{{s.optionText}}">{{o.text}}</span><sc-if value="{{o.hasDescription}}" hint-placeholder-val="{{ false }}"><span style="{{s.optionDescription}}">{{o.description}}</span></sc-if></span></button>
-      </sc-for>
-    </div>
-  </sc-if>
-  <!-- In Chat, unknown option text leaves the terminal link as the only action (decision 0057). -->
-  <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
-    <p style="{{s.hint}}">{{terminalHint}}</p>
-  </sc-if>
-  <!-- Decision 0116: on desktop the title row's Terminal switch replaces "Handle in terminal" while options are readable -->
-  <sc-if value="{{deskTerminal}}" hint-placeholder-val="{{ false }}">
-    <div style="display: flex; align-items: center">
-      <button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">Open in terminal</button>
-    </div>
-  </sc-if>
-  <sc-if value="{{isIos}}" hint-placeholder-val="{{ false }}">
-    <div style="display: flex; align-items: center; gap: 8px">
-      <a href="IOSTerminal.dc.html" style="{{s.toTerminal}}">Handle in terminal</a>
-    </div>
-  </sc-if>
+    <!-- Options Sigo cannot read are not guessed: one button, to the terminal (rule A4) -->
+    <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ false }}">
+      <div style="{{s.terminalRow}}"><button type="button" onClick="{{toTerminal}}" style="{{s.toTerminal}}">{{terminalLabel}}</button></div>
+    </sc-if>
+    <sc-if value="{{quietTerminal}}" hint-placeholder-val="{{ false }}">
+      <a href="IOSTerminal.dc.html" style="{{s.quiet}}">Open terminal</a>
+    </sc-if>
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"more":{"editor":null},"options":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
+<script type="text/x-dc" data-dc-script data-props='{"platform":{"editor":"enum","options":["desk","ios","android"],"default":"desk"},"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","longOptions","question","terminal","notSent","approval","approval-expired","approval-unavailable"],"default":"options"},"settled":{"editor":"boolean","default":false},"waited":{"editor":null},"question":{"editor":null},"options":{"editor":null},"textScale":{"editor":null},"onTerminal":{"editor":null},"$preview":{"width":560,"height":300}}'>
 class Component extends DCLogic {
   renderVals() {
-    const ios = (this.props.platform ?? 'desk') === 'ios';
+    const platform = this.props.platform ?? 'desk';
+    // Both phones have the same card; Android has Material's radius, weights, sizes and 48dp targets
+    const phone = platform !== 'desk', ios = platform === 'ios';
+    const radius = ios ? 26 : 24, strong = ios ? 600 : 500, body = ios ? 17 : 16, tap = ios ? 50 : 48;
     const theme = this.props.theme ?? 'dark';
+    // question = Claude Code's question tool, whose options have descriptions (decision 0119); notSent = the answer did not leave
     const mode = this.props.requestMode ?? 'options';
-    const settled = this.props.settled ?? false;
+    const settled = this.props.settled === true || this.props.settled === 'true';
     const approval = mode.startsWith('approval');
-    const approvalOpen = mode === 'approval' && !settled;
-    const approvalHead = mode === 'approval-expired' ? 'Expired' : mode === 'approval-unavailable' ? 'Unavailable' : settled ? 'Approved on iPhone' : 'Approval required';
-    // Font tokens live only in the Desk stylesheet; iOS still writes the font stack
-    const mono = ios ? "'JetBrains Mono', monospace" : 'var(--font-mono)';
-    // Desktop: card corner radius 12, control capsule 26; iOS: grouped 22, control 44 (hit target)
-    const s = ios ? {
-      box: 'padding: 12px 14px 14px; border-radius: 22px; background: var(--fill-faint); box-shadow: inset 0 0 0 0.5px var(--line-hair); display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: -apple-system, \'SF Pro Text\', Inter, system-ui, sans-serif;',
-      head: 'display: flex; align-items: center; gap: 6px; font-size: 13px; line-height: 18px;',
-      waited: 'color: var(--fg-muted); font-weight: 600;',
-      question: 'margin: 0; font-size: 17px; line-height: 22px; font-weight: 600;',
-      hint: 'margin: 0; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
-      toTerminal: 'height: 44px; display: flex; align-items: center; padding: 0 2px; font-size: 15px; font-weight: 500; color: var(--accent); text-decoration: none;',
-      optionText: 'min-width: 0; overflow-wrap: anywhere;',
-      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
-      optionDescription: 'font-size: 13px; line-height: 18px; color: var(--fg-subtle); white-space: normal;',
-      // Decision 0173: an option shows all its words. It wraps, and its key stays on the first line
-      option: 'width: 100%; min-height: 44px; display: flex; align-items: flex-start; gap: 12px; padding: 11px 14px; border: 0; border-radius: 12px; background: var(--surface-card); color: var(--fg); font: inherit; font-size: 17px; line-height: 22px; text-align: left;',
-      optionKey: 'font-family: ' + mono + '; font-size: 13px; color: var(--fg-subtle);',
-      keycap: 'flex: none; font-family: ' + mono + '; font-size: 13px; line-height: 22px; color: var(--fg-subtle);',
-      pointer: 'display: none;'
-    } : {
-      // Decision 0117: on desktop the card's content sits inside the composer, above its text field; the composer draws the frame
-      box: 'padding: 0; display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);',
-      head: 'display: flex; align-items: center; gap: 8px; padding: 0 4px; font-size: 12px; line-height: 16px;',
-      waited: 'color: var(--fg-subtle); font-weight: 500;',
-      question: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500;',
-      hint: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
-      // Decision 0148: the terminal fallback is a plain secondary button, as on the Bot decision card
-      toTerminal: 'height: 28px; margin-left: 4px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 13px; font-weight: 500;',
-      optionText: 'min-width: 0; overflow-wrap: anywhere;',
-      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
-      optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: normal;',
-      // Decision 0116: options are plain rows (fill-hover on hover and focus), the key in a keycap. Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing; decision 0148 dropped the › on Desk
-      pointer: ios ? 'width: 8px; flex: none; color: var(--fg-muted); font-weight: 600;' : 'display: none;',
-      option: 'width: 100%; min-height: 32px; display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
-      optionKey: 'font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);',
-      keycap: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-faint); font-family: ' + mono + '; font-size: 11px; color: var(--fg-subtle);'
-    };
-    // Option buttons carry the option text (decision 0057) and send the matching key when pressed
-    // Question mode (decision 0119): Claude Code's question tool gives each option a description; Other reply… opens the terminal
     const asked = mode === 'question';
-    const options = (this.props.options ?? (asked ? [
-      { key: '1', text: 'Mark as unverified, advance to done', description: 'Android checks stay open as unverified items; the ticket moves to done now.' },
-      { key: '2', text: 'Wait for Android testing', description: 'Keep the ticket in review until observing, take control and input are tested on a device.' },
-      { key: '3', text: 'Other reply…' }
-    ] : !ios ? [
-      { key: '1', text: 'Mark as unverified' }, { key: '2', text: 'Wait for Android' }, { key: '3', text: 'Other reply…' }
-    ] : [
-      { key: '1', text: 'Mark as unverified, advance to done' },
-      { key: '2', text: 'Wait for me to finish testing on Android' },
-      { key: '3', text: 'Other reply…' }
-    ])).map((o, i) => ({
-      ...o, hasDescription: !!o.description, label: 'Pick ' + o.key + ': ' + o.text, pointer: i === 0 ? '›' : '',
-      style: s.option
-    }));
-    // Desk, decision 0169: at most three options, each at most 28 characters and without a description, are buttons in one row, all alike; others stay rows, so nothing is cut
-    const short = !ios && mode === 'options' && options.length <= 3 && options.every((o) => o.text.length <= 28 && !o.hasDescription);
-    // Decision 0174: the order is the agent's, not advice, so no option stands out
-    const pill = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; background: var(--fill-regular); color: var(--fg);';
-    // Open and settled cards share the neutral surface (decision 0116); header and answer tell them apart
-    s.settledQuestion = s.question.replace('margin: 0;', 'margin: 0; color: var(--fg-subtle);');
-    s.settledAnswer = 'margin: 0; display: flex; align-items: center; gap: ' + (ios ? '12px' : '10px') + '; ' + (ios ? 'font-size: 17px; line-height: 22px;' : 'padding: 0 4px; font-size: 14px; line-height: 22px;');
-    if (approval) {
-      s.box += 'padding: 12px 14px 14px; background: var(--surface-card); box-shadow: inset 0 0 0 0.5px var(--line-hair); border-radius: ' + (ios ? '22px;' : 'var(--radius-row);');
-      s.details = 'display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0 4px; color: var(--fg-muted); font-size: ' + (ios ? '15px;' : '12px;');
-      s.fact = 'display: grid; grid-template-columns: 62px 1fr; gap: 8px;';
-      s.controls = 'display: flex; justify-content: flex-end; gap: 8px;';
-      s.approvalButton = 'border: 0; border-radius: var(--radius-capsule); padding: 0 14px; font: inherit; color: var(--fg); background: var(--fill-regular); min-height: ' + (ios ? '44px;' : '32px;');
-      s.approveButton = s.approvalButton + 'background: var(--fill-hover);';
-    }
+    const terminal = mode === 'terminal';
+    const long = mode === 'longOptions';
+    // The largest text size on the phone, 1 to 1.5 (checklist section 3)
+    const k = Number(this.props.textScale ?? 1);
+    const type = (size, line) => 'font-size: ' + Math.round(size * k) + 'px; line-height: ' + Math.round(line * k) + 'px;';
+    const capsule = 'flex: 1; min-height: ' + tap + 'px; padding: 0 16px; border: 0; border-radius: 999px; font: inherit; font-weight: ' + strong + '; ' + type(body, 22);
+    const deskCapsule = 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap;';
+    const s = phone ? {
+      box: "box-sizing: border-box; width: 100%; display: flex; flex-direction: column; padding: 16px 18px 18px; border-radius: " + radius + "px; background: var(--surface-card); color: var(--fg); font-family: " + (ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif;" : 'Roboto, system-ui, sans-serif;'),
+      waited: '',
+      question: 'margin: 0; font-weight: ' + strong + '; text-wrap: pretty; ' + (ios ? type(20, 26) : type(22, 28)),
+      about: 'margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty; ' + type(16, 22),
+      problem: 'margin: 10px 0 0; color: var(--danger); ' + type(15, 20),
+      note: 'margin: 14px 0 0; color: var(--fg-muted); ' + type(15, 20),
+      option: 'width: 100%; min-height: ' + tap + 'px; box-sizing: border-box; padding: 13px 16px; border: 0; border-radius: 16px; background: var(--fill-strong); color: var(--fg); font: inherit; font-weight: 500; text-align: left; ' + type(body, 22),
+      optionBody: 'display: flex; flex-direction: column; gap: 2px;',
+      optionDescription: 'font-weight: 400; color: var(--fg-muted); ' + type(15, 20),
+      settledQuestion: 'margin: 0; font-weight: ' + strong + '; color: var(--fg-muted); text-wrap: pretty; ' + type(body, 22),
+      settledAnswer: 'margin: 10px 0 0; display: flex; flex-direction: column; gap: 2px; ' + type(16, 22),
+      controls: 'display: flex; gap: 8px; margin-top: 16px;',
+      approve: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
+      decline: capsule + ' background: var(--fill-strong); color: var(--fg);',
+      terminalRow: 'display: flex; margin-top: 16px;',
+      toTerminal: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
+      quiet: 'align-self: flex-start; min-height: 48px; display: flex; align-items: center; margin: 4px -10px -10px; padding: 0 10px; color: var(--fg-muted); font-weight: 500; text-decoration: none; ' + type(16, 22)
+    } : {
+      // The chat or its message box draws the frame (decision 0117)
+      box: 'display: flex; flex-direction: column; gap: 8px; color: var(--fg); font-family: var(--font-sans);' + (approval ? ' padding: 14px 16px 16px; border-radius: var(--radius-row); background: var(--surface-card); box-shadow: inset 0 0 0 .5px var(--line);' : ''),
+      waited: 'margin: 0; padding: 0 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      question: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500;',
+      about: 'margin: -4px 0 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--fg-muted);',
+      problem: 'margin: -4px 0 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--danger);',
+      note: 'margin: 0; padding: 0 4px; font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
+      pill: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
+      // Decision 0174: no option has the focus until the arrow keys move to one, so a stray Return answers nothing
+      option: 'width: 100%; min-height: 32px; display: flex; align-items: flex-start; gap: 10px; padding: 6px 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
+      keycap: 'width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-faint); font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-subtle);',
+      optionBody: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;',
+      optionDescription: 'font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+      settledQuestion: 'margin: 0; padding: 0 4px; font-size: 15px; line-height: 22px; font-weight: 500; color: var(--fg-muted);',
+      settledAnswer: 'margin: 0; padding: 0 4px; display: flex; gap: 8px; font-size: 14px; line-height: 20px;',
+      controls: 'display: flex; gap: 8px; margin-top: 4px;',
+      approve: deskCapsule + ' background: var(--fill-primary); color: var(--fg-on-primary);',
+      decline: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
+      terminalRow: 'display: flex;',
+      toTerminal: deskCapsule + ' background: var(--fill-regular); color: var(--fg);',
+      quiet: ''
+    };
+    const words = long ? ['Change the app to match the keymap, as the docs say', 'Change the keymap to match the app, because people already use it'] : ['Mark as unverified', 'Wait for Android'];
+    const why = asked ? ['The Android checks stay open. The ticket moves to done now.', 'The ticket stays in review until Android is tested on a device.'] : [];
+    // On the phone the message field right below says `Other reply…`, so it is not also a row
+    const own = this.props.options ?? words.map((text, i) => ({ key: String(i + 1), text, description: why[i] ?? '' })).concat(phone || long ? [] : [{ key: '3', text: 'Other reply…' }]);
+    const options = own.map((o) => ({ description: '', ...o, label: phone ? o.text : o.text + ', key ' + o.key }));
+    // Rule A5, Desktop: at most three options of at most 28 characters and without descriptions are buttons in one row, others are rows
+    const short = !phone && !terminal && options.length <= 3 && options.every((o) => o.text.length <= 28 && !o.description);
+    const expired = { 'approval-expired': 'This request is too old now. Nothing was restarted. The agent can ask again.', 'approval-unavailable': 'Mac mini no longer has this request. Nothing was restarted. The agent can ask again.' }[mode];
     return {
-      s, rows: short ? [] : options, pills: short ? options.map((o) => ({ ...o, style: pill })) : [], hasWait: !short, answered: settled && !approval, open: !settled && !approval,
-      approval, approvalHead, approvalOpen, approvalUnavailable: mode === 'approval-unavailable',
-      label: approval ? 'Operation approval' : settled ? 'Answered' : 'Waiting for reply',
-      answer: options[0],
-      isDesk: !ios, isIos: ios,
-      // Decision 0148: Desk options sit 2px apart, a list rather than cards; only a Codex question with several questions or more than nine options still needs the terminal
-      optionGroup: short ? 'display: flex; flex-wrap: wrap; gap: 8px;' : 'display: flex; flex-direction: column; gap: ' + (ios ? '6px' : '2px') + ';',
-      terminalHint: ios ? 'The options are in the terminal; check them there, then come back' : 'This one can only be answered in the terminal', isOptions: mode === 'options' || asked, isTerminal: mode === 'terminal', deskTerminal: !ios && mode === 'terminal',
-      themeClass: (ios ? 'si-' : 'sd-') + (theme === 'light' ? 'light' : 'dark'),
-      // Question mode puts the tool's header before the wait
-      waited: this.props.waited ?? (asked ? 'Acceptance · Waiting for reply · 4 min' : 'Waiting for reply · 4 min'),
-      question: this.props.question ?? 'Mark them as "unverified items" and advance to done?',
-      more: this.props.more ?? (ios ? '1 more' : '1 more needs you'),
+      s, isDesk: !phone, approval, approvalOpen: mode === 'approval' && !settled, approvalNote: expired ?? (settled ? 'Approved on ' + (phone ? 'MacBook Pro' : 'iPhone') : ''),
+      answered: settled && !approval, open: !settled && !approval,
+      rows: short ? [] : options, pills: short ? options : [],
+      hasWait: !phone && !short && !terminal, waited: this.props.waited ?? 'Waiting for reply · 12 min',
+      question: this.props.question ?? (terminal ? 'Waiting for an answer in the terminal' : long ? 'Two shortcuts differ from the keymap. Which one is right?' : 'Mark the Android items as unverified and move on to done?'),
+      about: terminal ? 'Reading powermetrics needs sudo.' : '',
+      problem: mode === 'notSent' ? 'Not sent. MacBook Pro did not reply.' : '',
+      isOptions: !terminal, isTerminal: terminal, quietTerminal: phone && !terminal,
+      terminalLabel: 'Open terminal',
+      answeredOn: 'Answered on ' + (phone ? 'MacBook Pro' : 'iPhone'), answer: options[0].text,
+      optionGroup: short ? 'display: flex; flex-wrap: wrap; gap: 8px;' : 'display: flex; flex-direction: column; gap: ' + (phone ? '8px; margin-top: 16px;' : '2px;'),
+      label: approval ? 'Approval' : settled ? 'Answered' : 'Waiting for reply',
+      themeClass: { desk: 'sd-', ios: 'si-', android: 'sa-' }[platform] + (theme === 'light' ? 'light' : 'dark'),
       toTerminal: this.props.onTerminal ?? (() => {})
     };
   }

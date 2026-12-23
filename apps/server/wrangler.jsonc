@@ -9,6 +9,8 @@
   // better-auth depends on node:crypto and AsyncLocalStorage.
   "compatibility_flags": ["nodejs_compat"],
   "workers_dev": false,
+  // Local and test runs validate every outgoing Workspace sync row against the client contract (ADR-0090).
+  "vars": { "SIGO_VERIFY_SYNC_CONTRACT": "1" },
   "preview_urls": false,
   // Do not commit database_id: wrangler resolves it from database_name on deploy. This Worker owns the schema and
   // its migrations; Relay binds the same database read-only by convention.

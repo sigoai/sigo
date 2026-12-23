@@ -13,6 +13,7 @@ export interface FilePeekOverlayProps {
   readonly targetTerminalName?: Accessor<string>;
   readonly initialSelectedRange?: LineRange | null;
   readonly onClose?: () => void;
+  readonly onRetry?: () => void;
   readonly onSetViewMode?: (mode: "file" | "diff" | "preview") => void;
   readonly onPinAsPane?: (path: string) => void;
   readonly onSendSelection?: (reference: string) => void;
@@ -80,6 +81,18 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     }
     try {
       SigoFiles.closeFilePeek();
+    } catch {
+      // Non-fatal in standalone fixtures.
+    }
+  };
+
+  const handleRetry = () => {
+    if (props.onRetry) {
+      props.onRetry();
+      return;
+    }
+    try {
+      SigoFiles.retryFilePeek();
     } catch {
       // Non-fatal in standalone fixtures.
     }
@@ -328,6 +341,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                 onSendSelection={handleSendSelection}
                 onRevealInFinder={handleRevealInFinder}
                 onCopyPath={handleCopyPath}
+                onRetry={handleRetry}
                 {...(props.targetTerminalName
                   ? { targetTerminalName: props.targetTerminalName }
                   : {})}

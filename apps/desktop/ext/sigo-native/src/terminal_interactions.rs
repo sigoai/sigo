@@ -63,6 +63,10 @@ pub struct LinkActivationOutcome {
 pub struct FilePeekState {
     pub open: bool,
     pub pane_id: String,
+    /// Environment, core and terminal that printed the path.
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
     pub raw_path: String,
     pub resolved_path: String,
     pub line: Option<u32>,
@@ -545,9 +549,13 @@ impl TerminalInteractionController {
                 column,
             } => {
                 let is_local = !pane.is_remote_machine();
+                let address = pane.address();
                 let peek = FilePeekState {
                     open: true,
                     pane_id: pane.pane_id().to_owned(),
+                    environment_id: address.environment_id.clone(),
+                    core_id: address.core_id.clone(),
+                    terminal_id: address.terminal_id.clone(),
                     raw_path: raw,
                     resolved_path: resolved_path.clone(),
                     line,

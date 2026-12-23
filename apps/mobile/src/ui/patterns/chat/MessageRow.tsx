@@ -118,6 +118,8 @@ export function MessageRow({
     );
 
   const hidden = message.underReview === "hidden";
+  // `fg-subtle` has no contrast on my primary-filled bubble, so the placeholder dims the on-primary color instead.
+  const hiddenTextClass = mine ? "text-fg-on-primary opacity-70" : "text-fg-subtle";
   const canRetry = actions.includes("retry");
   const menu = hasMenuActions(actions) && onOpenActions !== undefined;
   const lastTextIndex = message.content.findLastIndex((block) => block.type === "text");
@@ -161,7 +163,7 @@ export function MessageRow({
           if (index !== lastTextIndex) return null;
           return (
             <Bubble key={blockKeys[index]} mine={mine}>
-              <Text className="text-title italic text-fg-subtle">
+              <Text className={`text-title italic ${hiddenTextClass}`}>
                 {labels?.hidden ?? "This message is under review."}
               </Text>
             </Bubble>
@@ -198,7 +200,7 @@ export function MessageRow({
       })}
       {hidden && lastTextIndex < 0 && (
         <Bubble mine={mine}>
-          <Text className="text-title italic text-fg-subtle">
+          <Text className={`text-title italic ${hiddenTextClass}`}>
             {labels?.hidden ?? "This message is under review."}
           </Text>
         </Bubble>

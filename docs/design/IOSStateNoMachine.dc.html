@@ -2,83 +2,79 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS No computer yet</title>
+<title>iOS · Add your computer</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
 </head>
 <body>
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--fill-key:rgba(255,255,255,.12);--accent:#8B93FF;--accent-dim:rgba(139,147,255,.16);--fg-on-accent:#0B0B0D}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--fill-key:rgba(0,0,0,.07);--accent:#4F57D9;--accent-dim:rgba(79,87,217,.1);--fg-on-accent:#FFF}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="height: 54px"></div>
-  <div style="height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <button type="button" aria-label="Settings" style="width: 44px; height: 44px; border-radius: 999px; border: 0; background: var(--fill-key); color: var(--fg); display: grid; place-items: center">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"></path></svg>
-    </button>
+<!-- First run, step 2 of 4: signed in, no computer yet. The computer signs in with the same account and shows up by itself; the code (IOSPair) is the short way. A server without a screen is the quiet second path -->
+<main class="{{themeClass}}" aria-label="Add your computer" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; font-size: 17px; line-height: 22px; -webkit-font-smoothing: antialiased">
+  <header aria-label="Navigation" style="position: absolute; left: 0; right: 0; top: 54px; height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
+    <button type="button" aria-label="Settings" style="width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg)"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z"></path></svg></button>
+  </header>
+  <div role="status" style="position: absolute; left: 16px; right: 16px; top: 236px; min-height: 78px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 14px 18px; border-radius: 26px; background: var(--surface-card)">
+    <span style="flex: none; color: var(--fg-muted)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 5.500A1.500 1.500 0 0 1 6.500 4h11A1.500 1.500 0 0 1 19 5.500V15H5zM2.500 19h19"></path></svg></span>
+    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px"><span style="font-weight: 600">Your computer</span><span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Shows up here by itself</span></span>
+    <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke-width="2" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="9" cy="9" r="7" stroke="var(--line-hair)"></circle><path d="M9 2a7 7 0 0 1 7 7" stroke="var(--fg-subtle)"></path></svg>
   </div>
-
-  <div style="display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 48px 28px 0; text-align: center">
-    <span style="position: relative; width: 112px; height: 112px; display: grid; place-items: center">
-      <span aria-hidden="true" style="position: absolute; inset: 0; border-radius: 999px; background: var(--accent-dim)"></span>
-      <span aria-hidden="true" style="position: absolute; inset: 18px; border-radius: 999px; background: var(--accent-dim)"></span>
-      <svg width="44" height="44" viewBox="0 0 16 16" fill="none" stroke="var(--accent)" stroke-width="1.1" style="position: relative" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-    </span>
-    <h1 style="margin: 6px 0 0; font-size: 26px; line-height: 32px; font-weight: 700">No computer yet</h1>
-    <p style="margin: 0; font-size: 15px; line-height: 21px; color: var(--fg-muted)">Install Sigo on a computer and sign in as alex-chen.<br>It appears here automatically once the computer is online.</p>
-  </div>
-
-  <div style="margin: 32px 16px 0; border-radius: 22px; background: var(--surface-card); overflow: hidden">
-    <a href="#" style="min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 16px; text-decoration: none; color: var(--fg)">
-      <span style="width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--accent); display: grid; place-items: center">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--fg-on-accent)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 20h14"></path></svg>
-      </span>
-      <span style="flex: 1; display: flex; flex-direction: column; gap: 1px; padding: 12px 0; border-bottom: 0.5px solid var(--line-hair)">
-        <span style="font-size: 17px; line-height: 22px">Send the download link to your computer</span>
-        <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">macOS · Windows · Linux desktop</span>
-      </span>
-    </a>
-    <div style="min-height: 64px; display: flex; align-items: center; gap: 14px; padding: 0 16px">
-      <span style="width: 34px; height: 34px; flex: none; border-radius: 9px; background: #636366; display: grid; place-items: center">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 7l5 5-5 5M12 18h7"></path></svg>
-      </span>
-      <span style="flex: 1; display: flex; align-items: center; gap: 8px; padding: 12px 0; border-bottom: 0.5px solid var(--line-hair)">
-        <span style="flex: 1; display: flex; flex-direction: column; gap: 1px">
-          <span style="font-size: 17px; line-height: 22px">Server has no GUI</span>
-          <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; line-height: 18px; color: var(--fg-muted)">sigo computer link --device-code</span>
-        </span>
-        <button type="button" aria-label="Copy command" style="width: 44px; height: 44px; flex: none; border: 0; border-radius: 999px; background: transparent; color: var(--accent); display: grid; place-items: center">
-          <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="5" y="5" width="8.5" height="8.5" rx="1.5"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg>
-        </button>
-      </span>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 0 20px 34px">
+      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: 700; text-wrap: balance">{{title}}</h1>
+      <p style="margin: 8px 0 0; color: var(--fg-muted); text-wrap: pretty">{{text}}</p>
+    <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 24px">
+      <button type="button" style="{{filled}}">{{primary}}</button>
+      <button type="button" style="{{plain}}">{{quiet}}</button>
     </div>
-    <button type="button" style="width: 100%; min-height: 60px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); text-align: left; font: inherit">
-      <span style="width: 34px; height: 34px; flex: none; border-radius: 9px; background: var(--fill-key); display: grid; place-items: center">
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--fg)" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8.5" cy="12" r="4"></circle><path d="M12.5 12H21M18 12v3M21 12v2.5"></path></svg>
-      </span>
-      <span style="flex: 1; font-size: 17px; line-height: 22px; padding: 12px 0">Enter device code from computer</span>
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5L10.5 8 6 12.5"></path></svg>
-    </button>
   </div>
-  <p style="margin: 8px 20px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">CLI sign-in shows a device code. Confirm it on this iPhone.</p>
 
-  <div role="status" style="position: absolute; left: 0; right: 0; bottom: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; font-size: 15px; color: var(--fg-muted)">
-    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--line-hair)" stroke-width="2"></circle><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"></path></svg>
-    Waiting for computer to come online…
-  </div>
-</div>
+  <sc-if value="{{server}}" hint-placeholder-val="{{ false }}">
+    <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; background: var(--fill-scrim)"></div>
+    <section role="dialog" aria-modal="true" aria-label="Set up a server" style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; box-sizing: border-box; display: flex; flex-direction: column; padding: 8px 20px 34px; border-radius: 34px 34px 0 0; background: var(--surface-modal); color: var(--fg)">
+      <span aria-hidden="true" style="align-self: center; width: 36px; height: 5px; border-radius: 999px; background: var(--fill-strong)"></span>
+      <header style="display: flex; align-items: center; min-height: 44px; margin-top: 8px"><h2 style="flex: 1; margin: 0; font-size: 22px; line-height: 28px; font-weight: 700">Set up a server</h2><button type="button" aria-label="Close" style="width: 44px; height: 44px; flex: none; margin: 0 -8px 0 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg)"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button></header>
+      <p style="margin: 6px 0 0; color: var(--fg-muted); text-wrap: pretty">Install Sigo on it from sigo.sh, then run this there. It answers with a code.</p>
+      <div style="display: flex; align-items: center; gap: 8px; margin-top: 16px; padding: 4px 4px 4px 16px; border-radius: 16px; background: var(--fill-faint)">
+        <code style="flex: 1; min-width: 0; font-family: 'JetBrains Mono', monospace; font-size: 14px; line-height: 20px; overflow-wrap: anywhere">sigo computer link --device-code</code>
+        <button type="button" aria-label="Copy command" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 9h10v10H9zM5 15V5h10"></path></svg></button>
+      </div>
+      <label style="display: block; margin-top: 20px"><span style="display: block; padding: 0 4px 6px; font-size: 15px; line-height: 20px; font-weight: 500; color: var(--fg-muted)">Code</span>
+        <span style="{{field}}">{{code}}<sc-if value="{{caret}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 2px; height: 26px; background: var(--accent)"></span></sc-if></span></label>
+      <sc-if value="{{wrong}}" hint-placeholder-val="{{ false }}"><p role="alert" style="margin: 8px 4px 0; font-size: 15px; line-height: 20px; color: var(--danger)">This code is no longer valid. Run the command again for a new one.</p></sc-if>
+      <button type="button" aria-disabled="{{cannotLink}}" style="{{link}}; margin-top: 24px">Add server</button>
+    </section>
+  </sc-if>
+</main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["first","waiting","notSeen","server","serverWrong"],"default":"first"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
-    return { themeClass: (this.props.theme ?? 'dark') === 'light' ? 't-light' : 't-dark' };
+    const theme = this.props.theme ?? 'dark';
+    // waiting: the link was sent. notSeen: ten minutes later there is still no computer, which nearly always is another account or an app that is not open
+    const state = this.props.state ?? 'first';
+    // Rule T8: 50pt capsules; one is filled, the second is fill-strong, the rest is plain text
+    const big = 'width: 100%; min-height: 50px; flex: none; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 8px; padding: 0 20px; border: 0; border-radius: 999px; font: inherit; font-weight: 600;';
+    const filled = big + ' background: var(--fill-primary); color: var(--fg-on-primary);';
+    const second = big + ' background: var(--fill-strong); color: var(--fg);';
+    const plain = big + ' background: transparent; color: var(--fg); font-weight: 500;';
+    const copy = {
+      waiting: ['Set it up on your computer', 'Open the link there, install Sigo and sign in as zio@example.com. In a hurry? Scan the code it shows.', 'Scan the code', 'Send link again'],
+      notSeen: ['Still no computer', 'Check that Sigo is open there and signed in as zio@example.com, or scan its code.', 'Scan the code', 'Send link again']
+    }[state] ?? ['Now add your computer', 'Your agents work there. Get Sigo from sigo.sh and sign in as zio@example.com.', 'Send download link', 'Use a server instead'];
+    const wrong = state === 'serverWrong';
+    return {
+      theme, themeClass: theme === 'light' ? 'si-light' : 'si-dark',
+      title: copy[0], text: copy[1], primary: copy[2], quiet: copy[3], filled, plain,
+      server: state === 'server' || wrong, wrong, caret: state === 'server', code: 'K7QM-2XFD', cannotLink: String(wrong),
+      field: "height: 56px; box-sizing: border-box; display: flex; align-items: center; justify-content: center; gap: 2px; border-radius: 16px; background: var(--fill-faint); box-shadow: inset 0 0 0 " + (wrong ? '1px var(--danger)' : '2px var(--line-focus)') + "; font-family: 'JetBrains Mono', monospace; font-size: 24px; line-height: 32px; font-weight: 500; letter-spacing: .06em;",
+      link: wrong ? big + ' background: var(--fill-regular); color: var(--fg-disabled)' : filled.slice(0, -1)
+    };
   }
 }
 </script>

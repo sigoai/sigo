@@ -1,17 +1,7 @@
 // Checks for docs/design/rules/answering.md: every state of every board is expanded and read the way a person sees it,
 // so a rule holds on a page board as well as on the component board it mounts.
-import {
-  attr,
-  childrenOf,
-  isElement,
-  isText,
-  parseBoard,
-  type ChildNode,
-  type Element,
-} from "../board-source.ts";
-import { RenderError, boardLoader, renderBoard } from "../render.ts";
-import { FIXED_THEME, renderStates } from "../shots.ts";
-import { isSelected, type DesignCheck, type DesignContext } from "./types.ts";
+import { attr, type Element } from "../board-source.ts";
+import { descendants, textOf, type StateRule } from "./state-rule.ts";
 
 export const ANSWER_RULES_PATH = "docs/design/rules/answering.md";
 
@@ -20,20 +10,6 @@ const OPTION_GROUPS = new Set(["Options", "Quick options", "Quick replies"]);
 const CUT_TEXT = /text-overflow\s*:\s*ellipsis|line-clamp\s*:/i;
 /** A state without any of these cannot break a rule here, so its HTML is not parsed. */
 const RELEVANT = /⌘⏎|guardrail|aria-label="(?:Options|Quick options|Quick replies)"/i;
-
-function textOf(node: ChildNode): string {
-  if (isText(node)) return node.value;
-  return childrenOf(node).map(textOf).join("");
-}
-
-function descendants(element: Element, found: Element[] = []): Element[] {
-  for (const child of childrenOf(element)) {
-    if (!isElement(child)) continue;
-    found.push(child);
-    descendants(child, found);
-  }
-  return found;
-}
 
 const isCard = (element: Element) => element.tagName === "section" || element.tagName === "article";
 
@@ -50,10 +26,9 @@ function fillOf(element: Element): string {
   return /background(?:-color)?\s*:\s*([^;]+)/i.exec(styles)?.[1]?.trim() ?? "";
 }
 
-type AnswerRule = { name: string; problems: (elements: Element[]) => string[] };
-
 /** A2: an option shows all its words. */
-const wholeOption: AnswerRule = {
+const wholeOption: StateRule = {
+  relevant: RELEVANT,
   name: "answer-whole-option",
   problems: (elements) =>
     elements
@@ -64,7 +39,8 @@ const wholeOption: AnswerRule = {
 };
 
 /** A5: options are the agent's, in its order, so none looks like advice. */
-const equalOptions: AnswerRule = {
+const equalOptions: StateRule = {
+  relevant: RELEVANT,
   name: "answer-equal-options",
   problems: (elements) =>
     elements
@@ -82,7 +58,8 @@ const equalOptions: AnswerRule = {
 };
 
 /** A7: Command-Return belongs to one card, so a screen shows it once at most. */
-const oneShortcut: AnswerRule = {
+const oneShortcut: StateRule = {
+  relevant: RELEVANT,
   name: "answer-one-shortcut",
   problems: (elements) => {
     const buttons = elements.filter(
@@ -99,7 +76,8 @@ const oneShortcut: AnswerRule = {
 };
 
 /** A8: a guardrail has no number keys, and shows the action wherever it can be approved. */
-const guardrail: AnswerRule = {
+const guardrail: StateRule = {
+  relevant: RELEVANT,
   name: "answer-guardrail",
   problems: (elements) =>
     guardrailCards(elements).flatMap((card) => {
@@ -124,49 +102,4 @@ const guardrail: AnswerRule = {
     }),
 };
 
-const ANSWER_RULES = [wholeOption, equalOptions, oneShortcut, guardrail];
-
-/** Expands every board state once for all rules; one design:check run shares one context. */
-const results = new WeakMap<DesignContext, Map<string, string[]>>();
-
-function checkAnswers(context: DesignContext): Map<string, string[]> {
-  const cached = results.get(context);
-  if (cached) return cached;
-  const { root, boards, selectedBoards, manifest } = context;
-  const load = boardLoader(root);
-  const found = new Map<string, string[]>(ANSWER_RULES.map((rule) => [rule.name, []]));
-  const seen = new Set<string>();
-  for (const board of boards) {
-    if (!isSelected(board.name, selectedBoards)) continue;
-    for (const shot of renderStates(board, manifest?.entries ?? [])) {
-      // Themes change colors, not words: one per state is enough
-      if (shot.theme !== FIXED_THEME && shot.theme !== board.themes[0]) continue;
-      const state = shot.theme === FIXED_THEME ? shot.state : { ...shot.state, theme: shot.theme };
-      let body: string;
-      try {
-        body = renderBoard(load, board.name, state).body;
-      } catch (error) {
-        // The render check reports it
-        if (error instanceof RenderError) break;
-        throw error;
-      }
-      if (!RELEVANT.test(body)) continue;
-      const { elements } = parseBoard(body);
-      for (const rule of ANSWER_RULES) {
-        for (const problem of rule.problems(elements)) {
-          const key = `${board.file} ${problem}`;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          found.get(rule.name)?.push(`${board.file} (${shot.file}) ${problem}`);
-        }
-      }
-    }
-  }
-  results.set(context, found);
-  return found;
-}
-
-export const ANSWER_CHECKS: DesignCheck[] = ANSWER_RULES.map(({ name }) => ({
-  name,
-  run: (context) => checkAnswers(context).get(name) ?? [],
-}));
+export const ANSWER_RULES: StateRule[] = [wholeOption, equalOptions, oneShortcut, guardrail];

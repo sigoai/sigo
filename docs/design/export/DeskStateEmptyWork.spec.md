@@ -3,7 +3,7 @@
 # Desktop · Empty workbench (DeskStateEmptyWork)
 
 - Source: [DeskStateEmptyWork.dc.html](../DeskStateEmptyWork.dc.html)
-- Source hash: `sha256:8e82b812abfaba0c`
+- Source hash: `sha256:aeb7dd23dceb884b`
 - Page title: Sigo · Empty workbench
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,15 +16,15 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | loading / noTerminals / noCore | "noTerminals" |
+| `kind` | enum | loading / loadingLong / noCore | "loading" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | kind=loading | desktop | partial | 0 |
-| kind=noTerminals | desktop | partial | 0 |
 | kind=noCore | desktop | partial | 0 |
+| kind=loadingLong | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design/export/DeskStateEmptyWork/`, 2×, not committed):
 
@@ -32,28 +32,27 @@ State screenshots (run `pnpm design:render DeskStateEmptyWork` into `docs/design
 | --- | --- | --- |
 | kind=loading | dark | `DeskStateEmptyWork/kind-loading.dark.png` |
 | kind=loading | light | `DeskStateEmptyWork/kind-loading.light.png` |
-| kind=noTerminals | dark | `DeskStateEmptyWork/kind-noTerminals.dark.png` |
-| kind=noTerminals | light | `DeskStateEmptyWork/kind-noTerminals.light.png` |
 | kind=noCore | dark | `DeskStateEmptyWork/kind-noCore.dark.png` |
 | kind=noCore | light | `DeskStateEmptyWork/kind-noCore.light.png` |
+| kind=loadingLong | dark | `DeskStateEmptyWork/kind-loadingLong.dark.png` |
+| kind=loadingLong | light | `DeskStateEmptyWork/kind-loadingLong.light.png` |
 
 ## Shared components
 
-- **DeskHome** (theme={{theme}}, state=firstUse)
-- **DeskShell** (theme={{theme}}, bots=signedOut, panes={{panes}}, work-empty={{workEmpty}})
+- **DeskShell** (theme={{theme}}, panes={{panes}}, work-empty={{workEmpty}}, work-notice={{notice}})
 
 ## Token
 
-Does not reference tokens.
+`--line`, `--radius-capsule`, `--radius-card`, `--surface-ground`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- if `{{home}}`
-  - component **DeskHome**
-- if `{{workEmpty}}`
-  - component **DeskShell**
+- component **DeskShell**
+- if `{{loading}}`
+  - each `{{bones}}` as `b`
+    - each `{{b.bars}}` as `w`
 
 ## Copy
 
@@ -63,9 +62,9 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “herdr-core not found”
-- “Start herdr-core, or choose another core in Settings.”
-- “Find again”
-- “Choose core in Settings”
-- “Loading terminals”
-- “Connecting to this computer and loading its workbench.”
+- “Set up this computer to run agents”
+- “Sigo adds a small helper that keeps your terminals running, also when the window is closed.”
+- “Set up”
+- “Your terminals take longer than usual”
+- “What is running is not affected.”
+- “Try again”

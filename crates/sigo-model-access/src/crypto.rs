@@ -1,6 +1,6 @@
 //! Envelope encryption for Model Access credentials (`model-master.key`, AES-256-GCM + AAD).
 //!
-//! Wire-compatible with `contexts/model-access/src/infrastructure/envelope-crypto.ts`:
+//! Stored format:
 //! - Master KEK stored at `<state_dir>/model-master.key` as base64url (no padding) with mode `0600`.
 //! - Fresh random 256-bit DEK per secret, wrapped with AES-256-GCM + AAD `"dek:{aad}"`.
 //! - Plaintext encrypted with DEK + AES-256-GCM + AAD `"data:{aad}"`.

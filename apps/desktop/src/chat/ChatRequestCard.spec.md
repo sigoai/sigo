@@ -11,19 +11,19 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 
 - Renders inside the floating `ChatComposer` box above the input row so the composer draws the outer frame.
 - `options` / `question`: header (`Waiting for reply`), question (15/22 medium), plain 32px option rows with 20px mono keycaps and optional descriptions, plus `Cancel (Esc)` and `Other reply...`.
-- `terminal`: plain hint with `Open in terminal` secondary capsule button.
+- `terminal`: plain hint with `Open terminal` secondary capsule button.
 - `settled`: check-circle icon (`status-done`), answered header, muted question, and chosen label.
 - `approval` / `approval-expired` / `approval-unavailable`: inner `surface-card` frame with `Agent` / `From` / `Target` metadata and `Decline` / `Approve` capsule buttons routed to `SigoChat.decideOperationApproval` (`InboxService/DecideOperationApproval`).
 
 ## Variants
 
 - `desk`: embedded inside `ChatComposer` without an extra outer card frame (except `approval` states).
-- `ios`: handled by `apps/mobile`, not rendered by this desktop component.
+- `ios`, `android`: handled by `apps/mobile`, not rendered by this desktop component.
 
 ## States
 
-- `platform`: desk / ios
-- `requestMode`: options / question / terminal / approval / approval-expired / approval-unavailable
+- `platform`: desk / ios / android
+- `requestMode`: options / longOptions / question / terminal / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 ## Props mapping
@@ -35,7 +35,7 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 | `settled`     | `PermissionPromptVm.settled` / approval `state`    | Switches to neutral answered/approved summary            |
 | `waited`      | `PermissionPromptVm.waitedLabel` / `header`        | Wait duration and optional question header               |
 | `question`    | `PermissionPromptVm.question` / `approval.action`  | Primary prompt headline                                  |
-| `more`        | Omitted on desktop (Decision 0116)                 | Sidebar and Inbox display remaining counts               |
+| `textScale`   | Omitted on desktop                                 | iOS only: the largest text size                          |
 | `options`     | `PermissionPromptVm.options`                       | Rendered as 32px rows with mono keycaps                  |
 | `onTerminal`  | `ChatRequestCardProps.onOpenTerminal`              | Switches same pane back to Terminal view                 |
 
@@ -48,7 +48,7 @@ Embedded permission prompt, question picker, terminal fallback, and operation ap
 ## Accessibility
 
 - Option buttons carry `role="button"` and `accessibilityLabel="Pick <key>: <label>"`.
-- Approval `Approve` / `Decline` buttons and `Open in terminal` carry explicit `accessibilityLabel` values and `disabled` state while in flight.
+- Approval `Approve` / `Decline` buttons and `Open terminal` carry explicit `accessibilityLabel` values and `disabled` state while in flight.
 
 ## Do not
 

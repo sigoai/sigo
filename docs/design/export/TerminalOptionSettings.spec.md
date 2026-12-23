@@ -3,7 +3,7 @@
 # Desktop · Terminal Option settings (TerminalOptionSettings)
 
 - Source: [TerminalOptionSettings.dc.html](../TerminalOptionSettings.dc.html)
-- Source hash: `sha256:d09089478c2e17fd`
+- Source hash: `sha256:9c8787c29ea2ce57`
 - Page title: Desktop · Terminal Option settings
 - Group: Desktop / Web
 - Preview size: 560 × 220
@@ -16,14 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | "native" |
+| `state` | enum | native / leftAlt / limited / limitedWithSavedSide | "native" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | desktop | partial | 0 |
-| state=native / leftAlt / rightAlt / bothAlt / limited / limitedWithSavedSide | web | partial | 0 |
+| state=native / leftAlt / limited / limitedWithSavedSide | desktop | partial | 0 |
+| state=native / leftAlt / limited / limitedWithSavedSide | web | partial | 0 |
 
 State screenshots (run `pnpm design:render TerminalOptionSettings` into `docs/design/export/TerminalOptionSettings/`, 2×, not committed):
 
@@ -33,10 +33,6 @@ State screenshots (run `pnpm design:render TerminalOptionSettings` into `docs/de
 | state=native | light | `TerminalOptionSettings/state-native.light.png` |
 | state=leftAlt | dark | `TerminalOptionSettings/state-leftAlt.dark.png` |
 | state=leftAlt | light | `TerminalOptionSettings/state-leftAlt.light.png` |
-| state=rightAlt | dark | `TerminalOptionSettings/state-rightAlt.dark.png` |
-| state=rightAlt | light | `TerminalOptionSettings/state-rightAlt.light.png` |
-| state=bothAlt | dark | `TerminalOptionSettings/state-bothAlt.dark.png` |
-| state=bothAlt | light | `TerminalOptionSettings/state-bothAlt.light.png` |
 | state=limited | dark | `TerminalOptionSettings/state-limited.dark.png` |
 | state=limited | light | `TerminalOptionSettings/state-limited.light.png` |
 | state=limitedWithSavedSide | dark | `TerminalOptionSettings/state-limitedWithSavedSide.dark.png` |
@@ -48,7 +44,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 

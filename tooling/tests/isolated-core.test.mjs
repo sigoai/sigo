@@ -32,13 +32,14 @@ function processAlive(pid) {
   }
 }
 
-function waitForFile(path, timeoutMs = 5_000) {
+function waitForLines(path, count, timeoutMs = 5_000) {
+  const complete = () => existsSync(path) && readFileSync(path, "utf8").split("\n").length > count;
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
-    if (existsSync(path)) return true;
+    if (complete()) return true;
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   }
-  return existsSync(path);
+  return complete();
 }
 
 function waitForGone(pid, timeoutMs = 5_000) {
@@ -292,7 +293,7 @@ test(
       const desktopMeta = metadata(root);
       expect(desktopMeta.desktop?.pid).toBeGreaterThan(0);
       const nodePidLog = join(work, "node-pids.log");
-      expect(waitForFile(nodePidLog)).toBe(true);
+      expect(waitForLines(nodePidLog, 2)).toBe(true);
       const nodePids = readFileSync(nodePidLog, "utf8").trim().split(/\s+/).map(Number);
       expect(nodePids).toHaveLength(2);
       expect(nodePids[0]).toBe(desktopMeta.desktop.pid);

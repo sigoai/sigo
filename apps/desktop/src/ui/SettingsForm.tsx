@@ -13,20 +13,25 @@ export type SettingsButtonVariant = "plain" | "fix" | "primary" | "danger";
 
 const PLAIN = "rounded-(--radius-inner) bg-transparent hover:bg-fill-hover active:bg-fill-selected";
 const FILLED = "px-3 rounded-(--radius-inner) font-medium hover:opacity-90 active:opacity-80";
-const FOCUS = "focus-visible:outline-2 focus-visible:outline-line-focus";
+/** A resting capsule: with no hue in the accent, a fill is what says "button" (Decision 0176). */
+const CAPSULE =
+  "px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover active:bg-fill-selected";
+/** The ring stands 2px off the control, so it shows around a fill of its own color. */
+const FOCUS =
+  "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-focus";
 
 const BUTTON_VARIANTS: Readonly<Record<SettingsButtonVariant, string>> = {
   plain: `${PLAIN} text-fg-muted`,
-  fix: `${PLAIN} text-accent`,
+  fix: `${CAPSULE} text-accent`,
   primary: `${FILLED} bg-fill-primary text-fg-on-primary`,
   danger: `${FILLED} bg-danger text-fg-on-danger`,
 };
 
 export interface SettingsButtonProps {
-  /** `fix` clears a problem. `primary` is the one thing a page asks for. */
+  /** `fix` clears a problem, in a quiet capsule. `primary` is the one thing a page asks for. */
   variant?: SettingsButtonVariant;
   label: string;
-  /** Inside a tinted block or an action bar, where the hover fill keeps to the padding. */
+  /** For `plain`: inside a tinted block or an action bar, where the hover fill keeps to the padding. */
   inset?: boolean;
   icon?: IconName;
   /** It opens a web page. */
@@ -37,11 +42,14 @@ export interface SettingsButtonProps {
   onPress: () => void;
 }
 
-/** A plain word, 26px high. At a row's end its text, not its hover fill, meets the column edge. */
+/**
+ * 26px high. `plain` is a word: at a row's end its text, not its hover fill, meets the column
+ * edge. `fix`, `primary` and `danger` have a resting fill, and that fill meets the column edge.
+ */
 export function SettingsButton(props: SettingsButtonProps) {
   const variant = () => props.variant ?? "plain";
   const edge = () => {
-    if (variant() === "primary" || variant() === "danger") return "";
+    if (variant() !== "plain") return "";
     return props.inset ? "px-[9px]" : "px-[9px] -mr-[9px]";
   };
   return (

@@ -6,6 +6,7 @@ import {
   remoteEnvironmentKey,
 } from "@sigo/state/react";
 import { openSyncSession, syncDbName } from "@sigo/sync-client";
+import { workspaceSyncDbName } from "@sigo/workspaces/client";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, expect, test, vi } from "vitest";
 
@@ -240,6 +241,48 @@ test("revocation, membership removal, and sign-out erase the affected Palette me
 
   await clearWebService(origin);
   expect(owners()).toEqual([]);
+});
+
+test("sign-out erases Workspace replicas of every contract version without enumeration", async () => {
+  const signedOut = "https://signed-out-workspace.example";
+  const open = "https://open-workspace.example";
+  const factory = new IDBFactory();
+  vi.stubGlobal("indexedDB", factory);
+  try {
+    const list = factory.databases.bind(factory);
+    Object.defineProperty(factory, "databases", { value: undefined });
+    const names = [
+      workspaceSyncDbName(signedOut, "one", "alice"),
+      workspaceSyncDbName(signedOut, "two", "bob"),
+      workspaceSyncDbName(open, "one", "alice"),
+      `sigo-workspace-sync:v1:${encodeURIComponent(signedOut)}:one`,
+    ];
+    for (const dbName of names) {
+      const session = openSyncSession({
+        scope: { serviceOrigin: signedOut, accountId: "alice", kind: "workspace", id: "one" },
+        replica: { dbName },
+        collections: [],
+        autoReconnect: false,
+        broadcastChannel: null,
+        transport: {
+          connect: () => Promise.reject(new Error("Offline")),
+          createHttpClient: () => {
+            throw new Error("Offline");
+          },
+          decodeEvent: () => undefined,
+        },
+      });
+      await session.localReady;
+      session.close();
+    }
+    await clearWebService(signedOut);
+    const remaining = (await list()).map(({ name }) => name);
+    expect(remaining.filter((name) => name?.startsWith("sigo-workspace-sync:"))).toEqual([
+      workspaceSyncDbName(open, "one", "alice"),
+    ]);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test("sign-out erases Workspace and Account replicas and preserves a different Service", async () => {

@@ -1,6 +1,5 @@
-// no-test-doubles (ADR-0057): production code never assembles a scripted model or reads a
-// test-only switch, so a passing test means the production path really answers. Scripted models
-// (the faux brain provider, scripted Bot responders) live only in test support: `testing/`
+// no-test-doubles (ADR-0057): production code never assembles a scripted model, so a passing test means the production path really answers. Scripted models
+// (scripted Bot responders) live only in test support: `testing/`
 // directories, `*.test-support.*` files, and test directories. Unit tests live in
 // tooling/tests/test-double-rule.test.mjs.
 import { dirname, isAbsolute, relative, resolve, sep } from "node:path";
@@ -22,22 +21,15 @@ function repoPath(root, file) {
   return relative(root, file).split(sep).join("/");
 }
 
-/** Package entries and SDK modules that only hold scripted models. */
-const scriptedModules =
-  /^(?:@sigo\/[^/]+\/testing|@earendil-works\/pi-ai\/providers\/faux)(?:\/|$)/;
+/** Package entries that only hold scripted models. */
+const scriptedModules = /^@sigo\/[^/]+\/testing(?:\/|$)/;
 
-/** Scripted model factories and switches that only tests may name. */
+/** Scripted model factories that only tests may name. */
 const testOnlyNames = new Set([
-  "createFauxBrainProvider",
-  "registerFauxProvider",
   "createScriptedBotResponder",
   "createDefaultBotResponder",
   "createRoutineAwareBotResponder",
   "createConnectorAwareBotResponder",
-  "botBrainProvider",
-  "explicitTestProvider",
-  "hasLiveCliSubprocess",
-  "sendWithoutModel",
 ]);
 
 /** Return why `file` may not import `specifier`, or null when the import is allowed. */
@@ -61,7 +53,7 @@ export function testDoubleImportReason(root, file, specifier) {
 export function testSwitchReason(root, file, name) {
   if (!testOnlyNames.has(name)) return null;
   if (!isProduction(repoPath(root, file))) return null;
-  return `\`${name}\` is a scripted model or test-only switch; production code must not use it (ADR-0057).`;
+  return `\`${name}\` is a scripted model; production code must not use it (ADR-0057).`;
 }
 
 const importSpecifierTypes = new Set([

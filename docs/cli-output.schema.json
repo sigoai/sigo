@@ -27,7 +27,8 @@
                 "remote_write_disabled",
                 "document_conflict",
                 "wait_timeout",
-                "cloud_wake_failed"
+                "cloud_wake_failed",
+                "sync_contract_mismatch"
               ]
             },
             "message": {
@@ -38,6 +39,10 @@
             },
             "requestId": {
               "type": "string"
+            },
+            "requiredVersion": {
+              "type": "integer",
+              "exclusiveMinimum": 0
             }
           },
           "required": ["code", "message", "next"],
@@ -3703,7 +3708,8 @@
                       "remote_write_disabled",
                       "document_conflict",
                       "wait_timeout",
-                      "cloud_wake_failed"
+                      "cloud_wake_failed",
+                      "sync_contract_mismatch"
                     ]
                   },
                   "message": {
@@ -3714,6 +3720,10 @@
                   },
                   "requestId": {
                     "type": "string"
+                  },
+                  "requiredVersion": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": ["code", "message", "next"],
@@ -4015,7 +4025,8 @@
                       "remote_write_disabled",
                       "document_conflict",
                       "wait_timeout",
-                      "cloud_wake_failed"
+                      "cloud_wake_failed",
+                      "sync_contract_mismatch"
                     ]
                   },
                   "message": {
@@ -4026,6 +4037,10 @@
                   },
                   "requestId": {
                     "type": "string"
+                  },
+                  "requiredVersion": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": ["code", "message", "next"],
@@ -4674,7 +4689,8 @@
                       "remote_write_disabled",
                       "document_conflict",
                       "wait_timeout",
-                      "cloud_wake_failed"
+                      "cloud_wake_failed",
+                      "sync_contract_mismatch"
                     ]
                   },
                   "message": {
@@ -4685,6 +4701,10 @@
                   },
                   "requestId": {
                     "type": "string"
+                  },
+                  "requiredVersion": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": ["code", "message", "next"],
@@ -4847,7 +4867,8 @@
                       "remote_write_disabled",
                       "document_conflict",
                       "wait_timeout",
-                      "cloud_wake_failed"
+                      "cloud_wake_failed",
+                      "sync_contract_mismatch"
                     ]
                   },
                   "message": {
@@ -4858,6 +4879,10 @@
                   },
                   "requestId": {
                     "type": "string"
+                  },
+                  "requiredVersion": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
                   }
                 },
                 "required": ["code", "message", "next"],

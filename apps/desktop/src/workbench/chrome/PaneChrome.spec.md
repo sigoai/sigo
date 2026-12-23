@@ -57,6 +57,7 @@ Native macOS workbench pane card ([PaneCard.dc.html](../../../../../docs/design/
 | `diffStat`      | Out of scope (SIGO-1101)                                                   | Inline diff summary belongs to `view=changes`                                |
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                     |
+| `rowFocus`      | Out of scope (SIGO-1101)                                                   | Focus ring in the list of changed files                                      |
 | `menu`          | `buildPaneMenuItems` + `popupMenu`                                         | Native macOS `NSMenu` via `...` button or header right-click (Decision 0156) |
 | `terminalId`    | `formatCopyTerminalId(...)`                                                | Prefixes `<machine>/` for remote machines (`DeskPaneName`)                   |
 | `renaming`      | `PaneChromeHeader` inline `Input`                                          | Triggered by double-click on title or `Rename pane` menu item                |

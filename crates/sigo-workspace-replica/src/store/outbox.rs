@@ -1,14 +1,11 @@
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde_json::Value;
-use sigo_service_client::workspaces::WorkspaceRole;
+use sigo_service_client::workspaces::{WORKSPACE_SYNC_CONTRACT_VERSION, WorkspaceRole};
 use sigo_store::StoreError;
 
 use super::helpers::read_workspace_tx;
 use crate::model::EnqueueResult;
 use crate::mutations::{MutationOutcome, OutboxEntry, ReplicaMutation};
-use crate::sort_key::{
-    LEGACY_TASK_MOVE_MESSAGE, UpgradedOutboxMutation, upgrade_workspace_outbox_mutation,
-};
 use crate::store::{WorkspaceReplicaStore, invalid_data};
 use crate::types::WorkspaceReplicaScope;
 
@@ -53,14 +50,16 @@ impl WorkspaceReplicaStore {
                 return Ok(EnqueueResult::Ok);
             }
             tx.execute(
-                "INSERT INTO replica_outbox (scope_id, workspace_id, mutation_id, mutation, queued_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                "INSERT INTO replica_outbox 
+                   (scope_id, workspace_id, mutation_id, mutation, queued_at, contract_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
                 params![
                     scope_id,
                     workspace_id,
                     mutation.mutation_id,
                     serialized,
-                    now_ms
+                    now_ms,
+                    WORKSPACE_SYNC_CONTRACT_VERSION
                 ],
             )?;
             tx.commit()?;
@@ -88,6 +87,26 @@ impl WorkspaceReplicaStore {
                 Some(row) => Ok(Some(parse_outbox_row(row)?)),
                 None => Ok(None),
             }
+        })
+    }
+    /// Withdraws a queued mutation that the Service has not accepted.
+    pub(crate) fn discard_pending(
+        &self,
+        scope: &WorkspaceReplicaScope,
+        workspace_id: &str,
+        mutation_id: &str,
+    ) -> Result<(), StoreError> {
+        let scope_id = scope.scope_key();
+        let workspace_id = workspace_id.to_owned();
+        let mutation_id = mutation_id.to_owned();
+        self.backend.write(move |conn| {
+            conn.execute(
+                "DELETE FROM replica_outbox
+                 WHERE scope_id = ?1 AND workspace_id = ?2 AND mutation_id = ?3
+                   AND finished_at IS NULL",
+                params![scope_id, workspace_id, mutation_id],
+            )?;
+            Ok(())
         })
     }
     pub fn begin_attempt(
@@ -275,48 +294,6 @@ pub(super) fn parse_outbox_row(row: &rusqlite::Row<'_>) -> Result<OutboxEntry, S
         error_code,
         finished_at,
     })
-}
-
-pub(super) fn upgrade_task_outbox_tx(conn: &Connection, now_ms: i64) -> Result<(), StoreError> {
-    let mut stmt = conn.prepare(
-        "SELECT position, mutation FROM replica_outbox
-         WHERE finished_at IS NULL AND json_extract(mutation, '$.type') = 'tasks.update'",
-    )?;
-    let pending: Vec<(i64, String)> = stmt
-        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(stmt);
-    if pending.is_empty() {
-        return Ok(());
-    }
-    let archived_result = serde_json::to_string(LEGACY_TASK_MOVE_MESSAGE)
-        .map_err(|err| invalid_data(format!("serialize legacy task move message: {err}")))?;
-    let now = now_ms;
-    for (position, raw_mutation) in pending {
-        let Ok(mutation) = serde_json::from_str::<ReplicaMutation>(&raw_mutation) else {
-            continue;
-        };
-        match upgrade_workspace_outbox_mutation(&mutation) {
-            UpgradedOutboxMutation::Keep => {}
-            UpgradedOutboxMutation::Replace(upgraded) => {
-                let encoded = serde_json::to_string(&upgraded)
-                    .map_err(|err| invalid_data(format!("serialize upgraded mutation: {err}")))?;
-                conn.execute(
-                    "UPDATE replica_outbox SET mutation = ?1 WHERE position = ?2",
-                    params![encoded, position],
-                )?;
-            }
-            UpgradedOutboxMutation::Archive => {
-                conn.execute(
-                    "UPDATE replica_outbox
-                     SET error_code = 'usage', result = ?1, finished_at = ?2, archived = 1
-                     WHERE position = ?3",
-                    params![archived_result, now, position],
-                )?;
-            }
-        }
-    }
-    Ok(())
 }
 
 pub(super) fn read_mutation_overlay(

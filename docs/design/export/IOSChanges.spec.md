@@ -3,7 +3,7 @@
 # iOS · Changes view (IOSChanges)
 
 - Source: [IOSChanges.dc.html](../IOSChanges.dc.html)
-- Source hash: `sha256:ab5cfa88ab4b01d9`
+- Source hash: `sha256:f5878aed2e928a89`
 - Page title: Sigo iOS changes view
 - Group: iOS
 - Preview size: 390 × 844
@@ -16,137 +16,142 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `screen` | enum | files / file | "files" |
-| `changes` | enum | ready / empty / noRepo / unpreviewable / failed | "ready" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | ready / many / loading / empty / noHistory / failed | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| screen=files / file, changes=ready | ios | partial | 0 |
-| changes=empty / noRepo / failed | ios | partial | 0 |
-| screen=files / file, changes=unpreviewable | ios | partial | 1 |
+| platform=ios, state=ready / many | ios | partial | 0 |
+| platform=ios, state=empty / noHistory / failed | ios | partial | 0 |
+| platform=ios, state=loading | ios | not-started | 0 |
+| platform=android, state=ready | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSChanges` into `docs/design/export/IOSChanges/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| screen=files, changes=ready | dark | `IOSChanges/screen-files__changes-ready.dark.png` |
-| screen=files, changes=ready | light | `IOSChanges/screen-files__changes-ready.light.png` |
-| screen=file, changes=ready | dark | `IOSChanges/screen-file__changes-ready.dark.png` |
-| screen=file, changes=ready | light | `IOSChanges/screen-file__changes-ready.light.png` |
-| changes=empty | dark | `IOSChanges/changes-empty.dark.png` |
-| changes=empty | light | `IOSChanges/changes-empty.light.png` |
-| changes=noRepo | dark | `IOSChanges/changes-noRepo.dark.png` |
-| changes=noRepo | light | `IOSChanges/changes-noRepo.light.png` |
-| changes=failed | dark | `IOSChanges/changes-failed.dark.png` |
-| changes=failed | light | `IOSChanges/changes-failed.light.png` |
-| screen=files, changes=unpreviewable | dark | `IOSChanges/screen-files__changes-unpreviewable.dark.png` |
-| screen=files, changes=unpreviewable | light | `IOSChanges/screen-files__changes-unpreviewable.light.png` |
-| screen=file, changes=unpreviewable | dark | `IOSChanges/screen-file__changes-unpreviewable.dark.png` |
-| screen=file, changes=unpreviewable | light | `IOSChanges/screen-file__changes-unpreviewable.light.png` |
+| platform=ios, state=ready | dark | `IOSChanges/platform-ios__state-ready.dark.png` |
+| platform=ios, state=ready | light | `IOSChanges/platform-ios__state-ready.light.png` |
+| platform=ios, state=many | dark | `IOSChanges/platform-ios__state-many.dark.png` |
+| platform=ios, state=many | light | `IOSChanges/platform-ios__state-many.light.png` |
+| platform=ios, state=empty | dark | `IOSChanges/platform-ios__state-empty.dark.png` |
+| platform=ios, state=empty | light | `IOSChanges/platform-ios__state-empty.light.png` |
+| platform=ios, state=noHistory | dark | `IOSChanges/platform-ios__state-noHistory.dark.png` |
+| platform=ios, state=noHistory | light | `IOSChanges/platform-ios__state-noHistory.light.png` |
+| platform=ios, state=failed | dark | `IOSChanges/platform-ios__state-failed.dark.png` |
+| platform=ios, state=failed | light | `IOSChanges/platform-ios__state-failed.light.png` |
+| platform=ios, state=loading | dark | `IOSChanges/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSChanges/platform-ios__state-loading.light.png` |
+| platform=android, state=ready | dark | `IOSChanges/platform-android__state-ready.dark.png` |
+| platform=android, state=ready | light | `IOSChanges/platform-android__state-ready.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{who}}, size=24)
 
 ## Token
 
-`--accent`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fg-terminal`, `--fill-chip`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-key`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- a aria-label=“{{backLabel}}”
-  - svg
-- “{{navTitle}}”
-- “{{navSub}}”
-- if `{{isList}}`
-  - if `{{hasFiles}}`
-    - “{{fileCount}}”
-    - “{{totalAdd}}”
-    - “{{totalDel}}”
-    - “Uncommitted vs HEAD”
-    - nav aria-label=“Changed files”
-      - each `{{files}}` as `f`
-        - a
-          - svg
+- header aria-label=“Navigation bar”
+  - a aria-label=“Back to the chat” → IOSChat
+    - if `{{ios}}`
+      - svg
+    - if `{{android}}`
+      - svg
+  - component **MarkIcon**
+  - “{{name}}”
+  - “{{place}}”
+- if `{{files}}`
+  - main aria-label=“Changed files”
+    - h1 “{{title}}”
+    - “+{{added}}”
+    - “−{{removed}}”
+    - each `{{files}}` as `f`
+      - section aria-label=“{{f.name}}”
+        - button aria-expanded=“{{f.expanded}}” type=“button”
           - “{{f.name}}”
-          - “{{f.dir}}”
-          - if `{{f.badge}}` “{{f.badge}}”
-          - if `{{f.hasCounts}}`
-            - “{{f.add}}”
-            - “{{f.del}}”
+          - “{{f.folder}}”
+          - if `{{f.kind}}` “{{f.kind}}”
+          - if `{{f.counted}}`
+            - “+{{f.add}}”
+            - “−{{f.del}}”
           - svg
-    - p “View only. Hand code changes to an agent, or switch to Terminal.”
-  - if `{{showState}}`
-    - section role=“status” aria-label=“{{stateTitle}}”
-      - svg
-      - h2 “{{stateTitle}}”
-      - “{{stateDetail}}”
-      - if `{{showRetry}}`
-        - button type=“button” “Retry”
-- if `{{isFile}}`
-  - “{{filePath}}”
-  - “{{fileAdd}}”
-  - “{{fileDel}}”
-  - if `{{unpreviewable}}`
-    - div role=“status”
-      - svg
-      - “{{unpreviewableText}}”
-  - if `{{showDiff}}`
-    - div role=“table” aria-label=“Unified diff”
-      - each `{{diffLines}}` as `d`
-        - div role=“row”
-          - “{{d.no}}”
-          - “{{d.mark}}”
-          - “{{d.text}}”
-  - button type=“button”
-    - svg
-    - “Previous file”
-  - button type=“button”
-    - “Next file”
-    - svg
+        - if `{{f.lines}}`
+          - div role=“table” aria-label=“Changed lines”
+            - each `{{f.lines}}` as `l`
+              - div role=“row”
+                - “{{l.no}}”
+                - “{{l.sign}}”
+                - “{{l.text}}”
+        - if `{{f.note}}`
+          - p “{{f.note}}”
+- if `{{skeleton}}`
+  - div role=“status” aria-label=“Loading the changes”
+    - each `{{skeleton}}` as `b`
+- if `{{page}}`
+  - main
+    - h1 “{{page.title}}”
+    - p role=“status” “{{page.text}}”
+- if `{{buttons}}`
+  - div role=“group” aria-label=“Next step”
+    - each `{{buttons}}` as `b`
+      - button type=“button” “{{b.text}}”
 
 ## Copy
 
 ### Template
 
-- “Uncommitted vs HEAD”
+- “Navigation bar”
+- “Back to the chat”
 - “Changed files”
-- “View only. Hand code changes to an agent, or switch to Terminal.”
-- “Retry”
-- “Unified diff”
-- “Previous file”
-- “Next file”
+- “+{{added}}”
+- “−{{removed}}”
+- “+{{f.add}}”
+- “−{{f.del}}”
+- “Changed lines”
+- “Loading the changes”
+- “Next step”
 
 ### Script (default data and state-switched copy)
 
-- “No uncommitted changes”
-- “Versus HEAD · sigo-13”
-- “M5 12.5l4.5 4.5L19 7.5”
-- “This terminal is not in a git repo”
-- “Current directory ~/Downloads”
-- “M3 7.5A1.5 1.5 0 0 1 4.5 6H9l2 2h8.5A1.5 1.5 0 0 1 21 9.5v8a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 17.5z”
-- “Timed out reading changes”
-- “git did not respond in time; view not updated”
-- “M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 7v5l3 2”
-- “Too large”
-- “Binary”
-- “repo root”
-- “const compact = useCompactPanes(panes,”
-- “return (”
-- “<div className="pane-grid" style={{ gap }}>”
-- “<div className="pane-grid"”
-- “data-overview={overview} style={{ gap }}>”
-- “{panes.map((pane) => (”
-- “compact.has(pane.id)”
-- “? <PaneSummary pane={pane} />”
-- “: <PaneCard pane={pane} />”
-- “<PaneCard pane={pane} />”
-- “File too large (over 512 KB), no preview”
-- “Changes”
-- “SIGO-13 wrap-up · sigo-13”
-- “Back to SIGO-13 wrap-up”
-- “Back to file list”
+- “Audit terminal shortcuts”
+- “sigo · MacBook Pro”
+- “Iris”
+- “Cloud computer”
+- “Computer slowdown check”
+- “SIGO-13 wrap-up”
+- “export const keymap = {”
+- “splitLeft: "Cmd+Shift+D",”
+- “splitLeft: "Cmd+D",”
+- “splitDown: "Cmd+Shift+D",”
+- “reopenTab: "Cmd+Shift+R",”
+- “// The browser reloads with R,”
+- “// so this one is T”
+- “reopenTab: "Cmd+Shift+T",”
+- “closeTab: "Cmd+W",”
+- “test("has 44 shortcuts", () => {”
+- “test("has 46 shortcuts", () => {”
+- “test("split left", () => {”
+- “test("reopen closed tab", () => {”
+- “Picture”
+- “Pictures are not shown here. Open this one on a computer.”
+- “CHANGELOG.md”
+- “Nothing has changed”
+- “What the agent changes in sigo shows up here.”
+- “No changes to compare”
+- “This terminal is in Downloads, which is not a Git repository.”
+- “The changes did not load”
+- “MacBook Pro took too long to read them. The files are not affected.”
+- “Open a pull request”
+- “Explain it to me”
+- “Accept”
+- “Request changes…”
+- “Try again”
+- “files changed”

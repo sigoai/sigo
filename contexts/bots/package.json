@@ -19,11 +19,6 @@
       "types": "./src/headless/index.ts",
       "import": "./dist/headless/index.js"
     },
-    "./server": {
-      "@sigo/source": "./src/server.ts",
-      "types": "./src/server.ts",
-      "import": "./dist/server.js"
-    },
     "./testing": {
       "@sigo/source": "./src/testing/index.ts",
       "types": "./src/testing/index.ts",
@@ -36,12 +31,8 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@sigo/bot-tooling": "workspace:*",
     "@sigo/commands": "workspace:*",
     "@sigo/daemon-protocol": "workspace:*",
-    "@sigo/decision-protocol": "workspace:*",
-    "@sigo/environment": "workspace:*",
-    "@sigo/sqlite-store": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
     "zod": "^4.6.7"

@@ -27,9 +27,11 @@ class Component extends DCLogic {
     const state = this.props.state ?? 'menu';
     const STATES = {
       menu: { claude: { menu: 'copyId' } },
-      menuRemote: { zsh: { title: 'Database migration', meta: 'zsh · service-api · vps-tokyo', terminalId: 'vps-tokyo/t3', menu: 'copyId' } },
+      menuRemote: { zsh: { branch: 'main', siblings: [{ name: 'Metrics API', agent: 'agy' }, { name: 'Database migration', agent: 'shell', on: true }],
+        lines: [[['➜', 'done'], [' '], ['service-api', 'accent'], [' git:(main) ./scripts/migrate --dry-run']], [['  0311_orders_note   applied', 'dim']], [['  0312_orders_idx    waiting', 'dim']], [['➜', 'done'], [' '], ['service-api', 'accent'], [' git:(main) '], ['', 'cursor']]],
+        title: 'Database migration', meta: 'zsh · service-api · vps-tokyo', place: 'service-api · vps-tokyo', terminalId: 'vps-tokyo/t3', menu: 'copyId' } },
       copied: {},
-      renaming: { claude: { renaming: { text: 'claude', selected: true } } },
+      renaming: { claude: { renaming: { text: 'SIGO-13 wrap-up', selected: true } } },
       typing: { claude: { renaming: { text: 'Release checklist', selected: false } } },
       named: { claude: { title: 'Release checklist' } }
     };
@@ -37,7 +39,7 @@ class Component extends DCLogic {
       theme: this.props.theme ?? 'dark',
       focus: state === 'menuRemote' ? 'zsh' : 'claude',
       paneProps: STATES[state] ?? {},
-      toast: state === 'copied' ? { text: 'Terminal ID copied', detail: 't7' } : null
+      toast: state === 'copied' ? { text: 'Terminal ID t7 is copied', detail: '' } : null
     };
   }
 }

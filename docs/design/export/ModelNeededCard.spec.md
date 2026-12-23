@@ -3,10 +3,10 @@
 # Component · ModelNeededCard model needed card (ModelNeededCard)
 
 - Source: [ModelNeededCard.dc.html](../ModelNeededCard.dc.html)
-- Source hash: `sha256:783d548514f8ff42`
-- Page title: Component · ModelNeededCard
+- Source hash: `sha256:25780177dd3adfc3`
+- Page title: Component · Model needed card
 - Group: Shared components
-- Preview size: 640 × 900
+- Preview size: 696 × 160
 - Theme: dark / light
 
 ## State table
@@ -16,29 +16,36 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | "all" |
+| `kind` | enum | noModel / notInstalled / installing / signIn / limitReached / keyRejected / outOfCredit | "noModel" |
+| `bot` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | desktop | partial | 3 |
-| kind=all / dailyUsedUp / routineNeedsKey / keyRejected / outOfCredit | web | partial | 3 |
+| kind=noModel / notInstalled / signIn / limitReached | desktop | implemented | 0 |
+| kind=keyRejected / outOfCredit | desktop | partial | 0 |
+| kind=keyRejected / outOfCredit | web | partial | 0 |
+| kind=installing | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render ModelNeededCard` into `docs/design/export/ModelNeededCard/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| kind=all | dark | `ModelNeededCard/kind-all.dark.png` |
-| kind=all | light | `ModelNeededCard/kind-all.light.png` |
-| kind=dailyUsedUp | dark | `ModelNeededCard/kind-dailyUsedUp.dark.png` |
-| kind=dailyUsedUp | light | `ModelNeededCard/kind-dailyUsedUp.light.png` |
-| kind=routineNeedsKey | dark | `ModelNeededCard/kind-routineNeedsKey.dark.png` |
-| kind=routineNeedsKey | light | `ModelNeededCard/kind-routineNeedsKey.light.png` |
+| kind=noModel | dark | `ModelNeededCard/kind-noModel.dark.png` |
+| kind=noModel | light | `ModelNeededCard/kind-noModel.light.png` |
+| kind=notInstalled | dark | `ModelNeededCard/kind-notInstalled.dark.png` |
+| kind=notInstalled | light | `ModelNeededCard/kind-notInstalled.light.png` |
+| kind=signIn | dark | `ModelNeededCard/kind-signIn.dark.png` |
+| kind=signIn | light | `ModelNeededCard/kind-signIn.light.png` |
+| kind=limitReached | dark | `ModelNeededCard/kind-limitReached.dark.png` |
+| kind=limitReached | light | `ModelNeededCard/kind-limitReached.light.png` |
 | kind=keyRejected | dark | `ModelNeededCard/kind-keyRejected.dark.png` |
 | kind=keyRejected | light | `ModelNeededCard/kind-keyRejected.light.png` |
 | kind=outOfCredit | dark | `ModelNeededCard/kind-outOfCredit.dark.png` |
 | kind=outOfCredit | light | `ModelNeededCard/kind-outOfCredit.light.png` |
+| kind=installing | dark | `ModelNeededCard/kind-installing.dark.png` |
+| kind=installing | light | `ModelNeededCard/kind-installing.light.png` |
 
 ## Shared components
 
@@ -46,49 +53,48 @@ Does not reference shared components.
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--surface-card`
+`--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--radius-capsule`, `--radius-card`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- each `{{items}}` as `n`
-  - “{{n.caption}}”
-  - p “{{n.before}}”
-  - div role=“status”
-    - svg
-    - “{{n.title}}”
-    - “{{n.body}}”
-    - button type=“button” “{{n.cta}}”
-    - if `{{n.hasAlt}}` “{{n.alt}}”
+- section role=“status” aria-label=“{{title}}”
+  - p “{{title}}”
+  - p “{{body}}”
+  - each `{{buttons}}` as `b`
+    - button type=“button”
+      - if `{{b.busy}}` “⠹”
+      - “{{b.text}}”
 
 ## Copy
 
 ### Template
 
-The template has no copy.
+- “⠹”
 
 ### Script (default data and state-switched copy)
 
-- “Free model used up for today”
-- “Connect your model”
-- “or wait until 8:00”
-- “I’ve read the three failing tests. The first one fails because the fixture still uses the old currency field, so”
-- “Iris paused: today’s free model is used up”
-- “Connect your own model to keep going now with no daily limit, or pick this up after 8:00. What Iris wrote so far is kept.”
-- “First Routine without your own model”
-- “Sure, I can check the Sentry inbox every morning at 9:00 and post a summary to Ops.”
-- “Routines run on your own model”
-- “Sigo’s free model is for chat. Connect your model and I’ll turn this Routine on right away.”
-- “Your own key stops working”
+- “Sentry on-call”
+- “Iris”
+- “has nothing to think with yet”
+- “Use a plan you already pay for, or paste a key.”
+- “Choose a model”
+- “Codex is not on the Cloud computer yet”
+- “needs it to use your ChatGPT plan. Installing takes about a minute.”
+- “Install Codex”
+- “Use another model”
+- “Installing Codex on the Cloud computer”
+- “goes on by itself when it is done.”
+- “Installing…”
+- “Codex signed you out”
+- “goes on as soon as you sign in again.”
+- “Sign in”
+- “Your ChatGPT plan is used up until 14:30”
+- “goes on then, or now with another model.”
+- “DeepSeek rejected the key”
+- “goes on as soon as it has a new one.”
 - “Replace key”
-- “or use Sigo’s free model for now”
-- “Pulling the last 24 hours of Sentry events for the payments service”
-- “Iris paused: Anthropic rejected your key”
-- “The key may have been revoked or expired. Replace it to keep going; what Iris wrote so far is kept.”
-- “Your provider account is out of credit”
-- “Switch model”
-- “or add credit with Anthropic”
-- “Drafting the release notes for 2.14 from the merged PRs”
-- “Iris paused: your Anthropic account is out of credit”
-- “Anthropic bills you directly, so Sigo can’t top it up. Add credit there, or switch to another model.”
+- “OpenRouter has no credit left”
+- “goes on when you add some there, or now with another model.”
+- “Add credit”

@@ -47,4 +47,17 @@ describe("Button", () => {
     expect(label?.props.className).toContain("text-fg-on-accent");
     await act(async () => renderer.unmount());
   });
+
+  it("underlines the link label and leaves the ghost label plain", async () => {
+    const renderer = render(
+      <>
+        <Button variant="link">Learn more</Button>
+        <Button variant="ghost">Cancel</Button>
+      </>,
+    );
+    const [link, ghost] = renderer.container.queryAll((element) => element.type === "Text");
+    expect(String(link?.props.className).split(" ")).toContain("underline");
+    expect(String(ghost?.props.className).split(" ")).not.toContain("underline");
+    await act(async () => renderer.unmount());
+  });
 });

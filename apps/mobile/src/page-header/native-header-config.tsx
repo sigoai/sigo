@@ -19,6 +19,7 @@ import { ICON_SF_SYMBOLS } from "../ui/foundation/iconName.ts";
 import { supportsLiquidGlass } from "../ui/foundation/liquidGlass.ts";
 import { Menu } from "../ui/patterns/menu/Menu.tsx";
 import { IconButton } from "../ui/primitives/icon-button/IconButton.tsx";
+import { Icon } from "../ui/primitives/icon/Icon.tsx";
 import type { PageHeader, PageHeaderItem, PageHeaderMenuAction } from "./page-header.ts";
 
 /** Inputs the mapping depends on besides the description itself; injected so tests can pin each platform. */
@@ -127,8 +128,14 @@ function iosBarItem(item: PageHeaderItem, env: NativeHeaderEnvironment): HeaderB
 
 /** Android top app bar item: icon button or text button; menus open the ChoiceSheet fallback. */
 function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
+  const colors = useThemeColors();
   const trigger =
-    item.icon !== undefined ? (
+    item.icon !== undefined && item.kind === "menu" ? (
+      // Purely visual: `Menu` is the touch target, and a pressable icon inside it would swallow the tap.
+      <View style={styles.menuIcon}>
+        <Icon name={item.icon} size={20} color={colors.fg} accessible={false} />
+      </View>
+    ) : item.icon !== undefined ? (
       <IconButton
         name={item.icon}
         tone="strong"
@@ -157,7 +164,10 @@ function AndroidBarItem({ item }: { readonly item: PageHeaderItem }) {
     );
   }
   if (item.kind === "button") return trigger;
-  const actions = [...item.actions, ...(item.trailingActions ?? [])];
+  // A sheet row has no disabled look, so an action that cannot run now is left out.
+  const actions = [...item.actions, ...(item.trailingActions ?? [])].filter(
+    (action) => action.disabled !== true,
+  );
   const checked = actions.findIndex((action) => action.checked === true);
   return (
     <Menu
@@ -316,5 +326,6 @@ export function useNativeHeaderConfig(
 
 const styles = StyleSheet.create({
   items: { flexDirection: "row", alignItems: "center", gap: 4 },
+  menuIcon: { width: 40, height: 40, alignItems: "center", justifyContent: "center" },
   textButton: { minHeight: 48, justifyContent: "center", paddingHorizontal: 12 },
 });

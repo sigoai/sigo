@@ -3,8 +3,8 @@
 # Desktop · Explainer reader (DeskExplainerReader)
 
 - Source: [DeskExplainerReader.dc.html](../DeskExplainerReader.dc.html)
-- Source hash: `sha256:af1cc91af18a3f38`
-- Page title: Desktop / Web - Explainer reader and terminal
+- Source hash: `sha256:ef1f2fdc6e3c6901`
+- Page title: Desktop · Explainer reader
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,14 +16,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
-| `view` | enum | private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | "private" |
+| `view` | enum | private / shared / member / light-page / ready / peek / pane / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / loading-long / offline / offline-uncached / error | "private" |
+| `width` | enum | wide / narrow | "wide" |
 | `mark` | data | — | — |
 | `scroll` | data | — | — |
 | `rail` | data | — | — |
 | `share` | data | — | — |
 | `count` | data | — | — |
 | `audience` | data | — | — |
-| `inbox` | data | — | — |
+| `asking` | data | — | — |
+| `away` | data | — | — |
 | `card` | data | — | — |
 | `copy` | data | — | — |
 | `gone` | data | — | — |
@@ -33,8 +35,10 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / checked / source-note / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 2 |
+| view=private / shared / member / light-page / new-version / differences / history / history-limited / earlier-version / sources / sources-unchanged / sources-unavailable / no-sources / find / menu / delete-confirm / deleted / loading / offline / offline-uncached / error | desktop | partial | 2 |
 | view=ready / peek / pane | desktop | partial | 0 |
+| view=loading-long, width=wide | desktop | not-started | 0 |
+| view=private, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/design/export/DeskExplainerReader/`, 2×, not committed):
 
@@ -66,10 +70,6 @@ State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/desig
 | view=sources-unavailable | light | `DeskExplainerReader/view-sources-unavailable.light.png` |
 | view=no-sources | dark | `DeskExplainerReader/view-no-sources.dark.png` |
 | view=no-sources | light | `DeskExplainerReader/view-no-sources.light.png` |
-| view=checked | dark | `DeskExplainerReader/view-checked.dark.png` |
-| view=checked | light | `DeskExplainerReader/view-checked.light.png` |
-| view=source-note | dark | `DeskExplainerReader/view-source-note.dark.png` |
-| view=source-note | light | `DeskExplainerReader/view-source-note.light.png` |
 | view=find | dark | `DeskExplainerReader/view-find.dark.png` |
 | view=find | light | `DeskExplainerReader/view-find.light.png` |
 | view=menu | dark | `DeskExplainerReader/view-menu.dark.png` |
@@ -92,17 +92,20 @@ State screenshots (run `pnpm design:render DeskExplainerReader` into `docs/desig
 | view=peek | light | `DeskExplainerReader/view-peek.light.png` |
 | view=pane | dark | `DeskExplainerReader/view-pane.dark.png` |
 | view=pane | light | `DeskExplainerReader/view-pane.light.png` |
+| view=loading-long, width=wide | dark | `DeskExplainerReader/view-loading-long__width-wide.dark.png` |
+| view=loading-long, width=wide | light | `DeskExplainerReader/view-loading-long__width-wide.light.png` |
+| view=private, width=narrow | dark | `DeskExplainerReader/view-private__width-narrow.dark.png` |
+| view=private, width=narrow | light | `DeskExplainerReader/view-private__width-narrow.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus={{focus}}, explainer-entry={{entry}}, workspaces={{workspaces}}, workspaces-active={{fromWorkspace}}, inbox={{inbox}}, panes={{panes}}, grid={{grid}})
-- **DeskWorkspaceBar** (theme={{theme}}, explainer-tab={{fromWorkspace}})
-- **ExplainerPage** (theme={{theme}})
+- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, current={{current}}, inbox={{inbox}}, offline-machine={{away}}, explainer-entry={{entry}}, workspaces=shared, workspaces-active={{fromWorkspace}}, panes={{panes}}, grid={{grid}})
+- **ExplainerPage** (theme={{theme}}, sample=terminal)
 - **ExplainerPage** (theme={{theme}}, sample={{sample}}, paper={{paper}}, mark={{mark}}, revised={{revised}}, diff={{differences}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-1`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -110,310 +113,222 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - if `{{standalone}}`
-- if `{{fromWorkspace}}`
-  - component **DeskWorkspaceBar**
 - if `{{readyCard}}`
   - aside role=“status” aria-label=“Explainer ready”
-    - component **ExplainerPage**
-    - “How a terminal reaches your phone”
-    - “Explainer ready”
+    - h2 ““How a terminal reaches your phone” is ready”
+    - p “Read it, ask about any part of it, and share it if you like.”
     - button type=“button”
       - “Open”
       - kbd “⌘⇧X”
-    - button aria-label=“Dismiss” type=“button”
-      - svg
+    - button type=“button” “Later”
+    - component **ExplainerPage**
 - if `{{hasReader}}`
-  - if `{{band}}`
-    - header
-      - button aria-label=“Back to Explainers” type=“button”
-        - svg
-      - a → DeskExplainerList “Explainers”
-      - “/”
-      - h1 “{{title}}”
-      - if `{{showVersion}}`
-        - button aria-label=“{{version}}, version history” aria-expanded=“{{historyExpanded}}” type=“button”
-          - “{{version}}”
-          - svg
-      - if `{{offline}}`
-        - span role=“status”
-          - svg
-          - “Offline”
-      - if `{{sourceText}}`
-        - button aria-expanded=“{{sourcesExpanded}}” type=“button”
-          - svg
-          - “{{sourceText}}”
-      - if `{{showActions}}`
-        - button aria-label=“Discussion, {{discussionCount}} open” aria-pressed=“{{chatPressed}}” type=“button”
-          - svg
-          - “{{discussionCount}}”
-        - button aria-label=“Visible to {{audience}}. Share” aria-expanded=“{{shareExpanded}}” type=“button”
-          - if `{{isPrivate}}`
-            - svg
-          - if `{{inWorkspace}}`
-            - svg
-          - if `{{isPublic}}`
-            - svg
-          - “{{audience}}”
-          - “Share”
-        - button aria-label=“More actions” aria-expanded=“{{moreExpanded}}” type=“button”
-          - svg
   - main role=“{{cardRole}}” aria-label=“{{title}}”
-    - if `{{inset}}`
-      - header
-        - if `{{fromWorkspace}}`
-          - button aria-label=“Back to Payments Explainers” type=“button”
-            - svg
-        - if `{{terminal}}`
+    - header
+      - if `{{back}}`
+        - button aria-label=“{{backLabel}}” type=“button” title=“{{backLabel}}”
           - svg
-        - h1 “{{title}}”
-        - if `{{insetVersion}}`
-          - button aria-label=“{{version}}, version history” type=“button”
-            - “{{version}}”
-            - svg
-        - if `{{memberByline}}` “{{byline}}”
-        - if `{{memberNote}}`
-          - svg
-          - “3 source files changed”
-        - if `{{hasPage}}`
-          - button aria-label=“Discussion, {{discussionCount}} open” type=“button”
-            - svg
-            - “{{discussionCount}}”
-        - if `{{peek}}`
-          - button aria-label=“Visible to Only you. Share” type=“button”
-            - svg
-            - “Only you”
-            - “Share”
-          - button type=“button”
-            - “Open as pane”
-            - kbd “↵”
-        - if `{{pane}}`
-          - button aria-label=“Visible to Only you. Share” type=“button”
-            - svg
-        - if `{{hasPage}}`
-          - button aria-label=“More actions” type=“button”
-            - svg
-        - if `{{terminal}}`
-          - button aria-label=“{{closeLabel}}” type=“button”
-            - svg
-    - if `{{earlier}}`
-      - div role=“status”
+      - if `{{terminal}}`
         - svg
-        - “Viewing v3”
-        - “from Dec 12. This is the version the public link shows.”
-        - button type=“button”
+      - h1 “{{title}}”
+      - “{{place}}”
+      - if `{{offline}}`
+        - span role=“status” “Offline”
+      - if `{{differences}}`
+        - button aria-label=“Change before” type=“button” title=“Change before”
           - svg
-          - “Compare with v5”
-        - button type=“button” “Restore as v6”
+        - “1 of 2”
+        - button aria-label=“Next change” type=“button” title=“Next change”
+          - svg
+        - button type=“button” “Done”
+      - if `{{earlier}}`
+        - button type=“button” “Compare with v5”
+        - button type=“button” “Restore”
         - button type=“button” “Back to v5”
-    - if `{{differences}}`
-      - svg
-      - “v4 to v5”
-      - “1 passage added, 1 removed”
-      - button aria-label=“Previous change” type=“button”
-        - svg
-      - “1 of 2”
-      - button aria-label=“Next change” type=“button”
-        - svg
-      - button type=“button” “Done”
+      - if `{{actions}}`
+        - if `{{sourceText}}`
+          - button type=“button” “{{sourceText}}”
+        - button aria-label=“Discussion, {{count}} open” aria-pressed=“{{chatPressed}}” type=“button” title=“Discussion”
+          - svg
+          - “{{count}}”
+        - if `{{canShare}}`
+          - button type=“button” “Share”
+        - button aria-label=“More” aria-expanded=“{{moreOpen}}” type=“button”
+          - svg
+      - if `{{peek}}`
+        - button aria-label=“Open as a pane” type=“button” title=“Open as a pane”
+          - svg
+      - if `{{terminal}}`
+        - button aria-label=“{{closeLabel}}” type=“button” title=“{{closeLabel}}”
+          - svg
     - if `{{hasContent}}`
       - div role=“document” aria-label=“Page content”
         - component **ExplainerPage**
-        - if `{{newVersion}}`
-          - div role=“status”
-            - “v6 is ready”
-            - button type=“button” “What changed”
-            - button type=“button” “Show”
-        - if `{{find}}`
-          - div role=“search”
-            - svg
-            - “controls the terminal”
-            - “1 of 2”
-            - button aria-label=“Previous match” type=“button”
-              - svg
-            - button aria-label=“Next match” type=“button”
-              - svg
-            - button aria-label=“Close find” type=“button”
-              - svg
+    - if `{{newVersion}}`
+      - div role=“status”
+        - “A new version is ready”
+        - button type=“button” “Show”
+    - if `{{find}}`
+      - div role=“search”
+        - svg
+        - “controls the terminal”
+        - “1 of 2”
+        - button aria-label=“Match before” type=“button” title=“Match before”
+          - svg
+        - button aria-label=“Next match” type=“button” title=“Next match”
+          - svg
+        - button aria-label=“Close” type=“button” title=“Close”
+          - svg
     - if `{{loading}}`
-      - div role=“status” aria-label=“Opening Explainer”
+      - div role=“status” aria-label=“Opening the page”
     - if `{{message}}`
-      - svg
       - h2 “{{message.title}}”
       - p “{{message.text}}”
       - button type=“button” “{{message.action}}”
-    - if `{{rail}}`
 - if `{{sources}}`
-  - section role=“dialog” aria-label=“Source files”
-    - “{{sources.title}}”
+  - section role=“dialog”
+    - h2 “{{sources.title}}”
     - p “{{sources.text}}”
     - if `{{sources.files}}`
       - ul
         - each `{{sources.files}}` as `f`
           - li
             - “{{f.path}}”
-            - if `{{f.note}}` “{{f.note}}”
-            - if `{{f.add}}`
-              - “{{f.add}}”
-              - “{{f.del}}”
+            - “{{f.add}}”
+            - “{{f.del}}”
+            - “{{f.note}}”
+    - if `{{sources.note}}`
+      - “What the agent was not sure about”
+      - “40 ms was measured on one Mac and one iPhone.”
     - if `{{sources.canCheck}}`
       - if `{{sources.files}}`
-        - button type=“button” “View differences”
-      - button type=“button” “Check against current code”
-      - p “Claude reads the code and publishes a new version if the page no longer holds.”
+        - button type=“button” “View changes”
+      - button type=“button” title=“Claude reads the code and makes a new version if something no longer holds” “Check the page”
 - if `{{history}}`
-  - section role=“dialog” aria-label=“Version history”
-    - “Versions”
+  - section role=“dialog”
+    - h2 “Versions”
     - each `{{versions}}` as `v`
       - button aria-current=“{{v.current}}” type=“button”
         - “{{v.name}}”
         - “{{v.why}}”
         - “{{v.when}}”
-        - if `{{v.tag}}` “{{v.tag}}”
     - if `{{historyLimited}}`
-      - “2 older versions are kept. Free shows the last 7 days.”
-      - button type=“button” “Compare plans”
+      - “2 older ones are kept. Free shows 7 days.”
+      - button type=“button” “See Pro”
 - if `{{more}}`
-  - div role=“menu” aria-label=“Explainer actions”
+  - div role=“menu” aria-label=“More”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Find in the page”
+      - “⌘F”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Versions”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “What it is based on”
     - button role=“menuitem” type=“button”
       - svg
       - “Open its conversation”
+    - div role=“separator”
     - button role=“menuitem” type=“button”
       - svg
       - “Copy link”
     - button role=“menuitem” type=“button”
       - svg
-      - “Find in page”
-      - “⌘F”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Compare versions”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Source note”
-    - button role=“menuitem” type=“button”
-      - svg
-      - “Add to Project…”
+      - “Add to a Project…”
     - div role=“separator”
     - button role=“menuitem” type=“button”
       - svg
       - “Delete…”
-- if `{{note}}`
-  - section role=“dialog” aria-label=“Source note”
-    - “Source note”
-    - svg
-    - “Only you”
-    - “Relied on”
-    - “The attach path in”
-    - code “core”
-    - “, the Relay frame format, and the taking-control decision.”
-    - “Ruled out”
-    - “The old polling client. It is still in the tree but nothing starts it.”
-    - “Unsure about”
-    - “40 ms was measured on one Mac and one iPhone.”
 - if `{{deleting}}`
   - section role=“alertdialog” aria-modal=“true”
     - h2 “Delete this Explainer?”
-    - p “Its public link and its place in Payments turn off now. You can restore the page for 30 days.”
+    - p “Payments and everyone with the public link lose it now. You can bring the page back for 30 days, but not the link.”
     - button type=“button” “Cancel”
-    - button type=“button” “Delete”
+    - button type=“button”
+      - “Delete”
+      - kbd “⌘⏎”
 
 ## Copy
 
 ### Template
 
 - “Explainer ready”
-- “How a terminal reaches your phone”
+- ““How a terminal reaches your phone” is ready”
+- “Read it, ask about any part of it, and share it if you like.”
 - “Open”
 - “⌘⇧X”
-- “Dismiss”
-- “Back to Explainers”
-- “Explainers”
-- “/”
-- “{{version}}, version history”
+- “Later”
 - “Offline”
-- “Discussion, {{discussionCount}} open”
-- “Visible to {{audience}}. Share”
-- “Share”
-- “More actions”
-- “Back to Payments Explainers”
-- “3 source files changed”
-- “Visible to Only you. Share”
-- “Only you”
-- “Open as pane”
-- “↵”
-- “Viewing v3”
-- “from Dec 12. This is the version the public link shows.”
-- “Compare with v5”
-- “Restore as v6”
-- “Back to v5”
-- “v4 to v5”
-- “1 passage added, 1 removed”
-- “Previous change”
+- “Change before”
 - “1 of 2”
 - “Next change”
 - “Done”
+- “Compare with v5”
+- “Restore”
+- “Back to v5”
+- “Discussion, {{count}} open”
+- “Discussion”
+- “Share”
+- “More”
+- “Open as a pane”
 - “Page content”
-- “v6 is ready”
-- “What changed”
+- “A new version is ready”
 - “Show”
 - “controls the terminal”
-- “Previous match”
+- “Match before”
 - “Next match”
-- “Close find”
-- “Opening Explainer”
-- “Source files”
-- “View differences”
-- “Check against current code”
-- “Claude reads the code and publishes a new version if the page no longer holds.”
-- “Version history”
+- “Close”
+- “Opening the page”
+- “What the agent was not sure about”
+- “40 ms was measured on one Mac and one iPhone.”
+- “View changes”
+- “Claude reads the code and makes a new version if something no longer holds”
+- “Check the page”
 - “Versions”
-- “2 older versions are kept. Free shows the last 7 days.”
-- “Compare plans”
-- “Explainer actions”
+- “2 older ones are kept. Free shows 7 days.”
+- “See Pro”
+- “Find in the page”
+- “⌘F”
+- “What it is based on”
 - “Open its conversation”
 - “Copy link”
-- “Find in page”
-- “⌘F”
-- “Compare versions”
-- “Source note”
-- “Add to Project…”
+- “Add to a Project…”
 - “Delete…”
-- “Relied on”
-- “The attach path in”
-- “core”
-- “, the Relay frame format, and the taking-control decision.”
-- “Ruled out”
-- “The old polling client. It is still in the tree but nothing starts it.”
-- “Unsure about”
-- “40 ms was measured on one Mac and one iPhone.”
 - “Delete this Explainer?”
-- “Its public link and its place in Payments turn off now. You can restore the page for 30 days.”
+- “Payments and everyone with the public link lose it now. You can bring the page back for 30 days, but not the link.”
 - “Cancel”
 - “Delete”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
-- “This Explainer was deleted”
-- “You can restore it until Jan 14. Its public link stays off.”
-- “Restore”
-- “Not saved on this device”
-- “Pages you opened recently can be read offline. This one opens when you are back online.”
+- “Leen no longer shares this page”
+- “Ask Leen if you still need it.”
+- “Back to Payments”
+- “This page is deleted”
+- “You can bring it back until Jan 22. Its public link stays off.”
+- “Bring it back”
+- “Still opening”
+- “The page has not arrived yet. You can wait, or try again.”
 - “Try again”
-- “This page did not open”
-- “Sigo could not load v5. Your page is safe.”
-- “Payments, public v3”
+- “This page is not on this computer”
+- “Pages you have opened can be read offline. This one opens when you are back online.”
+- “The page did not open”
+- “Nothing is lost. Try again in a moment.”
+- “Payments, public”
 - “Only you”
-- “Explain phone access”
+- “Audit terminal shortcuts”
 - “claude · sigo · main”
 - “How does my terminal end up on my phone? Make it something I can send to Mei.”
 - “Read core/src/attach.rs”
 - “Read contexts/access/src/control.ts”
 - “Read 10 more files”
 - “sigo explainer publish terminal-on-phone.html”
-- “Published v5”
+- “Published”
 - “How a terminal reaches your phone”
-- “The short version: the agent never leaves your Mac. The phone is a second”
-- “screen on the same terminal, and whoever types last sets its size.”
+- “The short version: the agent never leaves your Mac. The phone is a second screen on the same terminal, and whoever types last sets its size.”
 - “The page walks through one keystroke, then what happens when a link drops.”
 - “git:(main) cargo test -p core attach”
 - “running 38 tests”
@@ -421,41 +336,33 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “test attach::first_key_takes_control ...”
 - “. 38 passed; 0 failed”
 - “git:(main)”
-- “Since commit 5a99312 on Dec 15. Compared with main today at 9:35 AM.”
+- “The code has changed since”
 - “Deleted”
-- “No source changes”
-- “No changes in the 12 listed files”
-- “Sources not compared”
-- “Source files not compared”
-- “None of your online computers has the sigo repository. Last compared on Dec 14, with no changes.”
-- “No source files”
-- “No source files listed”
-- “The agent did not say which files this page relies on, so Sigo cannot tell when they change.”
+- “Nothing has changed since”
+- “It is based on 12 files in sigo, as they were on Dec 15.”
+- “Sigo cannot compare the code now”
+- “No computer that is online has sigo. On Dec 14 nothing had changed.”
+- “The agent did not say what it read”
+- “So Sigo cannot tell when the code changes. You can have the page checked.”
+- “xs narrow”
 - “Explainer”
 - “How a refund reaches the card”
+- “v3, from Dec 20”
+- “What changed from v4 to v5”
+- “Payments, from a former member”
+- “Leen, in Payments”
+- “Back to Explainers”
 - “minmax(0, 1fr) minmax(0, 1fr)”
 - “minmax(0, 1.4fr) minmax(0, 1fr)”
 - “minmax(0, 1fr)”
-- “Close Peek”
+- “xs-card er”
+- “Close”
 - “Close pane”
-- “xs-btn sm ghost er-version”
-- “Checked today”
-- “xs-btn ghost”
-- “Payments”
-- “No longer shared”
-- “Leen stopped sharing this page with Payments. Ask them if you still need it.”
-- “Back to Explainers”
-- “by Ana, former member”
-- “by Leen”
+- “Code changed since”
 - “You asked what changes on your Mac”
-- “Today, 9:12 AM”
-- “Current”
 - “Added what happens when the Mac sleeps”
-- “Dec 14, 4:40 PM”
 - “You asked for a diagram of one keystroke”
-- “Dec 12, 11:05 AM”
-- “Public”
+- “Public, 3d”
 - “Shorter introduction”
-- “Dec 11, 6:21 PM”
 - “First version”
-- “Dec 10, 2:30 PM”
+- “Dec 15”

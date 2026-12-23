@@ -333,6 +333,17 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
     );
   }
 
+  /** Close the join sheet and reopen it for the account that signs in next. */
+  function rememberJoinForSignIn() {
+    if (workspaceJoin) {
+      setPendingJoinAfterSignIn({
+        target: workspaceJoin,
+        ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
+      });
+    }
+    setWorkspaceJoin(undefined);
+  }
+
   const workspaceJoinOverlay = joinService ? (
     <WorkspaceJoinOverlay
       service={joinService}
@@ -341,24 +352,14 @@ export function MobileScreen({ launch }: { launch: ReturnType<typeof resolveMobi
       onClose={() => setWorkspaceJoin(undefined)}
       onJoined={(workspace) => setActiveWorkspace({ id: workspace.id, name: workspace.name })}
       onUseAnotherAccount={async () => {
-        if (workspaceJoin) {
-          setPendingJoinAfterSignIn({
-            target: workspaceJoin,
-            ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
-          });
-        }
-        setWorkspaceJoin(undefined);
+        // The sheet stays open until the account is signed out, so it can say when that failed.
         await viewerInfo?.signOut();
+        rememberJoinForSignIn();
       }}
       onGoToInbox={goToInbox}
       onRequestSignIn={() => {
-        if (workspaceJoin) {
-          setPendingJoinAfterSignIn({
-            target: workspaceJoin,
-            ...(workspaceJoinService !== undefined && { service: workspaceJoinService }),
-          });
-        }
-        setWorkspaceJoin(undefined);
+        if (service?.origin !== joinService.origin) serviceChoice.choose(joinService);
+        rememberJoinForSignIn();
       }}
     />
   ) : null;

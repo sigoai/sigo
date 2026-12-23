@@ -120,6 +120,11 @@ export function ExplainerShareSheet({
           )}
           {choosing && !current && (
             <View className="gap-2">
+              {audiences.isPending && (
+                <Text accessibilityLiveRegion="polite" className="text-caption text-fg-muted">
+                  Loading Workspaces…
+                </Text>
+              )}
               {eligible.map(({ id, name }) => (
                 <Button
                   key={id}

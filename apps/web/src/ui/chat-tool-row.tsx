@@ -228,7 +228,7 @@ function ChatToolBody({
 }
 
 const FOOTER_ACTION =
-  "h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-caption font-medium text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
+  "h-5.5 cursor-pointer rounded-capsule border-0 bg-transparent px-2 text-caption font-medium text-accent underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none";
 
 const SPAN_TONES = {
   plain: "",

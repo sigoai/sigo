@@ -3,7 +3,7 @@
 # Desktop · Workbench · Command jump (MainPromptJump)
 
 - Source: [MainPromptJump.dc.html](../MainPromptJump.dc.html)
-- Source hash: `sha256:858939ec8e10ba39`
+- Source hash: `sha256:6ec13c4b834b6635`
 - Page title: Sigo Workbench · Command jump
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -65,9 +65,10 @@ The template has no copy.
 - “Expected: "Needs you"”
 - “Received: ""”
 - “git:(feat/sigo-13) git log --oneline -3”
-- “Merge SIGO-22 into integration”
-- “feat(design-system): audit”
+- “Merge SIGO-22”
+- “feat(ui): mobile overlays”
 - “git:(feat/sigo-13)”
-- “Command 4 / 6”
-- “This shell reports no command positions”
+- “zsh · sigo-13”
+- “Command 4 of 6”
+- “Sigo can’t find the commands in this terminal”
 - “minmax(0, 1fr) minmax(0, 1.4fr)”

@@ -3,8 +3,8 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:ee67fd8b1e9c828b`
-- Page title: Sigo Workbench · Files
+- Source hash: `sha256:37f1df3fcbd8f756`
+- Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,7 +16,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `files` | enum | ready / changed / filter / loading / drag / menu / offline | "ready" |
+| `files` | enum | ready / changed / clean / filter / loading / drag / menu / offline / error | "ready" |
+| `width` | enum | wide / narrow | "wide" |
 | `titlebar` | enum | mac / windows | "mac" |
 | `rail` | data | — | — |
 | `selected` | data | — | — |
@@ -35,6 +36,9 @@ Manifest records (`docs/design/manifest.json`):
 | files=offline, titlebar=mac | desktop | partial | 0 |
 | files=drag / menu, titlebar=mac | desktop | partial | 1 |
 | files=ready / changed, titlebar=windows | desktop | not-started | 0 |
+| files=clean, titlebar=mac, width=wide | desktop | not-started | 0 |
+| files=ready, titlebar=mac, width=narrow | desktop | not-started | 0 |
+| files=error, titlebar=mac | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/DeskFiles/`, 2×, not committed):
 
@@ -58,47 +62,52 @@ State screenshots (run `pnpm design:render DeskFiles` into `docs/design/export/D
 | files=ready, titlebar=windows | light | `DeskFiles/files-ready__titlebar-windows.light.png` |
 | files=changed, titlebar=windows | dark | `DeskFiles/files-changed__titlebar-windows.dark.png` |
 | files=changed, titlebar=windows | light | `DeskFiles/files-changed__titlebar-windows.light.png` |
+| files=clean, width=wide, titlebar=mac | dark | `DeskFiles/files-clean__width-wide__titlebar-mac.dark.png` |
+| files=clean, width=wide, titlebar=mac | light | `DeskFiles/files-clean__width-wide__titlebar-mac.light.png` |
+| files=ready, width=narrow, titlebar=mac | dark | `DeskFiles/files-ready__width-narrow__titlebar-mac.dark.png` |
+| files=ready, width=narrow, titlebar=mac | light | `DeskFiles/files-ready__width-narrow__titlebar-mac.light.png` |
+| files=error, titlebar=mac | dark | `DeskFiles/files-error__titlebar-mac.dark.png` |
+| files=error, titlebar=mac | light | `DeskFiles/files-error__titlebar-mac.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, header-end={{headerEnd}})
+- **DeskShell** (width={{width}}, theme={{theme}}, focus={{focus}}, panes={{panes}}, grid={{grid}}, pane-props={{paneProps}}, files-toggle={{filesToggle}}, offline-machine={{offlineMachine}}, header-end={{headerEnd}})
 
 ## Token
 
-`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-well-focus`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--status-active`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--accent-dim`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-faint`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
+- if `{{veil}}`
 - if `{{railOpen}}`
   - aside aria-label=“Files”
     - header
       - div role=“tablist” aria-label=“Right rail view”
-        - button role=“tab” aria-label=“Files” aria-selected=“{{filesTabOn}}” type=“button” title=“Files”
-          - svg
-          - “Files”
-        - button role=“tab” aria-label=“Changes, 5 files” aria-selected=“{{changedOn}}” type=“button” title=“Changes: uncommitted, relative to HEAD”
-          - svg
+        - button role=“tab” aria-label=“Files” aria-selected=“{{filesTabOn}}” type=“button” title=“Files” “Files”
+        - button role=“tab” aria-label=“Changes” aria-selected=“{{changedOn}}” type=“button” title=“Changes since the last commit”
           - “Changes”
-          - “5”
+          - “{{changeCount}}”
     - “{{root.name}}”
     - “{{root.detail}}”
     - button aria-label=“Filter files” aria-pressed=“{{filterOn}}” type=“button” title=“Filter files /”
       - svg
-    - button aria-label=“Keep this folder” aria-pressed=“false” type=“button” title=“Follows the focused pane. Click to keep this folder.”
+    - button aria-label=“Keep this folder” aria-pressed=“{{kept}}” type=“button” title=“Keep this folder”
       - svg
     - if `{{filterOn}}`
       - svg
       - label “Filter files”
       - input type=“text”
       - “{{filterCount}}”
-    - if `{{hasNotice}}`
-      - div role=“status”
-        - “{{notice.title}}”
-        - “{{notice.detail}}”
-    - if `{{filesTabOn}}`
+    - if `{{failed}}`
+      - div role=“alert”
+        - “Could not load files”
+        - “The folder is not available. Open a terminal in it and try again.”
+        - button type=“button” “Try again”
+    - if `{{treeOn}}`
       - div role=“tree” aria-label=“{{root.name}} files”
         - each `{{rows}}` as `r`
           - div role=“treeitem” aria-selected=“{{r.selected}}”
@@ -112,22 +121,30 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{r.hit}}”
             - “{{r.post}}”
             - if `{{r.live}}`
-              - span role=“img” aria-label=“An agent is writing this file”
+              - svg role=“img” aria-label=“An agent is writing this file”
             - if `{{r.hasMark}}`
               - span aria-label=“{{r.markLabel}}” “{{r.mark}}”
     - if `{{changedOn}}`
-      - “5 files · relative to HEAD”
-      - “+46”
-      - “−12”
+      - if `{{clean}}`
+        - “Nothing has changed”
+        - “What you or an agent changes in sigo is listed here until it is committed.”
+      - if `{{hasChanges}}`
+        - “5 files since the last commit”
+        - “+46”
+        - “−12”
       - ul aria-label=“Changed files”
         - each `{{changeRows}}` as `c`
           - li aria-selected=“{{c.selected}}”
             - “{{c.name}}”
             - if `{{c.live}}`
-              - span role=“img” aria-label=“An agent is writing this file”
+              - svg role=“img” aria-label=“An agent is writing this file”
             - “{{c.dir}}”
             - “{{c.added}}”
             - “{{c.removed}}”
+    - if `{{hasNotice}}`
+      - div role=“status”
+        - “{{notice.title}}”
+        - “{{notice.detail}}”
 - if `{{isWindows}}`
   - div role=“group” aria-label=“Window controls”
     - button aria-label=“Minimize” type=“button”
@@ -155,17 +172,19 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “Files”
 - “Right rail view”
-- “Changes, 5 files”
-- “Changes: uncommitted, relative to HEAD”
 - “Changes”
-- “5”
+- “Changes since the last commit”
 - “Filter files”
 - “Filter files /”
 - “Keep this folder”
-- “Follows the focused pane. Click to keep this folder.”
+- “Could not load files”
+- “The folder is not available. Open a terminal in it and try again.”
+- “Try again”
 - “{{root.name}} files”
 - “An agent is writing this file”
-- “5 files · relative to HEAD”
+- “Nothing has changed”
+- “What you or an agent changes in sigo is listed here until it is committed.”
+- “5 files since the last commit”
 - “+46”
 - “−12”
 - “Changed files”
@@ -184,22 +203,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “AGENTS.md”
 - “GLOSSARY.md”
 - “README.md”
+- “Cargo.lock”
+- “Cargo.toml”
 - “Modified”
 - “Added”
 - “Deleted”
 - “Contains changes”
 - “Insert path into zsh”
-- “apps/web/src/ui/pane-frame.tsx · will not press Enter automatically”
-- “Computer offline”
-- “Showing files from 4 min ago. Files open again when the computer is back.”
-- “Peek”
+- “apps/web/src/ui/pane-frame.tsx. Nothing is sent until you press Return.”
+- “Files”
+- “vps-tokyo is offline”
+- “These are its files from 4 minutes ago. They open again when it is back.”
+- “Preview”
 - “Space”
 - “Open as pane”
 - “Insert path”
 - “SIGO-13 wrap-up”
 - “Copy path”
 - “⌥⌘C”
-- “Copy relative path”
 - “Open in editor”
-- “Reveal in Finder”
+- “Show in Finder”
 - “Folder root”
