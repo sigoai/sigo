@@ -130,6 +130,10 @@ test("a Space on another computer has no Finder and no footer", () => {
   ]);
 });
 
+test("a Space of a Remote machine has no Finder, because its folder is not on this disk", () => {
+  expect(spaceRows({ ...git, isRemoteMachine: true }, local)).not.toContain("Open in Finder");
+});
+
 test("a worktree action opens the picker on the clicked Space without going there", () => {
   const { calls, actions } = recordingActions();
   const target = spaceTarget(git, local);

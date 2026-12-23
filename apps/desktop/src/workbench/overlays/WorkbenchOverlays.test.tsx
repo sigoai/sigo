@@ -65,6 +65,7 @@ test("new-terminal model builds program cards, where options, and placement inte
               active: true,
               folder: "/Users/dev/sigo",
               checkoutPath: "/Users/dev/sigo",
+              isRemoteMachine: false,
             },
             {
               environmentId: "local",
@@ -82,6 +83,7 @@ test("new-terminal model builds program cards, where options, and placement inte
               active: false,
               folder: "/Users/dev/sigo.worktrees/feat+sigo-13",
               checkoutPath: "/Users/dev/sigo.worktrees/feat+sigo-13",
+              isRemoteMachine: false,
             },
           ],
           remoteMachines: [],

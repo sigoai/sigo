@@ -227,6 +227,7 @@ export function makeFixtureSidebarSpaces(): SidebarSpacesSliceVm {
             active: true,
             folder: "/Users/dev/sigo",
             checkoutPath: "/Users/dev/sigo",
+            isRemoteMachine: false,
           },
         ],
         remoteMachines: [],

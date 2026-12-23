@@ -187,6 +187,8 @@ pub struct SidebarSpaceSlice {
     pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
+    /// Its layout belongs to a Remote machine, so `folder` is not on the disk of the Computer.
+    pub is_remote_machine: bool,
     pub terminals: Vec<SidebarTerminalSlice>,
 }
 

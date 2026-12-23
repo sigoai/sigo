@@ -142,7 +142,7 @@ export function spaceMenu(
       { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
       computerUnavailableReason(computer),
     ),
-    computer.isSelf && path
+    computer.isSelf && !space.isRemoteMachine && path
       ? {
           id: "space-open-in-finder",
           label: "Open in Finder",
