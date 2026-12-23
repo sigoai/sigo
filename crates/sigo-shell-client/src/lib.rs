@@ -20,9 +20,9 @@ pub use coalesce::{
 };
 pub use error::ShellClientError;
 pub use files::{
-    FilePeekSlice, FilesChangeEntrySlice, FilesProjection, FilesRailEntrySlice, FilesRailSlice,
-    ShellFilesPort, build_direct_chat_patch_peek, build_failed_file_slice,
-    build_loading_file_slice,
+    FilePeekSlice, FileViewId, FilesChangeEntrySlice, FilesConnection, FilesConnector,
+    FilesProjection, FilesRailEntrySlice, FilesRailSlice, ShellFilesPort,
+    build_direct_chat_patch_peek, build_failed_file_slice, build_loading_file_slice,
 };
 pub use inbox::{
     INBOX_GROUP_ORDER, InboxProjectionOptions, agent_state_for_terminal, project_unified_inbox,

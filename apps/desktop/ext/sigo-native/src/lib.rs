@@ -256,12 +256,8 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.start(&runtime);
-        let mut files = FilesController::new(
-            runtime.spawner(),
-            runtime.handle(),
-            computers.clone(),
-            workbench.clone(),
-        );
+        let mut files =
+            FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());
         {
             let files_for_peek = files.clone();
@@ -2972,7 +2968,8 @@ impl SigoFiles {
     /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
     pub fn set_rail_open(open: bool, space_id: String) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.set_rail_open(open, space_id)
+        active.files.set_rail_open(open, space_id);
+        Ok(())
     }
 
     /// Switches the active right rail tab (`"files"` | `"changes"`).
@@ -3019,14 +3016,22 @@ impl SigoFiles {
     }
 
     /// Opens `FilePeek` for a path in the active root.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_file_peek(path: String, mode: Option<String>) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.open_file_peek(path, mode);
+        active.files.open_file_peek(&path, mode.as_deref());
         Ok(())
     }
 
     /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and
     /// core.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
     pub fn open_file_from_chat(
         environment_id: String,
         core_id: String,
@@ -3036,7 +3041,7 @@ impl SigoFiles {
         let active = root()?;
         active
             .files
-            .open_file_from_chat(environment_id, core_id, path, diff_patch);
+            .open_file_from_chat(&environment_id, &core_id, &path, diff_patch.as_deref());
         Ok(())
     }
 
@@ -3081,29 +3086,47 @@ impl SigoFiles {
         active.files.reveal_in_finder(&path)
     }
 
-    /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
-    /// the main thread. `environment_id` and `core_id` are those of the scene that holds the pane.
-    pub fn read_file_for_pane(
+    /// Opens the file of a `PaneContent::File` pane and returns its id. `environment_id` and
+    /// `core_id` are those of the scene that holds the pane. The file stays live until
+    /// `closeFilePane`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn open_file_pane(
         environment_id: String,
         core_id: String,
         path: String,
-        _cx: &mut ModuleCx,
-    ) -> Signal<FilePeekSliceVm> {
-        let initial: FilePeekSliceVm =
-            sigo_shell_client::build_loading_file_slice("pane", &path, false).into();
-        let sig = signal(initial);
-        if let Ok(active) = root() {
-            let mut rx = active
-                .files
-                .read_file_for_pane(environment_id, core_id, path);
+    ) -> Result<u64, ShellError> {
+        let active = root()?;
+        Ok(active
+            .files
+            .open_file_pane(&environment_id, &core_id, &path))
+    }
+
+    /// The live slices of an open file pane.
+    pub fn file_pane(id: u64, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+        let slices = root()
+            .ok()
+            .and_then(|active| active.files.subscribe_file_pane(id));
+        let initial = slices
+            .as_ref()
+            .map(sigo_shell_client::SliceReceiver::borrow_clone);
+        let sig = signal(initial.unwrap_or_default().into());
+        if let Some(mut slices) = slices {
             drop(spawn(async move {
-                while rx.changed().await.is_ok() {
-                    let next: FilePeekSliceVm = rx.borrow_and_update().clone().into();
-                    sig.set(next);
+                while slices.changed().await.is_ok() {
+                    sig.set(slices.borrow_and_update_clone().into());
                 }
             }));
         }
         sig
+    }
+
+    /// Ends the reads and the subscription of a file pane.
+    pub fn close_file_pane(id: u64) -> Result<(), ShellError> {
+        root()?.files.close_file_pane(id);
+        Ok(())
     }
 }
 

@@ -1,10 +1,10 @@
-import { type Accessor, computed, effect, signal, Text, View } from "nsh";
-import { DiffView } from "nsh/base";
+import { type Accessor, Clipboard, computed, effect, signal, Text, View } from "nsh";
 import { type FilePeekSliceVm, SigoFiles } from "sigo-native";
 
-import { Icon, Scroll } from "../ui/index.ts";
+import { Icon } from "../ui/index.ts";
 import { EMPTY_FILE_PEEK_SLICE, formatFileInfoFooter } from "./file-helpers.ts";
-import { FileReadError } from "./FileReadError.tsx";
+import { FileBody } from "./FileBody.tsx";
+import { FileStatusStrip } from "./FileStatusStrip.tsx";
 
 export interface FilePaneContentProps {
   readonly paneId: string;
@@ -36,17 +36,22 @@ export function FilePaneContent(props: FilePaneContentProps) {
     loadedAccessor.set(undefined);
     if (!path) return;
     let active = true;
-    void SigoFiles.readFileForPane(environmentId, coreId, path)
-      .then((sig) => {
-        if (active) {
-          loadedAccessor.set(sig);
-        }
-      })
-      .catch(() => {
-        // Non-fatal in standalone fixtures without a connected core.
-      });
+    let id: number | undefined;
+    try {
+      id = SigoFiles.openFilePane(environmentId, coreId, path);
+      void SigoFiles.filePane(id)
+        .then((slices) => {
+          if (active) loadedAccessor.set(slices);
+        })
+        .catch(() => {
+          // Non-fatal in standalone fixtures without a connected core.
+        });
+    } catch {
+      // Non-fatal in standalone fixtures without a connected core.
+    }
     return () => {
       active = false;
+      if (id !== undefined) SigoFiles.closeFilePane(id);
     };
   });
 
@@ -68,6 +73,8 @@ export function FilePaneContent(props: FilePaneContentProps) {
     };
   });
 
+  const hasTabs = computed(() => file().hasDiff && file().freshness !== "deleted");
+
   return (
     <View
       testID={`file-pane-content-${props.paneId}`}
@@ -85,102 +92,78 @@ export function FilePaneContent(props: FilePaneContentProps) {
         </View>
 
         <View class="flex-row items-center gap-2 shrink-0">
-          {() =>
-            file().hasDiff ? (
-              <View class="flex-row items-center gap-1.5">
-                <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
-                  {`+${file().added}`}
-                </Text>
-                <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
-                  {`-${file().removed}`}
-                </Text>
+          {hasTabs() ? (
+            <View class="flex-row items-center gap-1.5">
+              <Text class="text-(--text-label) font-mono text-fg-diff-added select-none">
+                {`+${file().added}`}
+              </Text>
+              <Text class="text-(--text-label) font-mono text-fg-diff-removed select-none">
+                {`-${file().removed}`}
+              </Text>
+              <View
+                role="tablist"
+                accessibilityLabel="File view"
+                class="h-[22px] p-0.5 flex-row items-center gap-0.5 rounded-(--radius-capsule) bg-fill-segment"
+              >
                 <View
-                  role="tablist"
-                  accessibilityLabel="File view"
-                  class="h-[22px] p-0.5 flex-row items-center gap-0.5 rounded-(--radius-capsule) bg-fill-segment"
+                  testID={`file-pane-tab-file-${props.paneId}`}
+                  role="tab"
+                  accessibilityLabel="File"
+                  class={
+                    viewMode() === "file"
+                      ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
+                      : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
+                  }
+                  onPress={() => viewMode.set("file")}
                 >
-                  <View
-                    testID={`file-pane-tab-file-${props.paneId}`}
-                    role="tab"
-                    accessibilityLabel="File"
-                    class={
-                      viewMode() === "file"
-                        ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                        : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                    }
-                    onPress={() => viewMode.set("file")}
-                  >
-                    <Text class="text-(--text-label) text-fg select-none">File</Text>
-                  </View>
-                  <View
-                    testID={`file-pane-tab-diff-${props.paneId}`}
-                    role="tab"
-                    accessibilityLabel="Diff"
-                    class={
-                      viewMode() === "diff"
-                        ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                        : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                    }
-                    onPress={() => viewMode.set("diff")}
-                  >
-                    <Text class="text-(--text-label) text-fg select-none">Diff</Text>
-                  </View>
+                  <Text class="text-(--text-label) text-fg select-none">File</Text>
+                </View>
+                <View
+                  testID={`file-pane-tab-diff-${props.paneId}`}
+                  role="tab"
+                  accessibilityLabel="Diff"
+                  class={
+                    viewMode() === "diff"
+                      ? "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
+                      : "h-[18px] px-2 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
+                  }
+                  onPress={() => viewMode.set("diff")}
+                >
+                  <Text class="text-(--text-label) text-fg select-none">Diff</Text>
                 </View>
               </View>
-            ) : (
-              <Text class="text-(--text-label) text-fg-subtle select-none">
-                {() => formatFileInfoFooter(file())}
-              </Text>
-            )
-          }
+            </View>
+          ) : (
+            <Text class="text-(--text-label) text-fg-subtle select-none">
+              {() => formatFileInfoFooter(file())}
+            </Text>
+          )}
         </View>
       </View>
 
-      {/* Body */}
-      {() => {
-        const current = file();
-        if (viewMode() === "diff" && current.hasDiff) {
-          return (
-            <DiffView
-              testID={`file-pane-diff-${props.paneId}`}
-              patch={current.diffPatch}
-              language={current.name}
-              layout="unified"
-              lineNumbers
-              highlighting
-              class="flex-1"
-            />
-          );
-        }
-        if (current.kind === "error") {
-          return (
-            <FileReadError
-              testID={`file-pane-error-${props.paneId}`}
-              detail={current.error ?? ""}
-              onRetry={() => (props.onRetry ? props.onRetry() : attempt.update((n) => n + 1))}
-            />
-          );
-        }
-        const lines = current.content.length > 0 ? current.content.split("\n") : [];
-        return (
-          <Scroll testID={`file-pane-code-${props.paneId}`} class="flex-1 py-2">
-            <View class="flex-col">
-              <Each of={lines} key={(_, idx) => `fp-${idx}`}>
-                {(line, idx) => (
-                  <View class="flex-row items-start px-3 py-0.5">
-                    <Text class="w-[38px] pr-3 text-right font-mono text-(--text-label) text-fg-subtle select-none shrink-0">
-                      {`${idx() + 1}`}
-                    </Text>
-                    <Text class="flex-1 font-mono text-(--text-body-sm) text-fg">
-                      {line().length > 0 ? line() : " "}
-                    </Text>
-                  </View>
-                )}
-              </Each>
-            </View>
-          </Scroll>
-        );
-      }}
+      <FileStatusStrip testID={`file-pane-status-strip-${props.paneId}`} file={file} />
+      <Each of={[file().resolvedPath]} key={(path) => path}>
+        {() => (
+          <FileBody
+            partTestID={(part) => `file-pane-${part}-${props.paneId}`}
+            file={file}
+            mode={viewMode}
+            onRetry={() => (props.onRetry ? props.onRetry() : attempt.update((n) => n + 1))}
+            onRevealInFinder={() => {
+              try {
+                SigoFiles.revealInFinder(file().resolvedPath);
+              } catch {
+                // Non-fatal in standalone fixtures.
+              }
+            }}
+            onCopyPath={() => {
+              void Clipboard.writeText(file().resolvedPath).catch(() => {
+                // Non-fatal in headless tests.
+              });
+            }}
+          />
+        )}
+      </Each>
     </View>
   );
 }

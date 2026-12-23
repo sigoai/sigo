@@ -7967,7 +7967,7 @@
     {
       "board": "FilePeek",
       "state": {
-        "peek": "file|markdown|loading|gone|image|binary|oversized"
+        "peek": "file|markdown|loading|gone|image|binary|oversized|offline"
       },
       "platform": "desktop",
       "target": {
@@ -8048,7 +8048,7 @@
     {
       "board": "FilePeek",
       "state": {
-        "peek": "paneError"
+        "peek": "paneError|paneLoading|paneGone|paneBinary|paneImage|paneOffline"
       },
       "platform": "desktop",
       "target": {

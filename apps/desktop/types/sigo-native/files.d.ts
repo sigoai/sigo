@@ -70,6 +70,8 @@ export interface FilePeekSliceVm {
   readonly hasDiff: boolean;
   readonly isMarkdown: boolean;
   readonly kind: string;
+  /** `live` | `deleted` | `offline`: is the content current, or the last version read. */
+  readonly freshness: string;
   readonly mime: string;
   readonly content: string;
   readonly diffPatch: string;
@@ -109,10 +111,11 @@ export interface SigoFilesModule {
   closeFilePeek(): void;
   openFilePeekExternally(): string;
   revealInFinder(path: string): void;
-  /** `environmentId` and `coreId` are those of the scene that holds the pane. */
-  readFileForPane(
-    environmentId: string,
-    coreId: string,
-    path: string,
-  ): Promise<Accessor<FilePeekSliceVm>>;
+  /**
+   * Opens the file of a pane and returns its id. `environmentId` and `coreId` are those of the
+   * scene that holds the pane. The file stays live until `closeFilePane`.
+   */
+  openFilePane(environmentId: string, coreId: string, path: string): number;
+  filePane(id: number): Promise<Accessor<FilePeekSliceVm>>;
+  closeFilePane(id: number): void;
 }
