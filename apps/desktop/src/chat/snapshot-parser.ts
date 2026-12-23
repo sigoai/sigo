@@ -220,6 +220,7 @@ export function parseConversationSnapshot(rawJson: string): ConversationSnapshot
     terminalLabel: asString(parsed.terminalLabel),
     agentName: asString(parsed.agentName, "Claude Code"),
     limitsAgent: parseLimitsAgent(parsed.limitsAgent ?? null),
+    suggestsNextMessage: asBool(parsed.suggestsNextMessage),
     rows,
     activePermission: parsePermission(parsed.activePermission),
     activePlan: parsePlanTasks(parsed.activePlan),

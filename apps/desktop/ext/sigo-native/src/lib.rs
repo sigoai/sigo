@@ -2364,6 +2364,17 @@ impl SigoChat {
         serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
+    /// Reads the next message that the terminal's agent suggests now: `null` when it suggests none.
+    pub async fn read_suggestion(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let chat = active.chat.clone();
+        let suggestion = active
+            .runtime
+            .run_tracked(async move { chat.read_suggestion(&session_id).await })
+            .await??;
+        serde_json::to_string(&suggestion).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
     /// Clears a `HasDraft` conflict banner without sending.
     #[expect(
         clippy::needless_pass_by_value,
