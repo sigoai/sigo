@@ -93,8 +93,6 @@ const CAPABILITIES: &[&str] = &[
     "test.window.elementLabel",
     #[cfg(target_os = "macos")]
     "test.window.paste",
-    #[cfg(target_os = "macos")]
-    "test.ui",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
