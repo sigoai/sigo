@@ -15,8 +15,10 @@
 body{margin:0}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; color: var(--fg); font-family: var(--font-sans); font-size: 12px; line-height: 16px">
-  <dc-import name="DeskShell" theme="{{theme}}" focus="{{focus}}" claude-view="{{claudeView}}" request-mode="{{requestMode}}" tucked="{{tucked}}" pane-props="{{paneProps}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 12px; line-height: 16px">
+  <div style="{{windowStyle}}">
+  <dc-import name="DeskShell" width="{{width}}" theme="{{theme}}" focus="{{focus}}" claude-view="{{claudeView}}" request-mode="{{requestMode}}" tucked="{{tucked}}" pane-props="{{paneProps}}" panes="{{panes}}" current="{{current}}" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+  </div>
   <sc-if value="{{isDragging}}" hint-placeholder-val="{{ false }}">
     <!-- The lifted pane follows the pointer as its icon and name -->
     <div role="img" aria-label="Moving zsh" style="position: absolute; z-index: 6; left: {{ghostLeft}}; top: 560px; height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 9px; border-radius: var(--radius-row); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); font-weight: 500; color: var(--fg-on-popover)">
@@ -26,20 +28,31 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":"enum","options":["asking","finished","next","last"],"default":"asking"},"tucked":{"editor":"boolean","default":false},"drag":{"editor":"enum","options":["none","right","swap"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["terminal","otherPane","onlyThis","moving","swapping","chat","chatInTerminal","chatFinished","chatNext","chatLast"],"default":"terminal"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const drag = this.props.drag ?? 'none', chat = this.props.chat ?? 'asking';
+    // The place where work happens, one state each. terminal = the agent asks in its terminal; otherPane = the plain terminal has the focus; onlyThis = the others keep running and are names in the title row;
+    // moving, swapping = a pane is moved by its icon and name (decisions 0082, 0168): the drop area is drawn inside the card, on the part it would take;
+    // chat = the same agent as a conversation; chatInTerminal = another agent, whose question can only be answered in the terminal; chatFinished = a finished turn with changes; chatNext = answered, something else waits; chatLast = answered, nothing is left (decision 0169)
+    const state = this.props.state ?? 'terminal', theme = this.props.theme ?? 'dark';
+    const swap = state === 'swapping', drag = swap || state === 'moving';
+    const chat = { chat: ['none', 'none', 'attention'], chatInTerminal: ['none', 'none', 'attention'], chatFinished: ['done', 'none', 'idle'], chatNext: ['none', 'next', 'active'], chatLast: ['none', 'home', 'active'] }[state];
+    // Only Computer slowdown check has to be answered in the terminal, and only Audit terminal shortcuts is a result to look at: these two states show that agent, alone in the window
+    const about = { chatInTerminal: ['Computer slowdown check', 'agy'], chatFinished: ['Audit terminal shortcuts', 'claude'] }[state];
+    const others = [['SIGO-13 wrap-up', 'claude', true], ['Computer slowdown check', 'agy', true], ['Audit terminal shortcuts', 'claude', false], ['pnpm dev:web', 'shell', false]];
+    // narrow: a 720px window shows one pane; the others keep running and are names in its title row (rule M15)
+    const width = this.props.width ?? 'wide', narrow = width === 'narrow';
     return {
-      theme: this.props.theme ?? 'dark', themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
-      focus: this.props.focus ?? 'claude',
-      claudeView: this.props.claudeView ?? 'terminal',
-      requestMode: this.props.requestMode ?? 'options',
-      // Moving a pane by its icon and name (decisions 0082, 0168): zsh is lifted; the drop area is drawn inside the card, on the half of the pane it would take
-      tucked: this.props.tucked ?? false, inbox: chat === 'last' ? { calm: true } : null,
-      // The next step in Chat (decision 0169): a question, a finished turn with changes, the next thing that waits, or nothing left
-      paneProps: drag === 'none' ? { claude: { chat: { plan: chat === 'finished' ? 'done' : 'none', next: chat === 'next' ? 'next' : chat === 'last' ? 'home' : 'none' }, status: { finished: 'idle', next: 'active', last: 'active' }[chat] ?? 'attention' } } : { zsh: { drag: 'dragSource' }, claude: { drag: drag === 'swap' ? 'dropSwap' : 'dropRight' } },
-      isDragging: drag !== 'none', ghostLeft: drag === 'swap' ? '520px' : '700px'
+      windowStyle: 'position: absolute; top: 0; bottom: 0; left: 0; overflow: hidden; ' + (narrow ? 'width: 720px; box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);' : 'right: 0;'), width,
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      focus: state === 'otherPane' ? 'zsh' : 'claude', claudeView: chat ? 'chat' : 'terminal', requestMode: state === 'chatInTerminal' ? 'terminal' : 'options', tucked: state === 'onlyThis',
+      // Answered: the agent goes on, so its dot is gone and the number beside Home is one less
+      inbox: state === 'chatLast' ? { calm: true } : null,
+      paneProps: drag ? { zsh: { drag: 'dragSource' }, claude: { drag: swap ? 'dropSwap' : 'dropRight' } } : chat && !about ? { claude: { chat: { plan: chat[0], next: chat[1] }, status: chat[2] } } : null,
+      panes: about ? [{ id: 'work', title: about[0], meta: about[1] + ' · sigo · feat/sigo-13', view: 'chat', chatAvailable: true, status: chat[2], chat: { plan: chat[0], next: chat[1] },
+        siblings: others.map(([name, agent, needs]) => ({ name, agent, needs: needs && name !== about[0], on: name === about[0] })) }] : undefined,
+      current: about ? about[0] : undefined,
+      isDragging: drag, ghostLeft: swap ? '520px' : '700px'
     };
   }
 }

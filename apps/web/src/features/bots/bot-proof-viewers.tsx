@@ -27,7 +27,7 @@ function diffLineClass(line: string): string {
     return "text-fg-diff-added bg-fill-diff-added";
   if (line.startsWith("-") && !line.startsWith("---"))
     return "text-fg-diff-removed bg-fill-diff-removed";
-  if (line.startsWith("@@")) return "text-accent";
+  if (line.startsWith("@@")) return "text-fg-subtle bg-fill-segment";
   return "text-fg-muted";
 }
 

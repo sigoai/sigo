@@ -12,6 +12,7 @@ import { Pressable, Text, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Callout, Icon, InitialTile, Menu, type MenuOption } from "../ui/index.ts";
+import { planPurchase } from "../workspaces/storekit-upgrade.ts";
 import { roleLabel, workspaceInitial } from "../workspaces/workspace-join-state.ts";
 import { elapsed } from "./inbox-view.ts";
 import { workspaceColorToTileTone, type WorkspaceInboxHandlers } from "./inbox-workspace-rows.tsx";
@@ -21,6 +22,12 @@ const ROLE_OPTIONS: readonly MenuOption<WorkspaceInviteRole>[] = [
   { value: "member", label: "Member", testID: "workspace-request-role-member" },
   { value: "guest", label: "Guest", testID: "workspace-request-role-guest" },
 ];
+
+/** Over the join limit, the button opens the invitation, which offers the upgrade or explains the limit. */
+const overLimitLabel = planPurchase ? "Upgrade to join" : "View invitation";
+
+const OWN_LIMIT_COPY =
+  "You already own a Workspace, and Free includes one. You can't buy a plan yet, so you can't accept this one.";
 
 function WorkspaceActionPill({
   label,
@@ -150,7 +157,7 @@ export function InvitationCard({
 
       <View accessibilityLabel={`Actions for ${title}`} style={styles.actionsRow}>
         <WorkspaceActionPill
-          label={item.canJoin ? "Join" : "Upgrade to join"}
+          label={item.canJoin ? "Join" : overLimitLabel}
           primary
           disabled={busy}
           testID={`inbox-workspace-join-${item.id}`}
@@ -298,17 +305,13 @@ export function TransferCard({
 
   async function accept() {
     if (busy) return;
-    if (!item.canOwn) {
-      setError("On Free, you can own one Workspace. Upgrade to accept ownership.");
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
       await handlers.onAcceptTransfer(item);
     } catch (caught) {
       if (workspaceErrorCode(caught) === WORKSPACE_ERROR_CODES.limitReached) {
-        setError("On Free, you can own one Workspace. Upgrade to accept ownership.");
+        setError(OWN_LIMIT_COPY);
       } else {
         setError("Could not accept ownership transfer. Please try again.");
       }
@@ -363,14 +366,24 @@ export function TransferCard({
         </View>
       )}
 
+      {!item.canOwn && (
+        <View style={styles.errorWrap}>
+          <Callout tone="neutral" testID={`inbox-workspace-limit-${item.id}`}>
+            {OWN_LIMIT_COPY}
+          </Callout>
+        </View>
+      )}
+
       <View accessibilityLabel={`Actions for ${title}`} style={styles.actionsRow}>
-        <WorkspaceActionPill
-          label={item.canOwn ? "Accept" : "Upgrade to accept"}
-          primary
-          disabled={busy}
-          testID={`inbox-workspace-accept-transfer-${item.id}`}
-          onPress={() => void accept()}
-        />
+        {item.canOwn && (
+          <WorkspaceActionPill
+            label="Accept"
+            primary
+            disabled={busy}
+            testID={`inbox-workspace-accept-transfer-${item.id}`}
+            onPress={() => void accept()}
+          />
+        )}
         <WorkspaceActionPill
           label="Decline"
           disabled={busy}

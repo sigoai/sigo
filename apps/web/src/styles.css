@@ -72,9 +72,12 @@
   p {
     color: var(--fg-muted);
   }
+  /* Accent has no hue, so a bare text link carries a resting underline (decision 0176). Anchors styled as buttons,
+     rows, cards, tabs or icons opt out with `no-underline`. */
   a {
     color: var(--accent);
-    text-underline-offset: 0.18em;
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   a + h1 {
     margin-top: 12px;

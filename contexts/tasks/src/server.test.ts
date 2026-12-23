@@ -64,6 +64,7 @@ function createHarness(options?: { readonly startTime?: number }) {
   };
 
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [createTasksWorkspaceModule(), observer],
     now: () => now,
@@ -77,12 +78,8 @@ function createHarness(options?: { readonly startTime?: number }) {
       getAlarm: async () => scheduledAlarm,
     },
     onBroadcastChanges: (changes) => {
-      for (const change of changes) {
-        broadcasts.push({
-          collection: change.collection,
-          op: change.op,
-          entityId: change.entityId,
-        });
+      for (const { collection, op, entityId } of changes) {
+        broadcasts.push({ collection, op, entityId });
       }
     },
   });

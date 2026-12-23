@@ -19,6 +19,7 @@ sigo-types = { workspace = true, features = ["serde"] }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tokio-util.workspace = true
+tracing.workspace = true
 unicode-normalization.workspace = true
 url.workspace = true
 uuid = { workspace = true, features = ["v4"] }
@@ -30,7 +31,9 @@ sigo-platform = { workspace = true, features = ["host"] }
 [dev-dependencies]
 proptest.workspace = true
 sigo-types = { workspace = true, features = ["test-support"] }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+futures-util.workspace = true
+tokio = { workspace = true, features = ["io-util", "macros", "net", "rt-multi-thread"] }
+tokio-tungstenite.workspace = true
 
 [lints]
 workspace = true

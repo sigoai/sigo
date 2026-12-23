@@ -90,7 +90,12 @@ export function RowIcon({ name, tone }: { name: IconName; tone: BadgeTone }) {
   }[tone];
   return (
     <View style={[styles.rowIcon, { backgroundColor }]}>
-      <Icon accessible={false} name={name} size={18} color={colors.fillSwitchThumb} />
+      <Icon
+        accessible={false}
+        name={name}
+        size={18}
+        color={tone === "accent" ? colors.fgOnAccent : colors.fillSwitchThumb}
+      />
     </View>
   );
 }

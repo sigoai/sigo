@@ -2,6 +2,7 @@ import { act, type ReactElement } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import { SheetPresenceProvider } from "./infra/sheet-presence/SheetPresenceProvider.tsx";
 import { BackButton } from "./patterns/back-button/BackButton.tsx";
 import { InfoSheet } from "./patterns/info-sheet/InfoSheet.tsx";
 import { LoadMoreButton } from "./patterns/load-more-button/LoadMoreButton.tsx";
@@ -72,6 +73,36 @@ describe("设置行 / 分组", () => {
     );
     expect(labels.find((text) => text.props.children === "设置只保存在本设备。")).toBeDefined();
 
+    await act(async () => renderer.unmount());
+  });
+});
+
+describe("SettingsRow menu", () => {
+  it("opens its menu from anywhere on the row on Android", async () => {
+    const renderer = render(
+      <SheetPresenceProvider>
+        <SettingsRow
+          label="Appearance"
+          menu={{
+            title: "Appearance",
+            options: [
+              { value: "dark", label: "Dark" },
+              { value: "light", label: "Light" },
+            ],
+            value: "dark",
+            onSelect: vi.fn(),
+            testID: "appearance-menu",
+          }}
+          testID="appearance-row"
+        />
+      </SheetPresenceProvider>,
+    );
+    const trigger = byTestID(renderer.container, "appearance-menu");
+    expect(trigger.props.accessibilityLabel).toBe("Appearance, Dark");
+    expect(
+      trigger.queryAll((node) => node.type === "Text").map((node) => node.props.children),
+    ).toEqual(["Appearance", "Dark"]);
+    expect(trigger.queryAll((node) => node.type === "Pressable")).toHaveLength(0);
     await act(async () => renderer.unmount());
   });
 });

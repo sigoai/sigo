@@ -33,7 +33,7 @@ pub use config::{
     StoredReplicaCredential,
 };
 pub use documents::{create_workspace_document_list_item, queued_documents};
-pub use error::ReplicaError;
+pub use error::{ReplicaError, SyncContractMismatch};
 pub use manager::WorkspaceReplicaManager;
 pub use model::{
     CatalogSnapshot, DocumentListSnapshot, DocumentViewSnapshot, EnqueueResult,
@@ -75,12 +75,11 @@ pub use proto::{
 };
 pub use service::WorkspaceReplicaRpc;
 pub use sort_key::{
-    DocumentLinkLookup, LEGACY_TASK_MOVE_MESSAGE, MoveTaskPositionInput, SortKeyBoundsError,
-    TaskMovePatch, TaskSibling, UpgradedOutboxMutation, compare_task_positions, create_document_id,
-    create_document_id_at, document_link_reference, document_short_id_from_id,
-    find_linked_document, generate_sort_key_between, generate_trailing_sort_key,
-    leading_manual_order_key, order_task_insertion, parse_document_link_reference,
-    preview_task_move, task_siblings, upgrade_workspace_outbox_mutation,
+    DocumentLinkLookup, MoveTaskPositionInput, SortKeyBoundsError, TaskMovePatch, TaskSibling,
+    compare_task_positions, create_document_id, create_document_id_at, document_link_reference,
+    document_short_id_from_id, find_linked_document, generate_sort_key_between,
+    generate_trailing_sort_key, leading_manual_order_key, order_task_insertion,
+    parse_document_link_reference, preview_task_move, task_siblings,
 };
 pub use store::{
     WorkspaceReplicaStore, forget_stopped_workspace_replica, pending_services_if_exists,

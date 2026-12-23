@@ -1,0 +1,9 @@
+// The only source of the Workspace sync contract version (ADR-0090). `pnpm check:sync-contract`
+// generates the Rust constants and `contexts/workspaces/sync-contract/v<N>.json` from it.
+
+/**
+ * Covers every Workspace sync collection, sync event, mutation input and result, and replica row
+ * shape. Raise it for a breaking change: a removed, renamed, retyped or newly required field, or
+ * tighter validation. Optional fields, collections and event types that clients ignore keep it.
+ */
+export const WORKSPACE_SYNC_CONTRACT_VERSION = 2;

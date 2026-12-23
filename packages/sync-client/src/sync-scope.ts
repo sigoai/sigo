@@ -22,7 +22,9 @@ export function syncDbName(scope: SyncScope): string {
 }
 
 function readScope(name: string, serviceOrigin: string): SyncScope | undefined {
-  const parts = name.slice(serviceDbPrefix(serviceOrigin).length).split(":");
+  const prefix = serviceDbPrefix(serviceOrigin);
+  if (!name.startsWith(prefix)) return undefined;
+  const parts = name.slice(prefix.length).split(":");
   const [accountId, kind, id] = parts;
   if (parts.length !== 3 || !accountId || !kind || !id) return undefined;
   try {
@@ -38,26 +40,22 @@ function readScope(name: string, serviceOrigin: string): SyncScope | undefined {
 }
 
 /** Register one key per replica so concurrent tabs can register distinct databases independently. */
-export function rememberSyncReplica(scope: SyncScope): void {
+export function rememberSyncReplica(dbName: string): void {
   try {
-    globalThis.localStorage?.setItem(REGISTRY_PREFIX + syncDbName(scope), "1");
+    globalThis.localStorage?.setItem(REGISTRY_PREFIX + dbName, "1");
   } catch {
     // IndexedDB enumeration also finds replicas where localStorage is unavailable.
   }
 }
 
-export async function eraseSyncReplicas(
-  serviceOrigin: string,
-  matches: (scope: SyncScope) => boolean = () => true,
-): Promise<void> {
-  const prefix = serviceDbPrefix(serviceOrigin);
-  const registryPrefix = REGISTRY_PREFIX + prefix;
+/** Deletes every replica database on this device whose name matches. */
+export async function eraseReplicaDatabases(matches: (dbName: string) => boolean): Promise<void> {
   const names = new Set<string>();
   try {
     const storage = globalThis.localStorage;
     for (let index = 0; index < (storage?.length ?? 0); index += 1) {
       const key = storage?.key(index);
-      if (key?.startsWith(registryPrefix)) names.add(key.slice(REGISTRY_PREFIX.length));
+      if (key?.startsWith(REGISTRY_PREFIX)) names.add(key.slice(REGISTRY_PREFIX.length));
     }
   } catch {
     // Some runtimes block localStorage while allowing IndexedDB.
@@ -65,17 +63,13 @@ export async function eraseSyncReplicas(
   try {
     const factory = readGlobalIndexedDb();
     if (typeof factory?.databases === "function") {
-      for (const { name } of await factory.databases()) {
-        if (name?.startsWith(prefix)) names.add(name);
-      }
+      for (const { name } of await factory.databases()) if (name) names.add(name);
     }
   } catch {
     // The localStorage registry covers engines without IndexedDB enumeration.
   }
   await Promise.all(
-    [...names].map(async (dbName) => {
-      const scope = readScope(dbName, serviceOrigin);
-      if (!scope || !matches(scope)) return;
+    [...names].filter(matches).map(async (dbName) => {
       await deleteSyncReplica({ dbName });
       try {
         globalThis.localStorage?.removeItem(REGISTRY_PREFIX + dbName);
@@ -84,4 +78,14 @@ export async function eraseSyncReplicas(
       }
     }),
   );
+}
+
+export function eraseSyncReplicas(
+  serviceOrigin: string,
+  matches: (scope: SyncScope) => boolean = () => true,
+): Promise<void> {
+  return eraseReplicaDatabases((dbName) => {
+    const scope = readScope(dbName, serviceOrigin);
+    return scope !== undefined && matches(scope);
+  });
 }

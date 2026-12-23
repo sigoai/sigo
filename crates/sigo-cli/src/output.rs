@@ -23,6 +23,9 @@ pub struct CliError {
     pub next: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub request_id: Option<String>,
+    /// Workspace sync contract version the Service requires, with `sync_contract_mismatch`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub required_version: Option<u32>,
 }
 
 impl CliError {
@@ -32,6 +35,7 @@ impl CliError {
             message: message.into(),
             next: next.into(),
             request_id: None,
+            required_version: None,
         }
     }
 }

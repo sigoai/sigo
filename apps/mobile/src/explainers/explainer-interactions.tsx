@@ -5,7 +5,6 @@ import {
   type SharedExplainerVersion,
 } from "@sigo/explainers/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { setStringAsync } from "expo-clipboard";
 import { use } from "react";
 import { View } from "react-native";
 
@@ -13,6 +12,7 @@ import { Button, Sheet, useSheet, useSheetWith } from "../ui/index.ts";
 import { ExplainerAsk, mobileCommentThreadToQuote, type AskSubject } from "./explainer-ask.tsx";
 import { useMobileExplainerComments } from "./explainer-comments.ts";
 import { MobileExplainerContext } from "./explainer-context.ts";
+import { ExplainerCopyButton } from "./explainer-copy-button.tsx";
 import { ExplainerDiscussion, type DiscussionSubject } from "./explainer-discussion.tsx";
 import { useMobileFollowUpComputers, useMobileFollowUps } from "./explainer-follow-ups.ts";
 import { MobileExplainerReaderContent } from "./explainer-reader-content.tsx";
@@ -139,17 +139,13 @@ export function MobileExplainerInteractions({
             </Button>
           ) : (
             shared && (
-              <Button
-                variant="ghost"
+              <ExplainerCopyButton
+                value={workspaceExplainerLink(access.service, shared.workspaceId, shared.entryId)}
+                copied="Link copied"
                 accessibilityLabel="Copy Workspace link"
-                onPress={() =>
-                  void setStringAsync(
-                    workspaceExplainerLink(access.service, shared.workspaceId, shared.entryId),
-                  )
-                }
               >
                 {shared.formerMember ? `By ${shared.authorName}, former member` : workspaceName}
-              </Button>
+              </ExplainerCopyButton>
             )
           )}
         </View>

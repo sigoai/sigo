@@ -37,6 +37,7 @@ import {
   type WorkspaceStoreKernelRuntime,
   type WorkspaceSystemTxContext,
 } from "./workspace-store-kernel-types.ts";
+import { createOutgoingCheck } from "./workspace-store-outgoing-check.ts";
 import { createRoomsRegistry } from "./workspace-store-rooms.ts";
 
 // Workspace policy and content modules layered on the SQLite sync store (ADR-0059).
@@ -100,6 +101,7 @@ export class WorkspaceStoreKernel {
       alarmScheduler: options.alarmScheduler,
       changeLogRetentionMs: options.changeLogRetentionMs ?? WORKSPACE_CHANGE_LOG_RETENTION_MS,
       mutationRetentionMs: options.mutationRetentionMs ?? WORKSPACE_MUTATION_RETENTION_MS,
+      checkOutgoing: options.verifyOutgoing ? createOutgoingCheck(this.modules) : undefined,
       onBroadcastChanges: options.onBroadcastChanges,
       onMigrationError: (error) => new WorkspaceStoreError("STORE_UNAVAILABLE", error.message),
     });

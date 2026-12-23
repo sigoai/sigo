@@ -29,7 +29,7 @@ const STATUS_DOT: Readonly<Record<PaletteItemStatus, Status>> = {
   Idle: "idle",
 };
 
-/** Title split into plain and matched spans; matched characters use the accent color. */
+/** Title split into plain and matched spans; matched characters are underlined, since the title is already medium weight (decision 0176). */
 function Highlighted({ text, positions }: { text: string; positions: readonly number[] }) {
   if (positions.length === 0) return text;
   const hits = new Set(positions);
@@ -46,7 +46,7 @@ function Highlighted({ text, positions }: { text: string; positions: readonly nu
         // oxlint-disable-next-line react/no-array-index-key -- positional slices of one title
         key={index}
         data-slot="palette-hit"
-        className="bg-transparent text-accent"
+        className="bg-transparent text-accent underline underline-offset-2"
       >
         {span.text}
       </mark>

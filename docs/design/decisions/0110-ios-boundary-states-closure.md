@@ -15,8 +15,8 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
 
 - [`IOSStateEmpty`](../IOSStateEmpty.dc.html): the mobile welcome screen added an explicit caption above the sample card so signed-out users do not mistake preview rows for real pending agents, while the board omitted that caption.
 - [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html): the desktop download-share row was previously deferred until desktop installers shipped, the signed-in 0-computer `Inbox` screen fell back to a static empty state with no actions, and the board lacked the `Enter device code from computer` row while still using the non-canonical phrase `short code`.
-- [`IOSStateReconnect`](../IOSStateReconnect.dc.html): the disconnected `Unsent` label rendered outside the input capsule as a warning tag instead of inline inside the capsule, draft read-only vs. editable rules across terminal failure scopes needed formal closure, and user-facing local terminal list copy across Mobile still mixed terms for the local unit of tabs ([ADR-0056](../../adr/0056-workspace-space-document-terminology.md)).
-- [`IOSStateOffline`](../IOSStateOffline.dc.html): cold-starting Mobile against an offline Computer showed no `last known state` entries in `Inbox`, offline rows still exposed live prompt text, status tags, and live status dots, and the legacy deviation blurred the ownership boundary between Inbox metadata snapshots and terminal screen bytes.
+- `IOSStateReconnect`: the disconnected `Unsent` label rendered outside the input capsule as a warning tag instead of inline inside the capsule, draft read-only vs. editable rules across terminal failure scopes needed formal closure, and user-facing local terminal list copy across Mobile still mixed terms for the local unit of tabs ([ADR-0056](../../adr/0056-workspace-space-document-terminology.md)).
+- `IOSStateOffline`: cold-starting Mobile against an offline Computer showed no `last known state` entries in `Inbox`, offline rows still exposed live prompt text, status tags, and live status dots, and the legacy deviation blurred the ownership boundary between Inbox metadata snapshots and terminal screen bytes.
 
 ## Decision
 
@@ -32,7 +32,7 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
 - Retain `Server has no GUI` (`sigo login` one-tap copy) and `Enter device code from computer` (navigating to the `Device code` confirmation flow) in the same grouped card, sync the third row into `IOSStateNoMachine.dc.html`, and update the footnote terminology from `short code` to `device code` (`CLI sign-in shows a device code. Confirm it on this iPhone.`, or `phone` on Android).
 - Reuse this complete zero-computer guide whenever a signed-in account has zero Computers on both the default `Inbox` screen (replacing the static empty state) and the Computers management screen (which retains account details, `Sign out`, and `Delete account` below the guide).
 
-### 3. Terminal disconnect and reconnect ([`IOSStateReconnect`](../IOSStateReconnect.dc.html))
+### 3. Terminal disconnect and reconnect (`IOSStateReconnect`)
 
 - Move the `Unsent` indicator inside `ChatComposer`'s input capsule to the left of the disabled Send button via an optional inline `statusLabel` prop, keeping the draft-protection explanation above the capsule and removing the redundant external `Unsent` warning tag.
 - Formalize per-state draft handling:
@@ -41,7 +41,7 @@ Four iOS exception and boundary state boards remained `partial` in `docs/design/
 - Keep all four failure-scope banners (`transport`, `local_core`, `machine_target` including `identityMismatch`, and `pane`) plus the `reconnecting` state with real 24-hour `HH:MM` last-frame timestamps, aligned to the board's attention-dim banner geometry and copy.
 - Use canonical `Spaces` copy for local terminal lists across Mobile (bottom tab bar, reconnect banner action, draft notices, terminal overflow menu, Space detail navigation, and Inbox revocation/approval prompts) per `GLOSSARY.md` and [ADR-0056](../../adr/0056-workspace-space-document-terminology.md).
 
-### 4. Computer offline ([`IOSStateOffline`](../IOSStateOffline.dc.html))
+### 4. Computer offline (`IOSStateOffline`)
 
 - Terminal screen bytes and scrollback remain strictly owned by `herdr-core` and are never persisted to mobile storage or uploaded to the cloud. Cold-starting an offline terminal shows the disconnect banner and an honest `No terminal frame yet` empty state rather than stale persisted terminal output.
 - Support cold-start `last known state` rows in `Inbox` via an on-device desensitized metadata cache (`sigo.inbox-snapshot.v1.*` in Expo SQLite KV Store) injected into `AccountInboxStore` through an optional cache port:
@@ -63,4 +63,4 @@ None. Complements [0018](./0018-platform-visual-style.md), [0060](./0060-mobile-
 
 ## Corresponding check rules
 
-Verified by `pnpm design:check`, `pnpm design:render` / `pnpm design:render:twice`, mobile unit tests covering accessibility, share fallback, composer draft states, `Spaces` copy, and fail-closed offline cache erasure, plus iOS Simulator light/dark side-by-side visual review against rendered board PNGs for [`IOSStateEmpty`](../IOSStateEmpty.dc.html), [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html), [`IOSStateReconnect`](../IOSStateReconnect.dc.html), and [`IOSStateOffline`](../IOSStateOffline.dc.html).
+Verified by `pnpm design:check`, `pnpm design:render` / `pnpm design:render:twice`, mobile unit tests covering accessibility, share fallback, composer draft states, `Spaces` copy, and fail-closed offline cache erasure, plus iOS Simulator light/dark side-by-side visual review against rendered board PNGs for [`IOSStateEmpty`](../IOSStateEmpty.dc.html), [`IOSStateNoMachine`](../IOSStateNoMachine.dc.html), `IOSStateReconnect`, and `IOSStateOffline`.

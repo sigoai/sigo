@@ -36,7 +36,7 @@ Personal access tokens, a page inside Account (`DeskAccessTokens.dc.html`, Decis
 
 ## Tokens
 
-- `surface-pane`, `surface-popover`, `fill-faint`, `fill-hover`, `fill-primary`, `fg-on-primary`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `status-attention`, `radius-panel`, `radius-row`, `radius-inner`, `text-body`, `text-label`, `font-mono`.
+- `surface-pane`, `surface-popover`, `surface-float`, `fill-faint`, `fill-regular`, `line-well`, `fill-hover`, `fill-primary`, `fg-on-primary`, `accent`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `radius-panel`, `radius-row`, `radius-capsule`, `text-body`, `text-label`, `font-mono`.
 
 ## Accessibility
 
@@ -46,4 +46,4 @@ Personal access tokens, a page inside Account (`DeskAccessTokens.dc.html`, Decis
 ## Do not
 
 - Do not create tokens with an Account JWT or a personal access token. Creation is `SESSION_ONLY` with a native confirmation.
-- Do not keep a new token's plaintext in a view model, snapshot or log. It is wiped on `Done` or unmount, so only `Done` closes that dialog.
+- Do not keep a new token's plaintext in a view model, snapshot or log. It is wiped on `Copy and close` or unmount, so only `Copy and close` closes that dialog.

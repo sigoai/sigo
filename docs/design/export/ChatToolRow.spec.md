@@ -3,8 +3,8 @@
 # Component · ChatToolRow chat tool row (ChatToolRow)
 
 - Source: [ChatToolRow.dc.html](../ChatToolRow.dc.html)
-- Source hash: `sha256:01bad4cc4a081d1b`
-- Page title: Component · Chat tool row
+- Source hash: `sha256:16bf3aae660fb37d`
+- Page title: Component · Chat work line
 - Group: Shared components
 - Preview size: 640 × 360
 - Theme: dark / light
@@ -16,9 +16,12 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `kind` | enum | command / file / edit / search / thinking / other | "command" |
+| `kind` | enum | group / command / file / edit / search / thinking / other | "command" |
 | `status` | enum | running / done / failed / interrupted | "done" |
 | `expanded` | boolean | true / false | false |
+| `words` | data | — | — |
+| `bare` | data | — | — |
+| `textSize` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -28,6 +31,7 @@ Manifest records (`docs/design/manifest.json`):
 | kind=command, status=running / failed / interrupted, expanded=false | desktop | partial | 0 |
 | kind=command / file / edit / search / thinking / other, status=done, expanded=true | desktop | partial | 0 |
 | kind=command, status=failed, expanded=true | desktop | partial | 0 |
+| kind=group, status=done / running / failed, expanded=true / false | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export/ChatToolRow/`, 2×, not committed):
 
@@ -65,6 +69,18 @@ State screenshots (run `pnpm design:render ChatToolRow` into `docs/design/export
 | kind=other, status=done, expanded=true | light | `ChatToolRow/kind-other__status-done__expanded-true.light.png` |
 | kind=command, status=failed, expanded=true | dark | `ChatToolRow/kind-command__status-failed__expanded-true.dark.png` |
 | kind=command, status=failed, expanded=true | light | `ChatToolRow/kind-command__status-failed__expanded-true.light.png` |
+| kind=group, status=done, expanded=true | dark | `ChatToolRow/kind-group__status-done__expanded-true.dark.png` |
+| kind=group, status=done, expanded=true | light | `ChatToolRow/kind-group__status-done__expanded-true.light.png` |
+| kind=group, status=done, expanded=false | dark | `ChatToolRow/kind-group__status-done__expanded-false.dark.png` |
+| kind=group, status=done, expanded=false | light | `ChatToolRow/kind-group__status-done__expanded-false.light.png` |
+| kind=group, status=running, expanded=true | dark | `ChatToolRow/kind-group__status-running__expanded-true.dark.png` |
+| kind=group, status=running, expanded=true | light | `ChatToolRow/kind-group__status-running__expanded-true.light.png` |
+| kind=group, status=running, expanded=false | dark | `ChatToolRow/kind-group__status-running__expanded-false.dark.png` |
+| kind=group, status=running, expanded=false | light | `ChatToolRow/kind-group__status-running__expanded-false.light.png` |
+| kind=group, status=failed, expanded=true | dark | `ChatToolRow/kind-group__status-failed__expanded-true.dark.png` |
+| kind=group, status=failed, expanded=true | light | `ChatToolRow/kind-group__status-failed__expanded-true.light.png` |
+| kind=group, status=failed, expanded=false | dark | `ChatToolRow/kind-group__status-failed__expanded-false.dark.png` |
+| kind=group, status=failed, expanded=false | light | `ChatToolRow/kind-group__status-failed__expanded-false.light.png` |
 
 ## Shared components
 
@@ -72,47 +88,41 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-segment`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--radius-capsule`, `--radius-row`, `--surface-card`, `--syntax-`
+`--danger`, `--fg`, `--fg-diff-added`, `--fg-diff-removed`, `--fg-muted`, `--fg-subtle`, `--fill-diff-added`, `--fill-diff-removed`, `--fill-faint`, `--fill-strong`, `--font-mono`, `--font-sans`, `--radius-inner`, `--radius-row`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- button aria-expanded=“{{expandedAttr}}” type=“button”
-  - “{{label}}”
-  - if `{{hasWhat}}` “{{what}}”
-  - if `{{hasSummary}}` “{{summary}}”
-  - if `{{hasFail}}` “{{fail}}”
-  - if `{{hasTail}}` “{{tail}}”
-  - if `{{hasCounts}}`
+- button aria-label=“{{line.label}}” aria-expanded=“{{expandedAttr}}” type=“button”
+  - “{{line.verb}}”
+  - if `{{line.what}}` “{{line.what}}”
+  - if `{{line.diff}}`
     - “+4”
     - “−2”
-  - if `{{isRunning}}`
-    - svg
+  - if `{{line.after}}` “{{line.after}}”
+  - if `{{line.running}}` “⠹”
   - svg
-  - “{{statusText}}”
-- if `{{hasPreview}}`
-  - div role=“region” aria-label=“Changes, first 6 lines”
-    - each `{{preview}}` as `l`
-      - “{{l.num}}”
-      - “{{l.sign}}”
-      - each `{{l.toks}}` as `k` “{{k.t}}”
-    - button type=“button” “Show 4 more lines”
-- if `{{expanded}}`
-  - if `{{isThinking}}`
-    - each `{{thoughts}}` as `p`
-      - p “{{p}}”
-  - if `{{hasBlock}}`
-    - div role=“region” aria-label=“{{blockLabel}}”
-      - each `{{lines}}` as `l`
-        - if `{{l.hasNum}}` “{{l.num}}”
-        - if `{{l.hasSign}}` “{{l.sign}}”
-        - each `{{l.toks}}` as `k` “{{k.t}}”
-    - if `{{footFailed}}` “{{footLead}}”
-    - if `{{footPlain}}` “{{footLead}}”
-    - “{{footRest}}”
-    - if `{{hasAction}}`
-      - button type=“button” “{{action}}”
+- if `{{calls}}`
+  - div role=“group” aria-label=“{{line.label}}”
+    - each `{{calls}}` as `c`
+      - button aria-expanded=“false” type=“button”
+        - “{{c.verb}}”
+        - “{{c.what}}”
+        - if `{{c.after}}` “{{c.after}}”
+        - if `{{c.running}}` “⠹”
+- if `{{thought}}`
+  - each `{{thought}}` as `t`
+    - p “{{t}}”
+- if `{{body}}`
+  - div role=“region” aria-label=“{{body.label}}”
+    - each `{{body.lines}}` as `l`
+      - if `{{l.no}}` “{{l.no}}”
+      - if `{{body.signs}}` “{{l.mark}}”
+      - each `{{l.segs}}` as `g` “{{g.t}}”
+  - “{{body.foot}}”
+  - if `{{body.more}}`
+    - button type=“button” “{{body.more}}”
 
 ## Copy
 
@@ -120,92 +130,75 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - “+4”
 - “−2”
-- “Changes, first 6 lines”
-- “Show 4 more lines”
+- “⠹”
 
 ### Script (default data and state-switched copy)
 
+- “, running”
+- “· stopped”
+- “Read 2 files, edited 2 files. Now running”
+- “pnpm check”
+- “Read 2 files, edited 2 files, ran 1 command”
 - “Running”
 - “Ran”
-- “Reading”
 - “Read”
+- “File not found”
+- “Reading”
 - “Editing”
 - “Edited”
-- “Searching”
-- “Searched”
-- “Thinking…”
+- “Not changed”
+- “Searching for”
+- “Searched for”
+- ““closeTab””
+- “· 4 places in 2 files”
+- “Thinking”
 - “Thought for 12s”
-- “WebFetch”
-- “lint ✓ · types ✓ · boundaries ✓ · 412 passed”
-- “Interrupted”
-- “apps/web/src/ui/chat-thread.tsx · 212 lines”
-- “apps/web/src/ui/chat-tool.tsx ·”
-- “apps/web/src/ui/chat-thread.tsx · Interrupted”
-- “apps/web/src/ui/chat-thread.tsx ·”
-- “"ChatTool" in apps/web · 7 matches in 3 files”
-- “"ChatTool" in apps/web”
-- “"ChatTool(" ·”
-- “"ChatTool" in apps/web · Interrupted”
-- “code.claude.com/docs/en/hooks · 200 · 18 KB”
-- “code.claude.com/docs/en/hooks ·”
-- “code.claude.com/docs/en/hooks · Interrupted”
-- “Exit 1”
-- “· 3 tests failed”
-- “File not found”
-- “Text to replace not found”
-- “Invalid pattern”
-- “Timed out after 30 s”
-- “Tool output”
-- “Command output”
-- “pnpm check”
-- “FAIL”
-- “apps/web/src/ui/chat-thread.test.tsx ›”
-- “> vitest run”
-- “shows failed status”
-- “keeps interrupted rows collapsed”
-- “reads status to screen readers”
-- “Tests 3 failed \| 409 passed (412)”
-- “· 21 s”
-- “Show all 64 lines”
-- “> eslint . && tsc -b && pnpm boundaries”
-- “lint ✓ 0 problems”
-- “types ✓ 0 errors”
-- “boundaries ✓ 0 violations”
-- “Test Files 96 passed (96)”
-- “Tests 412 passed (412)”
-- “Exit 0”
-- “· 38 s”
-- “Show all 412 lines”
-- “No output yet”
-- “Stopped before it finished”
-- “· 14 s”
-- “File excerpt”
-- “ChevronRight”
-- “"lucide-react"”
-- “ChatToolStatus”
-- “"running"”
-- “"done"”
-- “ChatTool”
-- “"command"”
-- “"file"”
-- “"thinking"”
-- “Lines 12–20 of 212”
-- “Open file”
-- “Changes”
-- “export interface ChatTool {”
-- “Open diff”
-- “Search results”
-- “apps/web/src/ui/chat-thread.tsx · 4”
-- “export interface”
-- “apps/web/src/ui/chat-thread.test.tsx · 2”
-- “Show all”
-- “Tool input and output”
-- “Input”
-- “"https://code.claude.com/docs/en/hooks"”
-- “"Which hook events receive session_id?"”
+- “Opening”
+- “Opened”
+- “No reply”
 - “Output”
-- “Every hook event receives session_id and transcript_path in its JSON input…”
-- “Failed”
-- “Done”
-- “The failing tests expect a status on every tool row, but the transcript adapter only sets it when a tool result arrives. A tool cut off by an interrupted turn never gets one.”
-- “Default to interrupted when the turn ends without a result, then rerun the three tests.”
+- “Show all 64 lines”
+- “› splits left with ⌘D”
+- “› opens the closed tab again with ⇧⌘T”
+- “› lists every shortcut once”
+- “Tests 3 failed \| 409 passed (412)”
+- “Nothing printed yet”
+- “Show all 412 lines”
+- “lint 0 problems”
+- “types 0 errors”
+- “boundaries 0 violations”
+- “Test files 96 passed (96)”
+- “Tests 412 passed (412)”
+- “Part of the file”
+- “Lines 12 to 17 of 212”
+- “Open file”
+- “export const”
+- “keymap = {”
+- “"cmd+d"”
+- “"cmd+shift+d"”
+- “"cmd+w"”
+- “"cmd+shift+t"”
+- “as const”
+- “Changes”
+- “Open changes”
+- “export const keymap = {”
+- “splitLeft: "cmd+shift+left",”
+- “splitLeft: "cmd+d",”
+- “splitDown: "cmd+shift+d",”
+- “reopenTab: "cmd+z",”
+- “closeTab: "cmd+w",”
+- “// Undo belongs to the text field”
+- “reopenTab: "cmd+shift+t",”
+- “Places found”
+- “: "cmd+w",”
+- “label(”
+- “): "Close tab",”
+- “item(keymap.”
+- “, actions.close),”
+- “enabled(”
+- “, tabs.length > 1),”
+- “What it found”
+- “Open page”
+- “Undo and redo keep ⌘Z and ⇧⌘Z in every app. Do not use them for anything else.”
+- “The app and the keymap disagree in two places. The docs describe the keymap, and people learned the shortcuts from the docs, so the app should follow.”
+- “Undo must stay with the text field. That rules out ⌘Z for opening a closed tab.”

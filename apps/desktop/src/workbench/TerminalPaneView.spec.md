@@ -23,7 +23,7 @@ Desktop and Web share one implementation; native mobile terminals are outside th
 
 ## States
 
-- `state`: latest / history / fit / original / fullscreen / alternate
+- `state`: latest / history / fit / original / fullscreen
 
 ## Props mapping
 

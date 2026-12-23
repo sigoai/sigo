@@ -1099,12 +1099,20 @@ echo '{{"type":"result","session_id":"mcp_sess_1","result":"MCP bridge turn '"$n
         .await
         .unwrap();
 
+    // The turn parks on the card instead of finishing, so answering the card can still act on it.
     let after_t1 = poll_bot(&state_dir, &bot_id, |r| {
-        assistant_texts(r)
-            .iter()
-            .any(|t| t.contains("MCP bridge turn 1 complete."))
+        r.active_turn_json.is_empty()
+            && parse_cards(r)
+                .iter()
+                .any(|c| c["kind"] == "guardrail" && c["status"] == "pending")
     })
     .await;
+    assert!(
+        !assistant_texts(&after_t1)
+            .iter()
+            .any(|t| t.contains("MCP bridge turn 1 complete.")),
+        "a turn waiting for approval must not post its answer"
+    );
 
     assert_eq!(
         fs::read_to_string(trace_dir.join("bad_auth_1.txt"))

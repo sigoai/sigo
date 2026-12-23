@@ -11,6 +11,8 @@ import { startService } from "../../../../apps/server/test/service.ts";
 import { createdPersonalAccessTokenSchema } from "../../../../contexts/accounts/src/contract.ts";
 import { CREATE_DOCUMENT_MUTATION } from "../../../../contexts/documents/src/contract.ts";
 import {
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   WORKSPACES_PATH,
   workspaceSchema,
   workspaceSyncRpcBasePath,
@@ -94,6 +96,7 @@ try {
     headers: {
       Authorization: `Bearer ${account.sessionToken}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: {

@@ -8,7 +8,7 @@ import type {
   GetProofDiffResponse,
 } from "@sigo/bots/contract";
 import type { TerminalReference } from "@sigo/terminals/contract";
-import { useState } from "react";
+import { useState, type ComponentProps } from "react";
 import { ScrollView, Text, View } from "react-native";
 
 import { mobileDeviceLabel } from "../environment/device-label.ts";
@@ -17,6 +17,7 @@ import { PageStack } from "../page-header/page-stack.tsx";
 import { ScreenModal } from "../page-header/screen-modal.tsx";
 import { usePageScrolled } from "../page-header/use-page-scrolled.ts";
 import { BotDecisionCard, Callout } from "../ui/index.ts";
+import { DECISION_NOT_SENT, PREVIEW_NOT_OPENED, REPLY_NOT_SENT } from "./bot-delivery-copy.ts";
 import {
   LivePreviewModal,
   ProofDiffModal,
@@ -81,7 +82,11 @@ export function BotDecisionScreen({
     | undefined;
 }) {
   const { scrolled, scrollProps } = usePageScrolled();
-  const [notice, setNotice] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState<{
+    readonly tone: ComponentProps<typeof Callout>["tone"];
+    readonly text: string;
+  } | null>(null);
   const [activePreview, setActivePreview] = useState<ActiveLivePreviewGrant | undefined>(undefined);
   const [diffState, setDiffState] = useState<{
     readonly visible: boolean;
@@ -110,34 +115,62 @@ export function BotDecisionScreen({
       }
     : undefined;
 
-  async function handleAnswer(answer: BotDecisionAnswer) {
+  function warn(text: string) {
+    setNotice({ tone: "warning", text });
+  }
+
+  async function handleAnswer(answer: BotDecisionAnswer): Promise<boolean> {
     setNotice(null);
-    const result = await onAnswer(answer);
-    if (result.ok) {
-      onClose();
-      return;
+    setBusy(true);
+    try {
+      const result = await onAnswer(answer);
+      if (result.ok) {
+        onClose();
+        return true;
+      }
+      if (result.reason === "already_settled" || result.reason === "conflict") {
+        warn(
+          result.answeredBy
+            ? `Already handled on ${result.answeredBy}.`
+            : "Already handled on another device.",
+        );
+      } else if (result.reason === "expired") {
+        warn("This request has expired.");
+      } else {
+        warn("Could not submit decision. Please try again.");
+      }
+    } catch {
+      warn(DECISION_NOT_SENT);
+    } finally {
+      setBusy(false);
     }
-    if (result.reason === "already_settled" || result.reason === "conflict") {
-      setNotice(
-        result.answeredBy
-          ? `Already handled on ${result.answeredBy}.`
-          : "Already handled on another device.",
-      );
-    } else if (result.reason === "expired") {
-      setNotice("This request has expired.");
-    } else {
-      setNotice("Could not submit decision. Please try again.");
+    return false;
+  }
+
+  async function handleReply(send: (text: string) => Promise<void>, text: string) {
+    setNotice(null);
+    setBusy(true);
+    try {
+      await send(text);
+      setNotice({ tone: "accent", text: `Reply sent to ${botName}.` });
+      return true;
+    } catch {
+      warn(REPLY_NOT_SENT);
+      return false;
+    } finally {
+      setBusy(false);
     }
   }
 
   async function handlePreview(wake: boolean) {
     if (card.kind !== "delivery" || !card.payload.proofId || !onOpenPreview) return;
     setNotice(null);
-    const res = await onOpenPreview(card.payload.proofId, wake);
-    if (res.ok) {
-      setActivePreview(res);
-    } else {
-      setNotice(res.note ?? "Live preview is not ready.");
+    try {
+      const res = await onOpenPreview(card.payload.proofId, wake);
+      if (res.ok) setActivePreview(res);
+      else warn(res.note ?? "Live preview is not ready.");
+    } catch {
+      warn(PREVIEW_NOT_OPENED);
     }
   }
 
@@ -220,18 +253,18 @@ export function BotDecisionScreen({
           contentContainerClassName="gap-3 p-4 pb-10"
         >
           {notice !== null && (
-            <Callout tone="warning" alert testID="bot-decision-screen-notice">
-              {notice}
+            <Callout tone={notice.tone} alert testID="bot-decision-screen-notice">
+              {notice.text}
             </Callout>
           )}
           <BotDecisionCard
             card={card}
             currentDeviceLabel={mobileDeviceLabel().name}
             timeLabel={timeLabel}
-            pending={pending}
+            pending={pending || busy}
             previewBusy={previewBusy}
-            onAnswer={(answer) => void handleAnswer(answer)}
-            {...(onReply && { onReply: (text) => void onReply(text) })}
+            onAnswer={handleAnswer}
+            {...(onReply && { onReply: (text) => handleReply(onReply, text) })}
             {...(openTerminal && { onOpenTerminal: openTerminal })}
             {...(card.kind === "delivery" &&
               card.payload.proofId &&

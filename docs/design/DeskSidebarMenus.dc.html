@@ -10,9 +10,9 @@
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166 and 0168: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
-     Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 900px; display: grid; grid-template-columns: repeat(5, 416px); grid-template-rows: repeat(2, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="9">
+     Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 900px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(2, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="8">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -37,7 +37,7 @@
             <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" style="{{m.style}}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{m.icoStyle}}"><path d="{{m.icon}}"></path></svg>
               <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
-              <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span>
+              <span style="flex: none; margin-left: 16px; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
               <sc-if value="{{m.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
             </button>
           </sc-if>
@@ -51,7 +51,7 @@
   </sc-for>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":2368,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -71,7 +71,7 @@ class Component extends DCLogic {
     const row = (name, o = {}) => ({ name, icon: o.icon ?? '', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add,
       style: 'position: relative; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 ' + (10 + (o.step ?? 0)) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; font-weight: 500; color: var(--fg-subtle);' : 'font-weight: ' + (o.computer ? 600 : 400) + '; color: ' + (o.off ? 'var(--fg-subtle)' : (o.step ?? 0) > 12 ? 'var(--fg-muted)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
-    const item = (icon, label, o = {}) => ({ sep: false, icon: I[icon], label, note: o.note ?? '', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
+    const item = (icon, label, o = {}) => ({ sep: false, icon: I[icon], label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.on ? 'var(--fill-strong)' : 'transparent') + ';',
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, label: '' };
@@ -90,7 +90,7 @@ class Component extends DCLogic {
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true }), row('service-api', { icon: I.folder, step: 12, off: true })
         ], [92, 72], [
           item('plus', 'New Space', offline), sep, item('pencil', 'Rename', offline), item('laptop', 'Show in My computers', { on: true })
-        ], 'Offline 12 min'),
+        ], 'Offline for 12 minutes'),
         cell('Space', 'Folder actions, then worktrees; the menu opens where you click', [
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude }), row('edgex-web', { icon: I.folder, step: 12 })
         ], [92, 72], [
@@ -104,10 +104,10 @@ class Component extends DCLogic {
         cell('+ of a Space', 'Click. The + of a computer makes a Space', [
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude })
         ], [140, 88], [
-          item('edit', 'New agent', { note: '\u2318N', on: true }), item('shell', 'Terminal', { note: '\u2318T' }), item('window', 'New terminal\u2026'), item('shell', 'New Scratch Terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
+          item('edit', 'New agent', { note: '\u2318N', on: true }), item('shell', 'Terminal', { note: '\u2318T' }), item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], '', 'New in sigo'),
         cell('Agent', 'The same under a Bot, a Space or Pinned', [
-          row('acme-app', { icon: I.folder, step: 12 }), row('Check GitHub Runner', { step: 34, img: claude, on: true })
+          row('sigo', { icon: I.folder, step: 12 }), row('Audit terminal shortcuts', { step: 34, img: claude, on: true })
         ], [120, 102], [
           item('pin', 'Pin', { on: true }), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { note: 'Push only' })
         ]),
@@ -116,11 +116,6 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar')
         ]),
-        cell('Name in a title row', 'Click: the agents of this Space first. PaneCard draws the rest', [
-          row('SIGO-13 wrap-up', { img: claude, extra: 'sigo', on: true })
-        ], [0, 88], [
-          item('spark', 'SIGO-13 wrap-up', { checked: true, note: '\u23181', on: true }), item('spark', 'Computer slowdown check', { checked: false, note: '\u23182' }), item('shell', 'pnpm dev:web', { checked: false, note: '\u23183' }), sep, item('pencil', 'Rename'), item('splitRight', 'Split right', { note: '\u2318D' }), item('splitDown', 'Split down', { note: '\u21e7\u2318D' }), sep, item('branch', 'feat/sigo-13', { note: '\u203a' }), item('changes', 'Changes', { note: '+46 \u221212' }), item('clip', 'Insert file\u2026', { note: '\u21e7\u2318O' })
-        ], '', 'SIGO-13 wrap-up'),
         cell('Account', 'Click. Signed out, the row is Sign in with Settings beside it', [
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [

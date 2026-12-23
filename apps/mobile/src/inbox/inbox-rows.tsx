@@ -27,7 +27,7 @@ import {
   useListItemInsets,
   type SwipeAction,
 } from "../ui/index.ts";
-import { replyNoticeAction } from "./card-reply.ts";
+import { cardReplyProblem, replyNoticeAction } from "./card-reply.ts";
 import {
   elapsed,
   entryMeta,
@@ -36,7 +36,7 @@ import {
   tileLetter,
   tileName,
 } from "./inbox-view.ts";
-import { CARD_REPLY_KEYS, cardKeyLabel, keyGlyph, staleCopy } from "./quick-reply-view.ts";
+import { CARD_REPLY_KEYS, cardKeyLabel, keyGlyph } from "./quick-reply-view.ts";
 import { useCardReply } from "./use-card-reply.ts";
 
 // Inbox groups and summary cards (decision 0036): iOS follows IOSInbox and Android follows AndroidInbox design boards.
@@ -125,21 +125,21 @@ function ReplyNotice({
         testID={`${entryTestId(entry)}-stale`}
         {...(next && { action: next })}
       >
-        {`${staleCopy(reply.state.stale, null).title}. Reply was not sent.`}
+        {cardReplyProblem(reply.state)}
       </Callout>
     );
   }
   if (reply.state.kind === "failed") {
     return (
       <Callout tone="destructive" alert testID={`${entryTestId(entry)}-failed`}>
-        Could not reach this computer. Nothing was sent.
+        {cardReplyProblem(reply.state)}
       </Callout>
     );
   }
   if (reply.state.kind === "forbidden") {
     return (
       <Callout tone="destructive" alert testID={`${entryTestId(entry)}-forbidden`}>
-        This device can view this terminal but not type into it.
+        {cardReplyProblem(reply.state)}
       </Callout>
     );
   }
@@ -152,7 +152,7 @@ function ReplyNotice({
         testID={`${entryTestId(entry)}-refused`}
         {...(next && { action: next })}
       >
-        Not sent: access revoked. Return to Spaces and reopen this computer.
+        {cardReplyProblem(reply.state)}
       </Callout>
     );
   }
@@ -164,7 +164,7 @@ function ReplyNotice({
       testID={`${entryTestId(entry)}-unconfirmed`}
       {...(next && { action: next })}
     >
-      Could not confirm delivery. Open the terminal to check before retrying.
+      {cardReplyProblem(reply.state)}
     </Callout>
   );
 }

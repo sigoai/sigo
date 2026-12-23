@@ -4,6 +4,7 @@ export {
   useActiveWorkspaceTasksBridge,
   type ActiveWorkspaceTasksBridgeState,
 } from "./active-workspace-tasks-bridge.ts";
+export { useWorkspaceSyncProblem, WorkspaceSyncProblem } from "./workspace-sync-problem.tsx";
 export { TaskLabelDot } from "./task-label-chip.tsx";
 export { NewTaskDialog } from "./new-task-dialog.tsx";
 export type { NewTaskDialogProps, NewTaskSubmitPayload } from "./new-task-dialog.tsx";

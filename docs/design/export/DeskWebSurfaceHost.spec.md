@@ -3,10 +3,10 @@
 # Desktop · Web surface loading (DeskWebSurfaceHost)
 
 - Source: [DeskWebSurfaceHost.dc.html](../DeskWebSurfaceHost.dc.html)
-- Source hash: `sha256:d7819a2b285f1477`
-- Page title: Desktop · Web surface loading
+- Source hash: `sha256:d65e44846deef0ac`
+- Page title: Desktop · A page that does not load
 - Group: Desktop / Web
-- Preview size: 1176 × 900
+- Preview size: 1440 × 900
 - Theme: dark / light
 
 ## State table
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | loading / slow / unreachable / crashed / bundleMissing / originMissing | "loading" |
+| `state` | enum | loading / slow / unreachable / crashed / bundleMissing | "loading" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=loading / slow / unreachable / crashed / bundleMissing / originMissing | desktop | implemented | 0 |
+| state=loading / slow / unreachable / crashed / bundleMissing | desktop | implemented | 0 |
 
 State screenshots (run `pnpm design:render DeskWebSurfaceHost` into `docs/design/export/DeskWebSurfaceHost/`, 2×, not committed):
 
@@ -38,53 +38,56 @@ State screenshots (run `pnpm design:render DeskWebSurfaceHost` into `docs/design
 | state=crashed | light | `DeskWebSurfaceHost/state-crashed.light.png` |
 | state=bundleMissing | dark | `DeskWebSurfaceHost/state-bundleMissing.dark.png` |
 | state=bundleMissing | light | `DeskWebSurfaceHost/state-bundleMissing.light.png` |
-| state=originMissing | dark | `DeskWebSurfaceHost/state-originMissing.dark.png` |
-| state=originMissing | light | `DeskWebSurfaceHost/state-originMissing.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **DeskShell** (theme={{theme}}, workspaces=shared, workspaces-active=true)
 
 ## Token
 
-`--fg`, `--fg-muted`, `--fill-regular`, `--font-sans`, `--line`, `--radius-inner`, `--radius-row`, `--surface-card`, `--surface-ground`
+`--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-card`, `--surface-ground`, `--surface-pane`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- section aria-label=“Web surface”
-  - “Nova”
-  - if `{{isLoading}}`
-    - div role=“status” aria-label=“Loading Nova”
-      - if `{{isSlow}}`
-        - “This is taking longer than usual.”
-        - button type=“button” “Reload”
-  - if `{{isFailed}}`
+- component **DeskShell**
+- main aria-label=“Workspaces”
+  - header
+    - h1 “Tasks”
+    - “Payments”
+  - if `{{rows}}`
+    - div role=“status” aria-label=“Loading”
+      - each `{{rows}}` as `r`
+  - if `{{slow}}`
+    - div role=“status”
+      - “Still loading the Tasks of Payments. The connection is slow.”
+      - button type=“button” “Try again”
+  - if `{{stop}}`
     - div role=“alert”
-      - h1 “{{title}}”
-      - p “{{detail}}”
-      - if `{{canRetry}}`
-        - button type=“button” “Try again”
+      - h2 “{{stop.title}}”
+      - p “{{stop.text}}”
+      - button type=“button” “{{stop.action}}”
 
 ## Copy
 
 ### Template
 
-- “Web surface”
-- “Nova”
-- “Loading Nova”
-- “This is taking longer than usual.”
-- “Reload”
+- “Workspaces”
+- “Tasks”
+- “Payments”
+- “Loading”
+- “Still loading the Tasks of Payments. The connection is slow.”
 - “Try again”
 
 ### Script (default data and state-switched copy)
 
-- “Can't load this page”
-- “Sigo keeps trying in the background and opens the page when it responds.”
-- “This page stopped working”
-- “It crashed again after reloading. Your terminals are not affected.”
-- “Sigo is missing files”
-- “Reinstall Sigo to open this page. Your terminals still work.”
-- “This build has no Web app”
-- “Start Desktop with pnpm dev:desktop to open this page.”
+- “Payments cannot be reached”
+- “Check your internet connection. The page opens by itself when it is back, and your terminals are not affected.”
+- “Try again”
+- “This page stopped twice”
+- “Your Tasks are saved, and your terminals are not affected.”
+- “Open again”
+- “A part of Sigo is missing”
+- “Install Sigo again to open Workspaces. Your terminals keep running meanwhile.”
+- “Install again”

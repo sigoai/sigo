@@ -228,7 +228,7 @@ export function DeliveryEvidence({
               onPress={() => onOpenFileDiff?.(undefined)}
               style={styles.linkButton}
             >
-              <Text className="text-label font-medium text-accent">
+              <Text className="text-label font-medium text-accent underline">
                 {`${hiddenCount} more ${hiddenCount === 1 ? "file" : "files"}`}
               </Text>
             </Pressable>

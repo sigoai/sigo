@@ -3,10 +3,10 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:6f20f2b7380f8eb6`
+- Source hash: `sha256:ac8e96335a22009c`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
-- Preview size: 2368 × 900
+- Preview size: 1904 × 900
 - Theme: dark / light
 
 ## State table
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 4 |
+| — | desktop | partial | 5 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -121,7 +121,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computer settings…”
 - “Another computer”
 - “No settings row; offline, the footer says since when”
-- “Offline 12 min”
+- “Offline for 12 minutes”
 - “Space”
 - “Folder actions, then worktrees; the menu opens where you click”
 - “SIGO-13 wrap-up”
@@ -139,12 +139,12 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Terminal”
 - “⌘T”
 - “New terminal…”
-- “New Scratch Terminal”
+- “New scratch terminal”
 - “⌘J”
 - “New in sigo”
 - “Agent”
 - “The same under a Bot, a Space or Pinned”
-- “Check GitHub Runner”
+- “Audit terminal shortcuts”
 - “Pin”
 - “Mark as unread”
 - “Remind in 1 hour”
@@ -156,17 +156,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Computers”
 - “New Bot”
 - “Hide from sidebar”
-- “Name in a title row”
-- “Click: the agents of this Space first. PaneCard draws the rest”
-- “Computer slowdown check”
-- “pnpm dev:web”
-- “Split right”
-- “⌘D”
-- “Split down”
-- “⇧⌘D”
-- “Changes”
-- “Insert file…”
-- “⇧⌘O”
 - “Account”
 - “Click. Signed out, the row is Sign in with Settings beside it”
 - “Z”

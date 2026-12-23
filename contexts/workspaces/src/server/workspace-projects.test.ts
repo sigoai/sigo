@@ -18,6 +18,7 @@ it("syncs Project property history exactly once per mutation", async () => {
   try {
     let now = 100;
     const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
       store,
       modules: [createProjectsWorkspaceModule()],
       now: () => now,
@@ -123,6 +124,7 @@ it.each(["removed", "demoted"])(
     const store = openNodeSqliteStore(":memory:");
     try {
       const kernel = new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         modules: [createProjectsWorkspaceModule()],
       });
@@ -170,6 +172,7 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the delet
     const member = { accountId: "member", role: "member", name: "Drew" } as const;
     const guest = { accountId: "guest", role: "guest", name: "Alex" } as const;
     const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
       store,
       modules: [createProjectsWorkspaceModule()],
       now: () => now,
@@ -279,7 +282,11 @@ it("syncs a Project tombstone, rejects edits, and restores it once for the delet
 it("rejects a brief whose encoded room state exceeds the collaboration limit", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createProjectsWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createProjectsWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({ ...roster, members: [owner] });
     await expect(
       kernel.executeMutation({

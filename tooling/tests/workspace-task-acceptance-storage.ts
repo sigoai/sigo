@@ -13,11 +13,7 @@ export async function inspectWorkspaceStorageInPage(
     const encodedWs = encodeURIComponent(wsId);
     const syncDbNames = dbs
       .map((d) => d.name ?? "")
-      .filter(
-        (name) =>
-          (name.startsWith("sigo-sync:v1:") && name.endsWith(`:workspace:${encodedWs}`)) ||
-          (name.startsWith("sigo-workspace-sync:v1:") && name.endsWith(`:${encodedWs}`)),
-      );
+      .filter((name) => /^sigo-workspace-sync:v\d+:/.test(name) && name.endsWith(`:${encodedWs}`));
 
     const collabDocCount = await new Promise<number>((resolve) => {
       const req = indexedDB.open("sigo-collab-docs");

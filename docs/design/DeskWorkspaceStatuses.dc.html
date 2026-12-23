@@ -13,177 +13,208 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .bad{color:var(--danger)}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
+.set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
+.set-mono{font-family:var(--font-mono);font-size:12px}
+/* What the Workspace pages add to the kit: wider lists, a name at the top of the pages, forms and questions after rules D1 to D8 */
+.set-behind>.set-veil{z-index:60}
+.set-window.wide{width:880px}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{height:28px;border-radius:var(--radius-capsule)}
+.set-kit .set-btn.quiet{height:28px;margin:0;padding:0 12px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font-weight:500}
+.ws-name{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;margin-bottom:6px;color:var(--fg);font-weight:600;white-space:nowrap}
+.ws-tile{width:18px;height:18px;margin:0 -1px;flex:none;display:grid;place-items:center;border-radius:var(--radius-tile);background:var(--tile-1);color:var(--fg-on-tile-1);font-size:10px;line-height:1;font-weight:700}
+.ws-nav{display:flex;flex-direction:column;gap:2px}
+.set-kit .ws-item{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:var(--radius-row);color:var(--fg-muted)}
+.ws-item svg{color:var(--fg-subtle)}
+.set-kit .ws-item[aria-current=page]{background:var(--fill-selected);color:var(--fg)}
+.ws-item[aria-current=page] svg{color:var(--fg)}
+.ws-col{width:148px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ws-cut{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.set-kit .ws-num{flex:none;color:var(--fg-subtle);font-variant-numeric:tabular-nums}
+.set-kit .ws-icon{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-subtle)}
+.set-kit .ws-icon.end{margin-right:-5px}
+.set-kit .ws-icon.on{background:var(--fill-selected);color:var(--fg)}
+.set-row.on{margin:0 -10px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-hover)}
+.set-kit .set-row.on{width:auto}
+.set-kit .set-menu button.on{background:var(--fill-strong)}
+.set-kit .set-menu button.on .set-sub,.set-kit .set-menu button.on .set-value{color:var(--fg-muted)}
+.set-kit .set-menu button[aria-disabled=true]{color:var(--fg-disabled)}
+.set-kit .set-menu button.bad{color:var(--danger)}
+.set-kit .set-menu button svg{color:var(--fg-subtle)}
+.set-kit .set-menu button .set-sub{line-height:15px}
+.set-kit .set-menu button.tall{height:auto;padding:6px 8px;align-items:flex-start}
+.set-menu hr{height:1px;margin:4px;border:0;background:var(--line-overlay-divider)}
+.set-kit .set-dialog{width:400px;gap:0;padding:24px;background:var(--surface-float)}
+.set-kit .set-dialog.form{width:480px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2+p{margin-top:6px;line-height:20px;color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{gap:8px;margin-top:24px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;margin:0;padding:0 14px;gap:8px;border-radius:var(--radius-capsule);color:var(--fg)}
+.set-kit .set-dialog .set-actions .main{color:var(--fg-on-primary)}
+.set-kit .set-dialog .set-actions .danger{color:var(--fg-on-danger)}
+.set-kit .set-dialog .set-actions .main[aria-disabled=true]{opacity:1;background:var(--fill-regular);color:var(--fg-disabled)}
+.set-actions kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.ws-field{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.ws-field label,.ws-field .lab{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ws-field .set-input{height:36px;padding:0 12px;box-shadow:inset 0 0 0 1px var(--line-well)}
+.ws-field .set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.ws-field .set-input.wrong{box-shadow:0 0 0 2px var(--danger)}
+.ws-field textarea{display:block;width:100%;height:60px;padding:8px 12px;border:0;outline:0;resize:none;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);font:inherit;line-height:20px}
+.ws-field textarea::placeholder{color:var(--fg-subtle)}
+.ws-caret{width:1.5px;height:16px;flex:none;margin-left:-7px;background:var(--accent)}
+.set-label .set-menu{font-size:13px;line-height:18px}
+.set-label .set-menu span{margin-left:0}
+.ws-pick{display:flex;gap:2px;margin-left:-5px}
+.set-kit .ws-swatch{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:var(--radius-row)}
+.set-kit .ws-swatch[aria-checked=true]{background:var(--fill-strong)}
+.ws-choice{display:flex;gap:2px}
+.set-kit .ws-choice button{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);color:var(--fg-muted);white-space:nowrap}
+.set-kit .ws-choice button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.ws-search{height:28px;width:176px;flex:none;display:flex;align-items:center;gap:7px;padding:0 9px;margin-right:6px;border-radius:var(--radius-row);background:var(--fill-faint);color:var(--fg-subtle)}
+.ws-search.focus{box-shadow:0 0 0 2px var(--line-focus);color:var(--fg)}
+.ws-search svg{color:var(--fg-subtle)}
+.ws-toast{position:absolute;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.ws-toast b{display:block;font-weight:500}
+.ws-toast.only{padding-right:16px}
+.ws-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding-bottom:52px;text-align:center}
+.ws-empty b{font-size:15px;line-height:22px;font-weight:600}
+.set-kit .ws-empty p{max-width:44ch;margin:0 0 12px;line-height:20px;color:var(--fg-muted)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Workspace settings overlays the Task list it was opened from (decision 0074), plus fill-scrim -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
+<!-- Workspace settings, Statuses (rule D9). The Owner and Members change them; Guests do not have the page (decision 0154) -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Workspace settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
-          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
-          <span style="display: flex; flex-direction: column">
-            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Workspace settings</span>
-          </span>
-        </div>
-        <!-- The Owner and Members see Statuses and edit it; Guests do not have the page (decision 0154) -->
-        <nav aria-label="Workspace settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
-          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
-            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
-          </sc-for>
-        </nav>
-      </aside>
-
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; flex-direction: column; gap: 2px; padding: 12px 12px 10px 32px">
-          <div style="display: flex; align-items: center; gap: 12px">
-            <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Statuses</h3>
-            <button type="button" aria-label="Close Workspace settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-          </div>
-          <p style="margin: 0; padding-right: 40px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Every status belongs to a category. The category sets the icon, the order in lists, and whether a Task counts as done.</p>
-        </header>
-
-        <main style="position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 0 32px 24px; display: flex; flex-direction: column; gap: 14px">
-          <!-- Sigo moves Tasks: one row per role. Each picker lists only the statuses that may hold the role; a change acts at once and shows Undo -->
-          <!-- Editing a Started status scrolls the page so the whole form is in view -->
-          <section aria-labelledby="roles-title" style="display: flex; flex-direction: column; gap: 6px; {{scrollStyle}}">
-            <div style="display: flex; align-items: baseline; gap: 8px; padding: 0 4px">
-              <h4 id="roles-title" style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 600">Sigo moves Tasks</h4>
-              <span style="font-size: 12px; color: var(--fg-subtle)">Where a Task goes when something happens to it. Anyone can still move it by hand.</span>
-            </div>
-            <div style="display: flex; flex-direction: column; padding: 4px 6px 4px 12px; border-radius: var(--radius-card); background: var(--fill-faint)">
-              <sc-for list="{{roles}}" as="r" hint-placeholder-count="7">
-                <div style="position: relative; height: 28px; display: flex; align-items: center; gap: 12px">
-                  <span id="{{r.id}}" style="width: 196px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{r.label}}</span>
-                  <button type="button" aria-haspopup="dialog" aria-expanded="{{r.open}}" aria-labelledby="{{r.id}}" aria-label="{{r.label}}: {{r.status}}" style="{{r.btn}}">
-                    <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                    <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.status}}</span>
-                    <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-                  </button>
-                  <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.allowed}}</span>
-                  <!-- The picker for this role lists only the categories that may hold it, and says so under the list -->
-                  <sc-if value="{{r.isOpen}}" hint-placeholder-val="{{ false }}">
-                    <div style="position: absolute; z-index: 6; top: 28px; left: 208px; width: 300px"><dc-import name="StatusPicker" theme="{{theme}}" state="role" placed="true" hint-size="300px,332px"></dc-import></div>
-                  </sc-if>
-                </div>
-              </sc-for>
-            </div>
-          </section>
-
-          <!-- One section per category, in category order. Rows drag to reorder inside their category only -->
-          <div style="display: flex; flex-direction: column; gap: 6px">
-          <sc-for list="{{cats}}" as="c" hint-placeholder-count="5">
-            <section aria-label="{{c.name}}" style="display: flex; flex-direction: column">
-              <h4 style="margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 13px; line-height: 20px; font-weight: 600">
-                <span>{{c.name}}</span>
-                <span style="font-weight: 400; color: var(--fg-subtle)">{{c.hint}}</span>
-                <span style="flex: 1"></span>
-                <button type="button" aria-label="Add a status to {{c.name}}" style="{{c.addStyle}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg></button>
-              </h4>
-              <ul style="margin: 0; padding: 0; list-style: none">
-                <sc-for list="{{c.rows}}" as="r" hint-placeholder-count="2">
-                  <li aria-label="{{r.aria}}" style="position: relative">
-                    <!-- A row opens into this form for name, description, and color; a new status opens in it at the end of its category -->
-                    <sc-if value="{{r.isEditing}}" hint-placeholder-val="{{ false }}">
-                      <form aria-label="{{editor.title}}" style="display: flex; flex-direction: column; gap: 10px; margin: 4px 0 6px; padding: 12px; border-radius: var(--radius-card); background: var(--surface-group); box-shadow: 0 0 0 .5px var(--line), var(--elevation-rest)">
-                        <div style="display: flex; flex-direction: column; gap: 6px">
-                          <span role="textbox" aria-label="Name" aria-invalid="{{editor.invalid}}" style="{{editor.nameStyle}}">
-                            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                            <span>{{editor.name}}</span><span aria-hidden="true" style="width: 1.5px; height: 16px; margin-left: -7px; background: var(--accent)"></span>
-                          </span>
-                          <sc-if value="{{editor.isTaken}}" hint-placeholder-val="{{ false }}">
-                            <span role="alert" style="min-height: 18px; padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--danger)">In review already exists.</span>
-                          </sc-if>
-                          <!-- The category is chosen by the section and never changes, so a new status says so before it exists -->
-                          <sc-if value="{{editor.isNew}}" hint-placeholder-val="{{ false }}">
-                            <span style="padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">In Started, so Tasks in it are open. A status keeps its category.</span>
-                          </sc-if>
-                        </div>
-                        <div style="display: flex; flex-direction: column; gap: 6px">
-                          <span id="status-use" style="padding-left: 2px; font-size: 12px; line-height: 16px; font-weight: 500; color: var(--fg-muted)">When to use it</span>
-                          <span role="textbox" aria-multiline="true" aria-labelledby="status-use" style="min-height: 52px; box-sizing: border-box; padding: 8px 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px; line-height: 18px; color: {{editor.aboutColor}}">{{editor.about}}</span>
-                          <span style="padding-left: 2px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Shown in the status menu. Agents read it too.</span>
-                        </div>
-                        <div style="display: flex; align-items: center; gap: 8px; padding-top: 2px">
-                          <div role="radiogroup" aria-label="Color" style="flex: 1; display: flex; gap: 2px; margin-left: -4px"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{p.s.ring}}" stroke-width="1.5" stroke-dasharray="{{p.s.dash}}"></circle><path d="{{p.s.pie}}" style="{{p.s.pieStyle}}"></path><path d="{{p.s.mark}}" fill="none" style="{{p.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></sc-for></div>
-                          <button type="button" style="{{ghostBtn}}">Cancel</button>
-                          <button type="submit" aria-disabled="{{editor.invalid}}" style="{{editor.saveStyle}}">{{editor.save}}</button>
-                        </div>
-                      </form>
-                    </sc-if>
-                    <sc-if value="{{r.isRow}}" hint-placeholder-val="{{ true }}">
-                      <div style="{{r.style}}">
-                        <svg role="img" aria-label="Drag to reorder" width="10" height="14" viewBox="0 0 10 14" style="flex: none; color: var(--fg-subtle); opacity: .7"><g fill="currentColor"><circle cx="3" cy="3" r="1.1"></circle><circle cx="7" cy="3" r="1.1"></circle><circle cx="3" cy="7" r="1.1"></circle><circle cx="7" cy="7" r="1.1"></circle><circle cx="3" cy="11" r="1.1"></circle><circle cx="7" cy="11" r="1.1"></circle></g></svg>
-                        <!-- The glyph opens the colors directly; its shape comes from the category -->
-                        <button type="button" aria-haspopup="dialog" aria-expanded="{{r.colorOpen}}" aria-label="Color of {{r.name}}: {{r.color}}" style="{{r.glyphBtn}}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></button>
-                        <button type="button" title="{{r.name}}" style="{{cellBtn}} width: 140px; flex: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500">{{r.name}}</button>
-                        <button type="button" title="{{r.about}}" style="{{cellBtn}} {{r.aboutStyle}}">{{r.aboutText}}</button>
-                        <!-- Roles are quiet text: they say where Sigo puts Tasks, and nothing about the status is locked by them -->
-                        <span style="flex: none; max-width: 150px; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.roles}}</span>
-                        <!-- The count opens All tasks filtered by this status -->
-                        <a href="#" aria-label="{{r.countLabel}}" style="width: 58px; flex: none; text-align: right; font-size: 12px; color: var(--fg-muted); text-decoration: none; font-variant-numeric: tabular-nums">{{r.count}}</a>
-                        <button type="button" aria-haspopup="menu" aria-expanded="{{r.menuOpen}}" aria-label="Actions for {{r.name}}" style="{{r.moreStyle}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button>
-                      </div>
-                    </sc-if>
-                    <sc-if value="{{r.colorOpen}}" hint-placeholder-val="{{ false }}">
-                      <div role="dialog" aria-label="Color of {{r.name}}" style="position: absolute; z-index: 5; top: 31px; left: 14px; padding: 8px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);"><div role="radiogroup" aria-label="Color" style="display: grid; grid-template-columns: repeat(4, 28px); gap: 4px;"><sc-for list="{{palette}}" as="p" hint-placeholder-count="8"><button type="button" role="radio" aria-checked="{{p.checked}}" aria-label="{{p.name}}" title="{{p.name}}" style="{{p.style}}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{p.s.ring}}" stroke-width="1.5" stroke-dasharray="{{p.s.dash}}"></circle><path d="{{p.s.pie}}" style="{{p.s.pieStyle}}"></path><path d="{{p.s.mark}}" fill="none" style="{{p.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></sc-for></div></div>
-                    </sc-if>
-                    <sc-if value="{{r.menuOpen}}" hint-placeholder-val="{{ false }}">
-                      <div role="menu" aria-label="Actions for {{r.name}}" style="{{r.menuStyle}}">
-                        <sc-for list="{{rowMenu}}" as="m" hint-placeholder-count="7">
-                          <sc-if value="{{m.isSep}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
-                          <sc-if value="{{m.isItem}}" hint-placeholder-val="{{ true }}">
-                            <button type="button" role="menuitem" aria-disabled="{{m.disabled}}" aria-haspopup="{{m.popup}}" aria-describedby="{{m.describedBy}}" title="{{m.tip}}" style="{{m.style}}">
-                              <span style="flex: 1; min-width: 0">{{m.label}}</span>
-                              <sc-if value="{{m.isSub}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg></sc-if>
-                            </button>
-                          </sc-if>
-                        </sc-for>
-                        <!-- Delete… names why it cannot act, under the menu as well as in its tooltip -->
-                        <sc-if value="{{hasBlockedNote}}" hint-placeholder-val="{{ false }}">
-                          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
-                          <p id="delete-blocked" style="margin: 0; padding: 4px 8px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Accepted is the only Completed status. Add another before deleting it.</p>
-                        </sc-if>
-                      </div>
-                    </sc-if>
-                    <!-- Delete… opens the shared picker beside the row: picking a status deletes and moves in one step, then the notice offers Undo -->
-                    <sc-if value="{{r.deleteOpen}}" hint-placeholder-val="{{ false }}">
-                      <div style="position: absolute; z-index: 5; right: 6px; bottom: 36px; width: 300px"><dc-import name="StatusPicker" theme="{{theme}}" state="{{r.deleteState}}" placed="true" hint-size="{{r.deleteSize}}"></dc-import></div>
-                    </sc-if>
-                  </li>
-                </sc-for>
-              </ul>
-            </section>
-          </sc-for>
-          </div>
-        </main>
-      </div>
-
-      <!-- Deleting and moving a role act at once; the notice says what happened to the Tasks and offers Undo instead of a question beforehand -->
-      <sc-if value="{{hasToast}}" hint-placeholder-val="{{ false }}">
-        <div role="status" aria-live="polite" style="position: absolute; z-index: 6; bottom: 20px; left: 208px; right: 0; width: fit-content; max-width: 520px; margin: 0 auto; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 8px 8px 8px 16px; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-overlay);">
-          <span style="min-width: 0; display: flex; flex-direction: column; padding: 4px 0"><span style="font-weight: 500">{{toastText}}</span><sc-if value="{{hasToastDetail}}" hint-placeholder-val="{{ true }}"><span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{toastDetail}}</span></sc-if></span>
-          <sc-if value="{{toastUndo}}" hint-placeholder-val="{{ true }}"><button type="button" aria-keyshortcuts="Meta+Z" style="flex: none; height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600">Undo<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘Z</kbd></button></sc-if>
-          <button type="button" aria-label="Dismiss notice" style="flex: none; width: 26px; height: 26px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none;"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-        </div>
-      </sc-if>
-    </section>
-  </div>
+  <section class="set-window set-kit wide" role="dialog" aria-modal="{{modal}}" aria-label="Payments settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Workspace settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="set-corner">Workspace</div></sc-if>
+      <div class="ws-name"><span class="ws-tile" aria-hidden="true">P</span>Payments</div>
+      <nav class="ws-nav" aria-label="Workspace settings">
+          <a href="DeskWorkspaceGeneral.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"></path></svg>General</a>
+          <a href="DeskWorkspaceMembers.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Members</a>
+          <a href="DeskWorkspaceStatuses.dc.html" aria-current="page" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2"></path></svg>Statuses</a>
+          <a href="DeskWorkspaceLabels.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42zM7.5 7.5h.01"></path></svg>Labels</a>
+      </nav>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <sc-if value="{{onRoles}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-back" aria-label="Back to Statuses"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></sc-if><h1>{{title}}</h1>
+        
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-icon end" style="margin-left: 9px" aria-label="Close Workspace settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+      <main class="set-page">
+        <sc-if value="{{onList}}" hint-placeholder-val="{{ true }}">
+        <!-- One group per category. The category sets the shape and whether a Task counts as done, so a status never changes it. Rows are dragged inside their group -->
+        <div style="display: flex; flex-direction: column; gap: 16px"><sc-for list="{{cats}}" as="c" hint-placeholder-count="5"><section class="set-group" aria-label="{{c.name}}"><h2 class="set-label" style="align-items: center; margin: 0">{{c.name}}<span class="set-at"><button type="button" class="ws-icon end" style="height: 20px" aria-label="Add a status to {{c.name}}"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button></span></h2><sc-for list="{{c.rows}}" as="r" hint-placeholder-count="2"><div class="{{r.cls}}" style="position: relative"><sc-if value="{{r.on}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="position: absolute; left: -10px; top: 12px; color: var(--fg-subtle)"><svg width="10" height="14" viewBox="0 0 10 14"><g fill="currentColor"><circle cx="3" cy="3" r="1.1"></circle><circle cx="7" cy="3" r="1.1"></circle><circle cx="3" cy="7" r="1.1"></circle><circle cx="7" cy="7" r="1.1"></circle><circle cx="3" cy="11" r="1.1"></circle><circle cx="7" cy="11" r="1.1"></circle></g></svg></span></sc-if><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span class="ws-col">{{r.name}}</span><span class="ws-cut">{{r.about}}</span><a class="ws-num" href="DeskTaskList.dc.html" aria-label="{{r.count}} Tasks in {{r.name}}">{{r.count}}</a><span class="set-at"><button type="button" class="{{r.moreCls}}" aria-label="More for {{r.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{r.menu}}" hint-placeholder-val="{{ false }}"><div class="set-menu" role="menu" aria-label="{{r.name}}" style="{{r.menuAt}}"><button type="button" role="menuitem" class="on">Edit…</button><button type="button" role="menuitem" aria-disabled="{{r.first}}">Move up</button><button type="button" role="menuitem" aria-disabled="{{r.last}}">Move down</button><hr><sc-if value="{{r.canDelete}}" hint-placeholder-val="{{ true }}"><button type="button" role="menuitem">Delete…</button></sc-if><sc-if value="{{r.only}}" hint-placeholder-val="{{ false }}"><button type="button" role="menuitem" class="tall" aria-disabled="true"><span class="set-text">Delete…<span class="set-sub">Finished work needs one status</span></span></button></sc-if></div></sc-if><sc-if value="{{r.deleting}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 5; right: -5px; bottom: 34px; width: 248px"><dc-import name="StatusPicker" theme="{{theme}}" state="{{r.pick}}" placed="true" hint-size="{{r.pickSize}}"></dc-import></div></sc-if></span></div></sc-for></section></sc-for></div>
+        <section class="set-group"><a class="set-row two go" href="#"><span class="set-text">What Sigo moves by itself<span class="set-sub">Where a Task goes when work starts, is reviewed or is accepted</span></span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a></section></sc-if>
+        <sc-if value="{{onRoles}}" hint-placeholder-val="{{ false }}">
+        <!-- Each choice lists only the statuses that can hold it. A change applies at once -->
+        <section class="set-group" aria-label="What Sigo moves by itself"><sc-for list="{{roles}}" as="r" hint-placeholder-count="7"><div class="{{r.cls}}"><span class="set-text">{{r.label}}</span><span class="set-at"><button type="button" class="set-btn" aria-haspopup="dialog" aria-label="{{r.label}}: {{r.status}}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span style="color: var(--fg)">{{r.status}}</span><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><sc-if value="{{r.open}}" hint-placeholder-val="{{ false }}"><div style="position: absolute; z-index: 6; top: 32px; right: 0; width: 248px"><dc-import name="StatusPicker" theme="{{theme}}" state="role" placed="true" hint-size="248px,332px"></dc-import></div></sc-if></span></div></sc-for></section></sc-if>
+      </main>
+    </div>
+<sc-if value="{{form}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <form class="set-dialog form" role="dialog" aria-modal="true" aria-labelledby="status-title">
+        <h2 id="status-title">{{form.title}}</h2>
+        <sc-if value="{{form.isNew}}" hint-placeholder-val="{{ false }}"><p>A Task in it counts as open, like the others under Started.</p></sc-if>
+        <div class="ws-field"><label for="status-name">Name</label><div class="{{form.nameCls}}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" style="{{form.s.ring}}" stroke-width="1.5" stroke-dasharray="{{form.s.dash}}"></circle><path d="{{form.s.pie}}" style="{{form.s.pieStyle}}"></path><path d="{{form.s.mark}}" fill="none" style="{{form.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg><span id="status-name" role="textbox" aria-invalid="{{form.taken}}" aria-describedby="status-error">{{form.name}}</span><span class="ws-caret" aria-hidden="true"></span></div><sc-if value="{{form.isTaken}}" hint-placeholder-val="{{ false }}"><span id="status-error" role="alert" class="set-help bad">There is already an In review. Use another name.</span></sc-if></div>
+        <div class="ws-field"><label for="status-about">When to use it</label><textarea id="status-about" placeholder="Checked on a real iPhone and iPad before review">{{form.about}}</textarea><span class="set-help">Agents read this too</span></div>
+        <div class="ws-field"><span class="lab" id="status-color">Color</span><div class="ws-pick" role="radiogroup" aria-labelledby="status-color"><sc-for list="{{form.colors}}" as="c" hint-placeholder-count="8"><button type="button" class="ws-swatch" role="radio" aria-checked="{{c.on}}" aria-label="{{c.name}}"><svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.25" fill="none" style="{{c.s.ring}}" stroke-width="1.5" stroke-dasharray="{{c.s.dash}}"></circle><path d="{{c.s.pie}}" style="{{c.s.pieStyle}}"></path><path d="{{c.s.mark}}" fill="none" style="{{c.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></button></sc-for></div></div>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="submit" class="set-btn main" aria-disabled="{{form.taken}}">{{form.save}}<kbd aria-hidden="true">⌘⏎</kbd></button></div>
+      </form>
+    </sc-if>
+    <!-- What can be undone happens at once and says so here (rule D10) -->
+    <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"><div class="{{toast.cls}}" role="status" aria-live="polite"><span><b>{{toast.text}}</b><span class="set-sub">{{toast.more}}</span></span><sc-if value="{{toast.undo}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn quiet" aria-keyshortcuts="Meta+Z">Undo<span class="set-value">⌘Z</span></button></sc-if></div></sc-if>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","adding","editing","name-taken","color","menu","menu-blocked","delete","delete-role","deleted","roles","role-moved","undo-refused"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","adding","editing","name-taken","menu","menu-blocked","delete","delete-role","deleted","roles","role-moved","undo-refused"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
     const state = this.props.state ?? 'owner';
     const is = (...names) => names.includes(state);
-
+    const toast = (text, more, undo = true) => ({ text, more, undo, cls: 'ws-toast' + (undo ? '' : ' only') });
     // Statuses of the Payments Workspace in settings order: [name, category, color, when to use it, Tasks]. The same names, colors, descriptions,
     // and counts as StatusPicker, DeskTaskList, and DeskTaskDetail: 15 open Tasks, 12 accepted, 4 canceled or duplicate
     // Every new Workspace starts with the ADR-0088 default set, Duplicate included (a second Canceled status that holds Duplicates); Next up and Staging are Payments' own
@@ -199,15 +230,15 @@ class Component extends DCLogic {
       ['Canceled', 'Canceled', 'label-gray', '', 3],
       ['Duplicate', 'Canceled', 'label-gray', 'The same work as another Task. Link to it.', 1]
     ];
-    // Roles in the order of the Sigo moves Tasks section: [role name on a row, row label, holder]
+    // Roles in the order of the What Sigo moves by itself: [name, row label, holder]
     let roles = [
-      ['New Tasks', 'New Tasks start in', 'Planned'],
-      ['Delegated work', 'When a Bot starts work', 'In progress'],
-      ['Review requests', 'When review is requested', 'In review'],
-      ['Change requests', 'When changes are requested', 'Changes requested'],
-      ['Accepted work', 'When work is accepted', 'Accepted'],
-      ['Canceled Tasks', 'When a Task is canceled', 'Canceled'],
-      ['Duplicates', 'When a Task is a duplicate', 'Duplicate']
+      ['New Tasks', 'A Task is new', 'Planned'],
+      ['Delegated work', 'A Bot starts work', 'In progress'],
+      ['Review requests', 'Someone asks for review', 'In review'],
+      ['Change requests', 'Changes are requested', 'Changes requested'],
+      ['Accepted work', 'The work is accepted', 'Accepted'],
+      ['Canceled Tasks', 'A Task is canceled', 'Canceled'],
+      ['Duplicates', 'A Task is a duplicate', 'Duplicate']
     ];
     const move = (role, to) => { roles = roles.map((r) => r[0] === role ? [r[0], r[1], to] : r); };
     // Staging was deleted into In review: its 4 Tasks show In review now
@@ -215,9 +246,7 @@ class Component extends DCLogic {
     if (is('role-moved')) move('New Tasks', 'Next up');
     // You deleted In review into Staging, then Mei moved Review requests to In progress, so Undo has no role to give back
     if (is('undo-refused')) { data = data.filter((s) => s[0] !== 'In review').map((s) => s[0] === 'Staging' ? [...s.slice(0, 4), 6] : s); move('Review requests', 'In progress'); }
-    // A new status starts with the least used color
     const adding = is('adding');
-    if (adding) data.splice(data.findIndex((s) => s[0] === 'Accepted'), 0, ['QA on device', 'Started', 'label-orange', '', 0]);
 
     // Glyph: the category sets the shape, the status sets the color. In Started the pie grows with the position, from a quarter to three quarters
     const pie = (frac, r) => {
@@ -231,79 +260,27 @@ class Component extends DCLogic {
       const color = 'var(--' + tone + ')';
       return { ring: 'stroke: ' + color + ';', dash: cat === 'Backlog' ? '1.6 1.7' : 'none',
         pie: cat === 'Started' ? pie(frac, 3.5) : cat === 'Completed' || cat === 'Canceled' ? pie(1, 7) : '', pieStyle: 'fill: ' + color + ';',
-        mark: cat === 'Completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'Canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '', markStyle: 'stroke: var(--surface-card);' };
+        mark: cat === 'Completed' ? 'M5.2 8.3l1.9 1.9 3.7-4.1' : cat === 'Canceled' ? 'M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2' : '', markStyle: 'stroke: var(--surface-pane);' };
     };
     const fracOf = (name) => { const i = started.indexOf(name); return started.length === 1 ? 0.5 : 0.25 + 0.5 * i / (started.length - 1); };
     const glyphOf = (name, tone) => { const s = data.find((d) => d[0] === name); return shape(s[1], tone ?? s[2], fracOf(name)); };
-    const colorName = (tone) => tone.charAt(6).toUpperCase() + tone.slice(7); // 'label-teal' reads Teal
 
-    // The row each state acts on
-    const target = is('editing', 'name-taken', 'color', 'menu', 'delete') ? 'Staging' : is('delete-role') ? 'In review' : is('menu-blocked') ? 'Accepted' : adding ? 'QA on device' : '';
-    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; flex: none;';
-    const primaryBtn = capsule + ' background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600;';
-    const ghostBtn = capsule + ' background: var(--fill-regular); color: var(--fg); font-weight: 500;';
-    const iconButton = (size, open) => 'width: ' + size + 'px; height: ' + size + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (open ? 'var(--fill-selected)' : 'transparent') + ';';
-    const rowBase = 'height: 34px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 4px 0 8px; border-radius: var(--radius-row);';
-    const menuAt = (up) => 'position: absolute; z-index: 5; ' + (up ? 'bottom: 32px;' : 'top: 32px;') + ' right: 4px; width: 248px; padding: 4px; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay); font-size: 13px; line-height: 18px; font-weight: 400';
-
-    const holds = (name) => roles.filter((r) => r[2] === name).map((r) => r[0]);
-    const row = ([name, cat, tone, about, n]) => {
-      const on = name === target, isEditing = on && is('editing', 'name-taken', 'adding');
-      const menuOpen = on && is('menu', 'menu-blocked'), colorOpen = on && is('color'), deleteOpen = on && is('delete', 'delete-role');
-      const tasks = n + (n === 1 ? ' Task' : ' Tasks'), held = holds(name);
-      return { name, about, color: colorName(tone), s: glyphOf(name), roles: held.join(', '), count: tasks,
-        countLabel: tasks + ' in ' + name + ', open in All tasks', aria: name + ', ' + colorName(tone) + (held.length ? ', ' + held.join(', ') : '') + ', ' + tasks,
-        aboutText: about || 'Add when to use it', aboutStyle: 'flex: 1; min-width: 0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(' + (about ? '--fg-muted' : '--fg-subtle') + ');',
-        isEditing, isRow: !isEditing, menuOpen, colorOpen, deleteOpen,
-        deleteState: is('delete-role') ? 'delete-role' : 'delete', deleteSize: is('delete-role') ? '300px,256px' : '300px,384px',
-        menuStyle: menuAt(cat === 'Started' || cat === 'Completed' || cat === 'Canceled'),
-        glyphBtn: iconButton(22, colorOpen), moreStyle: iconButton(26, menuOpen || deleteOpen), style: rowBase + (on ? ' background: var(--fill-hover);' : '') };
-    };
-    const cats = ['Backlog', 'Unstarted', 'Started', 'Completed', 'Canceled'].map((name) => ({ name, hint: ['Completed', 'Canceled'].includes(name) ? 'closed' : 'open',
-      addStyle: iconButton(24, adding && name === 'Started'), rows: data.filter((s) => s[1] === name).map(row) }));
-
-    const rolesOut = roles.map(([, label, holder], i) => { const open = is('roles') && i === 0;
-      return { id: 'role-' + i, label, status: holder, allowed: ['Any Backlog or Unstarted status', 'Any Started status', 'Any Started status', 'Any Started status', 'Any Completed status', 'Any Canceled status', 'Any Canceled status'][i], s: glyphOf(holder), isOpen: open, open: String(open),
-        btn: 'width: 180px; height: 24px; flex: none; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); color: var(--fg); font: inherit; font-weight: 500; text-align: left; background: ' + (open ? 'var(--fill-selected)' : 'var(--surface-card)') + '; box-shadow: 0 0 0 .5px var(--line-hair);' }; });
-
-    // Menu of a row. Move down is off for the last status of its category; Delete… is off when nothing can take its place
-    const blocked = is('menu-blocked');
-    const item = (label, o) => { o = o || {};
-      return { isItem: true, isSep: false, label, isSub: !!o.sub, popup: o.sub ? 'dialog' : undefined, disabled: o.off ? 'true' : undefined, tip: o.tip, describedBy: o.tip ? 'delete-blocked' : undefined,
-        // Menu row (decision 0166): 28px, 13/18 regular; a row that can't be used stays in fg-disabled; the keyboard cursor is fill-strong
-        style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.lit ? 'var(--fill-strong)' : 'transparent') + ';' }; };
-    const sep = { ...item(''), isItem: false, isSep: true };
-    const rowMenu = [item('Rename', { lit: true }), item('Edit description'), item('Change color', { sub: true }), sep, item('Move up', { off: blocked }), item('Move down', { off: true }), sep,
-      item('Delete…', blocked ? { off: true, tip: 'Accepted is the only Completed status. Add another before deleting it.' } : {})];
-
-    // Editor for a new status or Staging
-    const taken = is('name-taken');
-    const editTone = adding ? 'label-orange' : 'label-violet';
-    const editor = { title: adding ? 'New status in Started' : 'Edit Staging', name: adding ? 'QA on device' : taken ? 'In review' : 'Staging', isNew: adding, isTaken: taken, invalid: String(taken),
-      about: adding ? 'For example: checked on a real iPhone and iPad before review.' : 'Merged after review and on staging. Check it there before the release.', aboutColor: adding ? 'var(--fg-subtle)' : 'var(--fg)',
-      nameStyle: 'width: 100%; height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(' + (taken ? '--danger' : '--line-focus') + '); font-size: 13px; font-weight: 500;',
-      save: adding ? 'Add status' : 'Save', saveStyle: taken ? ghostBtn + ' color: var(--fg-disabled); opacity: .5;' : primaryBtn };
-    const chosen = is('color', 'editing', 'name-taken') ? 'label-violet' : editTone;
-    const palette = ['label-gray', 'label-red', 'label-orange', 'label-yellow', 'label-green', 'label-teal', 'label-blue', 'label-violet'].map((tone) => ({ name: colorName(tone), checked: String(tone === chosen), s: glyphOf(target || 'In progress', tone),
-      style: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent;' + (tone === chosen ? ' box-shadow: inset 0 0 0 1.5px var(--fill-primary);' : '') }));
-
-    // Notices of decision 0154
-    const NOTICE = {
-      deleted: ['Staging deleted', '4 Tasks now show In review.'],
-      'role-moved': ['New Tasks now start in Next up', ''],
-      'undo-refused': ['Could not undo', 'Mei moved Review requests after you did. Nothing changed.']
-    }[state];
-
-    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'Statuses';
-      return { name, current: on ? 'page' : 'false',
-        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
+    const target = is('menu', 'delete') ? 'Staging' : is('delete-role') ? 'In review' : is('menu-blocked') ? 'Accepted' : '';
+    const onRoles = is('roles', 'role-moved');
+    const cats = ['Backlog', 'Unstarted', 'Started', 'Completed', 'Canceled'].map((cat) => { const inside = data.filter((s) => s[1] === cat);
+      return { name: cat, rows: inside.map(([name, , , about, count], i) => { const on = name === target, menu = on && is('menu', 'menu-blocked');
+        return { name, about, count, s: glyphOf(name), on, cls: 'set-row' + (on ? ' on' : ''), moreCls: 'ws-icon end' + (on ? ' on' : ''), menu, menuAt: 'right: 0; bottom: 30px; width: 208px',
+          first: String(i === 0), last: String(i === inside.length - 1), canDelete: menu && inside.length > 1, only: menu && inside.length === 1, deleting: on && is('delete', 'delete-role'), pick: state, pickSize: is('delete-role') ? '248px,256px' : '248px,384px' }; }) }; });
+    // The form is the same for a new status and for one that changes
+    const tone = adding ? 'label-orange' : 'label-violet';
+    const form = !is('adding', 'editing', 'name-taken') ? null : { isNew: adding, title: adding ? 'New status' : 'Edit Staging', isTaken: is('name-taken'), taken: String(is('name-taken')), nameCls: 'set-input ' + (is('name-taken') ? 'wrong' : 'focus'),
+      name: adding ? 'On device' : is('name-taken') ? 'In review' : 'Staging', about: adding ? '' : 'Merged after review and on staging. Check it there before the release.', s: shape('Started', tone, .75), save: adding ? 'Add status' : 'Save',
+      colors: ['label-gray', 'label-red', 'label-orange', 'label-yellow', 'label-green', 'label-teal', 'label-blue', 'label-violet'].map((c) => ({ name: c[6].toUpperCase() + c.slice(7), on: String(c === tone), s: shape('Started', c, .75) })) };
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop', nav,
-      roles: rolesOut, cats, rowMenu, editor, palette, hasBlockedNote: blocked,
-      cellBtn: 'padding: 0; border: 0; background: transparent; color: inherit; font: inherit; text-align: left;',
-      hasToast: !!NOTICE, toastText: NOTICE?.[0] ?? '', toastDetail: NOTICE?.[1] ?? '', hasToastDetail: !!NOTICE?.[1], toastUndo: state !== 'undo-refused',
-      scrollStyle: is('adding', 'editing', 'name-taken') ? 'margin-top: -' + (adding ? 210 : 170) + 'px;' : '',
-      primaryBtn, ghostBtn
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      onList: !onRoles, onRoles, title: onRoles ? 'What Sigo moves by itself' : 'Statuses', cats, form,
+      roles: roles.map(([, label, status], i) => ({ label, status, s: glyphOf(status), open: is('roles') && i === 0, cls: 'set-row' + (is('roles') && i === 0 ? ' on' : '') })),
+      toast: { deleted: toast('Staging is deleted', 'Its 4 Tasks are in In review now'), 'role-moved': toast('New Tasks start in Next up now', 'Tasks you already have stay where they are'), 'undo-refused': toast('In review could not come back', 'Mei has changed what Sigo moves since then. Nothing was changed', false) }[state] ?? null
     };
   }
 }

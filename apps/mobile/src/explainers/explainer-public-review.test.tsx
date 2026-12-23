@@ -259,10 +259,13 @@ it("lists eligible Account Workspaces before any share and sends the selected Wo
   };
   let share: { entryId: string; workspaceId: string; sharedAt: number; projectId: null } | null =
     null;
+  let listWorkspaces: () => void = () => undefined;
+  const listed = new Promise<void>((resolve) => (listWorkspaces = resolve));
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     expect(new Headers(init.headers).get("Authorization")).toBe(`Bearer ${bearer}`);
     switch (new URL(url).pathname) {
       case "/v1/workspaces":
+        await listed;
         return Response.json([
           member,
           { ...member, id: "workspace-guest", name: "Guest Workspace", role: "guest" },
@@ -306,10 +309,15 @@ it("lists eligible Account Workspaces before any share and sends the selected Wo
       expect(findButton(root.container, "Choose")).toBeDefined();
     });
     await pressButton(root.container, "Choose");
+    const loading = () =>
+      root.container.queryAll((node) => node.props.children === "Loading Workspaces…");
+    expect(loading()).toHaveLength(1);
+    await act(async () => listWorkspaces());
     await vi.waitFor(async () => {
       await act(async () => new Promise((resolve) => setTimeout(resolve, 0)));
       expect(findButton(root.container, "Payments")).toBeDefined();
       expect(findButton(root.container, "Guest Workspace")).toBeUndefined();
+      expect(loading()).toHaveLength(0);
     });
     await pressButton(root.container, "Payments");
     await vi.waitFor(async () => {

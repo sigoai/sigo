@@ -1,5 +1,5 @@
 //! Guardrail evaluation, autonomy delegation policy, quick-option extraction, and
-//! DecisionCard-to-PTY reply formatting (parity with `contexts/bots/src/domain/guardrails.ts`).
+//! DecisionCard-to-PTY reply formatting.
 //!
 //! Zero external regex dependencies: all matchers are hand-written ASCII word-boundary and
 //! phrase scanners to keep the `sigo` binary well below the 15 MiB budget.
@@ -127,7 +127,7 @@ fn json_string_array(value: Option<&Value>) -> Vec<String> {
 }
 
 /// Formats a settled DecisionCard answer into keys and/or text sent to the live coding terminal
-/// PTY (parity with `contexts/bots/src/application/bot-task-orchestrator-view.ts::answerToRun`).
+/// PTY.
 pub(crate) fn answer_to_run(card_kind: &str, payload: &Value, answer: &Value) -> Option<RunAnswer> {
     match card_kind {
         "question" => match answer.get("kind").and_then(Value::as_str) {

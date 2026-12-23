@@ -763,45 +763,37 @@ describe("TaskListView", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Offline \u00B7 3 changes pending");
   });
 
-  it("downloads the original values of archived offline edits after opening a Workspace", async () => {
+  it("copies the content of queued changes that an older version made and never synced", async () => {
     const { session } = await createSeededSession({ tasks: [] });
     sessions.push(session);
-    const original = { id: "t-41", parentTaskId: null, title: "Keep this input" };
+    const values = { id: "t-41", title: "Keep this input" };
     renderList({
       session: {
         ...session,
         listArchivedMutations: async () => [
           {
             mutationId: "offline-edit",
-            type: "tasks.update",
-            payload: original,
+            type: "tasks.create",
+            payload: values,
             code: "INVALID_MUTATION",
-            reason: "Reapply this edit",
+            reason: "Made with an older version",
           },
         ],
       },
     });
 
-    const download = await screen.findByRole("button", { name: "Download edits" });
-    const createUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:sigo-edit");
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, "click")
-      .mockImplementation(() => undefined);
+    const copy = await screen.findByRole("button", { name: "Copy" });
+    expect(screen.getByText("A change was not synced")).toBeVisible();
+    const writeText = vi.fn(async (_text: string) => undefined);
+    vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText } } }));
     try {
-      fireEvent.click(download);
-      expect(click).toHaveBeenCalledOnce();
-      const blob = createUrl.mock.calls[0]?.[0];
-      if (!(blob instanceof Blob)) throw new Error("Expected a JSON download");
-      const json = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.addEventListener("load", () => resolve(String(reader.result)), { once: true });
-        reader.addEventListener("error", () => reject(reader.error), { once: true });
-        reader.readAsText(blob);
-      });
-      expect(JSON.parse(json)).toEqual([{ mutationId: "offline-edit", values: original }]);
+      fireEvent.click(copy);
+      expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+      expect(JSON.parse(writeText.mock.calls[0]?.[0] ?? "")).toEqual([
+        { type: "tasks.create", values },
+      ]);
     } finally {
-      click.mockRestore();
-      createUrl.mockRestore();
+      vi.unstubAllGlobals();
     }
   });
 
