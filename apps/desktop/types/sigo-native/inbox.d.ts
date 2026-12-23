@@ -1,59 +1,10 @@
 import type { InboxTargetVm, TerminalTargetVm } from "./sidebar-inbox.d.ts";
 
-export interface InboxFallbackVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly title: string;
-}
-
-export interface InboxEntryVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly group: string;
-  readonly state: string;
-  readonly title: string;
-  readonly agent: string;
-  readonly kind: string;
-  readonly cwd: string;
-  readonly parentTerminalId: string;
-  readonly depth: number;
-  readonly unread: boolean;
-  readonly muted: boolean;
-  readonly snoozed: boolean;
-  readonly pinned: boolean;
-  readonly since: number;
-  readonly turn: number;
-}
-
-export interface InboxGroupVm {
-  readonly label: string;
-  readonly count: number;
-  readonly collapsed: boolean;
-}
-
 export interface InboxJumpResultVm {
   /** What opened, or `null` when nothing was waiting. */
   readonly target: InboxTargetVm | null;
   readonly paneId: string;
   readonly isPeek: boolean;
-}
-
-export interface InboxSnapshotVm {
-  readonly connected: boolean;
-  readonly inboxCollapsed: boolean;
-  readonly needsYouCount: number;
-  readonly hasFallback: boolean;
-  readonly fallback: readonly InboxFallbackVm[];
-  readonly groups: readonly InboxGroupVm[];
-  readonly entries: readonly InboxEntryVm[];
-  readonly handoffActive: boolean;
-  readonly handoffTerminalId: string;
-  readonly handoffTitle: string;
-  readonly handoffLeftAt: number;
-  readonly handoffExpiresAt: number;
-  readonly revision: number;
 }
 
 export interface HandoffStateVm {
@@ -97,11 +48,8 @@ export interface SigoInboxModule {
     requestId: string,
     decision: "approve" | "decline",
   ): Promise<string>;
-  refresh(): Promise<InboxSnapshotVm>;
   openEntry(target: InboxTargetVm): Promise<InboxJumpResultVm>;
-  markTerminal(target: TerminalTargetVm, action: string): Promise<InboxSnapshotVm>;
-  toggleCollapsed(): Promise<InboxSnapshotVm>;
-  toggleGroup(group: string): Promise<InboxSnapshotVm>;
+  markTerminal(target: TerminalTargetVm, action: string): Promise<void>;
   /** Answers a question with the keys of an option. Any status but `"Sent"` means it is gone. */
   reply(
     coreId: string,

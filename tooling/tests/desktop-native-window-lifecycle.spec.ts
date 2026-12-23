@@ -110,7 +110,6 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
         "layout.subscription",
         "projection.core-streams",
         "projection.coalesce",
-        "inbox.stream",
         "handoff.watch",
       ]),
     );
@@ -165,7 +164,6 @@ test.describe("native NSH desktop window lifecycle @desktop-native", () => {
           "workbench.terminal-streams",
           "layout.subscription",
           "projection.core-streams",
-          "inbox.stream",
         ]),
       );
     await expect

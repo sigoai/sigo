@@ -26,8 +26,8 @@ import { writeProbeSpaces } from "./space-switch-probe-layout.ts";
 // Verifies against real isolated herdr-core (with raw PTY input-byte logs) and real Rust Host daemon:
 // - live InboxService/StreamInbox loads agent rows incrementally with canonical states;
 // - nested helper sub-agents nest under their parent row with accurate depth;
-// - clicking an Inbox row or one-click Next jumps to & focuses the Needs you pane (or opens Peek
-//   when unplaced), marks read, cycles across multiple Needs you items, and leaks ZERO input bytes;
+// - opening an Inbox item jumps to and focuses its pane (or opens Peek
+//   when unplaced), marks it read, and leaks ZERO input bytes;
 // - UI copy uses canonical agent states and never exposes `read-only` or `Run`.
 
 const hc = process.env.SIGO_TEST_HC;
@@ -58,62 +58,33 @@ for line in commands():
     elif command == 'q': sys.exit(0)
 `;
 
-const inboxEntrySchema = z.object({
-  environmentId: z.string(),
-  coreId: z.string(),
-  terminalId: z.string(),
-  group: z.string(),
-  state: z.string(),
-  title: z.string(),
-  agent: z.string(),
-  kind: z.string(),
-  cwd: z.string(),
-  parentTerminalId: z.string(),
-  depth: z.number(),
-  unread: z.boolean(),
-  muted: z.boolean(),
-  snoozed: z.boolean(),
-  pinned: z.boolean(),
-  since: z.number(),
-  turn: z.number(),
-});
-
-const inboxGroupSchema = z.object({
-  label: z.string(),
-  count: z.number(),
-  collapsed: z.boolean(),
-});
-
-const inboxSnapshotSchema = z.object({
-  connected: z.boolean(),
-  inboxCollapsed: z.boolean(),
+/** What the sidebar and Home draw (`SigoProjection.sidebarInbox()`). */
+const sidebarSchema = z.object({
   needsYouCount: z.number(),
-  hasFallback: z.boolean(),
-  fallback: z.array(
+  entries: z.array(
     z.object({
-      environmentId: z.string(),
-      coreId: z.string(),
-      terminalId: z.string(),
+      target: z.object({
+        kind: z.literal("terminal"),
+        environmentId: z.string(),
+        coreId: z.string(),
+        terminalId: z.string(),
+      }),
+      group: z.string(),
+      state: z.string(),
       title: z.string(),
+      parentTerminalId: z.string().nullable(),
+      depth: z.number(),
+      unread: z.boolean(),
     }),
   ),
-  groups: z.array(inboxGroupSchema),
-  entries: z.array(inboxEntrySchema),
-  handoffActive: z.boolean(),
-  handoffTerminalId: z.string(),
-  handoffTitle: z.string(),
-  handoffLeftAt: z.number(),
-  handoffExpiresAt: z.number(),
-  revision: z.number(),
 });
 
-const inboxJumpResponseSchema = z.object({
+const openedSchema = z.object({
   result: z.object({
     target: z.object({ kind: z.literal("terminal"), terminalId: z.string() }).nullable(),
     paneId: z.string(),
     isPeek: z.boolean(),
   }),
-  inbox: inboxSnapshotSchema,
   layout: layoutSnapshotSchema,
 });
 
@@ -173,7 +144,7 @@ function isolatedCore(root: string, socket: string) {
 
 test.setTimeout(120_000);
 
-test("DP-058: native desktop loads Inbox agent rows from local Host daemon and Next jumps to and focuses Needs you panes @desktop-native", async () => {
+test("DP-058: native desktop loads Inbox agent rows from local Host daemon, and opening one jumps to and focuses its pane @desktop-native", async () => {
   test.skip(
     process.platform !== "darwin" || process.arch !== "arm64",
     "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
@@ -219,8 +190,13 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
       .poll(async () => (await desktop.client.layoutSnapshot()).connected, { timeout: 20_000 })
       .toBe(true);
 
-    const getInbox = async () =>
-      inboxSnapshotSchema.parse(await desktop.client.call("inbox.snapshot"));
+    const getInbox = async () => sidebarSchema.parse(await desktop.client.call("inbox.sidebar"));
+    const openEntry = async (terminalId: string) => {
+      const entry = (await getInbox()).entries.find((e) => e.target.terminalId === terminalId);
+      return openedSchema.parse(
+        await desktop.client.call("inbox.openEntry", { target: entry!.target }),
+      );
+    };
 
     // Stream delivers live incremental Inbox updates when probes emit OSC 7501 status reports.
     await report(ask, "b", "blocked");
@@ -245,9 +221,9 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
       });
 
     const liveSnap = await getInbox();
-    const askEntry = liveSnap.entries.find((e) => e.terminalId === ask);
-    const busyEntry = liveSnap.entries.find((e) => e.terminalId === busy);
-    const doneEntry = liveSnap.entries.find((e) => e.terminalId === done);
+    const askEntry = liveSnap.entries.find((e) => e.target.terminalId === ask);
+    const busyEntry = liveSnap.entries.find((e) => e.target.terminalId === busy);
+    const doneEntry = liveSnap.entries.find((e) => e.target.terminalId === done);
     expect(askEntry).toBeDefined();
     expect(busyEntry).toBeDefined();
     expect(doneEntry).toBeDefined();
@@ -276,25 +252,14 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     const beforeJump = readInputLogs();
 
     // Open unplaced helper `desk-busy` -> opens in Terminal Peek without leaking PTY bytes.
-    const openedBusy = inboxJumpResponseSchema.parse(
-      await desktop.client.call("inbox.openEntry", {
-        target: {
-          kind: "terminal",
-          environmentId: busyEntry!.environmentId,
-          coreId: busyEntry!.coreId,
-          terminalId: busy,
-        },
-      }),
-    );
+    const openedBusy = await openEntry(busy);
     expect(openedBusy.result.target?.terminalId).toBe(busy);
     expect(openedBusy.result.isPeek).toBe(true);
     expect(openedBusy.layout.peek.open).toBe(true);
     expect(openedBusy.layout.peek.terminalId).toBe(busy);
 
-    // One-click Next jumps from helper Peek to `desk-ask` Space pane, closes Peek, focuses it, and marks read.
-    const jumpedToAsk = inboxJumpResponseSchema.parse(
-      await desktop.client.call("inbox.nextNeedsYou"),
-    );
+    // Opening `desk-ask` goes from the helper Peek to its Space pane, closes the Peek and marks it read.
+    const jumpedToAsk = await openEntry(ask);
     expect(jumpedToAsk.result.isPeek).toBe(false);
     expect(jumpedToAsk.result.target?.terminalId).toBe(ask);
     expect(jumpedToAsk.layout.peek.open).toBe(false);
@@ -302,35 +267,29 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     expect(focusedAskPane).toBeDefined();
     expect(readInputLogs()).toEqual(beforeJump);
     await expect
-      .poll(async () => (await getInbox()).entries.find((e) => e.terminalId === ask)?.unread, {
-        timeout: 10_000,
-      })
+      .poll(
+        async () => (await getInbox()).entries.find((e) => e.target.terminalId === ask)?.unread,
+        {
+          timeout: 10_000,
+        },
+      )
       .toBe(false);
 
-    // Second agent enters `Needs you` -> Next cycles between `desk-ask` (Space) and `desk-busy` (Peek).
+    // A second agent enters `Needs you`: opening goes from `desk-ask` (Space) to `desk-busy` (Peek) and back.
     await report(busy, "b", "blocked");
     await expect.poll(async () => (await getInbox()).needsYouCount, { timeout: 15_000 }).toBe(2);
 
     const beforeCycle = readInputLogs();
-    const cycleToBusy = inboxJumpResponseSchema.parse(
-      await desktop.client.call("inbox.nextNeedsYou"),
-    );
+    const cycleToBusy = await openEntry(busy);
     expect(cycleToBusy.result.target?.terminalId).toBe(busy);
     expect(cycleToBusy.result.isPeek).toBe(true);
     expect(cycleToBusy.layout.peek.open).toBe(true);
 
-    const cycleBackToAsk = inboxJumpResponseSchema.parse(
-      await desktop.client.call("inbox.nextNeedsYou"),
-    );
+    const cycleBackToAsk = await openEntry(ask);
     expect(cycleBackToAsk.result.target?.terminalId).toBe(ask);
     expect(cycleBackToAsk.result.isPeek).toBe(false);
     expect(cycleBackToAsk.layout.peek.open).toBe(false);
     expect(readInputLogs()).toEqual(beforeCycle);
-
-    // Collapsing Inbox exposes the Needs you count badge cleanly.
-    const collapsed = inboxSnapshotSchema.parse(await desktop.client.call("inbox.toggleCollapsed"));
-    expect(collapsed.inboxCollapsed).toBe(true);
-    expect(collapsed.needsYouCount).toBe(2);
   } finally {
     try {
       await app?.close();
@@ -395,8 +354,8 @@ test("DU-018: showing a finished agent in the foreground window marks it read, a
       .toBe(true);
 
     const entryOf = async (terminalId: string) => {
-      const inbox = inboxSnapshotSchema.parse(await client.call("inbox.snapshot"));
-      const entry = inbox.entries.find((candidate) => candidate.terminalId === terminalId);
+      const inbox = sidebarSchema.parse(await client.call("inbox.sidebar"));
+      const entry = inbox.entries.find(({ target }) => target.terminalId === terminalId);
       return entry && { group: entry.group, unread: entry.unread };
     };
     const showTab = async (id: string) => {
