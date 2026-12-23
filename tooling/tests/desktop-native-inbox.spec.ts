@@ -13,7 +13,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { z } from "zod";
 
-import { hcRunReceiptSchema } from "./core-fixture.ts";
+import { hcRunReceiptSchema, layoutRpc } from "./core-fixture.ts";
 import {
   launchNativeDesktop,
   layoutSnapshotSchema,
@@ -159,6 +159,7 @@ function isolatedCore(root: string, socket: string) {
       status_ms: number | null;
       turn: number;
       parent: string | null;
+      labels?: Record<string, string>;
     };
   writeFileSync(join(root, "probe.py"), PROBE);
   const probe = (name: string, parent: string | null, inputLog: string) =>
@@ -330,6 +331,130 @@ test("DP-058: native desktop loads Inbox agent rows from local Host daemon and N
     const collapsed = inboxSnapshotSchema.parse(await desktop.client.call("inbox.toggleCollapsed"));
     expect(collapsed.inboxCollapsed).toBe(true);
     expect(collapsed.needsYouCount).toBe(2);
+  } finally {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (started) core("server", "stop");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
+    }
+  }
+});
+
+test("DU-018: showing a finished agent in the foreground window marks it read, a request stays unread @desktop-native", async () => {
+  test.skip(
+    process.platform !== "darwin" || process.arch !== "arm64",
+    "Native NSH Desktop targets Apple Silicon macOS 14+ (ADR-0087 section 1).",
+  );
+  const sigoBin = resolveSigoBin();
+  test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+  test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+
+  const root = mkdtempSync("/tmp/sigo-n1202-seen-");
+  chmodSync(root, 0o700);
+  mkdirSync(join(root, "herdr-core"), { mode: 0o700 });
+  const socket = join(root, "herdr-core", "default.sock");
+  const { core, get, probe, report } = isolatedCore(root, socket);
+  let started = false;
+  let app: NativeDesktopSession | undefined;
+  try {
+    core("server", "start");
+    started = true;
+
+    const askLog = join(root, "ask-input.log");
+    const doneLog = join(root, "done-input.log");
+    writeFileSync(askLog, "");
+    writeFileSync(doneLog, "");
+    const ask = probe("seen-ask", null, askLog);
+    const done = probe("seen-done", null, doneLog);
+    const tab = (id: string, terminal: string) => ({
+      id: `${id}-tab`,
+      name: id,
+      root: { type: "block", id: `${id}-pane`, content: { terminal } },
+    });
+    const { version } = (await layoutRpc(socket, "doc.get")).result;
+    await layoutRpc(socket, "doc.set", {
+      version,
+      value: {
+        spaces: [
+          { id: "seen", name: "seen", folder: "", tabs: [tab("ask", ask), tab("done", done)] },
+        ],
+      },
+    });
+
+    app = await launchNativeDesktop(root, {
+      coreSocket: socket,
+      env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
+    });
+    const { client } = app;
+    await expect
+      .poll(async () => (await client.layoutSnapshot()).connected, { timeout: 20_000 })
+      .toBe(true);
+
+    const entryOf = async (terminalId: string) => {
+      const inbox = inboxSnapshotSchema.parse(await client.call("inbox.snapshot"));
+      const entry = inbox.entries.find((candidate) => candidate.terminalId === terminalId);
+      return entry && { group: entry.group, unread: entry.unread };
+    };
+    const showTab = async (id: string) => {
+      await client.layoutDispatchIntent({ type: "selectTab", tabId: `${id}-tab` });
+      await expect
+        .poll(async () =>
+          (await client.layoutSnapshot()).panes.some(
+            (pane) => pane.paneId === `${id}-pane` && pane.visible,
+          ),
+        )
+        .toBe(true);
+    };
+    const finishTurn = async () => {
+      await report(done, "w", "working");
+      await report(done, "d", "done");
+      await expect
+        .poll(() => entryOf(done), { timeout: 15_000 })
+        .toEqual({ group: "Done", unread: true });
+    };
+    const expectSeen = async () => {
+      await expect
+        .poll(async () => (await entryOf(done))?.unread, { timeout: 2_000, intervals: [100] })
+        .toBe(false);
+      await expect
+        .poll(
+          () => {
+            const { labels, turn } = get(done);
+            return labels?.["herdr.seen"] === String(turn);
+          },
+          { timeout: 2_000 },
+        )
+        .toBe(true);
+    };
+
+    await client.windowSetForeground(true);
+    await showTab("ask");
+    await report(ask, "b", "blocked");
+    await finishTurn();
+
+    // Only the Tab changes; no Inbox call.
+    await showTab("done");
+    await expectSeen();
+
+    // A window in the background shows the next turn to nobody.
+    await showTab("ask");
+    await finishTurn();
+    await client.windowSetForeground(false);
+    await showTab("done");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await entryOf(done)).toEqual({ group: "Done", unread: true });
+    await client.windowSetForeground(true);
+    await expectSeen();
+
+    // The request was on screen in the foreground, and still waits for an answer.
+    await showTab("ask");
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(await entryOf(ask)).toEqual({ group: "Needs you", unread: true });
+    expect(readFileSync(askLog, "utf8")).toBe("b\r");
   } finally {
     try {
       await app?.close();
