@@ -179,7 +179,7 @@ test.describe("Workspace Tasks: collaborative description editor (SIGO-655)", ()
       await page.keyboard.type("/");
       const slashMenu = page.getByRole("menu", { name: "Insert block" });
       await expect(slashMenu).toBeVisible();
-      await expect(slashMenu.getByRole("menuitem", { name: /^Paragraph$/ })).toBeVisible();
+      await expect(slashMenu.getByRole("menuitem", { name: /^Paragraph\b/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Heading 1/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Heading 2/ })).toBeVisible();
       await expect(slashMenu.getByRole("menuitem", { name: /Heading 3/ })).toBeVisible();
