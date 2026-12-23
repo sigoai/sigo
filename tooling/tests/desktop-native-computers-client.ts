@@ -119,7 +119,8 @@ export class ComputersAutomationClient {
     waitForFirstFrameMs?: number;
   }): Promise<OpenComputerTerminalResult> {
     return openComputerTerminalResultSchema.parse(
-      await this.rpc.call("computers.openTerminal", params),
+      // No view measures this pane, and a take waits for a grid (ADR-0095).
+      await this.rpc.call("computers.openTerminal", { cols: 80, rows: 24, ...params }),
     );
   }
 

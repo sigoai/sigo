@@ -619,7 +619,7 @@ test.describe("native NSH desktop Environment carrier @desktop-native", () => {
     expect(await revokeIpad()).toEqual({ done: true });
     expect((await session.client.confirmDialogs()).at(-1)).toMatchObject({
       title: "Revoke iPad Air?",
-      confirmLabel: "Revoke device",
+      confirmLabel: "Revoke",
       decision: "confirm",
     });
     await asked.reply.session?.closed;
