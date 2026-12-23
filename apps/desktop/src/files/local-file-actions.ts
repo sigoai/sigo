@@ -1,10 +1,9 @@
-import { type LocalFileFailure, SigoFiles } from "sigo-native";
+import { SigoFiles } from "sigo-native";
 
 import { toast } from "../ui/index.ts";
 
-const FAILURE_COPY: Readonly<
-  Record<LocalFileFailure, { readonly problem: string; readonly nextStep: string }>
-> = {
+/** Copy for each code of `LocalFileError` in `sigo-native/src/local_files.rs`. */
+const FAILURE_COPY = {
   invalid_path: {
     problem: "its path can't be used",
     nextStep: "Rename it without special characters, then try again.",
@@ -30,10 +29,18 @@ const FAILURE_COPY: Readonly<
     problem: "macOS refused",
     nextStep: "Check that an app can open it, then try again.",
   },
-};
+} as const satisfies Readonly<
+  Record<string, { readonly problem: string; readonly nextStep: string }>
+>;
+
+type LocalFileFailure = keyof typeof FAILURE_COPY;
+
+function parseFailure(code: string): LocalFileFailure {
+  return Object.hasOwn(FAILURE_COPY, code) ? (code as LocalFileFailure) : "failed";
+}
 
 /** Says what stopped a local file action and what to do next. */
-export function describeLocalFileFailure(
+function describeLocalFileFailure(
   path: string,
   failure: LocalFileFailure,
 ): { readonly title: string; readonly description: string } {
@@ -42,16 +49,16 @@ export function describeLocalFileFailure(
   return { title: `Couldn't open ${name}: ${problem}`, description: nextStep };
 }
 
-async function report(path: string, action: Promise<LocalFileFailure | null>): Promise<void> {
-  let failure: LocalFileFailure | null;
+async function report(path: string, action: Promise<string | null>): Promise<void> {
+  let code: string | null;
   try {
-    failure = await action;
+    code = await action;
   } catch {
     // The native call itself failed, so macOS never saw the path.
-    failure = "failed";
+    code = "failed";
   }
-  if (failure !== null) {
-    toast({ ...describeLocalFileFailure(path, failure), tone: "danger" });
+  if (code !== null) {
+    toast({ ...describeLocalFileFailure(path, parseFailure(code)), tone: "danger" });
   }
 }
 
