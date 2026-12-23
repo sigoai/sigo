@@ -257,7 +257,7 @@ export function PaneChrome(props: PaneChromeProps) {
     }
   };
 
-  const resize = usePaneResize(props.paneId, props.layout, focusTerminalSurface);
+  const resize = usePaneResize(props.paneId, props.layout, around.leadInset, focusTerminalSurface);
 
   const startRename = () => {
     renameDraft.set(title());
@@ -375,7 +375,7 @@ export function PaneChrome(props: PaneChromeProps) {
         viewMode={viewMode}
         renaming={renaming}
         resizing={resize.active}
-        resizeTight={resize.tight}
+        resizeFit={resize.fit}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
         onRenameDraftChange={(value) => renameDraft.set(value)}
@@ -430,6 +430,23 @@ export function PaneChrome(props: PaneChromeProps) {
       />
 
       <PaneDragSourceDim paneId={props.paneId} active={isDragSource} />
+      {() =>
+        resize.active() && resize.fit() === "below" ? (
+          // `sigo-native` lets clicks through here as it does in the title row.
+          <View
+            class="absolute top-[46px] right-2 z-20 flex-row items-center gap-1 rounded-(--radius-capsule) bg-surface-popover"
+            desktop={{ windowDrag: false }}
+          >
+            <ResizeActions
+              paneId={props.paneId}
+              words={() => false}
+              onCancel={resize.cancel}
+              onSave={resize.save}
+            />
+          </View>
+        ) : null
+      }
+
     </View>
   );
 }

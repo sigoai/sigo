@@ -3,7 +3,7 @@
 # Component · PaneCard pane card (PaneCard)
 
 - Source: [PaneCard.dc.html](../PaneCard.dc.html)
-- Source hash: `sha256:1b952ff1dfca3a80`
+- Source hash: `sha256:2c6112950cf73aba`
 - Page title: Component · Pane card
 - Group: Shared components
 - Preview size: 720 × 240
@@ -49,7 +49,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | `rowFocus` | data | — | — |
 | `menu` | data | — | — |
 | `more` | data | — | — |
-| `resize` | enum | none / on / tight | "none" |
+| `resize` | enum | none / on / tight / below | "none" |
 | `terminalId` | data | — | — |
 | `renaming` | data | — | — |
 | `drop` | data | — | — |
@@ -71,7 +71,7 @@ Manifest records (`docs/design/manifest.json`):
 | view=changes | desktop | not-started | 0 |
 | drag=none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter | desktop | partial | 0 |
 | requestMode=question | desktop | partial | 0 |
-| resize=none / on / tight | desktop | partial | 0 |
+| resize=none / on / tight / below | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/PaneCard/`, 2×, not committed):
 
@@ -193,6 +193,8 @@ State screenshots (run `pnpm design:render PaneCard` into `docs/design/export/Pa
 | resize=on | light | `PaneCard/resize-on.light.png` |
 | resize=tight | dark | `PaneCard/resize-tight.dark.png` |
 | resize=tight | light | `PaneCard/resize-tight.light.png` |
+| resize=below | dark | `PaneCard/resize-below.dark.png` |
+| resize=below | light | `PaneCard/resize-below.light.png` |
 
 ## Shared components
 
@@ -234,6 +236,11 @@ Only semantic elements, control flow (if / each) and component references are ke
     - button aria-label=“{{ra.label}}” type=“button”
       - “{{ra.text}}”
       - kbd “{{ra.kbd}}”
+  - if `{{resizeBelow}}`
+    - each `{{resizeBelow}}` as `ra`
+      - button aria-label=“{{ra.label}}” type=“button”
+        - “{{ra.text}}”
+        - kbd “{{ra.kbd}}”
   - if `{{hasMenu}}`
     - each `{{menus}}` as `mn`
       - div role=“menu” aria-label=“{{mn.label}}”

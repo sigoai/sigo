@@ -22,6 +22,7 @@ import {
 } from "../../ui/index.ts";
 import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
 import { paneNote } from "./pane-chrome-model.ts";
+import { type ResizeActionsFit, TITLE_ROW_INSET } from "./pane-resize.ts";
 import type { PaneSpace } from "./pane-space.ts";
 
 /** A pane that `Only this one` put out of view. It keeps running and waits here by name. */
@@ -60,8 +61,8 @@ export interface PaneTitleRowProps {
   readonly renameDraft: Accessor<string>;
   /** Keyboard Resize mode is on this pane (decision 0180). */
   readonly resizing: Accessor<boolean>;
-  /** The pane is too narrow for the words of the mode; only the keys show. */
-  readonly resizeTight: Accessor<boolean>;
+  /** What of Cancel and Save fits in this row. */
+  readonly resizeFit: Accessor<ResizeActionsFit>;
   /** Undefined while the pane cannot move (alone, zoomed or offline). */
   readonly dragPayload: Accessor<PaneDragPayload | undefined>;
   readonly onRenameDraftChange: (value: string) => void;
@@ -100,13 +101,13 @@ function TitleTool(props: {
 }
 
 /** The two ways out of Resize mode, each with its key. They take the place of the tools. */
-function ResizeActions(props: {
+export function ResizeActions(props: {
   readonly paneId: string;
-  readonly tight: Accessor<boolean>;
+  readonly words: Accessor<boolean>;
   readonly onCancel: () => void;
   readonly onSave: () => void;
 }): JSX.Element {
-  const size = () => (props.tight() ? "px-1.5" : "px-2.5");
+  const size = () => (props.words() ? "px-2.5" : "px-1.5");
   return (
     <>
       <Button
@@ -117,7 +118,7 @@ function ResizeActions(props: {
         accessibilityLabel="Cancel resize"
         onPress={props.onCancel}
       >
-        {() => (props.tight() ? null : <Text class="select-none text-fg-muted">Cancel</Text>)}
+        {() => (props.words() ? <Text class="select-none text-fg-muted">Cancel</Text> : null)}
         <Text class="select-none text-(--text-caption) text-fg-subtle">esc</Text>
       </Button>
       <Button
@@ -127,7 +128,7 @@ function ResizeActions(props: {
         accessibilityLabel="Save size"
         onPress={props.onSave}
       >
-        {() => (props.tight() ? null : <Text class="select-none font-medium">Save</Text>)}
+        {() => (props.words() ? <Text class="select-none font-medium">Save</Text> : null)}
         <Text class="select-none text-(--text-caption) text-fg-subtle">↵</Text>
       </Button>
     </>
@@ -143,9 +144,10 @@ function ResizeActions(props: {
  */
 export function PaneTitleRow(props: PaneTitleRowProps) {
   const focused = computed(() => props.pane().focused);
+  const resizeWords = computed(() => props.resizeFit() === "words");
   const place = computed(() => {
     if (!focused()) return "";
-    if (props.resizing()) return props.resizeTight() ? "" : "Resizing";
+    if (props.resizing()) return resizeWords() ? "Resizing" : "";
     const { name, computer } = props.around.space();
     const pane = props.pane();
     const machine = pane.isRemoteMachine ? (pane.machineName?.trim() ?? "") : "";
@@ -171,11 +173,14 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
     <View
       testID={`pane-title-row-${props.paneId}`}
       class="h-11 shrink-0 flex-row items-center gap-1 pr-2 select-none"
-      style={{ paddingLeft: props.around.leadInset() || 16 }}
+      style={{ paddingLeft: props.around.leadInset() || TITLE_ROW_INSET }}
       desktop={{ windowDrag: true }}
       onContextMenu={(event: ContextMenuEvent) => openMenu(event.pagePosition)}
     >
-      <View class="relative min-w-0 shrink" desktop={{ windowDrag: false }}>
+      <View
+        class={`relative min-w-0 shrink ${props.resizing() ? "overflow-hidden" : ""}`}
+        desktop={{ windowDrag: false }}
+      >
         <View
           testID={`pane-drag-handle-${props.paneId}`}
           class="min-w-0"
@@ -208,7 +213,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
               size="md"
             />
             {() =>
-              props.resizing() && props.resizeTight() ? null : (
+              props.resizing() && !resizeWords() ? null : (
                 <Text
                   testID={`pane-title-${props.paneId}`}
                   class={`min-w-0 shrink truncate text-(--text-body) select-none ${focused() && !quiet() ? "text-fg" : "text-fg-muted"} ${focused() ? "font-medium" : ""} ${props.renaming() ? "opacity-0" : ""}`}
@@ -285,10 +290,10 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
 
       <View class="shrink-0 flex-row items-center gap-1" desktop={{ windowDrag: false }}>
         {() =>
-          props.resizing() ? (
+          props.resizing() && props.resizeFit() !== "below" ? (
             <ResizeActions
               paneId={props.paneId}
-              tight={props.resizeTight}
+              words={resizeWords}
               onCancel={props.onCancelResize}
               onSave={props.onSaveResize}
             />

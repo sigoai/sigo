@@ -30,6 +30,7 @@ A split could only be resized with the mouse. The Electron app had a dialog that
 - One press moves 5% of the two sides together. The divider that moved last has a thicker line in the accent, and its shares are bold inside an accent outline. The accent has no hue ([0176](./0176-accent-has-no-hue.md)), so weight carries the difference as well.
 - At the smallest size the arrow runs into a bar and the key does nothing. The shares are read out with `smallest size`.
 - **The title row says `Resizing`**, and its tools give their place to `Cancel esc` and `Save ↵`. Both can be clicked. A pane at its smallest shows the two keys only.
+- With the sidebar hidden, the window controls take 106px of the first card's title row. When that leaves no room for the two keys, they sit under the title row at the right, over the terminal. Its size does not change.
 - `↵` saves once. `esc` puts every divider back. Other keys do nothing and never reach the terminal.
 - A click outside the title row saves what is on the screen, as letting go of a dragged divider does. Then the click does its own work. An app shortcut (`⌘K`, `⌘T`) does the same. A click on a divider only saves.
 - When both dividers moved, each split is saved with its own edit, the second only after the first.
