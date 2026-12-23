@@ -548,6 +548,17 @@ test.describe("native NSH desktop Web surface (sigo.webview) @desktop-native", (
         { timeout: 10_000 },
       )
       .toBe("true");
+    // The list header appears once the tasks load. WebKit keeps the content in place by moving
+    // scrollTop with it, so a position taken before that is not the one the tab is left with.
+    await expect
+      .poll(
+        () =>
+          session!.client.webviewEval(
+            `Boolean(document.querySelector('[data-slot="desktop-web-tab"][data-tab-id="tab-label-tasks"] [data-slot="task-list-header"]'))`,
+          ),
+        { timeout: 20_000 },
+      )
+      .toBe(true);
 
     // Seed independent scroll position and unsaved input in Tab B.
     await session.client.webviewEval(
