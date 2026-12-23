@@ -237,3 +237,15 @@ test("the top of terminal history says whether older output was dropped, clear o
   expect(app.shows(notice)).toBe(false);
   expect(app.shows("id:terminal-scroll-latest-p1")).toBe(false);
 });
+
+test("a pane that gets another terminal tells its surface which one is mounted", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  const surface = "id:pane-surface-p1";
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t1" } });
+  await app.press("id:btn-p1-replace-terminal");
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t9" } });
+});
