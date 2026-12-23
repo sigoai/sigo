@@ -212,7 +212,7 @@ export interface LayoutShellSnapshot {
   readonly tabs: readonly TabSummaryVm[];
   readonly panes: readonly PaneChromeVm[];
   readonly activeTreeJson: string;
-  readonly stagePanes?: readonly StagePaneRectVm[];
+  readonly stagePanes: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
   readonly peek: PeekSnapshotVm;
@@ -334,74 +334,6 @@ export interface HandoffStateVm {
   readonly revision: number;
 }
 
-export interface ScratchSnapshot {
-  readonly open: boolean;
-  readonly phase: string;
-  readonly paneId: string;
-  readonly terminalId: string;
-  readonly root: string;
-  readonly name: string;
-  readonly heading: string;
-  readonly zoomed: boolean;
-  readonly focusTarget: string;
-  readonly pasteMenuEnabled: boolean;
-  readonly searchCommandEnabled: boolean;
-  readonly searchOpen: boolean;
-  readonly observing: boolean;
-  readonly pasteGeneration: number;
-  readonly generation: number;
-  readonly error: string;
-  readonly recoveryAction: string;
-  readonly rootSource: string;
-  readonly spaceId: string;
-  readonly foregroundBusy: boolean;
-  readonly canOpen: boolean;
-  readonly disabledReason: string;
-  readonly needsSpace: boolean;
-  readonly openAsPaneBusy: boolean;
-  readonly heightRatio: number;
-  readonly heightPx: number;
-  readonly stageWidthPx: number;
-  readonly stageHeightPx: number;
-  readonly sheetWidthPx: number;
-  readonly sheetHeightPx: number;
-  readonly cols: number;
-  readonly rows: number;
-  readonly pendingInputBytes: number;
-  readonly hasLiveSession: boolean;
-  readonly revision: number;
-}
-
-export interface OpenAsPaneOutcome {
-  readonly ok: boolean;
-  readonly spaceId: string;
-  readonly tabId: string;
-  readonly paneId: string;
-  readonly terminalId: string;
-  readonly error: string;
-  readonly recoveryAction: string;
-}
-
-export interface SigoScratchModule {
-  snapshot(): Promise<Accessor<ScratchSnapshot>>;
-  toggle(): Promise<ScratchSnapshot>;
-  open(): Promise<ScratchSnapshot>;
-  close(): ScratchSnapshot;
-  toggleZoom(): Promise<ScratchSnapshot>;
-  setZoomed(zoomed: boolean): ScratchSnapshot;
-  setFocus(target: string): Promise<ScratchSnapshot>;
-  setSearchOpen(open: boolean): Promise<ScratchSnapshot>;
-  retry(): ScratchSnapshot;
-  openForSpace(spaceId: string): ScratchSnapshot;
-  cancelSpacePicker(): ScratchSnapshot;
-  completeSpacePickerCancel(): ScratchSnapshot;
-  dismissError(): ScratchSnapshot;
-  openAsPane(): Promise<OpenAsPaneOutcome>;
-  setStageGeometry(width: number, height: number): ScratchSnapshot;
-  setSheetHeight(height: number): ScratchSnapshot;
-  setSheetSize(width: number, height: number): ScratchSnapshot;
-}
-
 export interface InboxDeviceApproval {
   readonly environmentId: string;
   readonly deviceId: string;
@@ -420,6 +352,14 @@ export interface SigoInboxModule {
   ): Promise<boolean>;
   refresh(): Promise<InboxSnapshotVm>;
   openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
+  reply(
+    coreId: string,
+    terminalId: string,
+    createdAt: number,
+    turn: number,
+    blockedAt: number,
+    keysJson: string,
+  ): Promise<string>;
   markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
   toggleCollapsed(): Promise<InboxSnapshotVm>;
   toggleGroup(group: string): Promise<InboxSnapshotVm>;

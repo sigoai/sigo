@@ -1,4 +1,4 @@
-import type { SidebarSpacesSliceVm, SidebarTerminalSliceVm } from "sigo-native";
+import type { SidebarSpacesSliceVm } from "sigo-native";
 
 import { isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
 
@@ -8,8 +8,8 @@ export interface PaneSpace {
   /** The computer it is on, or empty when that is this one. */
   readonly computer: string;
   readonly computerOnline: boolean;
-  /** Its agents and terminals in layout order: `⌘1` to `⌘9` and the title menu. */
-  readonly terminals: readonly SidebarTerminalSliceVm[];
+  /** When it last answered, or 0 when nobody knows. */
+  readonly computerSeenAtMs: number;
   readonly branch: string;
   readonly folder: string;
   /** Checkouts of the same repository; empty outside a repository. */
@@ -26,7 +26,7 @@ export const NO_PANE_SPACE: PaneSpace = {
   name: "",
   computer: "",
   computerOnline: true,
-  terminals: [],
+  computerSeenAtMs: 0,
   branch: "",
   folder: "",
   worktrees: [],
@@ -48,7 +48,7 @@ export function resolvePaneSpace(spaces: SidebarSpacesSliceVm | undefined): Pane
     name: root.displayName,
     computer: computer.isSelf ? "" : computer.name,
     computerOnline: computer.online,
-    terminals: space.terminals,
+    computerSeenAtMs: computer.lastSeenAtMs ?? 0,
     branch: space.branch?.trim() ?? "",
     folder: (space.checkoutPath ?? space.folder).trim(),
     worktrees: worktrees.map((item) => ({

@@ -2,12 +2,15 @@ import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
 import { Input } from "nsh/base";
 
 import {
+  AGENT_STATE_WORDS,
   AgentMark,
-  AttentionDot,
   BotMark,
+  FoldTail,
+  foldTailLabel,
   Icon,
   IconButton,
-  StatusIndicator,
+  SpaceMark,
+  StateMark,
   Tooltip,
 } from "../ui/index.ts";
 import type { SidebarRow } from "./sidebar-row.ts";
@@ -23,37 +26,35 @@ export interface SidebarTreeRowProps {
   readonly onCancelRename: () => void;
 }
 
-/** Left inset by level: Home, a Bot, a computer or a pinned agent; a Space; an agent; a helper. */
-const LEVEL_INSET = [9, 21, 43, 61] as const;
+/** Left inset by level. A Space is level with its computer: color and mark tell them apart. */
+const LEVEL_INSET = [9, 9, 34, 34] as const;
+
+const isComputer = (row: SidebarRow) => row.target.kind === "computer";
 
 function nameClass(row: SidebarRow): string {
-  const { kind } = row.target;
-  const quiet = kind === "agent" || kind === "newBot";
-  const tone = row.off
-    ? "text-fg-subtle"
-    : !quiet || row.selected || row.unread
-      ? "text-fg"
-      : "text-fg-muted";
-  const weight =
-    kind === "computer" ? "font-semibold" : kind === "bot" || row.unread ? "font-medium" : "";
-  return `flex-1 text-(--text-body) ${tone} ${weight} select-none truncate`;
+  const { selected, unread } = row;
+  let tone = "text-fg";
+  if (row.off || isComputer(row)) tone = selected ? "text-fg-muted" : "text-fg-subtle";
+  else if (!unread && (row.lead !== "" || (row.quiet && !selected))) tone = "text-fg-muted";
+  const size = isComputer(row) ? "text-(--text-caption)" : "text-(--text-body)";
+  return `flex-1 min-w-0 ${size} ${tone} ${unread ? "font-medium" : ""} select-none truncate`;
 }
 
 function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
+  const index = computed(() => props.row().space?.index ?? -1);
   return (
     <View class="w-4 h-[18px] shrink-0 items-center justify-center">
       {() => {
-        const row = props.row();
-        if (row.target.kind === "bot") {
-          return <BotMark tone={row.off ? null : row.target.bot.avatarTone} />;
+        // The dots stay mounted while they start and stop, so the light does not jump.
+        if (index() >= 0) {
+          return <SpaceMark index={index()} working={Boolean(props.row().space?.working)} />;
         }
-        if (row.icon) {
-          const strong = row.target.kind === "computer" && !row.off;
-          return <Icon name={row.icon} size="md" tone={strong ? "default" : "subtle"} />;
+        const { bot, icon, program } = props.row();
+        if (bot) return <BotMark seed={bot.seed} tone={bot.tone} />;
+        if (icon) {
+          return <Icon name={icon} size={isComputer(props.row()) ? "sm" : "md"} tone="subtle" />;
         }
-        return (
-          <AgentMark agent={row.program} size="md" fallback={row.program ? "agent" : "shell"} />
-        );
+        return <AgentMark agent={program} size="md" fallback="agent" />;
       }}
     </View>
   );
@@ -92,67 +93,77 @@ function RenameField(props: {
   );
 }
 
-/** What sits at the right end of a row: its words, then one mark (decision 0168). */
+/** What a row says at its right end: words, then what it hides or what the agent does. */
 function RowEnd(props: { readonly row: Accessor<SidebarRow> }) {
   const row = props.row;
+  const state = computed(() => row().state);
+  const tail = computed(() => row().tail);
   return (
     <>
       {() =>
         row().extra ? (
           <Text
             testID={`sidebar-extra-${row().key}`}
-            class="shrink-0 max-w-[110px] text-(--text-label) text-fg-subtle select-none truncate"
+            class={`shrink-0 max-w-[120px] text-(--text-label) ${row().selected ? "text-fg-muted" : "text-fg-subtle"} select-none truncate`}
           >
-            {row().extra}
+            {() => row().extra}
           </Text>
         ) : null
       }
+      {() =>
+        tail() ? (
+          <FoldTail
+            testID={`sidebar-tail-${row().key}`}
+            needs={tail()?.needs ?? 0}
+            working={tail()?.working ?? 0}
+          />
+        ) : null
+      }
       {() => {
-        const { mark, key, expanded } = row();
-        // An open row shows what it holds, so its own mark would say it twice.
-        if (!mark || expanded === true) return null;
-        const testID = `sidebar-mark-${key}`;
-        if (mark === "needs") return <AttentionDot testID={testID} class="mx-[2.5px]" />;
-        if (mark === "snoozed") {
-          return (
-            <Icon
-              testID={testID}
-              name="clock"
-              size="sm"
-              tone="subtle"
-              accessibilityLabel="Reminder set"
-            />
-          );
-        }
-        return (
-          <View class="w-3 h-3 shrink-0 items-center justify-center">
-            <StatusIndicator testID={testID} state="In progress" quiet />
-          </View>
+        const mark = state();
+        if (!mark) return null;
+        const testID = `sidebar-mark-${row().key}`;
+        // The label of the row says the state.
+        return mark === "snoozed" ? (
+          <Icon testID={testID} name="clock" size="sm" tone="subtle" class="-mr-px" />
+        ) : (
+          <StateMark testID={testID} state={mark} labelled class="mx-[3px]" />
         );
       }}
     </>
   );
 }
 
+function describe(row: SidebarRow): string {
+  const { state, tail } = row;
+  return [
+    row.name,
+    row.lead,
+    state === "snoozed" ? "Reminder set" : state ? AGENT_STATE_WORDS[state] : "",
+    row.unread ? "Unread" : "",
+    row.space?.working ? AGENT_STATE_WORDS.working : "",
+    tail ? foldTailLabel(tail.needs, tail.working) : "",
+    row.extra,
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
 /**
- * One row of the sidebar list (`DeskShell.dc.html`): 30px, a 16px icon, the name, and one thing
- * at the right end. Indentation, weight and color carry the levels; there are no guide lines.
+ * One row of the sidebar (`DeskShell.dc.html`, rules M3 and M4): a 16px mark, the name with the
+ * place before it, and one thing at the right end. The `+` of a computer always shows; the one of
+ * a Space shows while the pointer is on its row.
  */
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
   const row = props.row;
   const selected = computed(() => row().selected);
   const level = computed(() => row().level);
+  const computer = computed(() => isComputer(row()));
+  const lead = computed(() => row().lead);
   const showAdd = computed(
-    () => row().addLabel !== "" && !props.renaming() && (row().expanded === true || hovered()),
+    () => row().addLabel !== "" && !props.renaming() && (computer() || hovered()),
   );
-  const description = computed(() => {
-    const { mark, extra, unread, target } = row();
-    const state =
-      mark === "needs" ? "needs you" : mark === "work" ? "in progress" : unread ? "unread" : "";
-    const detail = target.kind === "home" ? (extra ? `${extra} waiting` : "") : extra;
-    return [row().name, state, detail].filter(Boolean).join(", ");
-  });
 
   return (
     <View
@@ -160,21 +171,20 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       role="button"
       accessible={true}
       focusable={true}
-      accessibilityLabel={description()}
+      accessibilityLabel={describe(row())}
       accessibilityState={{
         selected: selected(),
         ...(row().expanded !== null && { expanded: row().expanded === true }),
       }}
       tooltip={<Tooltip>{() => row().tip}</Tooltip>}
-      class={
-        selected()
-          ? "relative h-[30px] shrink-0 pr-2.5 flex-row items-center bg-fill-selected rounded-(--radius-row) corner-squircle cursor-default select-none"
-          : "relative h-[30px] shrink-0 pr-2.5 flex-row items-center hover:bg-fill-hover rounded-(--radius-row) corner-squircle cursor-default select-none"
-      }
+      class={`relative shrink-0 pr-2.5 flex-row items-center rounded-(--radius-row) corner-squircle cursor-default select-none ${
+        selected() ? "bg-fill-selected" : "hover:bg-fill-hover"
+      }`}
       style={{
+        height: computer() ? 26 : level() > 1 ? 28 : 30,
         paddingLeft: LEVEL_INSET[level()],
         columnGap: level() > 1 ? 8 : 9,
-        marginBottom: row().last ? 5 : 0,
+        marginBottom: row().last ? 4 : 0,
       }}
       onMouseEnter={() => hovered.set(true)}
       onMouseLeave={() => hovered.set(false)}
@@ -198,15 +208,29 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
             onCancel={props.onCancelRename}
           />
         ) : (
-          <Text testID={`sidebar-name-${row().key}`} class={nameClass(row())}>
-            {() => row().name}
-          </Text>
+          <View class="flex-1 min-w-0 flex-row items-center overflow-hidden">
+            {() =>
+              lead() ? (
+                <>
+                  <Text
+                    class={`shrink-0 max-w-[104px] text-(--text-body) ${row().off ? "text-fg-subtle" : "text-fg"} select-none truncate`}
+                  >
+                    {lead()}
+                  </Text>
+                  <Text class="shrink-0 px-1 text-(--text-body) text-fg-subtle select-none">·</Text>
+                </>
+              ) : null
+            }
+            <Text testID={`sidebar-name-${row().key}`} class={nameClass(row())}>
+              {() => row().name}
+            </Text>
+          </View>
         )
       }
-      {() => (showAdd() ? null : <RowEnd row={row} />)}
+      {() => (showAdd() && !computer() ? null : <RowEnd row={row} />)}
       {() =>
         showAdd() ? (
-          <View class="-mr-1.5">
+          <View class={computer() ? "-ml-1.5 -mr-[7px]" : "-mr-1.5"}>
             <IconButton
               testID={`sidebar-add-${row().key}`}
               icon="plus"
@@ -219,6 +243,11 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
             />
           </View>
         ) : null
+      }
+      {() =>
+        row().expanded === null ? null : (
+          <Icon name={row().expanded ? "chevron-down" : "chevron-right"} size="xs" tone="subtle" />
+        )
       }
     </View>
   );

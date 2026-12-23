@@ -1,5 +1,4 @@
 import { type Accessor, cleanup, computed, effect, signal, View } from "nsh";
-import { Application } from "nsh/desktop";
 import {
   type AccountSnapshot,
   type ComputerSnapshot,
@@ -18,11 +17,13 @@ import {
   SigoFiles,
   SigoLayout,
   SigoShortcuts,
+  type TabBarSliceVm,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
   type WindowChromeSliceVm,
 } from "sigo-native";
 
+import { watchDeviceApprovals } from "./account/device-approvals.ts";
 import { hasComputerNotice } from "./computer/computer-format.ts";
 import { StartupRecoveryView } from "./computer/StartupRecoveryView.tsx";
 import {
@@ -30,18 +31,11 @@ import {
   resolveMainStageSlots,
   resolveRightRailSlot,
 } from "./desktop-shell-slots.tsx";
-import {
-  createHomeDraft,
-  createHomeStore,
-  type HomeActions,
-  HomePage,
-  nativeHomeActions,
-  nextAsk,
-  watchDeviceApprovals,
-} from "./home/index.ts";
+import { nextWaiting } from "./inbox/needs-you.ts";
 import { openSettings } from "./settings/index.ts";
 import {
   CARD_GAP,
+  SIDEBAR_OPEN_WIDTH,
   type CoreLostPhase,
   DeskMainStage,
   DeskRightRailHost,
@@ -53,13 +47,15 @@ import {
   type MainStageMode,
   resolveLeadInset,
   resolveNarrowWindowLayout,
+  resolveTabInset,
   resolveWorkArea,
+  TAB_STRIP_HEIGHT,
 } from "./shell/index.ts";
 import { registerComponentCommand } from "./shortcuts/index.ts";
 import { countNeedsYou, DeskSidebar } from "./sidebar/index.ts";
-import { nativeSidebarActions } from "./sidebar/sidebar-actions.ts";
-import type { PaneFiles } from "./workbench/chrome/PaneTitleRow.tsx";
+import { nativeSidebarActions, openInboxEntry } from "./sidebar/sidebar-actions.ts";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
+import { type StripFiles, TabStrip } from "./workbench/tabs/index.ts";
 
 export interface DesktopShellProps {
   readonly snapshot: Accessor<ShellSnapshot>;
@@ -71,6 +67,8 @@ export interface DesktopShellProps {
   readonly filesRail?: Accessor<FilesRailSliceVm>;
   readonly filePeek?: Accessor<FilePeekSliceVm>;
   readonly layout?: Accessor<LayoutShellSnapshot>;
+  /** The tabs of the Space in front. */
+  readonly tabBar?: Accessor<TabBarSliceVm>;
   readonly account?: Accessor<AccountSnapshot>;
   readonly computers?: Accessor<ComputersSnapshot>;
   readonly updaterSnapshot?: Accessor<UpdaterSnapshot>;
@@ -81,18 +79,16 @@ export interface DesktopShellProps {
   readonly windowWidth?: Accessor<number>;
   readonly fullScreen?: Accessor<boolean>;
   /** Asks for the devices that wait for approval on this computer. */
-  readonly loadDeviceApprovals?: () => Promise<InboxDeviceApproval[]>;
-  /** Replaces native calls of Home in tests and fixtures. */
-  readonly homeActions?: Partial<HomeActions>;
+  readonly loadDeviceApprovals?: () => Promise<readonly InboxDeviceApproval[]>;
   readonly slots?: DeskShellSlots;
 }
 
 /**
- * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0169,
+ * Single persistent native `DeskShell` (`DeskShell.dc.html`, decisions 0058, 0159, 0168 and 0179,
  * `DU-001`, `DU-002`, SIGO-1104).
  *
- * The sidebar, a work area of cards (panes, Home, a Web page, or what is missing), an optional
- * Files card and the overlay root. There is no top bar. Panes and the Web surface are hidden,
+ * The sidebar, the tabs of the Space in front, a work area of cards (panes, a Web page, or an
+ * empty page), an optional Files card and the overlay root. Panes and the Web surface are hidden,
  * never unmounted, while the window is open.
  */
 export function DesktopShell(props: DesktopShellProps) {
@@ -128,7 +124,6 @@ export function DesktopShell(props: DesktopShellProps) {
   );
   const webSurfaceActive = computed(() => props.webSurface?.().presentation.kind === "page");
   const webPeekActive = computed(() => props.webSurface?.().presentation.kind === "peek");
-  const homeActive = computed(() => props.webSurface?.().presentation.kind === "home");
   const recovering = computed(() => Boolean(props.computerSnapshot?.().startupRecovery));
 
   const narrowLayout = computed(() =>
@@ -140,13 +135,6 @@ export function DesktopShell(props: DesktopShellProps) {
     }),
   );
 
-  // A terminal that belongs to no Space is mounted but drawn nowhere, so only Spaces count.
-  const hasWorkbench = computed(() =>
-    props.layout?.().connected
-      ? props.layout().spaces.length > 0
-      : props.snapshot().panes.length > 0,
-  );
-
   const corePhase = computed<CoreLostPhase>(() => {
     const snap = props.computerSnapshot?.();
     if (!snap || snap.plannedRestartInFlight) return "connected";
@@ -156,25 +144,29 @@ export function DesktopShell(props: DesktopShellProps) {
     return "connected";
   });
 
-  const emptyWorkKind = computed<EmptyWorkKind>(() =>
-    props.computerSnapshot?.().corePhase === "not_found" ? "noCore" : "loading",
-  );
-  const loading = computed(
-    () =>
-      props.snapshot().connectionState !== "connected" ||
-      Boolean(props.layout && !props.layout().connected),
-  );
+  /** Why there are no panes to show, or null when there are. */
+  const emptyWork = computed<EmptyWorkKind | null>(() => {
+    if (props.computerSnapshot?.().corePhase === "not_found") return "noCore";
+    const layout = props.layout?.();
+    // A terminal that belongs to no Space is mounted but drawn nowhere, so only Spaces count.
+    if (layout?.connected && layout.spaces.length > 0) {
+      return layout.tabs.length === 0 ? "emptySpace" : null;
+    }
+    // Panes that are there stay in view while the connection comes back.
+    if (!layout?.connected && props.snapshot().panes.length > 0) return null;
+    const loading = props.snapshot().connectionState !== "connected" || layout?.connected === false;
+    return loading ? "loading" : "noSpace";
+  });
+  const emptyWorkKind = computed<EmptyWorkKind>(() => emptyWork() ?? "loading");
 
   const dimWorkbench = computed(() => corePhase() === "warning" || corePhase() === "reconnecting");
 
   const activeStageMode = computed<MainStageMode>(() => {
     if (webSurfaceActive()) return "webSurface";
     if (recovering()) return "recovery";
-    if (emptyWorkKind() === "noCore") return "emptyWork";
+    if (emptyWork() === "noCore") return "emptyWork";
     if (dimWorkbench()) return "coreLost";
-    if (homeActive()) return "home";
-    if (!hasWorkbench()) return loading() ? "emptyWork" : "home";
-    return "workbench";
+    return emptyWork() ? "emptyWork" : "workbench";
   });
 
   const sidebarMode = computed(() => narrowLayout().sidebarMode);
@@ -182,6 +174,10 @@ export function DesktopShell(props: DesktopShellProps) {
     const mode = activeStageMode();
     return mode === "workbench" || mode === "coreLost";
   });
+  /** The tabs show above the panes, and above the empty page of a Space, where `+` stays. */
+  const tabsShown = computed(
+    () => paneArea() || (activeStageMode() === "emptyWork" && emptyWork() === "emptySpace"),
+  );
   const rightRailMode = computed(() => (paneArea() ? narrowLayout().rightRailMode : "closed"));
   const leadInset = computed(() => resolveLeadInset(sidebarMode() === "inline", fullScreen()));
   const stageBounds = computed<ScratchStageBounds | undefined>(() => {
@@ -258,9 +254,7 @@ export function DesktopShell(props: DesktopShellProps) {
     });
   };
 
-  const handleOpenNewTerminal = () => {
-    handleNewTerminalOpenChange(true);
-  };
+  const handleOpenNewTerminal = () => handleNewTerminalOpenChange(true);
 
   const chromeContext: DeskShellChromeContext = {
     fullScreen,
@@ -273,31 +267,10 @@ export function DesktopShell(props: DesktopShellProps) {
     onOpenSearch: handleOpenSearch,
   };
 
-  const homeActions: HomeActions = { ...nativeHomeActions, ...props.homeActions };
-  const homeStore = createHomeStore({
-    inbox: props.sidebarInbox,
-    bots: props.sidebarBots,
-    spaces: props.sidebarSpaces,
-    devices: watchDeviceApprovals(props.loadDeviceApprovals),
-    send: homeActions.send,
-  });
-  const homeDraft = createHomeDraft();
-  cleanup(
-    registerComponentCommand("home", () => {
-      homeDraft.toField.set(true);
-      return true;
-    }),
-  );
-  // An answer that Home holds back is sent when the person leaves (decision 0173).
-  // Sleep needs nothing: the agent sleeps with this computer, and the timer goes on after it.
-  effect(() => {
-    if (activeStageMode() !== "home") void homeStore.flush();
-  });
-  cleanup(Application.on("quit", homeStore.flush));
-  const homeCovered = computed(
-    () =>
-      newTerminalOpen() || Boolean(props.scratch?.().open) || Boolean(props.layout?.().peek.open),
-  );
+  // Devices are let in on the Devices page of Settings; the account row leads there.
+  const devices = watchDeviceApprovals(props.loadDeviceApprovals);
+  const deviceWaiting = computed(() => devices().length > 0);
+  const needsYou = computed(() => deviceWaiting() || countNeedsYou(props.sidebarInbox?.()) > 0);
 
   cleanup(
     registerComponentCommand("next-attention", () => {
@@ -307,16 +280,13 @@ export function DesktopShell(props: DesktopShellProps) {
         : paneArea()
           ? layout?.panes.find((pane) => pane.focused)?.terminalId
           : "";
-      const next = nextAsk(homeStore.cards(), here ?? "");
-      if (next) homeActions.open(next.source, props.sidebarBots?.());
-      else if (needsYou()) nativeSidebarActions.openHome();
+      const next = nextWaiting(props.sidebarInbox?.(), here ?? "");
+      if (next) openInboxEntry(nativeSidebarActions, next, props.sidebarBots?.());
       return true;
     }),
   );
 
-  const needsYou = computed(() => countNeedsYou(homeStore.inbox(), homeStore.deviceCount()) > 0);
-
-  const paneFiles: PaneFiles = {
+  const files: StripFiles = {
     open: () => rightRailMode() !== "closed",
     toggle: handleToggleRightRail,
     showChanges: () => {
@@ -331,6 +301,8 @@ export function DesktopShell(props: DesktopShellProps) {
     },
   };
 
+  const stripFiles = props.filesRail || props.slots?.rightRail ? { files } : {};
+
   const resolvedMainStageSlots = resolveMainStageSlots({
     customSlots: props.slots?.mainStage,
     snapshot: props.snapshot,
@@ -340,17 +312,20 @@ export function DesktopShell(props: DesktopShellProps) {
     emptyWorkKind,
     corePhase,
     sidebarSpaces: props.sidebarSpaces,
-    files: props.filesRail || props.slots?.rightRail ? paneFiles : undefined,
-    home: () => (
-      <HomePage
-        store={homeStore}
-        draft={homeDraft}
-        spaces={() => props.sidebarSpaces?.()}
-        bots={() => props.sidebarBots?.()}
-        actions={homeActions}
-        covered={homeCovered}
-      />
-    ),
+    tabs: () =>
+      props.tabBar ? (
+        <TabStrip
+          tabBar={props.tabBar}
+          leadInset={() => resolveTabInset(sidebarMode() === "inline", fullScreen())}
+          onOpenNewTerminal={handleOpenNewTerminal}
+          {...(props.layout ? { layout: props.layout } : {})}
+          {...(props.scratch ? { scratch: props.scratch } : {})}
+          {...stripFiles}
+        />
+      ) : null,
+    ...stripFiles,
+    onNewSpace: () =>
+      nativeSidebarActions.createSpace(props.windowChrome?.().activeEnvironmentId || "local"),
     onOpenSettings: openSettings,
   });
 
@@ -383,8 +358,8 @@ export function DesktopShell(props: DesktopShellProps) {
                   stageMode={activeStageMode}
                   computerNotice={() => hasComputerNotice(props.computerSnapshot?.())}
                   onOpenNewTerminal={handleOpenNewTerminal}
-                  deviceApprovals={homeStore.deviceCount}
-                  {...(props.sidebarInbox ? { inbox: () => homeStore.inbox() } : {})}
+                  deviceWaiting={deviceWaiting}
+                  {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
                   {...(props.sidebarBots ? { bots: props.sidebarBots } : {})}
                   {...(props.computers ? { computers: props.computers } : {})}
                   {...(props.webSurface ? { webSurface: props.webSurface } : {})}
@@ -403,7 +378,9 @@ export function DesktopShell(props: DesktopShellProps) {
             webPeekActive={webPeekActive}
             hiddenWorkbenchRailWidth={() => (paneArea() ? 0 : narrowLayout().rightRailInlineWidth)}
             leftInset={() => (sidebarMode() === "inline" ? 0 : CARD_GAP)}
+            tabs={tabsShown}
             leadInset={leadInset}
+            onePane={() => narrowLayout().onePane}
             recovery={() =>
               props.computerSnapshot ? (
                 <StartupRecoveryView
@@ -417,9 +394,26 @@ export function DesktopShell(props: DesktopShellProps) {
 
           <DeskRightRailHost
             mode={rightRailMode}
+            pageLeft={() => (sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP)}
             onClose={() => setRightRailOpenState(false)}
             {...(resolvedRightRailSlot ? { slot: resolvedRightRailSlot } : {})}
           />
+
+          {/* Above the Files card too, whose button is at the end of it. */}
+          <View
+            testID="desk-tab-strip-host"
+            class="absolute"
+            style={{
+              top: CARD_GAP,
+              right: CARD_GAP,
+              left: sidebarMode() === "inline" ? SIDEBAR_OPEN_WIDTH : CARD_GAP,
+              height: TAB_STRIP_HEIGHT,
+              visibility: tabsShown() ? "visible" : "hidden",
+              pointerEvents: tabsShown() ? "auto" : "none",
+            }}
+          >
+            {resolvedMainStageSlots.tabs?.()}
+          </View>
         </View>
         <DeskSidebarToggle context={chromeContext} needsYou={needsYou} />
 

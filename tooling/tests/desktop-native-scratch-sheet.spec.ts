@@ -57,6 +57,8 @@ test.describe("native NSH desktop Scratch sheet @desktop-native", () => {
         .poll(async () => (await app!.client.layoutSnapshot()).focusedPaneId, { timeout: 25_000 })
         .toBe("probe-pane");
       await app.client.dispatchIntent({ type: "takeControl", paneId: "probe-pane" });
+      // The terminal gets the size of its pane a moment after it is controlled.
+      await expect.poll(async () => (await core!.probe()).winches ?? 0).toBeGreaterThan(0);
       const before = await core.probe();
 
       const opened = await app.client.scratchOpen();

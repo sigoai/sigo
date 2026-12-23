@@ -80,16 +80,12 @@ async function readBoot(): Promise<PaneFixtureBoot> {
 }
 
 const boot = await readBoot();
-const filesOpen = signal(false);
 const around: PaneSurroundings = {
   space: () => ({ ...NO_PANE_SPACE, name: "sigo", branch: "main" }),
-  leadInset: () => 0,
   split: () => boot.interactive,
   tucked: () => [],
   files: {
-    open: filesOpen,
-    toggle: () => filesOpen.set(!filesOpen()),
-    showChanges: () => filesOpen.set(true),
+    showChanges: () => undefined,
     changes: () => ({ added: 12, removed: 3 }),
   },
 };

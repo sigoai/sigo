@@ -72,10 +72,10 @@ test("desktop trusted layout identifies Command+B sidebar action without executi
     expect(screen.getByRole("status")).toHaveTextContent("Toggle right panel");
     expect(screen.getByRole("status")).toHaveTextContent("Unavailable now");
     fireEvent.keyDown(area, { key: "{", code: "BracketLeft", metaKey: true, shiftKey: true });
-    expect(screen.getByRole("status")).toHaveTextContent("Previous terminal or split");
+    expect(screen.getByRole("status")).toHaveTextContent("Previous tab");
     expect(screen.getByRole("status")).toHaveTextContent("Unavailable now");
     fireEvent.keyDown(area, { key: "Tab", code: "Tab", ctrlKey: true });
-    expect(screen.getByRole("status")).toHaveTextContent("Next terminal or split");
+    expect(screen.getByRole("status")).toHaveTextContent("Next tab");
   } finally {
     stop();
     Reflect.deleteProperty(navigator, "keyboard");

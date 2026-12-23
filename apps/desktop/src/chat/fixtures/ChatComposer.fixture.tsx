@@ -188,7 +188,6 @@ mount(() => (
         onSend={() => {}}
         onSay={() => {}}
         onNext={() => {}}
-        onHome={() => {}}
         onDismissDraftConflict={() => {}}
         onStop={() => {}}
         onAnswerPermission={() => {}}

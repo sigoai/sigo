@@ -13,7 +13,6 @@ import { SigoChat, type SidebarInboxSliceVm } from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
-import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import { createChatInbox } from "./chat-inbox.ts";
 import { createChatOutbox } from "./chat-outbox.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
@@ -365,7 +364,6 @@ export function ChatPane(props: ChatPaneProps) {
             onSend={outbox.sendDraft}
             onSay={outbox.say}
             onNext={() => runComponentCommand("next-attention")}
-            onHome={nativeSidebarActions.openHome}
             onDismissDraftConflict={() => {
               draftDismissed.set(true);
               const sid = sessionSlot.sessionId();

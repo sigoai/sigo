@@ -24,7 +24,8 @@ test("short answers are buttons above the message field, and a key counts once i
 
   await app.wait(READ);
   await app.keyboard.press("2");
-  await app.waitFor("Back to Home");
+  // Nobody else waits, so there is nothing to offer.
+  await app.waitUntil(() => !app.shows("id:chat-next-step"));
   expect(app.shows("Wait for Android")).toBe(false);
 });
 
@@ -42,7 +43,8 @@ test("answers that need a description stay rows in the message box", async () =>
   expect(app.shows("id:chat-next-step")).toBe(false);
   await app.wait(READ);
   await app.keyboard.press("1");
-  await app.waitFor("Back to Home");
+  await app.waitUntil(() => !app.shows("id:chat-permission-card"));
+  expect(app.shows("id:chat-next-step")).toBe(false);
 });
 
 test("a finished turn with changes offers what to do with it, in words", async () => {

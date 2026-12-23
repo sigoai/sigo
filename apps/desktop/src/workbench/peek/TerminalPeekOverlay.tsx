@@ -18,7 +18,14 @@ import {
 } from "sigo-native";
 
 import { TerminalSurface } from "../../terminal/index.ts";
-import { AgentMark, IconButton, popupMenu, StatusIndicator } from "../../ui/index.ts";
+import {
+  AGENT_STATE_WORDS,
+  AgentMark,
+  agentMarkState,
+  IconButton,
+  popupMenu,
+  StateMark,
+} from "../../ui/index.ts";
 import { WORKBENCH_SPRING } from "../workbench-motion.ts";
 import {
   resolveAdjacentInboxTarget,
@@ -165,6 +172,7 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
         if (!current.open) return null;
         const controlled = current.controlMode === "Controlled" && !current.exited;
         const strip = resolvePeekStrip(current);
+        const mark = agentMarkState(current.agentState);
         const hints = resolvePeekFooterHints(current);
         const canFit = !current.loading && !current.exited && !controlled;
 
@@ -203,9 +211,9 @@ export function TerminalPeekOverlay(props: TerminalPeekOverlayProps) {
                   role="status"
                   class="flex-row items-center gap-1.5"
                 >
-                  <StatusIndicator state={current.agentState} dotOnly />
+                  {mark ? <StateMark state={mark} labelled /> : null}
                   <Text class="text-(--text-label) text-fg-muted select-none">
-                    {current.agentState}
+                    {mark === "working" ? AGENT_STATE_WORDS.working : current.agentState}
                   </Text>
                 </View>
 

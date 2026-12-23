@@ -11,7 +11,7 @@ import {
 import { Button, CARD_CLASS, toast } from "../../ui/index.ts";
 import { resolvePaneSpace, type PaneSpace } from "../chrome/pane-space.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
-import type { PaneFiles, TuckedPane } from "../chrome/PaneTitleRow.tsx";
+import type { PaneSurroundings, TuckedPane } from "../chrome/PaneTitleRow.tsx";
 import {
   activeStageDropZone,
   beginPaneDragSession,
@@ -23,6 +23,7 @@ import {
   PaneDragHighlightOverlay,
   resolveStageDropZone,
 } from "../drag/index.ts";
+import { createOnePane } from "./one-pane.ts";
 
 const StageMarker = nativeComponent<{
   readonly frame: { readonly revision: number; readonly visiblePaneIds: readonly string[] };
@@ -41,9 +42,10 @@ export interface SplitTreeProps {
   readonly snapshot?: Accessor<ShellSnapshot>;
   readonly stageHidden?: Accessor<boolean>;
   readonly spaces?: Accessor<SidebarSpacesSliceVm>;
-  /** Room for the window controls in the title row of the first card. */
-  readonly leadInset?: Accessor<number>;
-  readonly files?: PaneFiles;
+  /** The window is too narrow for a split: only the pane with focus shows (rule M15). */
+  readonly onePane?: Accessor<boolean>;
+  /** Shows the changed files from the menu of a name. */
+  readonly files?: PaneSurroundings["files"];
 }
 
 function sameStringArray(a: readonly string[], b: readonly string[]): boolean {
@@ -65,8 +67,9 @@ function PaneStageSlot(props: {
   readonly stageHidden?: Accessor<boolean>;
   readonly space: Accessor<PaneSpace>;
   readonly tucked: Accessor<readonly TuckedPane[]>;
-  readonly leadInset?: Accessor<number>;
-  readonly files?: PaneFiles;
+  /** The one pane that shows, or empty while the split shows. */
+  readonly onlyPaneId: Accessor<string>;
+  readonly files?: PaneSurroundings["files"];
 }) {
   const rect = computed<StagePaneRectVm | undefined>(() =>
     props.layout().stagePanes?.find((entry) => entry.paneId === props.paneId),
@@ -74,16 +77,22 @@ function PaneStageSlot(props: {
   const fillsStage = computed(() => {
     const current = rect();
     if (!current || !current.visible) return false;
-    return current.zoomed || (props.layout().stagePanes?.length ?? 0) === 1;
+    // The hidden ones keep the same size, so a change of focus does not resize their programs.
+    return (
+      props.onlyPaneId() !== "" || current.zoomed || (props.layout().stagePanes?.length ?? 0) === 1
+    );
   });
-  const slotVisible = computed(() => (rect()?.visible ?? false) && !props.stageHidden?.());
+  const slotVisible = computed(
+    () =>
+      (rect()?.visible ?? false) &&
+      ["", props.paneId].includes(props.onlyPaneId()) &&
+      !props.stageHidden?.(),
+  );
   const slotHidden = computed(() => !slotVisible());
   const waiting = computed(() => props.layout().waitingPaneIds?.includes(props.paneId));
-  const first = computed(() => fillsStage() || (rect()?.x === 0 && rect()?.y === 0));
   const around = {
     space: props.space,
     tucked: props.tucked,
-    leadInset: () => (first() ? (props.leadInset?.() ?? 0) : 0),
     split: () => !fillsStage(),
     files: props.files ?? null,
   };
@@ -246,16 +255,9 @@ export function SplitTree(props: SplitTreeProps) {
     () => props.layout().stageDividers ?? [],
     (entry) => dividerKey(entry),
   );
-  const isEmpty = computed(() => (props.layout().stagePanes?.length ?? 0) === 0);
   const reducedMotion = computed(() => Boolean(props.snapshot?.().reducedMotion));
   const space = computed(() => resolvePaneSpace(props.spaces?.()));
-  const tucked = computed<readonly TuckedPane[]>(() => {
-    const { zoomedPaneId, panes } = props.layout();
-    if (!zoomedPaneId) return [];
-    return panes
-      .filter((pane) => pane.paneId !== zoomedPaneId)
-      .map(({ paneId, title }) => ({ paneId, title }));
-  });
+  const { onlyPaneId, tucked } = createOnePane(props.layout, props.onePane);
 
   // Cancel any active pane drag immediately if a remote edit changes layout version mid-drag.
   effect(() => {
@@ -382,7 +384,7 @@ export function SplitTree(props: SplitTreeProps) {
             frame={{
               revision: props.layout().paneEditFrame,
               visiblePaneIds: (props.layout().stagePanes ?? [])
-                .filter((pane) => pane.visible)
+                .filter((pane) => pane.visible && ["", pane.paneId].includes(onlyPaneId()))
                 .map((pane) => pane.paneId),
             }}
             class="absolute size-0"
@@ -396,7 +398,7 @@ export function SplitTree(props: SplitTreeProps) {
             layout={props.layout}
             space={space}
             tucked={tucked}
-            {...(props.leadInset ? { leadInset: props.leadInset } : {})}
+            onlyPaneId={onlyPaneId}
             {...(props.files ? { files: props.files } : {})}
             {...(props.snapshot ? { snapshot: props.snapshot } : {})}
             {...(props.stageHidden ? { stageHidden: props.stageHidden } : {})}
@@ -408,22 +410,11 @@ export function SplitTree(props: SplitTreeProps) {
           <DividerStageSlot
             entryKey={entryKey()}
             layout={props.layout}
-            {...(props.stageHidden ? { stageHidden: props.stageHidden } : {})}
+            stageHidden={() => onlyPaneId() !== "" || Boolean(props.stageHidden?.())}
           />
         )}
       </Each>
       <PaneDragHighlightOverlay dropZone={activeStageDropZone} reducedMotion={reducedMotion} />
-      {() =>
-        isEmpty() ? (
-          <View
-            testID="workbench-empty-state"
-            class={`absolute inset-0 flex-1 items-center justify-center gap-2 bg-surface-pane ${CARD_CLASS}`}
-          >
-            <Text class="text-fg">No open terminals</Text>
-            <Text class="text-fg-muted">Use + beside a Space, or press ⌘T.</Text>
-          </View>
-        ) : null
-      }
     </View>
   );
 }

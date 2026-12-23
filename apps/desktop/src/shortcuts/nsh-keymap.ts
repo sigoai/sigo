@@ -5,6 +5,7 @@ import {
   DESKTOP_COMMAND_IDS,
   isFixedShortcut,
   isNavigationShortcut,
+  isShortcutId,
   isTerminalEditShortcut,
   isTerminalViewShortcut,
   keyboardPreferencesSchema,
@@ -78,7 +79,6 @@ const ALWAYS_WHEN_ACTIONS = new Set<ShortcutId>([
   "close-tab",
   "close-window",
   "new-tab",
-  "home",
   "new-space",
   "next-attention",
   "split-right",
@@ -270,7 +270,13 @@ export function nshWhenForBinding(
 
 export function parseDesktopKeyboardPreferences(rawJson: string): KeyboardPreferences {
   try {
-    const parsed = keyboardPreferencesSchema.safeParse(JSON.parse(rawJson));
+    // A saved key of a Command that is gone is left out, so the other keys still load.
+    const stored: unknown = JSON.parse(rawJson, (key, value) =>
+      key === "bindings" && Array.isArray(value)
+        ? value.filter((entry: { action?: unknown } | null) => isShortcutId(entry?.action))
+        : value,
+    );
+    const parsed = keyboardPreferencesSchema.safeParse(stored);
     if (parsed.success && parsed.data.host === "desktop") {
       return parsed.data;
     }

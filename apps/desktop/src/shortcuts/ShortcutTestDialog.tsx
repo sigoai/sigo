@@ -1,13 +1,7 @@
 import { type Accessor, cleanup, computed, effect, signal, Text, View, type ViewRef } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
-import {
-  Dialog,
-  SettingsButton,
-  SettingsDialogBody,
-  SettingsMenuButton,
-  SettingsRow,
-} from "../ui/index.ts";
+import { Dialog, DialogBody, SettingsMenuButton, SettingsRow } from "../ui/index.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "./nsh-keymap.ts";
 import {
   type DiagnosticPreviewContext,
@@ -71,7 +65,7 @@ export function ShortcutTestDialog(props: {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       closeOnEscape={false}
       accessibilityLabel="Test a shortcut"
       testID="shortcut-test-dialog"
@@ -79,10 +73,10 @@ export function ShortcutTestDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title="Test a shortcut"
         description="See who gets the keys. Nothing runs and nothing is saved."
-        actions={<SettingsButton inset label="Done" onPress={() => props.onClose()} />}
+        close={{ onPress: () => props.onClose() }}
       >
         <View
           testID="shortcut-diagnostic-area"
@@ -134,7 +128,7 @@ export function ShortcutTestDialog(props: {
             }
           />
         </SettingsRow>
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
   );
 }

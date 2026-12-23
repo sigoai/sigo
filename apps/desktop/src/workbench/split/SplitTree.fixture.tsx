@@ -102,6 +102,9 @@ const SINGLE_PANE = makeLayout(
   [],
 );
 
+/** A Space without tabs. The shell shows a page of its own for it. */
+const NO_PANES = makeLayout([], [], []);
+
 const SPLIT_PANES = makeLayout(
   [makePane("p1", true, false, false), makePane("p2", true, false, false)],
   [
@@ -155,10 +158,11 @@ const RESIZED_SPLIT = makeLayout(
 function SplitTreeFixture() {
   const layout = signal<LayoutShellSnapshot>(SINGLE_PANE);
   const stageHidden = signal(false);
+  const onePane = signal(false);
 
   return (
     <View testID="split-tree-fixture" class="flex-1 gap-2 p-2">
-      <View class="flex-row gap-2">
+      <View class="flex-row flex-wrap gap-2">
         <View testID="btn-split" role="button" onPress={() => layout.set(SPLIT_PANES)}>
           <Text>Split</Text>
         </View>
@@ -171,14 +175,27 @@ function SplitTreeFixture() {
         <View testID="btn-close-sibling" role="button" onPress={() => layout.set(SINGLE_PANE)}>
           <Text>Close Sibling</Text>
         </View>
+        <View testID="btn-close-all" role="button" onPress={() => layout.set(NO_PANES)}>
+          <Text>Close All</Text>
+        </View>
         <View testID="btn-toggle-web" role="button" onPress={() => stageHidden.set(!stageHidden())}>
           <Text>Toggle Web</Text>
+        </View>
+        <View testID="btn-one-pane" role="button" onPress={() => onePane.set(!onePane())}>
+          <Text>One Pane</Text>
+        </View>
+        <View
+          testID="btn-focus-p2"
+          role="button"
+          onPress={() => layout.update((now) => ({ ...now, focusedPaneId: "p2" }))}
+        >
+          <Text>Focus p2</Text>
         </View>
         <View testID="btn-divider-release" role="button" onPress={() => layout.set(RESIZED_SPLIT)}>
           <Text>Divider Release</Text>
         </View>
       </View>
-      <SplitTree layout={layout} stageHidden={stageHidden} />
+      <SplitTree layout={layout} stageHidden={stageHidden} onePane={onePane} />
     </View>
   );
 }

@@ -1677,15 +1677,22 @@ impl ShortcutsController {
             select_tab
                 if select_tab.starts_with("select-tab-") || select_tab == "select-last-tab" =>
             {
-                let position = select_tab
-                    .strip_prefix("select-tab-")
-                    .and_then(|n| n.parse::<usize>().ok())
-                    .unwrap_or(0);
-                let Some(terminal_id) = layout.space_terminal_id(position) else {
+                let tabs = layout.snapshot().tabs;
+                let target = match select_tab.strip_prefix("select-tab-") {
+                    None => tabs.last(),
+                    Some(position) => position
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|position| tabs.get(position.checked_sub(1)?)),
+                };
+                let Some(tab) = target else {
                     return Ok(false);
                 };
                 let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::FocusTerminal { terminal_id })
+                    .dispatch_intent_async(LayoutShellIntent::SelectTab {
+                        space_id: None,
+                        tab_id: tab.id.clone(),
+                    })
                     .await
                     .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
                 Ok(true)

@@ -1,4 +1,4 @@
-import { type Accessor, signal, Text } from "nsh";
+import { type Accessor, signal } from "nsh";
 import {
   type ComputerEntrySnapshot,
   type ComputersSnapshot,
@@ -8,9 +8,9 @@ import {
 
 import {
   Dialog,
+  DialogBody,
   Icon,
   SettingsButton,
-  SettingsDialogBody,
   SettingsMenuButton,
   SettingsRow,
   SettingsSection,
@@ -152,7 +152,7 @@ function RemoveComputerDialog(props: {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       role="alertdialog"
       closeOnEscape
       accessibilityLabel={title}
@@ -161,39 +161,20 @@ function RemoveComputerDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title={title}
         description="To add it back, sign in on that computer again."
-        actions={
-          <>
-            <SettingsButton
-              inset
-              testID="desktop-computer-remove-cancel"
-              label="Cancel"
-              onPress={() => props.onClose()}
-            />
-            <SettingsButton
-              testID="desktop-computer-remove-confirm"
-              variant="danger"
-              label={busy() ? "Removing…" : "Remove"}
-              disabled={busy()}
-              onPress={() => void remove()}
-            />
-          </>
-        }
-      >
-        {() =>
-          problem() ? (
-            <Text
-              testID="desktop-computer-remove-error"
-              role="alert"
-              class="text-(--text-label) text-danger"
-            >
-              {problem()}
-            </Text>
-          ) : null
-        }
-      </SettingsDialogBody>
+        problem={problem() || undefined}
+        problemTestID="desktop-computer-remove-error"
+        cancel={{ testID: "desktop-computer-remove-cancel", onPress: () => props.onClose() }}
+        action={{
+          testID: "desktop-computer-remove-confirm",
+          tone: "danger",
+          label: "Remove",
+          busy: busy() ? "Removing…" : undefined,
+          onPress: () => void remove(),
+        }}
+      />
     </Dialog>
   );
 }

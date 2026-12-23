@@ -12,6 +12,7 @@ import {
   buildNshKeymapSpecs,
   buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+  parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 
@@ -30,7 +31,7 @@ test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTa
 
 test("desktop command titles mark the dialog-opening new-terminal command", () => {
   expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
-  expect(desktopCommandTitle("new-tab", false)).toBe("New terminal on its own");
+  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
   expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
     desktopCommandTitle("toggle-sidebar", false),
   );
@@ -52,7 +53,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   expect(menuNewTerminal?.title).toBe("New terminal...");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
-  expect(menuNewTab?.title).toBe("New terminal on its own");
+  expect(menuNewTab?.title).toBe("New tab");
   expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {
@@ -137,6 +138,21 @@ test("default bindings reach a focused terminal without taking a text field's ke
     { action: "line-end", keystroke: "cmd+right", when: "terminal" },
     { action: "delete-line", keystroke: "cmd+backspace", when: "terminal" },
   ]);
+});
+
+test("a saved key of a removed Command does not reset the other keys", () => {
+  const kept = {
+    action: "new-tab",
+    scope: "workbench",
+    kind: "bind",
+    trigger: { kind: "character", key: "y", modifiers: ["Meta"] },
+  };
+  const stored = {
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [{ action: "home", scope: "workbench", kind: "unbound" }, kept],
+  };
+  const parsed = parseDesktopKeyboardPreferences(JSON.stringify(stored));
+  expect(parsed.bindings.map(({ action }) => action)).toEqual(["new-tab"]);
 });
 
 test("a Command without an implementation has no key and a disabled menu item", () => {

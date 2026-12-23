@@ -44,29 +44,6 @@ export function SettingsPageTitle(props: { title: string; testID?: string }) {
   );
 }
 
-export interface SettingsDialogBodyProps {
-  title: string;
-  description?: string;
-  actions: JSX.Element;
-  children?: JSX.Element;
-}
-
-/** Inside of a `Dialog size="confirm"`: title, what happens, controls, then actions on the right. */
-export function SettingsDialogBody(props: SettingsDialogBodyProps) {
-  return (
-    <View class="flex-col gap-3.5">
-      <Text role="header" class="text-[15px] leading-[20px] font-semibold text-fg">
-        {props.title}
-      </Text>
-      {props.description !== undefined ? (
-        <Text class="text-(--text-body) leading-[18px] text-fg-muted">{props.description}</Text>
-      ) : null}
-      {props.children}
-      <View class="flex-row justify-end gap-2.5">{props.actions}</View>
-    </View>
-  );
-}
-
 /** A page with nothing on it yet: one sentence, then what to do about it. */
 export function SettingsEmpty(props: { text: string; testID?: string; children?: JSX.Element }) {
   return (

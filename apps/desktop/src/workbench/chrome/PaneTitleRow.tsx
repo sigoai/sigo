@@ -20,10 +20,14 @@ import {
   Tooltip,
 } from "../../ui/index.ts";
 import { type PaneDragPayload, PaneDragGhost } from "../drag/index.ts";
+import type { StripFiles } from "../tabs/index.ts";
 import { paneNote } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
 
-/** A pane that `Only this one` put out of view. It keeps running and waits here by name. */
+/**
+ * A pane out of view, by `Only this one` or because the window is narrow. It keeps running and
+ * waits here by name.
+ */
 export interface TuckedPane {
   readonly paneId: string;
   readonly title: string;
@@ -32,20 +36,11 @@ export interface TuckedPane {
 /** What the stage knows about a pane's surroundings (decision 0168). */
 export interface PaneSurroundings {
   readonly space: Accessor<PaneSpace>;
-  /** Room for the window controls and the sidebar button, on the first card only. */
-  readonly leadInset: Accessor<number>;
   /** More than one pane is open here, so one of them can be shown alone. */
   readonly split: Accessor<boolean>;
   readonly tucked: Accessor<readonly TuckedPane[]>;
-  readonly files: PaneFiles | null;
-}
-
-/** Files of the Space in front, a card beside the panes. */
-export interface PaneFiles {
-  readonly open: Accessor<boolean>;
-  readonly toggle: () => void;
-  readonly showChanges: () => void;
-  readonly changes: Accessor<{ readonly added: number; readonly removed: number } | null>;
+  /** The changed files, for a row of the menu. No row without it. */
+  readonly files: Pick<StripFiles, "showChanges" | "changes"> | null;
 }
 
 export interface PaneTitleRowProps {
@@ -66,7 +61,7 @@ export interface PaneTitleRowProps {
   readonly onSetViewMode: (mode: PaneViewMode) => void;
   readonly onOpenMenu: (at?: Point) => void;
   readonly onOnlyThisOne: () => void;
-  readonly onShowBeside: (paneId: string) => void;
+  readonly onShow: (paneId: string) => void;
 }
 
 function TitleTool(props: {
@@ -74,29 +69,48 @@ function TitleTool(props: {
   readonly icon: IconName;
   readonly label: string;
   readonly keys?: string;
-  readonly pressed?: boolean;
-  readonly onPress?: () => void;
+  readonly onPress: () => void;
 }): JSX.Element {
   return (
     <IconButton
       testID={props.testID}
       icon={props.icon}
       iconSize="md"
-      tone={props.pressed ? "default" : "subtle"}
+      tone="subtle"
       accessibilityLabel={props.label}
       tooltip={<Tooltip>{props.keys ? `${props.label} ${props.keys}` : props.label}</Tooltip>}
-      {...(props.pressed !== undefined && { pressed: props.pressed })}
-      {...(props.pressed && { class: "bg-fill-selected" })}
-      {...(props.onPress && { onPress: props.onPress })}
+      onPress={props.onPress}
     />
+  );
+}
+
+/** Tucked panes shown by name. A number stands for the rest (rule M15). */
+const SHOWN_NAMES = 2;
+
+function TuckedName(props: {
+  readonly testID: string;
+  readonly name: string;
+  readonly hint: string;
+  readonly onPress: () => void;
+}): JSX.Element {
+  return (
+    <NshButton
+      testID={props.testID}
+      class="h-6 max-w-[160px] px-[9px] items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default focus-visible:outline-2 focus-visible:outline-line-focus"
+      tooltip={<Tooltip>{props.hint}</Tooltip>}
+      accessibilityLabel={props.hint}
+      onPress={props.onPress}
+    >
+      <Text class="truncate text-(--text-label) text-fg-muted select-none">{props.name}</Text>
+    </NshButton>
   );
 }
 
 /**
  * 44px title row of a pane card (`PaneCard.dc.html`, `DeskPaneName.dc.html`, decision 0168).
  *
- * There is no top bar, so each card says what it is. The name is a button: it focuses the pane,
- * and on the focused pane it opens the menu. The icon and name also move the pane (decision
+ * Each card says what it is. The name is a button: it focuses the pane, and on the focused pane
+ * it opens the menu. The icon and name also move the pane (decision
  * 0082); the empty part of the row moves the window. Only the focused pane has tools.
  */
 export function PaneTitleRow(props: PaneTitleRowProps) {
@@ -122,8 +136,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   return (
     <View
       testID={`pane-title-row-${props.paneId}`}
-      class="h-11 shrink-0 flex-row items-center gap-1 pr-2 select-none"
-      style={{ paddingLeft: props.around.leadInset() || 16 }}
+      class="h-11 shrink-0 flex-row items-center gap-1 pl-4 pr-2 select-none"
       desktop={{ windowDrag: true }}
       onContextMenu={(event: ContextMenuEvent) => props.onOpenMenu(event.pagePosition)}
     >
@@ -228,21 +241,30 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
       }
 
       <View class="shrink-0 flex-row items-center gap-1" desktop={{ windowDrag: false }}>
-        <Each of={focused() ? props.around.tucked() : []} key={(pane) => pane.paneId}>
+        <Each
+          of={focused() ? props.around.tucked().slice(0, SHOWN_NAMES) : []}
+          key={(pane) => pane.paneId}
+        >
           {(pane) => (
-            <NshButton
+            <TuckedName
               testID={`pane-tucked-${pane().paneId}`}
-              class="h-6 max-w-[160px] px-[9px] items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default focus-visible:outline-2 focus-visible:outline-line-focus"
-              tooltip={<Tooltip>Show beside</Tooltip>}
-              accessibilityLabel={`Show ${pane().title} beside`}
-              onPress={() => props.onShowBeside(pane().paneId)}
-            >
-              <Text class="truncate text-(--text-label) text-fg-muted select-none">
-                {pane().title}
-              </Text>
-            </NshButton>
+              name={pane().title}
+              hint={`Show ${pane().title}`}
+              onPress={() => props.onShow(pane().paneId)}
+            />
           )}
         </Each>
+        {() => {
+          const more = props.around.tucked().length - SHOWN_NAMES;
+          return focused() && more > 0 ? (
+            <TuckedName
+              testID={`pane-tucked-more-${props.paneId}`}
+              name={`+${more}`}
+              hint={`${more} more, in the menu`}
+              onPress={() => props.onOpenMenu()}
+            />
+          ) : null;
+        }}
         {() =>
           viewer() ? (
             <View
@@ -279,19 +301,6 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
               onPress={() => props.onSetViewMode(chat ? "terminal" : "chat")}
             />
           );
-        }}
-        {() => {
-          const { files } = props.around;
-          return focused() && files ? (
-            <TitleTool
-              testID={`pane-files-${props.paneId}`}
-              icon="panel-right"
-              label="Files"
-              keys="⇧⌘E"
-              pressed={files.open()}
-              onPress={files.toggle}
-            />
-          ) : null;
         }}
       </View>
     </View>

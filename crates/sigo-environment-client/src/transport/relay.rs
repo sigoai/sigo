@@ -17,7 +17,8 @@ use sigo_protocol::access::v1::{
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::terminals::v1::{
-    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse, WorktreeServiceClient,
+    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse,
+    TerminalDirectoryServiceClient, WorktreeServiceClient,
 };
 use sigo_relay_initiator::{
     ApprovalPollOutcome, BootstrapGrantProvider, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome,
@@ -40,9 +41,9 @@ use crate::inbox_handoff::{
     map_stream_inbox_display_response,
 };
 use crate::proto_edge::{
-    build_create_terminal_request, build_rename_space_request, map_catalog, map_diagnostics,
-    map_edit_layout, map_hello, map_inbox, map_read_layout, map_remote_devices, map_rpc_error,
-    map_status,
+    build_create_terminal_request, build_rename_space_request, build_rerun_terminal_request,
+    map_catalog, map_diagnostics, map_edit_layout, map_hello, map_inbox, map_read_layout,
+    map_remote_devices, map_rpc_error, map_status,
 };
 use crate::transport::{
     BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
@@ -478,6 +479,24 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                 .await
                 .map_err(map_rpc_error)?;
             map_edit_layout(resp)
+        })
+    }
+
+    fn rerun_terminal<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_rerun_terminal_request(environment_id, core_id, terminal_id);
+        Box::pin(async move {
+            let resp = TerminalDirectoryServiceClient::new(rpc?)
+                .rerun_terminal(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.terminal_id)
         })
     }
 

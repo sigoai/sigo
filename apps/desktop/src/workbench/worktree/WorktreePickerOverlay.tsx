@@ -1,104 +1,66 @@
-import { type Accessor, computed, effect, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import { type LayoutShellSnapshot, SigoLayout } from "sigo-native";
+import { type Accessor, computed, effect, keymap, signal, Text, View } from "nsh";
+import {
+  type LayoutShellSnapshot,
+  type SidebarSpacesSliceVm,
+  SigoLayout,
+  type WorktreeEntryVm,
+} from "sigo-native";
 
-import { Dialog, Icon, IconButton } from "../../ui/index.ts";
+import {
+  CapsuleButton,
+  Dialog,
+  DialogBody,
+  Icon,
+  SettingsField,
+  SettingsInput,
+} from "../../ui/index.ts";
 
 export interface WorktreePickerOverlayProps {
   readonly layout: Accessor<LayoutShellSnapshot>;
-  readonly onDispatchIntent?: (intent: Record<string, unknown>) => void;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
+  readonly onDispatchIntent?: (intent: Record<string, unknown>) => Promise<void> | void;
 }
 
-/**
- * Computes the preview target path for a new Git worktree branch matching `DeskWorktrees.dc.html`.
- */
-export function previewWorktreeBranchPath(sourceCheckout: string, branch: string): string {
-  const base = sourceCheckout.replace(/\/+$/, "");
-  const sanitized = branch.trim().replaceAll("/", "+");
-  if (!base || !sanitized) return "";
-  return `${base}.worktrees/${sanitized}`;
+type Dispatch = (intent: Record<string, unknown>) => Promise<void>;
+
+interface WorktreeViewProps {
+  readonly picker: Accessor<LayoutShellSnapshot["worktreePicker"]>;
+  /** The repository, by the folder of its main checkout. */
+  readonly repository: Accessor<string>;
+  readonly dispatch: Dispatch;
+  readonly onClose: () => void;
 }
 
-/**
- * Centered floating Worktree dialog (`DeskWorktrees.dc.html`, `DP-078`, `DU-012`, SIGO-1111).
- *
- * Supports both browsing/opening existing checkouts (`mode="open"`) and creating a new branch
- * worktree (`mode="new"`, backed by SIGO-1102 `EnterWorktreeChoice::Branch`), with keyboard
- * navigation and inline error surfacing.
- */
+function folderName(path: string): string {
+  return path.replace(/\/+$/, "").split("/").at(-1) ?? path;
+}
+
+/** Makes a worktree, or opens one of those that exist (`DeskWorktrees`). */
 export function WorktreePickerOverlay(props: WorktreePickerOverlayProps) {
   const picker = computed(() => props.layout().worktreePicker);
-  const selectedIndex = signal(0);
-  const branchDraft = signal("");
+  const isOpen = computed(() => picker().open);
+  const isNew = computed(() => picker().mode === "new");
+  const repository = computed(() => {
+    const { entries, sourceCheckout } = picker();
+    return (
+      folderName(entries.find(({ isMain }) => isMain)?.path ?? sourceCheckout) || "this folder"
+    );
+  });
+  const computerName = () => {
+    const spaces = props.sidebarSpaces?.();
+    return spaces?.computers.find(
+      ({ environmentId }) => environmentId === spaces.activeEnvironmentId,
+    )?.name;
+  };
 
-  const dispatch = (intent: Record<string, unknown>) => {
-    if (props.onDispatchIntent) {
-      props.onDispatchIntent(intent);
-      return;
-    }
-    void SigoLayout.dispatch(JSON.stringify(intent)).catch(() => {
-      // Non-fatal in standalone fixtures.
+  const dispatch: Dispatch = async (intent) => {
+    if (props.onDispatchIntent) await props.onDispatchIntent(intent);
+    else await SigoLayout.dispatch(JSON.stringify(intent));
+  };
+  const close = () => {
+    dispatch({ type: "closeWorktreePicker" }).catch(() => {
+      // Closing keeps nothing, so there is nothing to say.
     });
-  };
-
-  // Clamp selected index whenever filtered entries change.
-  effect(() => {
-    const len = picker().entries.length;
-    if (len === 0) {
-      selectedIndex.set(0);
-    } else if (selectedIndex() >= len) {
-      selectedIndex.set(len - 1);
-    }
-  });
-
-  // Reset branch draft when opening.
-  let wasOpen = false;
-  effect(() => {
-    const open = picker().open;
-    if (open && !wasOpen) {
-      selectedIndex.set(0);
-      branchDraft.set("");
-    }
-    wasOpen = open;
-  });
-
-  const isNewMode = computed(() => picker().mode === "new");
-
-  const handleClose = () => {
-    dispatch({ type: "closeWorktreePicker" });
-  };
-
-  const handleConfirm = () => {
-    if (isNewMode()) {
-      dispatch({ type: "enterWorktreeBranch", branch: branchDraft() });
-      return;
-    }
-    const entries = picker().entries;
-    const chosen = entries[selectedIndex()] ?? entries[0];
-    if (chosen) {
-      dispatch({ type: "enterWorktree", path: chosen.path });
-    }
-  };
-
-  const handleKeyPress = (event: { key: string }) => {
-    if (event.key === "Escape") {
-      handleClose();
-      return;
-    }
-    if (!isNewMode()) {
-      const len = picker().entries.length;
-      if (event.key === "ArrowDown" && len > 0) {
-        selectedIndex.set((selectedIndex() + 1) % len);
-        return;
-      }
-      if (event.key === "ArrowUp" && len > 0) {
-        selectedIndex.set((selectedIndex() - 1 + len) % len);
-        return;
-      }
-    }
-    if (event.key === "Enter") {
-      handleConfirm();
-    }
   };
 
   return (
@@ -108,235 +70,245 @@ export function WorktreePickerOverlay(props: WorktreePickerOverlayProps) {
       style={{ pointerEvents: "box-none" }}
     >
       <Dialog
-        open={picker().open}
-        size="md"
+        open={isOpen()}
+        size="form"
         scrim
         closeOnEscape
         closeOnBackdropPress
-        accessibilityLabel={isNewMode() ? "New worktree" : "Open worktree"}
+        accessibilityLabel={isNew() ? "New worktree" : "Open worktree"}
         testID="worktree-picker-dialog"
-        class="w-[525px] p-[19px] bg-surface-card border border-line-hair rounded-(--radius-panel) overflow-hidden"
         onOpenChange={({ open }) => {
-          if (!open) handleClose();
+          if (!open) close();
         }}
       >
         {() => {
-          const current = picker();
-          const newMode = current.mode === "new";
-          const title = newMode ? "New worktree" : "Open worktree";
-          const label = newMode ? "Branch name" : "Filter worktrees";
-          const actionLabel = newMode ? "Create worktree" : "Open worktree";
-          const keysHint = newMode ? "Esc Close" : "Up and down to move, Esc to close";
-          const targetPreview = previewWorktreeBranchPath(current.sourceCheckout, branchDraft());
-          const selectedEntry = current.entries[selectedIndex()] ?? current.entries[0];
-
-          return (
-            <View class="flex-col gap-[15px]">
-              {/* Header */}
-              <View class="flex-row items-start justify-between gap-2">
-                <View class="flex-1 flex-col gap-1.5">
-                  <Text
-                    testID="worktree-picker-title"
-                    class="text-(--text-title-lg) font-medium text-fg select-none"
-                  >
-                    {title}
-                  </Text>
-                  {current.sourceCheckout.length > 0 ? (
-                    <Text
-                      testID="worktree-picker-source"
-                      class="text-(--text-label) font-mono text-fg-subtle truncate"
-                    >
-                      {current.sourceCheckout}
-                    </Text>
-                  ) : null}
-                </View>
-
-                <View class="flex-row items-center gap-1.5">
-                  <View
-                    testID="worktree-picker-mode-toggle"
-                    role="button"
-                    focusable
-                    accessibilityLabel={
-                      newMode ? "Switch to open worktree" : "Switch to new worktree"
-                    }
-                    class="h-[28px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-                    onPress={() =>
-                      dispatch({
-                        type: "setWorktreePickerMode",
-                        mode: newMode ? "open" : "new",
-                      })
-                    }
-                  >
-                    <Text class="text-(--text-label) text-fg-muted">
-                      {newMode ? "Open existing" : "New branch"}
-                    </Text>
-                  </View>
-
-                  <IconButton
-                    icon="x"
-                    size="md"
-                    variant="ghost"
-                    accessibilityLabel="Close"
-                    testID="worktree-picker-close"
-                    class="rounded-(--radius-capsule) bg-fill-regular"
-                    onPress={handleClose}
-                  />
-                </View>
-              </View>
-
-              {/* Input */}
-              <View testID="worktree-picker-filter-wrap" class="flex-col gap-1.5">
-                <Text class="text-(--text-body) font-medium text-fg select-none">{label}</Text>
-                {newMode ? (
-                  <Input
-                    testID="worktree-picker-branch-input"
-                    accessibilityLabel="Branch name"
-                    value={branchDraft()}
-                    placeholder="feature/my-branch"
-                    autoFocus
-                    submitBehavior="submit"
-                    class="h-[40px] px-4 rounded-(--radius-capsule) border border-line-well-focus bg-fill-regular text-(--text-body-lg) text-fg"
-                    onChange={({ value }: { value: string }) => {
-                      branchDraft.set(value);
-                    }}
-                    onSubmit={handleConfirm}
-                    onKeyPress={handleKeyPress}
-                  />
-                ) : (
-                  <Input
-                    testID="worktree-picker-filter-input"
-                    accessibilityLabel="Filter worktrees"
-                    value={current.query}
-                    placeholder="Branch, directory or path"
-                    autoFocus
-                    submitBehavior="submit"
-                    class="h-[40px] px-4 rounded-(--radius-capsule) border border-line-well-focus bg-fill-regular text-(--text-body-lg) text-fg"
-                    onChange={({ value }: { value: string }) => {
-                      dispatch({ type: "filterWorktrees", query: value });
-                    }}
-                    onSubmit={handleConfirm}
-                    onKeyPress={handleKeyPress}
-                  />
-                )}
-              </View>
-
-              {/* Error */}
-              {current.error.length > 0 ? (
-                <View
-                  testID="worktree-picker-error"
-                  role="alert"
-                  class="flex-row items-center gap-2 px-3 py-2 rounded-(--radius-row) bg-fill-regular border border-danger"
-                >
-                  <Icon name="alert-circle" size="sm" tone="danger" />
-                  <Text class="flex-1 text-(--text-body-sm) text-danger">{current.error}</Text>
-                </View>
-              ) : null}
-
-              {/* Open mode checkout listbox */}
-              {!newMode ? (
-                <View
-                  testID="worktree-picker-list"
-                  role="listbox"
-                  accessibilityLabel="Checkouts"
-                  class="flex-col gap-1"
-                >
-                  {current.entries.map((entry, idx) => {
-                    const isSelected = idx === selectedIndex();
-                    const dirName = entry.path.replace(/\/+$/, "").split("/").at(-1) ?? entry.path;
-                    return (
-                      <View
-                        testID={`worktree-option-${entry.path}`}
-                        role="option"
-                        focusable
-                        accessibilityLabel={
-                          entry.branch.length > 0 ? `${entry.branch}, ${entry.path}` : entry.path
-                        }
-                        class={
-                          isSelected
-                            ? "flex-col gap-0.5 px-3 py-2 rounded-(--radius-inner) border border-line-focus bg-fill-hover cursor-default select-none"
-                            : "flex-col gap-0.5 px-3 py-2 rounded-(--radius-inner) border border-line hover:bg-fill-hover cursor-default select-none"
-                        }
-                        onPress={() => {
-                          selectedIndex.set(idx);
-                          dispatch({ type: "enterWorktree", path: entry.path });
-                        }}
-                      >
-                        <View class="flex-row items-center gap-2">
-                          <Text class="text-(--text-body) font-semibold text-fg">
-                            {entry.branch.length > 0 ? entry.branch : entry.head || dirName}
-                          </Text>
-                          <Text class="text-(--text-body) text-fg-muted">{dirName}</Text>
-                          {entry.isMain ? (
-                            <View class="px-1.5 rounded-(--radius-capsule) border border-line">
-                              <Text class="text-(--text-caption) text-fg-muted">Main checkout</Text>
-                            </View>
-                          ) : null}
-                          {entry.spaceName.length > 0 ? (
-                            <View class="px-1.5 rounded-(--radius-capsule) border border-line">
-                              <Text class="text-(--text-caption) text-fg-muted">Space open</Text>
-                            </View>
-                          ) : null}
-                        </View>
-                        <Text class="text-(--text-label) font-mono text-fg-subtle truncate">
-                          {entry.path}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : null}
-
-              {/* Status hint */}
-              <View testID="worktree-picker-hint" role="status" class="flex-col gap-1">
-                <Text class="text-(--text-body) text-fg-muted select-none">
-                  {newMode
-                    ? "Enter creates the branch from this checkout's HEAD and opens its Space."
-                    : selectedEntry
-                      ? `Enter opens ${selectedEntry.spaceName || selectedEntry.branch || "selected checkout"} in its last available Tab.`
-                      : "Select a worktree checkout to open its Space."}
-                </Text>
-                {newMode && targetPreview.length > 0 ? (
-                  <Text
-                    testID="worktree-picker-target-preview"
-                    class="text-(--text-label) font-mono text-fg-subtle truncate"
-                  >
-                    {targetPreview}
-                  </Text>
-                ) : null}
-              </View>
-
-              {/* Footer */}
-              <View class="flex-row items-center justify-end gap-2">
-                <Text class="flex-1 text-(--text-label) text-fg-subtle select-none">
-                  {keysHint}
-                </Text>
-                <View
-                  testID="worktree-picker-cancel"
-                  role="button"
-                  focusable
-                  accessibilityLabel="Cancel"
-                  class="h-[38px] px-4 items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-                  onPress={handleClose}
-                >
-                  <Text class="text-(--text-body) font-semibold text-fg">Cancel</Text>
-                </View>
-                <View
-                  testID="worktree-picker-confirm"
-                  role="button"
-                  focusable
-                  accessibilityLabel={actionLabel}
-                  class="h-[38px] px-4 items-center justify-center rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default select-none"
-                  onPress={handleConfirm}
-                >
-                  <Text class="text-(--text-body) font-semibold text-fg-on-primary">
-                    {actionLabel}
-                  </Text>
-                </View>
-              </View>
-            </View>
+          // Built again each time it opens, so nothing typed before is left.
+          if (!isOpen()) return null;
+          const shared = { picker, repository, dispatch, onClose: close };
+          return isNew() ? (
+            <NewWorktree {...shared} />
+          ) : (
+            <OpenWorktree {...shared} computerName={computerName} />
           );
         }}
       </Dialog>
+    </View>
+  );
+}
+
+function NewWorktree(props: WorktreeViewProps) {
+  const branch = signal("");
+  const busy = signal(false);
+  const failed = signal("");
+  /** The worktree that has the branch already. */
+  const taken = computed(() => {
+    const typed = branch().trim();
+    return typed ? props.picker().entries.find((entry) => entry.branch === typed) : undefined;
+  });
+  const from = () => {
+    const { entries, sourceCheckout } = props.picker();
+    return entries.find(({ path }) => path === sourceCheckout)?.branch || "this checkout";
+  };
+  const error = () => {
+    const other = taken();
+    if (other) return `${other.branch} has a worktree already. Open it, or type another name.`;
+    return failed() || props.picker().error || undefined;
+  };
+
+  const confirm = async () => {
+    if (busy() || !branch().trim()) return;
+    const other = taken();
+    busy.set(true);
+    failed.set("");
+    try {
+      await props.dispatch(
+        other
+          ? { type: "enterWorktree", path: other.path }
+          : { type: "enterWorktreeBranch", branch: branch().trim() },
+      );
+    } catch (reason: unknown) {
+      failed.set(reason instanceof Error ? reason.message : "No worktree was made. Try again.");
+    } finally {
+      busy.set(false);
+    }
+  };
+
+  return (
+    <DialogBody
+      title="New worktree"
+      titleTestID="worktree-picker-title"
+      description={`A second copy of ${props.repository()} on its own branch, so new work does not touch what is open now.`}
+      cancel={{ testID: "worktree-picker-cancel", onPress: props.onClose }}
+      action={{
+        testID: "worktree-picker-confirm",
+        label: taken() ? "Open worktree" : "Create worktree",
+        busy: busy() ? (taken() ? "Opening…" : "Creating…") : undefined,
+        waiting: !branch().trim(),
+        onPress: () => void confirm(),
+      }}
+    >
+      <SettingsField
+        tight
+        label="Branch"
+        error={error()}
+        errorTestID="worktree-picker-error"
+        helper={`Starts from the last commit of ${from()}. Changes that are not committed stay there.`}
+      >
+        <SettingsInput
+          testID="worktree-picker-branch-input"
+          accessibilityLabel="Branch"
+          autoFocus
+          autoCorrect={false}
+          value={branch()}
+          placeholder="Name of the new branch"
+          onChange={({ value }) => {
+            branch.set(value);
+            failed.set("");
+          }}
+          onSubmit={() => void confirm()}
+        />
+      </SettingsField>
+    </DialogBody>
+  );
+}
+
+function OpenWorktree(
+  props: WorktreeViewProps & { readonly computerName: Accessor<string | undefined> },
+) {
+  const query = computed(() => props.picker().query.trim());
+  /** The row the arrow keys moved to. A new search starts at the top again. */
+  const moved = signal({ query: "", index: 0 });
+  const failed = signal("");
+  const entries = () => props.picker().entries;
+  const current = () =>
+    moved().query === query() ? Math.min(moved().index, Math.max(0, entries().length - 1)) : 0;
+  const shows = computed<"none" | "noMatch" | "list">(() => {
+    if (entries().length === 0) return query() ? "noMatch" : "none";
+    // Only the main checkout is not a list to choose from.
+    return !query() && entries().every(({ isMain }) => isMain) ? "none" : "list";
+  });
+  const searches = computed(() => shows() !== "none");
+
+  const run = (intent: Record<string, unknown>) => {
+    failed.set("");
+    props.dispatch(intent).catch((reason: unknown) => {
+      failed.set(reason instanceof Error ? reason.message : "It did not open. Try again.");
+    });
+  };
+  const openEntry = (entry: WorktreeEntryVm | undefined) => {
+    if (entry) run({ type: "enterWorktree", path: entry.path });
+  };
+  const move = (step: number) => {
+    const count = entries().length;
+    if (count > 0) moved.set({ query: query(), index: (current() + step + count) % count });
+  };
+
+  // The search field has the keyboard, and an input keeps the arrow keys to itself.
+  effect(() => {
+    const options = { when: "always", repeat: true, forFocus: true } as const;
+    const unbindDown = keymap.bind("down", () => move(1), options);
+    const unbindUp = keymap.bind("up", () => move(-1), options);
+    return () => {
+      unbindDown();
+      unbindUp();
+    };
+  });
+
+  const row = (entry: Accessor<WorktreeEntryVm>, index: Accessor<number>) => (
+    <View
+      testID={`worktree-option-${entry().path}`}
+      role="option"
+      focusable
+      accessibilityLabel={`${entry().branch || entry().head}, ${entry().path}`}
+      accessibilityState={{ selected: index() === current() }}
+      class={`flex-row items-center gap-3 px-3 py-2 rounded-(--radius-row) corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus ${index() === current() ? "bg-fill-selected" : "hover:bg-fill-hover"}`}
+      onPress={() => openEntry(entry())}
+    >
+      <Icon name="git-branch" size="md" tone="subtle" />
+      <View class="flex-1 min-w-0 flex-col">
+        <Text class="text-(--text-body) leading-[20px] font-medium text-fg">
+          {entry().branch || entry().head || folderName(entry().path)}
+        </Text>
+        <Text class="text-(--text-label) leading-[16px] text-fg-subtle">{entry().path}</Text>
+      </View>
+      <Text class="shrink-0 text-(--text-label) text-fg-subtle">
+        {entry().spaceId ? "Open now" : ""}
+      </Text>
+    </View>
+  );
+
+  return (
+    <DialogBody
+      title="Open worktree"
+      titleTestID="worktree-picker-title"
+      description={
+        props.computerName()
+          ? `Copies of ${props.repository()} on ${props.computerName()}`
+          : `Copies of ${props.repository()}`
+      }
+      problem={failed() || props.picker().error || undefined}
+      problemTestID="worktree-picker-error"
+      close={{ testID: "worktree-picker-close", onPress: props.onClose }}
+    >
+      {() =>
+        searches() ? (
+          <SettingsInput
+            testID="worktree-picker-filter-input"
+            accessibilityLabel="Search by branch"
+            icon="search"
+            autoFocus
+            autoCorrect={false}
+            value={props.picker().query}
+            placeholder="Search by branch"
+            onChange={({ value }) => run({ type: "filterWorktrees", query: value })}
+            onSubmit={() => openEntry(entries()[current()])}
+          />
+        ) : null
+      }
+      {() =>
+        shows() === "none" ? (
+          empty(
+            `${props.repository()} has no worktrees yet`,
+            "They will be listed here, one for each branch.",
+            "New worktree…",
+            () => run({ type: "setWorktreePickerMode", mode: "new" }),
+          )
+        ) : shows() === "noMatch" ? (
+          empty(
+            "No worktree with this name",
+            "Create one for the branch you typed.",
+            "Create worktree",
+            () => run({ type: "enterWorktreeBranch", branch: query() }),
+          )
+        ) : (
+          <View
+            testID="worktree-picker-list"
+            role="listbox"
+            accessibilityLabel="Worktrees"
+            class="-mx-2 -mt-2 flex-col gap-0.5"
+          >
+            <Each of={entries()} key={(entry) => entry.path}>
+              {row}
+            </Each>
+          </View>
+        )
+      }
+    </DialogBody>
+  );
+}
+
+function empty(title: string, text: string, go: string, onPress: () => void) {
+  return (
+    <View testID="worktree-picker-empty" role="status" class="flex-col items-center px-6 pt-3 pb-1">
+      <Text class="text-(--text-body) font-semibold text-fg">{title}</Text>
+      <Text class="mt-0.5 mb-3.5 text-(--text-body) text-fg-muted">{text}</Text>
+      <CapsuleButton
+        size="lg"
+        tone="primary"
+        testID="worktree-picker-create"
+        label={go}
+        onPress={onPress}
+      />
     </View>
   );
 }

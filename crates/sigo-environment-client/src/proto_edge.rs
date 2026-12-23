@@ -25,6 +25,7 @@ use sigo_protocol::terminals::v1::{
     EnvironmentDirectory as ProtoEnvironmentDirectory, GetCatalogResponse, GetInboxResponse,
     InboxEntry, InboxGroup, LocalCoreConnectionState, LocalCoreStatus, ProjectedCoreDirectory,
     ProjectedMachineTarget, ProjectedTerminal, ProjectedTerminalProgram, ProjectedTerminalScratch,
+    RerunTerminalRequest, TerminalRef,
 };
 use sigo_rpc::{RpcError, StatusCode};
 use sigo_types::error::codes;
@@ -78,6 +79,21 @@ pub(crate) fn map_local_error(err: LocalClientError) -> EnvironmentClientError {
             _ => EnvironmentClientError::Transport(io.to_string()),
         },
         LocalClientError::Rpc(msg) => EnvironmentClientError::Transport(msg),
+    }
+}
+
+/// Names the finished terminal whose command runs again.
+pub(crate) fn build_rerun_terminal_request(
+    environment_id: &str,
+    core_id: &str,
+    terminal_id: &str,
+) -> RerunTerminalRequest {
+    RerunTerminalRequest {
+        reference: Some(TerminalRef {
+            environment_id: environment_id.to_owned(),
+            core_id: core_id.to_owned(),
+            terminal_id: terminal_id.to_owned(),
+        }),
     }
 }
 

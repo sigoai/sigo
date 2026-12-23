@@ -1,425 +1,281 @@
-import { type Accessor, cleanup, computed, effect, keymap, signal, Text, View } from "nsh";
-import { Input } from "nsh/base";
-import {
-  type AgentAvailabilityVm,
-  type LayoutShellSnapshot,
-  type SidebarSpacesSliceVm,
-  SigoLayout,
-} from "sigo-native";
+import { type Accessor, computed, effect, signal, View } from "nsh";
+import { type AgentAvailabilityVm, type SidebarSpacesSliceVm, SigoLayout } from "sigo-native";
 
-import { Dialog, Icon, IconButton, popupMenu, type DesktopMenuItem } from "../../ui/index.ts";
+import { placeMenu } from "../../sidebar/place-menu.ts";
+import { isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
+import {
+  AgentMark,
+  type Choice,
+  Choices,
+  type DesktopMenuEntry,
+  Dialog,
+  DialogBody,
+  MenuField,
+  MoreButton,
+  popupMenu,
+  SettingsField,
+  SettingsInput,
+} from "../../ui/index.ts";
 import {
   buildCreateTerminalIntent,
-  buildProgramOptions,
-  buildWhereOptions,
-  defaultCommandForProgram,
+  missingAgents,
+  missingAgentsHint,
+  NEW_TERMINAL_AGENTS,
+  type NewTerminalAgentKey,
   type NewTerminalPlacement,
-  type NewTerminalProgramKey,
+  NO_AGENT,
 } from "./new-terminal-model.ts";
+import { resolvePlace } from "./new-terminal-place.ts";
 
 export interface DeskNewTerminalDialogProps {
   readonly open: Accessor<boolean>;
   readonly onOpenChange: (open: boolean) => void;
-  readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm>;
-  readonly availability?: Accessor<AgentAvailabilityVm | null>;
-  readonly onOpenNewWorktree?: () => void;
-  readonly onSubmitIntent?: (intent: Record<string, unknown>) => Promise<void>;
+  /** Replaced by fixtures. */
+  readonly availability?: () => Promise<AgentAvailabilityVm>;
+  readonly onDispatch?: (intent: Record<string, unknown>) => Promise<void>;
 }
 
-const PLACEMENT_OPTIONS: readonly { readonly id: NewTerminalPlacement; readonly label: string }[] =
-  [
-    { id: "newTab", label: "On its own" },
-    { id: "splitRight", label: "Split right" },
-    { id: "splitBelow", label: "Split below" },
-  ];
-
-/** Centered floating `DeskNewTerminal` dialog (`DeskNewTerminal.dc.html`, `DU-012`, SIGO-1111). */
+/**
+ * For choosing who works, where and, behind Options, what almost nobody changes
+ * (`DeskNewTerminal`). `⌘T` opens a terminal at once, without this.
+ */
 export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
-  const lastUsedProgram = signal<NewTerminalProgramKey>("claude");
-  const selectedProgram = signal<NewTerminalProgramKey>("claude");
-  const commandText = signal<string>(defaultCommandForProgram("claude"));
-  const taskName = signal<string>("");
+  // Kept while the dialog is closed: what was used last is chosen already (rule D7).
+  const lastAgent = signal<NewTerminalAgentKey>("claude");
+  const availability = signal<AgentAvailabilityVm | null>(null);
+  const pickedSpaceId = signal("");
+  /** What the person typed. `null` until then: the command of the chosen agent. */
+  const typedCommand = signal<string | null>(null);
+  const name = signal("");
   const placement = signal<NewTerminalPlacement>("newTab");
-  const selectedSpaceId = signal<string>("");
-  const submitting = signal(false);
-  const errorText = signal("");
+  const showsOptions = signal(false);
+  const starting = signal(false);
+  const problem = signal("");
 
-  const whereOptions = computed(() =>
-    buildWhereOptions(props.sidebarSpaces?.() ?? null, props.layout?.() ?? null),
-  );
-
-  const activeWhere = computed(() => {
-    const list = whereOptions();
-    const chosen = selectedSpaceId();
-    const activeLayoutSpace = props.layout?.().activeSpaceId ?? "";
-    return (
-      list.find((item) => chosen.length > 0 && item.spaceId === chosen) ??
-      list.find((item) => activeLayoutSpace.length > 0 && item.spaceId === activeLayoutSpace) ??
-      list[0]
-    );
+  const place = computed(() => resolvePlace(props.sidebarSpaces?.(), pickedSpaceId()));
+  const computerName = () => place()?.computer.name ?? "This computer";
+  const missing = computed(() => {
+    const environmentId = place()?.computer.environmentId;
+    // What is installed is known for the computer in front only.
+    const known = !environmentId || environmentId === props.sidebarSpaces?.().activeEnvironmentId;
+    return missingAgents(known ? availability() : null);
   });
+  const agent = computed(() => {
+    const here = NEW_TERMINAL_AGENTS.filter((one) => !missing().includes(one));
+    return here.find(({ key }) => key === lastAgent()) ?? here[0] ?? NO_AGENT;
+  });
+  const command = () => typedCommand() ?? agent().command;
+  /** A split goes beside the pane in front, so only in the Space in front. */
+  const canSplit = () => {
+    const chosen = place()?.space.spaceId;
+    return !chosen || chosen === props.sidebarSpaces?.().activeSpaceId;
+  };
+  const shownAs = () => (canSplit() ? placement() : "newTab");
 
-  const programOptions = computed(() =>
-    buildProgramOptions(lastUsedProgram(), props.availability?.() ?? null),
-  );
+  const dispatch = async (intent: Record<string, unknown>) => {
+    if (props.onDispatch) await props.onDispatch(intent);
+    else await SigoLayout.dispatch(JSON.stringify(intent));
+  };
 
-  // Reset transient error and sync active space when opening.
   let wasOpen = false;
   effect(() => {
     const isOpen = props.open();
     if (isOpen && !wasOpen) {
-      errorText.set("");
-      submitting.set(false);
-      const activeId = props.layout?.().activeSpaceId ?? "";
-      if (activeId.length > 0) {
-        selectedSpaceId.set(activeId);
-      }
+      pickedSpaceId.set("");
+      typedCommand.set(null);
+      name.set("");
+      placement.set("newTab");
+      showsOptions.set(false);
+      problem.set("");
+      (props.availability ?? (() => SigoLayout.agentAvailability()))().then(
+        (found) => availability.set(found),
+        () => {
+          // Unknown: every agent is offered, and its terminal says when it is missing.
+        },
+      );
     }
     wasOpen = isOpen;
   });
 
-  const handleSelectProgram = (program: NewTerminalProgramKey) => {
-    selectedProgram.set(program);
-    commandText.set(defaultCommandForProgram(program));
-    errorText.set("");
-  };
-
-  const handleOpenWhereMenu = () => {
-    const options = whereOptions();
-    const currentId = activeWhere()?.spaceId ?? "";
-    const items: DesktopMenuItem[] = options.map((opt) => ({
-      id: `where-${opt.spaceId || opt.spaceName}`,
-      label: opt.worktreeName
-        ? `${opt.computerName} / ${opt.spaceName} / ${opt.worktreeName}`
-        : `${opt.computerName} / ${opt.spaceName}`,
-      checked: opt.spaceId === currentId,
-      onSelect: () => {
-        selectedSpaceId.set(opt.spaceId);
-      },
-    }));
+  const openPlaces = () => {
+    const spaces = props.sidebarSpaces?.();
+    const front = resolvePlace(spaces, "")?.space;
+    const items: DesktopMenuEntry[] = [
+      ...placeMenu(spaces, place()?.space.spaceId, (spaceId) => {
+        pickedSpaceId.set(spaceId);
+        problem.set("");
+      }),
+    ];
+    if (front && front.spaceId === spaces?.activeSpaceId && isGitCheckoutSpace(front)) {
+      items.push(
+        { type: "separator" },
+        {
+          id: "new-worktree",
+          label: `New worktree of ${front.displayName}…`,
+          icon: "git-branch",
+          onSelect: () => {
+            props.onOpenChange(false);
+            dispatch({ type: "openWorktreePicker", mode: "new" }).catch(() => {
+              // The window already says that the computer cannot be reached.
+            });
+          },
+        },
+      );
+    }
     void popupMenu(items, { menuId: "new-terminal-where" });
   };
 
-  const handleNewWorktree = () => {
-    props.onOpenChange(false);
-    if (props.onOpenNewWorktree) {
-      props.onOpenNewWorktree();
-      return;
-    }
-    void SigoLayout.dispatch(JSON.stringify({ type: "openWorktreePicker", mode: "new" })).catch(
-      () => {
-        // Non-fatal when local core is disconnected.
-      },
-    );
-  };
-
-  const handleSubmit = async () => {
-    if (submitting()) return;
-    submitting.set(true);
-    errorText.set("");
-    const currentWhere = activeWhere();
-    const intent = buildCreateTerminalIntent({
-      spaceId: currentWhere?.spaceId ?? "",
-      program: selectedProgram(),
-      command: commandText(),
-      taskName: taskName(),
-      placement: placement(),
-    });
+  const start = async () => {
+    if (starting()) return;
+    starting.set(true);
+    problem.set("");
     try {
-      if (props.onSubmitIntent) {
-        await props.onSubmitIntent(intent);
-      } else {
-        await SigoLayout.dispatch(JSON.stringify(intent));
-      }
-      lastUsedProgram.set(selectedProgram());
-      taskName.set("");
+      await dispatch(
+        buildCreateTerminalIntent({
+          spaceId: place()?.space.spaceId ?? "",
+          command: command(),
+          name: name(),
+          placement: shownAs(),
+        }),
+      );
       props.onOpenChange(false);
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Could not create terminal.";
-      errorText.set(message);
+    } catch (error: unknown) {
+      problem.set(
+        error instanceof Error ? error.message : "The terminal did not start. Try again.",
+      );
     } finally {
-      submitting.set(false);
+      starting.set(false);
     }
   };
 
-  const handleKeyPress = (event: { key: string; metaKey?: boolean }) => {
-    if (event.key === "Escape") props.onOpenChange(false);
-    else if (event.key === "Enter" && event.metaKey) void handleSubmit();
-  };
-
-  effect(() => {
-    if (!props.open()) return;
-    try {
-      const unbind = keymap.bind("cmd+enter", () => void handleSubmit(), {
-        when: "always",
-        repeat: false,
-        overFocused: true,
-      });
-      cleanup(() => unbind());
-    } catch {
-      // Non-fatal in headless environments without keymap registration.
-    }
-  });
+  const agentChoices = (): readonly Choice<NewTerminalAgentKey>[] =>
+    NEW_TERMINAL_AGENTS.map((one) => ({
+      value: one.key,
+      label: one.label,
+      disabled: missing().includes(one),
+      testID: `desk-new-terminal-program-${one.key}`,
+    }));
+  const placeChoices = (): readonly Choice<NewTerminalPlacement>[] => [
+    { value: "newTab", label: "On its own", testID: "desk-new-terminal-place-newTab" },
+    {
+      value: "splitRight",
+      label: "Split right",
+      disabled: !canSplit(),
+      testID: "desk-new-terminal-place-splitRight",
+    },
+    {
+      value: "splitBelow",
+      label: "Split down",
+      disabled: !canSplit(),
+      testID: "desk-new-terminal-place-splitBelow",
+    },
+  ];
 
   return (
     <Dialog
       open={props.open()}
-      size="md"
+      size="form"
       scrim
       closeOnEscape
       closeOnBackdropPress
       accessibilityLabel="New terminal"
       testID="desk-new-terminal-dialog"
-      class="w-[560px] p-0 bg-surface-card border border-line-hair rounded-(--radius-panel) overflow-hidden"
       onOpenChange={({ open }) => props.onOpenChange(open)}
     >
-      <View class="flex-col">
-        <View class="flex-row items-center justify-between pt-[18px] pr-4 pb-1 pl-[22px]">
-          <Text
-            testID="desk-new-terminal-title"
-            class="text-(--text-title) font-semibold text-fg select-none"
-          >
-            New terminal
-          </Text>
-          <IconButton
-            icon="x"
-            size="md"
-            variant="ghost"
-            accessibilityLabel="Close"
-            testID="desk-new-terminal-close"
-            class="rounded-(--radius-capsule) bg-fill-regular"
-            onPress={() => props.onOpenChange(false)}
-          />
-        </View>
-
-        <View class="flex-col gap-[18px] px-[22px] pt-3 pb-5">
-          {/* Where */}
-          <View class="flex-col gap-1.5">
-            <Text class="text-(--text-label) font-medium text-fg-muted select-none">Where</Text>
-            <View
-              testID="desk-new-terminal-where"
-              role="button"
-              focusable
-              accessibilityLabel="Select destination Space"
-              class="h-[34px] flex-row items-center gap-2 pl-3.5 pr-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-              onPress={handleOpenWhereMenu}
-            >
-              {() => {
-                const where = activeWhere();
-                if (!where) return null;
-                return (
-                  <>
-                    <Text class="text-(--text-label) text-fg-subtle">{where.computerName}</Text>
-                    <Text class="text-(--text-body) text-fg-subtle">/</Text>
-                    <View class="w-[18px] h-[18px] items-center justify-center rounded-(--radius-inner) bg-accent-dim">
-                      <Text class="text-(--text-caption) font-semibold text-accent">
-                        {where.tileLetter}
-                      </Text>
-                    </View>
-                    <Text class="text-(--text-body) font-medium text-fg">{where.spaceName}</Text>
-                    {where.worktreeName.length > 0 ? (
-                      <>
-                        <Text class="text-(--text-body) text-fg-subtle">/</Text>
-                        <Text class="text-(--text-body) font-medium text-fg">
-                          {where.worktreeName}
-                        </Text>
-                      </>
-                    ) : null}
-                    {where.branch.length > 0 ? (
-                      <Text class="flex-1 text-(--text-label) text-fg-subtle truncate">
-                        {where.branch}
-                      </Text>
-                    ) : (
-                      <View class="flex-1" />
-                    )}
-                    <Icon name="chevron-down" size="xs" tone="subtle" />
-                  </>
-                );
-              }}
-            </View>
-            <View class="flex-row items-center gap-1">
-              <Text class="text-(--text-body-sm) text-fg-subtle select-none">or</Text>
-              <View
-                testID="desk-new-terminal-new-worktree"
-                role="button"
-                focusable
-                accessibilityLabel="New worktree"
-                class="cursor-default"
-                onPress={handleNewWorktree}
-              >
-                <Text class="text-(--text-body-sm) font-medium text-accent underline">
-                  New worktree
-                </Text>
+      <DialogBody
+        open={props.open()}
+        title="New terminal"
+        cancel={{ testID: "desk-new-terminal-cancel", onPress: () => props.onOpenChange(false) }}
+        action={{
+          testID: "desk-new-terminal-submit",
+          label: agent().key === "shell" ? "Start terminal" : `Start ${agent().label}`,
+          busy: starting() ? "Starting…" : undefined,
+          onPress: () => void start(),
+        }}
+      >
+        <SettingsField
+          tight
+          label="Start"
+          helper={missingAgentsHint(missing(), computerName()) || undefined}
+        >
+          <Choices
+            label="Start"
+            options={agentChoices()}
+            value={agent().key}
+            mark={(one) => (
+              <View style={one.disabled ? { opacity: 0.5, filter: "grayscale(1)" } : {}}>
+                <AgentMark agent={one.value === "shell" ? null : one.value} size="lg" />
               </View>
-              <Text class="text-(--text-body-sm) text-fg-subtle select-none">
-                , giving this task its own branch
-              </Text>
-            </View>
-          </View>
-
-          {/* Program */}
-          <View class="flex-col gap-1.5">
-            <Text class="text-(--text-label) font-medium text-fg-muted select-none">Program</Text>
-            <View
-              role="radiogroup"
-              accessibilityLabel="Program"
-              testID="desk-new-terminal-program-group"
-              class="flex-row gap-1.5"
-            >
-              <Each of={programOptions()} key={(opt) => opt.key}>
-                {(opt) => (
-                  <View
-                    testID={`desk-new-terminal-program-${opt().key}`}
-                    role="radio"
-                    focusable={opt().available}
-                    accessibilityLabel={
-                      opt().subLabel ? `${opt().label}, ${opt().subLabel}` : opt().label
-                    }
-                    class={
-                      selectedProgram() === opt().key
-                        ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-selected border-2 border-accent cursor-default select-none"
-                        : opt().available
-                          ? "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-                          : "flex-1 h-[52px] flex-col justify-center gap-0.5 px-3 rounded-(--radius-card) corner-squircle bg-fill-regular opacity-45 cursor-default select-none"
-                    }
-                    onPress={() => {
-                      const current = opt();
-                      if (current.available) handleSelectProgram(current.key);
-                    }}
-                  >
-                    <Text class="text-(--text-body) font-medium text-fg">{opt().label}</Text>
-                    {() =>
-                      opt().subLabel.length > 0 ? (
-                        <Text class="text-(--text-caption) text-fg-subtle">{opt().subLabel}</Text>
-                      ) : null
-                    }
-                  </View>
-                )}
-              </Each>
-            </View>
-            <Input
-              testID="desk-new-terminal-command-input"
-              accessibilityLabel="Command"
-              value={commandText()}
-              placeholder="Command (optional for shell)"
-              class="h-[34px] px-3.5 rounded-(--radius-capsule) bg-fill-regular text-(--text-label) text-fg font-mono"
-              onChange={({ value }: { value: string }) => {
-                commandText.set(value);
-                errorText.set("");
-              }}
-              onKeyPress={handleKeyPress}
-            />
-          </View>
-
-          <View class="flex-col gap-1.5">
-            <View class="flex-row items-center gap-1.5">
-              <Text class="text-(--text-label) font-medium text-fg-muted select-none">
-                Task name
-              </Text>
-              <Text class="text-(--text-label) text-fg-subtle select-none">
-                optional; the agent updates it itself
-              </Text>
-            </View>
-            <Input
-              testID="desk-new-terminal-task-name"
-              accessibilityLabel="Task name"
-              value={taskName()}
-              placeholder="e.g. SIGO-23 implementation"
-              class="h-[34px] px-3.5 rounded-(--radius-capsule) bg-fill-regular text-(--text-body) text-fg"
-              onChange={({ value }: { value: string }) => taskName.set(value)}
-              onKeyPress={handleKeyPress}
-            />
-          </View>
-
-          <View class="flex-col gap-1.5">
-            <Text class="text-(--text-label) font-medium text-fg-muted select-none">Place</Text>
-            <View
-              role="radiogroup"
-              accessibilityLabel="Placement"
-              testID="desk-new-terminal-place-group"
-              class="h-[34px] flex-row gap-0.5 p-0.5 rounded-(--radius-capsule) bg-fill-segment"
-            >
-              {() =>
-                PLACEMENT_OPTIONS.map((opt) => {
-                  const isSelected = placement() === opt.id;
-                  return (
-                    <View
-                      testID={`desk-new-terminal-place-${opt.id}`}
-                      role="radio"
-                      focusable
-                      accessibilityLabel={opt.label}
-                      class={
-                        isSelected
-                          ? "flex-1 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                          : "flex-1 items-center justify-center rounded-(--radius-capsule) bg-transparent hover:bg-fill-hover cursor-default select-none"
-                      }
-                      onPress={() => placement.set(opt.id)}
-                    >
-                      <Text
-                        class={
-                          isSelected
-                            ? "text-(--text-body) font-semibold text-fg"
-                            : "text-(--text-body) text-fg-muted"
-                        }
-                      >
-                        {opt.label}
-                      </Text>
-                    </View>
-                  );
-                })
-              }
-            </View>
-          </View>
-
-          {() =>
-            errorText().length > 0 ? (
-              <View
-                testID="desk-new-terminal-error"
-                role="alert"
-                class="flex-row items-center gap-2 px-3 py-2 rounded-(--radius-row) bg-fill-regular border border-danger"
-              >
-                <Icon name="alert-circle" size="sm" tone="danger" />
-                <Text class="flex-1 text-(--text-body-sm) text-danger">{errorText()}</Text>
-              </View>
-            ) : null
-          }
-        </View>
-
-        {/* Footer */}
-        <View class="flex-row items-center gap-2 px-[22px] pt-3.5 pb-[18px]">
-          <Text class="flex-1 text-(--text-body-sm) text-fg-subtle select-none">
-            Terminals run in the core and keep running when the window is closed
-          </Text>
-          <View
-            testID="desk-new-terminal-cancel"
-            role="button"
-            focusable
-            accessibilityLabel="Cancel"
-            class="h-[34px] px-4 items-center justify-center rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
-            onPress={() => props.onOpenChange(false)}
-          >
-            <Text class="text-(--text-body) font-medium text-fg">Cancel</Text>
-          </View>
-          <View
-            testID="desk-new-terminal-submit"
-            role="button"
-            focusable={!submitting()}
-            accessibilityLabel="Create terminal"
-            class={
-              submitting()
-                ? "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-fill-primary opacity-60 cursor-default select-none"
-                : "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default select-none"
-            }
-            onPress={() => {
-              void handleSubmit();
+            )}
+            onChange={(key) => {
+              lastAgent.set(key);
+              typedCommand.set(null);
             }}
-          >
-            <Text class="text-(--text-body) font-semibold text-fg-on-primary">Create</Text>
-            <Text class="text-(--text-caption) text-fg-on-primary opacity-75">Cmd+Enter</Text>
-          </View>
-        </View>
-      </View>
+          />
+        </SettingsField>
+        <SettingsField
+          tight
+          label="Where"
+          error={problem() || undefined}
+          errorTestID="desk-new-terminal-error"
+        >
+          <MenuField
+            testID="desk-new-terminal-where"
+            icon="folder"
+            value={place()?.space.displayName ?? computerName()}
+            detail={place() ? computerName() : undefined}
+            accessibilityLabel={`Where, ${place() ? `${place()?.space.displayName} on ` : ""}${computerName()}`}
+            onPress={openPlaces}
+          />
+        </SettingsField>
+        <MoreButton
+          testID="desk-new-terminal-options"
+          label="Options"
+          open={showsOptions()}
+          onPress={() => showsOptions.update((shown) => !shown)}
+        />
+        {() =>
+          showsOptions() ? (
+            <View class="-mt-2 flex-col gap-4">
+              <SettingsField tight label="Name">
+                <SettingsInput
+                  testID="desk-new-terminal-task-name"
+                  accessibilityLabel="Name"
+                  value={name()}
+                  placeholder={
+                    agent().key === "shell"
+                      ? "Named after what runs in it"
+                      : `${agent().label} names it itself`
+                  }
+                  onChange={({ value }) => name.set(value)}
+                  onSubmit={() => void start()}
+                />
+              </SettingsField>
+              <SettingsField tight label="Command">
+                <SettingsInput
+                  testID="desk-new-terminal-command-input"
+                  accessibilityLabel="Command"
+                  mono
+                  autoCorrect={false}
+                  value={command()}
+                  placeholder="Your shell"
+                  onChange={({ value }) => typedCommand.set(value)}
+                  onSubmit={() => void start()}
+                />
+              </SettingsField>
+              <SettingsField tight label="Show it">
+                <Choices
+                  label="Show it"
+                  options={placeChoices()}
+                  value={shownAs()}
+                  onChange={(next) => placement.set(next)}
+                />
+              </SettingsField>
+            </View>
+          ) : null
+        }
+      </DialogBody>
     </Dialog>
   );
 }

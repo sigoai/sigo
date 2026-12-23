@@ -1,15 +1,12 @@
-import { Overlay, Text, View, cleanup, effect, signal } from "nsh";
+import { type Accessor, cleanup, effect, Overlay, signal } from "nsh";
 import {
   Toast as NshToast,
   ToastManager,
   ToastStack as NshToastStack,
-  type Anchor,
   type ToastEntry,
-  type ToastMotion,
 } from "nsh/base";
 
-import { Button, IconButton } from "./Button.tsx";
-import { Icon, type IconName, type IconTone } from "./Icon.tsx";
+import { noticeBottom, NoticeCard, takeNoticeTurn } from "./Notice.tsx";
 
 export type ToastTone = "default" | "success" | "attention" | "danger";
 
@@ -44,13 +41,10 @@ export interface DesktopToastItem {
 
 const DEFAULT_DURATION_MS = 4500;
 const TICK_INTERVAL_MS = 100;
-
-const TONE_ICON: Readonly<Record<ToastTone, { name: IconName; tone: IconTone }>> = {
-  default: { name: "info", tone: "muted" },
-  success: { name: "check-circle-2", tone: "done" },
-  attention: { name: "alert-triangle", tone: "attention" },
-  danger: { name: "alert-circle", tone: "danger" },
-};
+/** The one that shows, and the one that is on its way out. */
+const VISIBLE_LIMIT = 2;
+/** From the edge of the window to the page. */
+const PAGE_GAP = 8;
 
 export interface ToastController {
   readonly toasts: () => readonly DesktopToastItem[];
@@ -66,12 +60,8 @@ export interface ToastController {
  * Creates a reactive toast controller backed by NSH's headless `ToastManager`.
  * Keeps non-JSON action callbacks in JS memory keyed by toast id.
  */
-export function createToastController(options?: {
-  limit?: number;
-  motion?: ToastMotion;
-}): ToastController {
-  const limit = options?.limit ?? 4;
-  const manager = new ToastManager(options?.motion ?? null);
+export function createToastController(): ToastController {
+  const manager = new ToastManager(null);
   const actions = new Map<string, ToastAction>();
   const items = signal<readonly DesktopToastItem[]>([]);
   let nextId = 1;
@@ -79,7 +69,7 @@ export function createToastController(options?: {
   let timer: ReturnType<typeof setInterval> | null = null;
 
   function syncVisible() {
-    const visible = manager.visible(limit);
+    const visible = manager.visible(VISIBLE_LIMIT);
     const activeIds = new Set(manager.entries().map((entry) => entry.id));
     for (const key of actions.keys()) {
       if (!activeIds.has(key)) actions.delete(key);
@@ -124,6 +114,8 @@ export function createToastController(options?: {
       ...(request.description !== undefined && { description: request.description }),
       tone: request.tone ?? "default",
     };
+    // A new notice replaces the last one (rule M8).
+    for (const entry of manager.entries()) if (entry.id !== id) manager.dismiss(entry.id);
     if (request.action) actions.set(id, request.action);
     else actions.delete(id);
     manager.push(id, payload, { timeout: request.durationMs ?? DEFAULT_DURATION_MS });
@@ -204,14 +196,12 @@ export function dismissAllToasts(): void {
 
 export interface ToastViewportProps {
   controller?: ToastController;
-  placement?: Anchor;
-  class?: string;
+  /** Where the page starts, so the notice is at its center and not at that of the window. */
+  pageLeft?: Accessor<number>;
   testID?: string;
 }
 
-/**
- * Floating toast stack anchored above the workbench via `Overlay` + `ToastStack`.
- */
+/** What just happened, at the bottom center of the page and over everything in it (rule M8). */
 export function ToastViewport(props: ToastViewportProps) {
   const controller = () => props.controller ?? getDefaultToastController();
 
@@ -224,69 +214,60 @@ export function ToastViewport(props: ToastViewportProps) {
 
   return (
     <Overlay
-      class="absolute inset-0 justify-end items-end p-4"
-      style={{ pointerEvents: "box-none" }}
+      class="absolute inset-0 justify-end items-center px-4"
+      style={{
+        pointerEvents: "box-none",
+        left: props.pageLeft?.() ?? 0,
+        right: PAGE_GAP,
+        paddingBottom: noticeBottom() + PAGE_GAP,
+      }}
     >
       <NshToastStack
-        placement={props.placement ?? "bottomRight"}
-        class={props.class ? `w-[340px] ${props.class}` : "w-[340px]"}
+        placement="bottomCenter"
+        class="w-full max-w-[560px]"
         testID={props.testID ?? "toast-viewport"}
         onExpandedChange={(e) => controller().setExpanded(e.expanded)}
         onCancel={() => {
-          const list = controller().toasts();
-          const newest = list[list.length - 1];
+          const newest = controller().toasts().at(-1);
           if (newest) controller().dismiss(newest.id);
         }}
       >
         <Each of={controller().toasts()} key={(item) => item.id}>
           {(item) => {
-            const glyph = () => TONE_ICON[item().tone];
-            const label = () => {
-              const current = item();
-              return current.description
-                ? `${current.title}. ${current.description}`
-                : current.title;
-            };
+            // The notices under it step aside while it is there.
+            takeNoticeTurn();
             return (
               <NshToast
                 transitionStatus={item().status}
-                accessibilityLabel={label()}
+                accessibilityLabel={
+                  item().description ? `${item().title}. ${item().description}` : item().title
+                }
                 role={item().tone === "danger" || item().tone === "attention" ? "alert" : "status"}
-                class="flex-row items-center gap-2.5 px-3 py-2.5 bg-surface-popover border border-line rounded-(--radius-card) corner-squircle select-none"
+                class="items-center select-none"
                 startingClass="opacity-0 translate-y-2"
                 endingClass="opacity-0 translate-y-1"
                 testID={`toast-item-${item().id}`}
                 onDismissRequest={() => controller().dismiss(item().id)}
               >
-                <Icon name={glyph().name} size="md" tone={glyph().tone} />
-                <View class="flex-1 flex-col gap-0.5">
-                  <Text class="text-(--text-body-sm) text-fg-on-popover font-medium">
-                    {item().title}
-                  </Text>
-                  {item().description !== undefined ? (
-                    <Text class="text-(--text-label) text-fg-muted">{item().description}</Text>
-                  ) : null}
-                </View>
-                {item().action !== undefined ? (
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    label={item().action?.label ?? ""}
-                    testID={`toast-action-${item().id}`}
-                    onPress={() => {
-                      const current = item();
-                      current.action?.onPress();
-                      controller().dismiss(current.id);
-                    }}
-                  />
-                ) : null}
-                <IconButton
-                  icon="x"
-                  size="sm"
-                  accessibilityLabel="Dismiss notification"
-                  testID={`toast-dismiss-${item().id}`}
-                  onPress={() => controller().dismiss(item().id)}
-                />
+                {() => {
+                  const { id, title, description, action } = item();
+                  return (
+                    <NoticeCard
+                      text={title}
+                      detail={description}
+                      action={
+                        action && {
+                          label: action.label,
+                          testID: `toast-action-${id}`,
+                          onPress: () => {
+                            action.onPress();
+                            controller().dismiss(id);
+                          },
+                        }
+                      }
+                    />
+                  );
+                }}
               </NshToast>
             );
           }}

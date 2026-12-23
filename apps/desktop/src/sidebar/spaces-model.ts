@@ -114,6 +114,25 @@ export function resolveComputerStatusInfo(
   };
 }
 
+/** A Space with its worktrees after it. A worktree whose checkout is not there stands alone. */
+export function groupSpaces(spaces: readonly SidebarSpaceSliceVm[]): readonly {
+  readonly space: SidebarSpaceSliceVm;
+  /** The Space itself first. */
+  readonly members: readonly SidebarSpaceSliceVm[];
+}[] {
+  const ids = new Set(spaces.map((space) => space.spaceId));
+  const parentOf = (space: SidebarSpaceSliceVm) =>
+    space.nested && space.parentSpaceId && ids.has(space.parentSpaceId)
+      ? space.parentSpaceId
+      : null;
+  return spaces
+    .filter((space) => parentOf(space) === null)
+    .map((space) => ({
+      space,
+      members: [space, ...spaces.filter((other) => parentOf(other) === space.spaceId)],
+    }));
+}
+
 /**
  * Returns true when the given Space is backed by a Git checkout (enabling New Worktree).
  */

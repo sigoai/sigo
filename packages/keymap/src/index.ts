@@ -83,7 +83,6 @@ export {
 } from "./desktop-defaults.ts";
 
 const desktopCommandBase = [
-  "home",
   "settings",
   "keyboard-settings",
   "command-palette",

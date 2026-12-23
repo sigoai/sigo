@@ -5,23 +5,22 @@ component: apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostVie
 
 # DeskStateCoreLostView (Native macOS NSH)
 
-Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`).
+The terminals of this computer stopped answering ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`).
 
 ## Structure
 
-- Floats at the top of `DeskMainStage` above the dimmed Workbench stage (`opacity: 0.45`, `pointerEvents: "none"`) while keeping the 264px sidebar mounted and interactive.
-- Uses semantic theme classes from `apps/desktop/theme.json` and `Button` / `Icon` from `apps/desktop/src/ui/`.
+- One `Notice` of `src/ui` at the bottom center of the page, over the dimmed panes, which take no input. The sidebar stays mounted and usable.
 
 ## Variants
 
-- `platform=desktop`: native macOS disconnect status pill (`reconnecting`) and recovery card (`warning`) with socket path and `Use another socket` action.
-- `platform=web`: browser workbench recovery banner (`apps/web`), not rendered by this native macOS component.
+- `reconnecting`: Sigo tries by itself, so there is a working mark and no button.
+- `warning`: it did not work, so there is one line and `Reconnect`.
 
 ## States
 
 - `phase`: reconnecting / warning
 
-The board shows one notice at the bottom center in both phases: `reconnecting` has a spinner and no button, `warning` one sentence, one line and `Reconnect`. In code `connected` and `grace` render nothing, `reconnecting` renders the compact status pill, and `warning` still renders the older recovery card with `Retry` and `Use another socket`.
+In code there are also `connected` and `grace`, which show nothing.
 
 ## Props mapping
 
@@ -31,22 +30,14 @@ The board shows one notice at the bottom center in both phases: `reconnecting` h
 
 ## Tokens
 
-- `surface-card`: reconnecting pill and warning recovery card surface
-- `line-hair`: card hairline border
-- `fg`: primary text
-- `fg-muted`: status and disconnect guidance text
-- `fg-subtle`: retry cadence metadata
-- `status-attention`: warning heading and alert icon tint
-- `radius-card`: warning card corner radius
-- `radius-row`: reconnecting pill corner radius
+- `surface-popover`, `line-overlay`, `radius-card`, `fg-on-popover`, `fg-muted`, `text-body`, `text-label`, all from `Notice`.
 
 ## Accessibility
 
-- `reconnecting` pill uses `role="status"` with `accessibilityLabel="Reconnecting to local core"`.
-- `warning` card uses `role="region"` with `accessibilityLabel="Can't reach local core"`, and `Retry` / `Use another socket` buttons carry explicit `accessibilityLabel` values.
+- `reconnecting` is a status and `warning` an alert, each named by its whole text.
 
 ## Do not
 
-- Do not block or dim the 264px sidebar when the local core disconnects.
-- Do not show disconnect banners during planned Host daemon restarts (`plannedRestartInFlight`).
-- Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.
+- Do not block or dim the sidebar.
+- Do not show a notice during a planned restart of the Host (`plannedRestartInFlight`).
+- Do not ask for a socket here: which core it is, and how to choose another, is in Settings.

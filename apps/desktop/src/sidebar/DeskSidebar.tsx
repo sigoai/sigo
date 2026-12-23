@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, type Point, signal, Text, View } from "nsh";
 import type {
   AccountSnapshot,
   ComputersSnapshot,
@@ -11,19 +11,23 @@ import type {
 } from "sigo-native";
 
 import type { MainStageMode } from "../shell/slots.ts";
-import {
-  type DesktopMenuEntry,
-  IconButton,
-  popupMenu,
-  Scroll,
-  toast,
-  Tooltip,
-} from "../ui/index.ts";
+import { type DesktopMenuEntry, popupMenu, Scroll, toast } from "../ui/index.ts";
 import { nativeSidebarActions, openInboxEntry, type SidebarActions } from "./sidebar-actions.ts";
-import { agentMenu, computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
-import { computerKey, type SidebarRow, spaceKey } from "./sidebar-row.ts";
-import { buildSidebarTree } from "./sidebar-tree.ts";
+import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
+import { collectAgents } from "./sidebar-agents.ts";
+import { buildBotRows } from "./sidebar-bot-rows.ts";
+import {
+  agentMenu,
+  computerMenu,
+  createInSpaceMenu,
+  createPlaceMenu,
+  spaceMenu,
+} from "./sidebar-menus.ts";
+import { buildPlaceRows } from "./sidebar-places.ts";
+import type { SidebarCurrent, SidebarFolds, SidebarRow } from "./sidebar-row.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
+import { SidebarAgentList } from "./SidebarAgentList.tsx";
+import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
 import { SidebarTreeRow } from "./SidebarTreeRow.tsx";
 import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 
@@ -37,7 +41,8 @@ export interface DeskSidebarProps {
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
   readonly stageMode: Accessor<MainStageMode>;
-  readonly deviceApprovals?: Accessor<number>;
+  /** A device waits for approval on this computer. */
+  readonly deviceWaiting?: Accessor<boolean>;
   readonly computerNotice?: Accessor<boolean>;
   readonly onOpenNewTerminal: () => void;
   /** Replaces native calls in tests and fixtures. */
@@ -57,48 +62,79 @@ function terminalInFront(layout: LayoutShellSnapshot | undefined): string {
   return layout.panes.find((pane) => pane.paneId === layout.focusedPaneId)?.terminalId ?? "";
 }
 
+/** Minutes are what a row shows, so half of one is soon enough. */
+const CLOCK_MS = 30_000;
+
 /**
- * The sidebar list under the Search strip (`DeskShell.dc.html`, decision 0168): Home, what is
- * pinned, Bots, then every computer with its Spaces and their agents, and the account row.
+ * The sidebar under the Search strip (`DeskShell.dc.html`, decision 0179): the places (Bots, and
+ * Spaces under their computers), then the agents that work there, and the account row. The two
+ * lists scroll by themselves.
  */
 export function DeskSidebar(props: DeskSidebarProps) {
   const actions: SidebarActions = { ...nativeSidebarActions, ...props.actions };
-  // shortcut: folds last until the app quits, store them when people ask for more
-  const unfolded = signal<ReadonlySet<string>>(new Set());
-  const folded = signal<ReadonlySet<string>>(new Set());
+  // shortcut: folds and the order last until the app quits, store them when people ask for more
+  const folds = signal<SidebarFolds>({ unfolded: new Set(), folded: new Set() });
+  const sort = signal<SidebarSort>("need");
   const renamingKey = signal("");
+
+  const clock = signal(currentTimeMs());
+  effect(() => {
+    const timer = setInterval(() => clock.set(currentTimeMs()), CLOCK_MS);
+    return () => clearInterval(timer);
+  });
+  const now = () => props.nowMs ?? clock();
 
   const route = computed(() => {
     const surface = props.webSurface?.();
     return surface?.presentation.kind === "page" ? surface.activeRoute : "";
   });
-  const now = () => props.nowMs ?? currentTimeMs();
+  const current = computed<SidebarCurrent>(() => {
+    const mode = props.stageMode();
+    return {
+      work: route() === "" && (mode === "workbench" || mode === "emptyWork"),
+      route: route(),
+      terminalId: terminalInFront(props.layout?.()),
+    };
+  });
 
-  const tree = computed(() =>
-    buildSidebarTree({
-      spaces: props.spaces(),
-      inbox: props.inbox?.(),
-      bots: props.bots?.(),
-      current: {
-        home: props.stageMode() === "home",
-        route: route(),
-        terminalId: terminalInFront(props.layout?.()),
-      },
-      unfolded: unfolded(),
-      folded: folded(),
-      verificationCodes: verificationCodes(props.computers?.().computers ?? []),
-      deviceApprovals: props.deviceApprovals?.() ?? 0,
+  const agents = computed(() =>
+    collectAgents({ spaces: props.spaces(), inbox: props.inbox?.(), bots: props.bots?.() }),
+  );
+  const groups = computed(() =>
+    buildAgentGroups(agents(), {
+      sort: sort(),
+      current: current(),
+      folds: folds(),
       nowMs: now(),
     }),
   );
-  const homeRows = computed(() => [tree().home]);
-  const hasPinned = computed(() => tree().pinned.length > 0);
+  const botRows = computed(() => {
+    const bots = props.bots?.();
+    return bots ? buildBotRows(bots, current()) : [];
+  });
+  const placeRows = computed(() =>
+    buildPlaceRows({
+      spaces: props.spaces(),
+      agents: agents(),
+      current: current(),
+      folds: folds(),
+      verificationCodes: verificationCodes(props.computers?.().computers ?? []),
+      nowMs: now(),
+    }),
+  );
   const signedIn = computed(() => Boolean(props.bots?.().signedIn));
+  const hasAgents = computed(() => agents().length > 0);
 
-  const setFold = (row: SidebarRow, open: boolean) => {
-    if (row.expanded === null || row.expanded === open) return;
-    unfolded.set(open ? new Set([...unfolded(), row.key]) : without(unfolded(), row.key));
-    folded.set(open ? without(folded(), row.key) : new Set([...folded(), row.key]));
+  const setFold = (key: string, open: boolean) => {
+    const { unfolded, folded } = folds();
+    folds.set(
+      open
+        ? { unfolded: new Set([...unfolded, key]), folded: without(folded, key) }
+        : { unfolded: without(unfolded, key), folded: new Set([...folded, key]) },
+    );
+  };
+  const foldRow = (row: SidebarRow, open: boolean) => {
+    if (row.expanded !== null) setFold(row.key, open);
   };
   const newBot = () => {
     if (signedIn()) actions.openPage("bot:new", "/?bots=new", "New Bot");
@@ -108,9 +144,6 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const open = (row: SidebarRow) => {
     const { target } = row;
     switch (target.kind) {
-      case "home":
-        actions.openHome();
-        return;
       case "newBot":
         newBot();
         return;
@@ -128,31 +161,17 @@ export function DeskSidebar(props: DeskSidebarProps) {
         if (!target.computer.online && !target.computer.isSelf) {
           actions.retryComputer(target.computer.environmentId);
         }
-        setFold(row, row.expanded !== true);
+        foldRow(row, row.expanded !== true);
         return;
-      case "space": {
-        const { activeEnvironmentId, activeSpaceId } = props.spaces();
-        const inFront =
-          props.stageMode() === "workbench" &&
-          target.computer.environmentId === activeEnvironmentId &&
-          target.openSpaceId === activeSpaceId;
-        // The Space in front folds and unfolds; any other one is gone to, which opens it.
-        if (inFront) {
-          setFold(row, row.expanded !== true);
-          return;
-        }
+      case "newSpace":
+        actions.createSpace(target.computer.environmentId);
+        return;
+      case "space":
         if (!target.computer.online) {
           toast({ title: `${target.computer.name} is offline.`, tone: "danger" });
           return;
         }
-        folded.set(
-          without(
-            without(folded(), spaceKey(target.space.environmentId, target.space.spaceId)),
-            computerKey(target.computer.environmentId),
-          ),
-        );
-        actions.openSpace(target.openSpaceId);
-      }
+        actions.openSpace(target.space.spaceId);
     }
   };
 
@@ -180,6 +199,14 @@ export function DeskSidebar(props: DeskSidebarProps) {
         }),
       );
     }
+  };
+
+  const addPlace = () => {
+    const { computers, activeEnvironmentId } = props.spaces();
+    const inUse =
+      computers.find((computer) => computer.environmentId === activeEnvironmentId) ??
+      computers.find((computer) => computer.isSelf);
+    showMenu("sidebar-create-place", createPlaceMenu(inUse, actions));
   };
 
   const contextMenu = (row: SidebarRow, at: Point) => {
@@ -233,7 +260,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
           row={row}
           renaming={() => renamingKey() === row().key}
           onOpen={open}
-          onFold={setFold}
+          onFold={foldRow}
           onAdd={add}
           onMenu={contextMenu}
           onRename={(current, name) => {
@@ -248,63 +275,75 @@ export function DeskSidebar(props: DeskSidebarProps) {
     </Each>
   );
 
-  const section = (
-    label: string,
-    list: Accessor<readonly SidebarRow[]>,
-    plus?: { readonly label: string; readonly visible: Accessor<boolean>; onPress: () => void },
-  ) => (
-    <View
-      testID={`sidebar-group-${label.toLowerCase()}`}
-      role="region"
-      accessibilityLabel={label}
-      class="mt-4 shrink-0 flex-col gap-px"
-    >
-      <View class="h-[26px] shrink-0 pl-[9px] pr-1 flex-row items-center">
-        <Text class="flex-1 text-(--text-label) font-medium text-fg-subtle select-none">
-          {label}
-        </Text>
+  return (
+    <>
+      <View testID="sidebar-list" class="flex-1 min-h-0 -mx-2.5 flex-col">
+        <Scroll
+          testID="sidebar-places"
+          class={`shrink min-h-0 ${hasAgents() ? "max-h-[60%]" : ""}`}
+          contentClass="px-2.5 pb-3 flex-col gap-3"
+          fadingEdgeLength={12}
+        >
+          {props.bots ? (
+            <View
+              testID="sidebar-group-bots"
+              role="region"
+              accessibilityLabel="Bots"
+              class="shrink-0 flex-col gap-px"
+            >
+              <View class={SIDEBAR_HEAD}>
+                <Text class={`flex-1 ${SIDEBAR_HEAD_NAME}`}>Bots</Text>
+                {() =>
+                  signedIn() ? (
+                    <SidebarHeadButton
+                      testID="sidebar-group-add-bots"
+                      icon="plus"
+                      label="New Bot"
+                      onPress={newBot}
+                    />
+                  ) : null
+                }
+              </View>
+              {rows(botRows)}
+            </View>
+          ) : null}
+          <View
+            testID="sidebar-group-spaces"
+            role="region"
+            accessibilityLabel="Spaces"
+            class="shrink-0 flex-col gap-px"
+          >
+            <View class={SIDEBAR_HEAD}>
+              <Text class={`flex-1 ${SIDEBAR_HEAD_NAME}`}>Spaces</Text>
+              <SidebarHeadButton
+                testID="sidebar-group-add-spaces"
+                icon="plus"
+                label="New Space or computer"
+                onPress={addPlace}
+              />
+            </View>
+            {rows(placeRows)}
+          </View>
+        </Scroll>
         {() =>
-          plus?.visible() ? (
-            <IconButton
-              testID={`sidebar-group-add-${label.toLowerCase()}`}
-              icon="plus"
-              size="sm"
-              iconSize="sm"
-              tone="subtle"
-              accessibilityLabel={plus.label}
-              tooltip={<Tooltip>{plus.label}</Tooltip>}
-              onPress={plus.onPress}
+          hasAgents() ? (
+            <SidebarAgentList
+              agents={agents}
+              groups={groups}
+              sort={sort}
+              onSort={(next) => sort.set(next)}
+              onFold={setFold}
+              rows={rows}
             />
           ) : null
         }
       </View>
-      {rows(list)}
-    </View>
-  );
-
-  return (
-    <>
-      <Scroll testID="sidebar-list" class="flex-1 min-h-0 -mx-2.5" contentClass="px-2.5 flex-col">
-        <View class="shrink-0 flex-col">{rows(homeRows)}</View>
-        {() => (hasPinned() ? section("Pinned", () => tree().pinned) : null)}
-        {props.bots
-          ? section("Bots", () => tree().bots, {
-              label: "New Bot",
-              visible: signedIn,
-              onPress: newBot,
-            })
-          : null}
-        {section("Computers", () => tree().computers, {
-          label: "Add computer",
-          visible: () => true,
-          onPress: () => actions.openSettings("devices"),
-        })}
-      </Scroll>
       <SidebarAccountRow
         account={() => props.account?.()}
         bots={() => props.bots?.()}
         route={route}
         computerNotice={() => Boolean(props.computerNotice?.())}
+        deviceWaiting={() => Boolean(props.deviceWaiting?.())}
         actions={actions}
         onOpenWorkspaces={() => {
           if (props.webSurface?.().openTabs.some((page) => page.tabId === "workspaces")) {

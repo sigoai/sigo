@@ -1,4 +1,4 @@
-import { Image, type ImageAsset, View } from "nsh";
+import { Image, type ImageAsset } from "nsh";
 
 import antigravitySvg from "./assets/brands/antigravity.svg";
 import claudeSvg from "./assets/brands/claude.svg";
@@ -6,7 +6,6 @@ import codexSvg from "./assets/brands/codex.svg";
 import opencodeSvg from "./assets/brands/opencode.svg";
 import sigoSvg from "./assets/brands/sigo.svg";
 import { getIconAsset } from "./icon-catalog.ts";
-import { Icon } from "./Icon.tsx";
 
 export type BrandMarkId = "claude" | "codex" | "opencode" | "antigravity" | "sigo";
 
@@ -136,20 +135,5 @@ export function AgentMark(props: AgentMarkProps) {
       role="image"
       {...(props.testID !== undefined && { testID: props.testID })}
     />
-  );
-}
-
-const BOT_TONES = ["bg-fg-bot-1", "bg-fg-bot-2", "bg-fg-bot-3", "bg-fg-bot-4", "bg-fg-bot-5"];
-
-/** The round 16px mark of a Bot in its own color, or gray (`null`) when it is off. */
-export function BotMark(props: { readonly tone: number | null }) {
-  const tone = () =>
-    props.tone === null ? "bg-fg-subtle" : (BOT_TONES[props.tone - 1] ?? "bg-fg-bot-5");
-  return (
-    <View
-      class={`w-4 h-4 shrink-0 rounded-(--radius-capsule) items-center justify-center ${tone()}`}
-    >
-      <Icon name="bot" size="xs" tone="on-accent" />
-    </View>
   );
 }

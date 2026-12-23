@@ -611,11 +611,15 @@ impl ComputersManager {
 
     /// Starts the tracked account-sync background task:
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
+    /// - Lists the local Host as this computer once it connects, signed in or not.
     /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
     /// - Tears down remote sessions and wipes device identity on sign-out.
     pub fn start_background(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut account_rx = self.inner.account.subscribe();
+        let mut environment_rx = self.inner.workbench.subscribe_environment();
+        // The local Host may have connected before this subscription.
+        environment_rx.mark_changed();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
@@ -627,6 +631,21 @@ impl ComputersManager {
             loop {
                 tokio::select! {
                     () = shutdown.cancelled() => break,
+                    res = environment_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                        let connected = environment_rx.borrow_and_update().is_some();
+                        // Only a refresh marks the local Host as this computer and names it, also
+                        // while signed out. Signed in, it opens Relay channels: not without a window.
+                        if connected
+                            && (last_phase != "signedIn"
+                                || manager.inner.workbench.window_demand().is_open())
+                        {
+                            let _ = manager.refresh_computers().await;
+                        }
+                        continue;
+                    }
                     res = account_rx.changed() => {
                         if res.is_err() {
                             break;

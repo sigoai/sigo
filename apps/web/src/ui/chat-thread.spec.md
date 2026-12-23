@@ -34,7 +34,7 @@ None. The iOS chat view is `IOSChat`, implemented by mobile [ChatThread](../../.
 
 ## States
 
-- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error
+- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / last / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error
 - `textSize`: 12 / 14 / 18
 
 The board has one `state` axis. The code still has separate values; the Props mapping says which one draws a state. What follows describes today's code by its own values.
@@ -70,7 +70,7 @@ While a request is open the composer keeps its text field but refuses to send: t
 
 | Board         | Code                                            | Notes                                                                                                                                                                                                                                                                   |
 | ------------- | ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `state`       | `status`, `activity`, `plan` entries, `request` | `status` for loading, sent, notStarted, unavailable and error; `activity` for `working` and `agents`; the last `plan` entry for `plan` and `result`; `request` for the waiting states; `newMessages` is local scroll state; `older`, `next` and `home` have no code yet |
+| `state`       | `status`, `activity`, `plan` entries, `request` | `status` for loading, sent, notStarted, unavailable and error; `activity` for `working` and `agents`; the last `plan` entry for `plan` and `result`; `request` for the waiting states; `newMessages` is local scroll state; `older`, `next` and `last` have no code yet |
 | `textSize`    | —                                               | Pending: the pane font size; text only, never icons or buttons                                                                                                                                                                                                          |
 | `requestMode` | `request.options`                               | Derived from whether `options` is provided; omitting `request` hides the request card                                                                                                                                                                                   |
 | `plan`        | `plan` entries                                  | `open` is the running turn's plan, `done` a finished turn with its changes                                                                                                                                                                                              |

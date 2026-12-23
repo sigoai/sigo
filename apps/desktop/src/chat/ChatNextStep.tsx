@@ -14,10 +14,12 @@ export interface ChatNextStepProps {
   readonly keysWork: Accessor<boolean>;
   readonly onSay: (words: string) => void;
   readonly onNext: () => void;
-  readonly onHome: () => void;
 }
 
-/** What comes next, always right above the message field (`ChatThread`, decision 0169). */
+/**
+ * What comes next, always right above the message field (`ChatThread`, decision 0169). After an
+ * answer with nobody else waiting there is nothing to offer: the tab stays (decision 0179).
+ */
 export function ChatNextStep(props: ChatNextStepProps) {
   const buttons = () => {
     if (props.step() === "finished") {
@@ -33,7 +35,7 @@ export function ChatNextStep(props: ChatNextStepProps) {
         />
       ));
     }
-    return props.nextName() ? (
+    return (
       <CapsuleButton
         testID="chat-next-waiting"
         size="lg"
@@ -43,22 +45,16 @@ export function ChatNextStep(props: ChatNextStepProps) {
         keys="⇧⌘J"
         onPress={props.onNext}
       />
-    ) : (
-      <CapsuleButton
-        testID="chat-next-home"
-        size="lg"
-        tone="filled"
-        label="Back to Home"
-        keys="⌘N"
-        onPress={props.onHome}
-      />
     );
   };
+
+  const isEmpty = () =>
+    props.step() === "none" || (props.step() === "next" && props.nextName() === "");
 
   return (
     <View>
       {() =>
-        props.step() === "none" ? null : (
+        isEmpty() ? null : (
           <View
             testID="chat-next-step"
             role="group"

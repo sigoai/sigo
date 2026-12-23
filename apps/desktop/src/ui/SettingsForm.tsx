@@ -272,7 +272,9 @@ export function SettingsField(props: SettingsFieldProps) {
   return (
     <View class={`flex-col gap-1.5 ${props.class ?? ""}`}>
       <View class={`flex-row justify-between ${props.tight ? "" : "mb-1"}`}>
-        <Text class="text-(--text-label) text-fg-subtle">{props.label}</Text>
+        <Text class="text-(--text-label) leading-[16px] font-medium text-fg-muted">
+          {props.label}
+        </Text>
         {props.note !== undefined ? (
           <Text class="text-(--text-label) text-fg-subtle">{props.note}</Text>
         ) : null}
@@ -282,13 +284,13 @@ export function SettingsField(props: SettingsFieldProps) {
         props.error ? (
           <Text
             role="alert"
-            class="text-(--text-label) text-danger"
+            class="text-(--text-label) leading-[16px] text-danger"
             {...(props.errorTestID !== undefined && { testID: props.errorTestID })}
           >
             {props.error}
           </Text>
         ) : props.helper ? (
-          <Text class="text-(--text-label) text-fg-subtle">{props.helper}</Text>
+          <Text class="text-(--text-label) leading-[16px] text-fg-subtle">{props.helper}</Text>
         ) : null
       }
     </View>
@@ -305,15 +307,15 @@ export type SettingsInputProps = Omit<InputProps, "class" | "accessibilityLabel"
 
 export function SettingsInput(props: SettingsInputProps) {
   return (
-    <View class="relative w-full h-8 justify-center">
+    <View class="relative w-full h-9 justify-center">
       <Input
         {...props}
-        class={`w-full h-8 rounded-(--radius-row) bg-fill-faint text-(--text-body) text-fg disabled:opacity-45 focus:outline-2 focus:outline-line-focus ${props.icon ? "pl-8" : "pl-2.5"} ${props.end ? "pr-16" : "pr-2.5"} ${props.mono ? "font-mono" : ""}`}
+        class={`w-full h-9 rounded-(--radius-row) border border-line-well bg-fill-faint text-fg disabled:opacity-45 focus:border-transparent focus:outline-2 focus:-outline-offset-2 focus:outline-line-focus ${props.icon ? "pl-9" : "pl-3"} ${props.end ? "pr-16" : "pr-3"} ${props.mono ? "font-mono text-(--text-label)" : "text-(--text-body)"}`}
       />
       {props.icon ? (
-        <Icon name={props.icon} size="sm" tone="subtle" class="absolute left-2.5" />
+        <Icon name={props.icon} size="sm" tone="subtle" class="absolute left-3" />
       ) : null}
-      {props.end ? <View class="absolute right-[3px]">{props.end}</View> : null}
+      {props.end ? <View class="absolute right-1">{props.end}</View> : null}
     </View>
   );
 }

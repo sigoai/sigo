@@ -808,7 +808,7 @@ fn pick_next_needs_you(
     if needs_you.is_empty() {
         return None;
     }
-    // Longest wait first, as on Home (decision 0169), deterministic tie-break on terminal_id.
+    // Longest wait first (decision 0169), deterministic tie-break on terminal_id.
     needs_you.sort_by(|a, b| {
         a.since
             .unwrap_or(0)

@@ -143,6 +143,11 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .poll(async () => (await session!.client.layoutSnapshot()).activeTabId, { timeout: 15_000 })
       .toBe("tb-split");
 
+    // Signed out, the local Host is still this computer.
+    await expect
+      .poll(() => session!.client.call("computers.snapshot"), { timeout: 10_000 })
+      .toMatchObject({ computers: [{ isSelf: true }] });
+
     // Verify both split panes mounted with real probe output.
     await expect
       .poll(async () => (await session!.client.paneGridText("p-left")).text, { timeout: 20_000 })
@@ -562,6 +567,14 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .toContain("CMD!");
     await sendKeys(command.terminalId, ["enter"]);
     await expectRetainedExit(command, 0, "CMD!");
+
+    // `Run again` starts the same command in a new terminal, in the same pane.
+    const { paneId } = command;
+    const { panes } = await client.layoutDispatchIntent({ type: "rerunPane", paneId });
+    const rerun = panes.find((item) => item.paneId === paneId);
+    expect(rerun?.terminalId).not.toBe(command.terminalId);
+    await expect.poll(async () => (await client.paneGridText(paneId)).text).toContain("CMD!");
+    expect(await coreTerminal(rerun?.terminalId ?? "")).toMatchObject({ state: "live" });
 
     const withAgent = await client.layoutDispatchIntent({
       type: "createAgentTab",

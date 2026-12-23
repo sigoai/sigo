@@ -24,6 +24,7 @@ import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
+const tabBar = await SigoProjection.tabBar();
 const sidebarSpaces = await SigoProjection.sidebarSpaces();
 const sidebarBots = await SigoProjection.sidebarBots();
 const sidebarInbox = await SigoProjection.sidebarInbox();
@@ -136,6 +137,7 @@ mount(() => (
             <DesktopShell
               snapshot={snapshot}
               windowChrome={windowChrome}
+              tabBar={tabBar}
               sidebarSpaces={sidebarSpaces}
               sidebarBots={sidebarBots}
               sidebarInbox={sidebarInbox}

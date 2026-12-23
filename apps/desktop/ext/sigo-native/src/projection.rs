@@ -509,6 +509,58 @@ impl From<sigo_shell_client::SidebarInboxSlice> for SidebarInboxSliceVm {
     clippy::struct_excessive_bools,
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
+pub struct TabItemSliceVm {
+    pub id: String,
+    pub title: String,
+    pub explicit_name: Option<String>,
+    pub active: bool,
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    pub agent_state: Option<String>,
+    pub unread: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSliceVm {
+    pub environment_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub tabs: Vec<TabItemSliceVm>,
+}
+
+impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
+    fn from(s: sigo_shell_client::TabBarSlice) -> Self {
+        Self {
+            environment_id: s.environment_id,
+            space_id: s.space_id,
+            space_name: s.space_name,
+            tabs: s
+                .tabs
+                .into_iter()
+                .map(|t| TabItemSliceVm {
+                    id: t.id,
+                    title: t.title,
+                    explicit_name: t.explicit_name,
+                    active: t.active,
+                    available: t.available,
+                    program_key: t.program_key,
+                    is_agent: t.is_agent,
+                    agent_state: t.agent_state,
+                    unread: t.unread,
+                })
+                .collect(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
+)]
 pub struct PaneChromeSliceVm {
     pub pane_id: String,
     pub environment_id: String,
@@ -1015,6 +1067,16 @@ impl ShellProjectionController {
     }
 
     #[must_use]
+    pub fn tab_bar(&self) -> TabBarSliceVm {
+        self.projection.tab_bar().into()
+    }
+
+    #[must_use]
+    pub fn subscribe_tab_bar(&self) -> SliceReceiver<sigo_shell_client::TabBarSlice> {
+        self.projection.subscribe_tab_bar()
+    }
+
+    #[must_use]
     pub fn pane_chrome(&self, pane_id: &str) -> PaneChromeSliceVm {
         self.projection.pane_chrome(pane_id).into()
     }
@@ -1109,7 +1171,6 @@ impl ShellProjectionController {
                                 cols: pane.cols,
                                 rows: pane.rows,
                                 visible: pane.visible,
-                                focused: pane.focused,
                                 control_state: pane.control_state,
                                 other_holder: pane.other_holder,
                                 viewers: pane.viewers,

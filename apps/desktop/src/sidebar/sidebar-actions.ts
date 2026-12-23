@@ -18,7 +18,6 @@ import { BOT_CORE_PREFIX } from "./sidebar-row.ts";
 export type InboxMark = "pin" | "unpin" | "unread" | "snooze" | "unsnooze" | "mute" | "unmute";
 
 export interface SidebarActions {
-  readonly openHome: () => void;
   readonly openAgent: (coreId: string, terminalId: string) => void;
   readonly markAgent: (coreId: string, terminalId: string, mark: InboxMark) => void;
   /** Goes to a Space, then runs `next` there. */
@@ -55,7 +54,6 @@ function layout(intent: Readonly<Record<string, unknown>>) {
 
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
-  openHome: () => void SigoWebSurface.showHome().catch(failed("Could not open Home. Try again.")),
   openAgent: (coreId, terminalId) =>
     void SigoInbox.openEntry(coreId, terminalId).catch(agentFailed),
   markAgent: (coreId, terminalId, mark) =>
@@ -128,6 +126,7 @@ export function openInboxEntry(
   }
   const id = entry.coreId.slice(BOT_CORE_PREFIX.length);
   const all = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])];
+  // A Bot hidden from the sidebar is not in the slice, but it can still ask.
   const bot = all.find((candidate) => candidate.botId === id);
-  if (bot) actions.openPage(entry.coreId, bot.route, bot.name);
+  actions.openPage(entry.coreId, bot?.route ?? `/?bots=${id}`, bot?.name ?? "Bot");
 }

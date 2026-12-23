@@ -1,6 +1,8 @@
-export { AgentMark, BotMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
+export { AgentMark, getBrandAsset, resolveAgentMark } from "./AgentMark.tsx";
+export { BotMark } from "./BotMark.tsx";
 export type { AgentMarkProps, AgentMarkSize, BrandMarkId } from "./AgentMark.tsx";
-export { Button, CapsuleButton, ExternalLink, IconButton, QuietButton } from "./Button.tsx";
+export { AttentionDot } from "./AttentionDot.tsx";
+export { Button, CapsuleButton, ExternalLink, IconButton } from "./Button.tsx";
 export type {
   ButtonProps,
   ButtonSize,
@@ -18,6 +20,14 @@ export type {
   TitleBarProps,
   TitleBarVariant,
 } from "./Chrome.tsx";
+export { DialogBody } from "./DialogBody.tsx";
+export type { DialogAction, DialogBodyProps, DialogMainAction } from "./DialogBody.tsx";
+export { Choices, MenuField, MoreButton } from "./DialogFields.tsx";
+export type { Choice } from "./DialogFields.tsx";
+export { EmptyArt } from "./EmptyArt.tsx";
+export type { EmptyArtShape } from "./EmptyArt.tsx";
+export { FoldTail, foldTailLabel } from "./FoldTail.tsx";
+export type { FoldTailProps } from "./FoldTail.tsx";
 export { Icon } from "./Icon.tsx";
 export type { IconProps, IconSize, IconTone } from "./Icon.tsx";
 export { getIconAsset, ICON_ASSETS } from "./icon-catalog.ts";
@@ -65,26 +75,19 @@ export {
 } from "./SettingsForm.tsx";
 export type { SettingsButtonVariant } from "./SettingsForm.tsx";
 export {
-  SettingsDialogBody,
   SettingsEmpty,
   SettingsLoading,
   SettingsNotice,
   SettingsPageTitle,
 } from "./SettingsBlocks.tsx";
 export { ProviderMark } from "./ProviderMark.tsx";
+export { SpaceMark } from "./SpaceMark.tsx";
+export { AGENT_STATE_WORDS, agentMarkState, StateMark } from "./StateMark.tsx";
+export type { AgentMarkState, StateMarkProps } from "./StateMark.tsx";
 export { StatusBadgeDot } from "./StatusBadge.tsx";
 export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
-export {
-  acquireBrailleClock,
-  AttentionDot,
-  BRAILLE_FRAMES,
-  BRAILLE_TICK_MS,
-  currentBrailleGlyph,
-  getBrailleClockSubscribersForTest,
-  StatusIndicator,
-  stepBrailleClockForTest,
-} from "./StatusIndicator.tsx";
-export type { CanonicalAgentStatus, StatusIndicatorProps } from "./StatusIndicator.tsx";
+export { keepNoticesAboveField, Notice } from "./Notice.tsx";
+export type { NoticeAction, NoticeProps } from "./Notice.tsx";
 export {
   createToastController,
   dismissAllToasts,
@@ -101,4 +104,5 @@ export type {
   ToastTone,
   ToastViewportProps,
 } from "./Toast.tsx";
+export { TabLight } from "./TabLight.tsx";
 export { themeColor } from "./theme-color.ts";

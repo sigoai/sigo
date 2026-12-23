@@ -208,7 +208,7 @@ function OverlayTestHarness() {
                   visible: true,
                   seq: cur.undoToast.seq + 1,
                   variant: "offer",
-                  text: 'Closed "zsh", still running',
+                  text: "zsh is closed and keeps running",
                   detail: "",
                   canUndo: true,
                 },
@@ -228,8 +228,7 @@ function OverlayTestHarness() {
           <DeskNewTerminalDialog
             open={newTerminalOpen}
             onOpenChange={(next) => newTerminalOpen.set(next)}
-            layout={layoutSnap}
-            onSubmitIntent={async (intent) => {
+            onDispatch={async (intent) => {
               lastIntent.set(JSON.stringify(intent));
             }}
           />
@@ -263,13 +262,6 @@ function OverlayTestHarness() {
           </View>
           <UndoCloseToast
             layout={layoutSnap}
-            onDismiss={() => {
-              const cur = layoutSnap();
-              layoutSnap.set({
-                ...cur,
-                undoToast: { ...cur.undoToast, visible: false },
-              });
-            }}
             onExpire={(seq) => {
               const cur = layoutSnap();
               lastIntent.set(JSON.stringify({ type: "dismissUndoToast", seq }));

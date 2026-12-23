@@ -43,15 +43,24 @@ pub fn agent_state_for_terminal(
     core_id: &str,
     terminal_id: &str,
 ) -> Option<String> {
-    let entry = inbox_entries
+    let entry = inbox_entry_for_terminal(inbox_entries, core_id, terminal_id)?;
+    canonical_agent_state(&entry.state).map(str::to_owned)
+}
+
+/// The Inbox entry of a terminal, on any core when `core_id` does not match.
+pub(crate) fn inbox_entry_for_terminal<'a>(
+    inbox_entries: &'a BTreeMap<(String, String), InboxEntryDetail>,
+    core_id: &str,
+    terminal_id: &str,
+) -> Option<&'a InboxEntryDetail> {
+    inbox_entries
         .get(&(core_id.to_owned(), terminal_id.to_owned()))
         .or_else(|| {
             inbox_entries
                 .iter()
                 .find(|((_, tid), _)| tid == terminal_id)
                 .map(|(_, detail)| detail)
-        })?;
-    canonical_agent_state(&entry.state).map(str::to_owned)
+        })
 }
 
 /// Normalizes an `InboxService` agent state string to one of the 5 canonical values.
@@ -70,8 +79,8 @@ pub(crate) fn agent_state_priority(state: &str) -> u8 {
     match state {
         "Needs you" => 5,
         "Error" => 4,
-        "Done" => 3,
-        "In progress" => 2,
+        "In progress" => 3,
+        "Done" => 2,
         "Idle" => 1,
         _ => 0,
     }

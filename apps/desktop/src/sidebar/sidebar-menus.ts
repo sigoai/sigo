@@ -1,4 +1,4 @@
-import type { ScratchSnapshot } from "sigo-native";
+import type { ComputerGroupSliceVm, ScratchSnapshot } from "sigo-native";
 
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
@@ -30,7 +30,7 @@ export function computerMenu(
       id: "computer-new-space",
       label: "New Space",
       icon: "plus",
-      shortcut: "mod+shift+n",
+      shortcut: "mod+n",
       ...unless(!online || !computer.canCreate, () => actions.createSpace(environmentId)),
     },
     { type: "separator" },
@@ -55,12 +55,36 @@ export function computerMenu(
   ];
 }
 
+/** The `+` of Spaces: a Space on the computer in use, or one more computer. */
+export function createPlaceMenu(
+  computer: ComputerGroupSliceVm | undefined,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  return [
+    {
+      id: "place-new-space",
+      label: "New Space",
+      icon: "plus",
+      shortcut: "mod+n",
+      ...(computer?.online && computer.canCreate
+        ? { onSelect: () => actions.createSpace(computer.environmentId) }
+        : { disabled: true, hint: "Offline" }),
+    },
+    {
+      id: "place-new-computer",
+      label: "New computer…",
+      icon: "laptop",
+      onSelect: () => actions.openSettings("devices"),
+    },
+  ];
+}
+
 /** `New worktree…` and `Open worktree…`, which both start from the Space. */
 function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly DesktopMenuEntry[] {
   if (!isGitCheckoutSpace(target.space)) return [];
   const pick = (mode: "new" | "open") =>
     unless(!target.computer.online, () =>
-      actions.openSpace(target.openSpaceId, () => actions.pickWorktree(mode)),
+      actions.openSpace(target.space.spaceId, () => actions.pickWorktree(mode)),
     );
   return [
     { type: "separator" },
@@ -120,29 +144,22 @@ export function createInSpaceMenu(
     readonly onOpenNewTerminal: () => void;
   },
 ): readonly DesktopMenuEntry[] {
-  const { openSpaceId } = target;
+  const { spaceId } = target.space;
   const { scratch } = options;
   const scratchOff = scratch !== undefined && !scratch.open && scratch.disabledReason.length > 0;
   return [
-    {
-      id: "create-agent",
-      label: "New agent",
-      icon: "pencil",
-      shortcut: "mod+n",
-      onSelect: () => actions.openSpace(openSpaceId, actions.openHome),
-    },
     {
       id: "create-terminal",
       label: "Terminal",
       icon: "terminal",
       shortcut: "mod+t",
-      onSelect: () => actions.createTerminal(openSpaceId),
+      onSelect: () => actions.createTerminal(spaceId),
     },
     {
       id: "open-new-terminal-dialog",
       label: "New terminal…",
       icon: "square",
-      onSelect: () => actions.openSpace(openSpaceId, options.onOpenNewTerminal),
+      onSelect: () => actions.openSpace(spaceId, options.onOpenNewTerminal),
     },
     {
       id: "create-scratch",
@@ -157,7 +174,7 @@ export function createInSpaceMenu(
   ];
 }
 
-/** An agent under a Space or in Pinned (decision 0166). No row of this menu affects another. */
+/** An agent of the list (decision 0166). No row of this menu affects another. */
 export function agentMenu(
   { coreId, terminalId, entry }: SidebarAgentTarget,
   actions: SidebarActions,

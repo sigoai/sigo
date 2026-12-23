@@ -326,16 +326,9 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
                   "Waiting for reply",
                   { statusDot: "attention", kbd: "⌘1" },
                 ),
-                row(
-                  "terminal:t8",
-                  "terminal",
-                  tile("H", 1),
-                  plain("codex — review"),
-                  "In progress",
-                  {
-                    statusDot: "active",
-                  },
-                ),
+                row("terminal:t8", "terminal", tile("H", 1), plain("codex — review"), "Working", {
+                  statusDot: "active",
+                }),
               ],
             },
             {

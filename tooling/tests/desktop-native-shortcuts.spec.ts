@@ -253,7 +253,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
     expect(staleToggle.executed).toBe(false);
     expect((await session.client.layoutSnapshot()).sidebarCollapsed).toBe(false);
 
-    // DP-109: `Cmd+T` (New terminal on its own), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
+    // DP-109: `Cmd+T` (New tab), `Cmd+D` (Split right), `Shift+Cmd+D` (Split down), and
     // `Shift+Cmd+Enter` (Zoom pane) route through the unified workbench creation flow.
     const tabsBefore = (await session.client.layoutSnapshot()).tabs.length;
     await dispatchShortcutKey(session, { key: "t", code: "KeyT", meta: true, focus: "terminal" });

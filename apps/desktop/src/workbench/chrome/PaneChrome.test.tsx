@@ -57,6 +57,8 @@ test("bars inside a pane say what happens to it", async () => {
   // Not for the moment a pane needs to take control when it opens.
   expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
   await app.waitFor("id:terminal-pane-observing-p1");
+  expect(app.shows("iPhone is typing here")).toBe(true);
+  expect(app.shows("Continue here")).toBe(true);
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
   await app.press("id:btn-p1-observing");
 
@@ -77,6 +79,8 @@ test("bars inside a pane say what happens to it", async () => {
 
   await app.press("id:btn-p1-exited");
   expect(app.shows("id:pane-exit-bar-p1")).toBe(true);
+  expect(app.shows("Ended with an error")).toBe(true);
+  expect(app.shows("Exit code 137.")).toBe(true);
   expect(app.shows("id:pane-exit-rerun-p1")).toBe(true);
   expect(app.shows("id:pane-exit-close-p1")).toBe(true);
 

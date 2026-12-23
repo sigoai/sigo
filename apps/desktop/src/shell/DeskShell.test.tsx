@@ -20,6 +20,7 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   expect(wide.sidebarInlineWidth).toBe(SIDEBAR_OPEN_WIDTH);
   expect(wide.rightRailInlineWidth).toBe(RIGHT_RAIL_WIDTH);
   expect(wide.stageWidth).toBe(1440 - SIDEBAR_OPEN_WIDTH - RIGHT_RAIL_WIDTH);
+  expect(wide.onePane).toBe(false);
 
   // 820px..1079px: right rail ALWAYS degrades to overlay while sidebar stays inline.
   const medium = resolveNarrowWindowLayout({
@@ -32,6 +33,7 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   expect(medium.sidebarAutoCollapsed).toBe(false);
   expect(medium.rightRailMode).toBe("overlay");
   expect(medium.rightRailInlineWidth).toBe(0);
+  expect(medium.onePane).toBe(true);
 
   // < 820px: sidebar auto-collapses so main stage retains full window width.
   const narrow = resolveNarrowWindowLayout({
@@ -76,17 +78,17 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   expect(staysCollapsed.sidebarMode).toBe("collapsed");
 });
 
-test("cards keep 8px to the window edges, and none beside the open sidebar", () => {
+test("the panes start below the tabs, 8px from the other edges, and next to the open sidebar", () => {
   const size = { width: 1440, height: 900 };
   expect(resolveWorkArea({ ...size, sidebarInline: true })).toEqual({
     x: 264,
-    y: 8,
+    y: 52,
     width: 1168,
-    height: 884,
+    height: 840,
   });
   expect(
     resolveWorkArea({ ...size, sidebarInline: false, rightRailInlineWidth: RIGHT_RAIL_WIDTH }),
-  ).toEqual({ x: 8, y: 8, width: 1152, height: 884 });
+  ).toEqual({ x: 8, y: 52, width: 1152, height: 840 });
   expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
 });
 
@@ -99,8 +101,11 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   const stage = app.layout("id:desktop-workbench-stage-host");
   const shell = app.layout("id:desktop-shell-root");
   expect(stage?.x).toBe(SIDEBAR_OPEN_WIDTH);
-  // There is no top bar: the cards start 8px below the window edge (decision 0168).
-  expect((stage?.y ?? 0) - (shell?.y ?? 0)).toBe(8);
+  // The tabs are level with the window controls, and the cards start below them (decision 0179).
+  const strip = app.layout("id:desk-tab-strip-host");
+  expect((strip?.y ?? 0) - (shell?.y ?? 0)).toBe(8);
+  expect((stage?.y ?? 0) - (shell?.y ?? 0)).toBe(52);
+  expect(strip?.x).toBe(SIDEBAR_OPEN_WIDTH);
 
   const baselineMounts = app.workCounts().mountItems;
   const beforeCollapse = baselineMounts;
@@ -120,19 +125,22 @@ test("DeskShell keeps the sidebar and panes mounted across stage switches and co
   expect(app.shows("Workbench mounts: 1")).toBe(true);
   expect(app.workCounts().mountItems - beforeStageSwitch).toBeLessThan(baselineMounts / 2);
 
-  await app.press("id:btn-stage-home");
-  await app.waitFor("id:home-page");
+  // A Space without terminals keeps its tab strip, so there is a + (decision 0179).
+  await app.press("id:btn-stage-empty-space");
+  await app.waitFor("id:empty-work-empty-space");
+  expect(app.shows("What’s next in sigo?")).toBe(true);
+  expect(app.shows("id:desk-tab-strip-host")).toBe(true);
   expect(app.shows("Workbench mounts: 1")).toBe(false);
 
-  // With a core and no terminals there is Home, not an empty page (decision 0169).
   await app.press("id:btn-stage-empty");
-  await app.waitFor("id:home-page");
+  await app.waitFor("Put your agents to work");
+  expect(app.shows("id:desk-tab-strip-host")).toBe(false);
   await app.press("id:btn-stage-connecting");
-  await app.waitFor("Loading terminals");
-  expect(app.shows("id:home-page")).toBe(false);
+  await app.waitFor("id:desk-state-loading");
+  expect(app.shows("id:empty-work-no-space")).toBe(false);
 
   await app.press("id:btn-stage-core-lost");
-  await app.waitFor("Can't reach local core");
+  await app.waitFor("Your terminals do not answer");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   await app.press("id:btn-stage-workbench");
   expect(app.shows("Workbench mounts: 1")).toBe(true);
@@ -146,6 +154,12 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   await app.press("id:btn-width-1079");
   await app.waitFor("id:desk-right-rail-overlay");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
+  // A press beside it puts it away, and the veil goes with it.
+  await app.press("id:desk-right-rail-veil");
+  await app.waitUntil(() => !app.shows("id:desk-right-rail-overlay"));
+  expect(app.shows("id:desk-right-rail-veil")).toBe(false);
+  await app.press("id:btn-toggle-files");
+  await app.waitFor("id:desk-right-rail-overlay");
   await app.press("id:btn-width-819");
   await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
 
@@ -153,7 +167,7 @@ test("Files is a card beside the panes, then over them, and the sidebar folds in
   await app.waitFor("id:desk-right-rail-inline");
   await app.waitFor("id:workbench-sidebar");
 
-  // Files belongs to the panes: a Web page and Home hide it, and it comes back with them.
+  // Files belongs to the panes: a Web page hides it, and it comes back with them.
   await app.press("id:btn-stage-web");
   await app.waitFor("id:web-surface-host");
   expect(app.shows("id:desk-right-rail-inline")).toBe(false);

@@ -899,14 +899,15 @@ impl WorkbenchSceneMachine {
                 self.undo_toast = None;
                 return;
             }
-            [only] if only.terminal_count() == 1 => {
-                ("offer", format!("Closed \"{}\", still running", only.label))
-            }
+            [only] if only.terminal_count() == 1 => (
+                "offer",
+                format!("{} is closed and keeps running", only.label),
+            ),
             _ => {
                 let count: usize = streak.iter().map(ClosedEntry::terminal_count).sum();
                 (
                     "several",
-                    format!("Closed {count} terminals, still running"),
+                    format!("{count} terminals are closed and keep running"),
                 )
             }
         };
@@ -967,15 +968,15 @@ impl WorkbenchSceneMachine {
             let can_undo = !self.closed_history.is_empty();
             self.set_undo_toast(
                 "failed",
-                format!("Could not reopen \"{}\"", entry.label),
-                Some(String::from("Its program has ended.")),
+                format!("{} could not be opened again", entry.label),
+                Some(String::from("It has ended in the meantime.")),
                 can_undo,
             );
         } else if moved {
             self.set_undo_toast(
                 "fallback",
-                format!("Reopened \"{}\" on its own", entry.label),
-                Some(String::from("Its place in the split is gone.")),
+                format!("{} is open again, on its own", entry.label),
+                Some(String::from("The split it was in is gone.")),
                 false,
             );
         } else {
@@ -985,13 +986,13 @@ impl WorkbenchSceneMachine {
                     .terminal_count()
                     .saturating_sub(usize::try_from(exited).unwrap_or(usize::MAX))
                 {
-                    1 => String::from("Reopened 1 terminal"),
-                    count => format!("Reopened {count} terminals"),
+                    1 => String::from("1 terminal is open again"),
+                    count => format!("{count} terminals are open again"),
                 },
                 Some(if exited == 1 {
-                    String::from("1 ended terminal was left out.")
+                    String::from("One had ended.")
                 } else {
-                    format!("{exited} ended terminals were left out.")
+                    format!("{exited} had ended.")
                 }),
                 false,
             );
@@ -1452,17 +1453,23 @@ mod tests {
         assert_eq!(machine.undo_toast(), None);
 
         machine.record_closed(closed("zsh", false));
-        assert_eq!(toast_text(&machine), Some("Closed \"zsh\", still running"));
+        assert_eq!(
+            toast_text(&machine),
+            Some("zsh is closed and keeps running")
+        );
         machine.record_closed(closed("Main", true));
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 2 terminals, still running")
+            Some("2 terminals are closed and keep running")
         );
 
         // Once the notice is gone, the next close starts a new count.
         machine.dismiss_undo_toast(None);
         machine.record_closed(closed("vim", false));
-        assert_eq!(toast_text(&machine), Some("Closed \"vim\", still running"));
+        assert_eq!(
+            toast_text(&machine),
+            Some("vim is closed and keeps running")
+        );
         assert_eq!(machine.closed_history().len(), 5);
     }
 
@@ -1478,17 +1485,17 @@ mod tests {
         machine.record_closed(split);
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 3 terminals, still running")
+            Some("3 terminals are closed and keep running")
         );
         machine.record_closed(closed("zsh", false));
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 4 terminals, still running")
+            Some("4 terminals are closed and keep running")
         );
         machine.pop_closed().unwrap();
         let split = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&split, true, false, 1);
-        assert_eq!(toast_text(&machine), Some("Reopened 2 terminals"));
+        assert_eq!(toast_text(&machine), Some("2 terminals are open again"));
     }
 
     #[test]
@@ -1511,18 +1518,18 @@ mod tests {
         machine.record_closed(closed("c", false));
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 3 terminals, still running")
+            Some("3 terminals are closed and keep running")
         );
 
         let c = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&c, true, false, 0);
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 2 terminals, still running")
+            Some("2 terminals are closed and keep running")
         );
         let b = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&b, true, false, 0);
-        assert_eq!(toast_text(&machine), Some("Closed \"a\", still running"));
+        assert_eq!(toast_text(&machine), Some("a is closed and keeps running"));
         let a = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&a, true, false, 0);
         assert_eq!(machine.undo_toast(), None);
@@ -1542,12 +1549,12 @@ mod tests {
         machine.record_restore_outcome(&b, false, false, 0);
         let toast = machine.undo_toast().unwrap();
         assert_eq!(toast.variant, "failed");
-        assert_eq!(toast.text, "Could not reopen \"b\"");
+        assert_eq!(toast.text, "b could not be opened again");
         assert!(toast.can_undo);
 
         // A close after a result notice starts its own count.
         machine.record_closed(closed("c", true));
-        assert_eq!(toast_text(&machine), Some("Closed \"c\", still running"));
+        assert_eq!(toast_text(&machine), Some("c is closed and keeps running"));
     }
 
     #[test]
@@ -1566,6 +1573,6 @@ mod tests {
 
         // The streak ended with the notice.
         machine.record_closed(closed("c", false));
-        assert_eq!(toast_text(&machine), Some("Closed \"c\", still running"));
+        assert_eq!(toast_text(&machine), Some("c is closed and keeps running"));
     }
 }

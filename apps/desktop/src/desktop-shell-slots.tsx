@@ -15,6 +15,7 @@ import {
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoComputer,
+  SigoLayout,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
@@ -32,10 +33,15 @@ import {
 } from "./shell/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WebSurfaceView } from "./web-surface/index.ts";
-import type { PaneFiles } from "./workbench/chrome/PaneTitleRow.tsx";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
+import {
+  AGENT_PRESETS,
+  createAgentAvailabilityCache,
+  startInSpace,
+  type StripFiles,
+} from "./workbench/tabs/index.ts";
 
 export interface ResolveMainStageSlotsInput {
   readonly customSlots?: DeskShellMainStageSlots | undefined;
@@ -46,8 +52,9 @@ export interface ResolveMainStageSlotsInput {
   readonly emptyWorkKind: Accessor<EmptyWorkKind>;
   readonly corePhase: Accessor<CoreLostPhase>;
   readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
-  readonly files?: PaneFiles | undefined;
-  readonly home?: (() => JSX.Element) | undefined;
+  readonly tabs: () => JSX.Element;
+  readonly files?: StripFiles | undefined;
+  readonly onNewSpace: () => void;
   readonly onOpenSettings: () => void;
 }
 
@@ -61,39 +68,27 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
             layout={input.layout}
             snapshot={input.snapshot}
             stageHidden={stageProps.hidden}
-            leadInset={stageProps.leadInset}
+            onePane={stageProps.onePane}
             {...(input.sidebarSpaces ? { spaces: input.sidebarSpaces } : {})}
             {...(input.files ? { files: input.files } : {})}
           />
         ) : null),
+    tabs: input.customSlots?.tabs ?? input.tabs,
     emptyWork:
       input.customSlots?.emptyWork ??
-      (() => (
-        <DeskStateEmptyWorkView
-          kind={input.emptyWorkKind}
-          onFindAgain={() => {
-            void SigoComputer.retry();
-          }}
-          onOpenSettings={input.onOpenSettings}
-        />
+      ((stageProps) => (
+        <EmptyWork input={input} active={stageProps.active} onePane={stageProps.onePane} />
       )),
     coreLost:
       input.customSlots?.coreLost ??
       (() => (
         <DeskStateCoreLostView
           phase={input.corePhase}
-          socketPath={() => input.computerSnapshot?.().coreSocket ?? ""}
           onRetry={() => {
             void SigoComputer.retry();
           }}
-          onUseAnotherSocket={input.onOpenSettings}
         />
       )),
-    ...(input.customSlots?.home
-      ? { home: input.customSlots.home }
-      : input.home
-        ? { home: input.home }
-        : {}),
     webSurface:
       input.customSlots?.webSurface ??
       ((surfaceProps) =>
@@ -105,6 +100,40 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
           />
         ) : null),
   };
+}
+
+function EmptyWork(props: {
+  readonly input: ResolveMainStageSlotsInput;
+  readonly active: Accessor<boolean>;
+  readonly onePane: Accessor<boolean>;
+}) {
+  const layout = () => props.input.layout?.();
+  const installed = createAgentAvailabilityCache(
+    () => (layout()?.connected ? (layout()?.coreId ?? null) : null),
+    () => SigoLayout.agentAvailability(),
+  );
+  // One whose presence is unknown is offered too: its terminal says more.
+  const agents = () =>
+    AGENT_PRESETS.filter(
+      ({ availabilityKey }) => installed.snapshot()?.[availabilityKey] !== "missing",
+    ).map(({ id, name, mark }) => ({
+      mark,
+      label: name,
+      onPress: () => startInSpace(layout()?.activeSpaceId ?? "", id),
+    }));
+  return (
+    <DeskStateEmptyWorkView
+      kind={props.input.emptyWorkKind}
+      active={props.active}
+      onePane={props.onePane}
+      onFindAgain={() => void SigoComputer.retry()}
+      onOpenSettings={props.input.onOpenSettings}
+      onNewSpace={props.input.onNewSpace}
+      spaceName={() => layout()?.spaces.find((space) => space.active)?.name ?? ""}
+      agents={agents}
+      onOpenTerminal={() => startInSpace(layout()?.activeSpaceId ?? "", "terminal")}
+    />
+  );
 }
 
 export interface ResolveRightRailSlotInput {

@@ -11,8 +11,7 @@ import {
 
 test("桌面三平台逐项声明父规格的默认组合、别名与作用域", () => {
   expect(DESKTOP_DEFAULTS).toEqual({
-    home: ["workbench", "Meta+n", "", ""],
-    "new-space": ["workbench", "Meta+Shift+n", "Ctrl+Shift+n", "Ctrl+Shift+n"],
+    "new-space": ["workbench", "Meta+n", "Ctrl+Shift+n", "Ctrl+Shift+n"],
     "new-tab": ["space", "Meta+t", "Ctrl+Shift+t", "Ctrl+Shift+t"],
     "new-terminal": ["space", "", "", ""],
     "split-right": ["tab", "Meta+d", "Ctrl+Shift+o", "Ctrl+Shift+o"],

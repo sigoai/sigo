@@ -353,6 +353,23 @@ impl EnvironmentClient {
             .await
     }
 
+    /// Executes `TerminalDirectoryService/RerunTerminal`. Never auto-replayed.
+    pub async fn rerun_terminal(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Result<String, EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        conn.rerun_terminal(
+            environment_id,
+            core_id,
+            terminal_id,
+            self.inner.options.rpc_timeout,
+        )
+        .await
+    }
+
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.
     pub async fn rename_space(
         &self,

@@ -54,8 +54,6 @@ pub struct WebTabVm {
 pub enum WebSurfacePresentation {
     #[default]
     Workbench,
-    /// The native Home page (decision 0169); the Web surface stays hidden under it.
-    Home,
     Page,
     Peek,
 }
@@ -184,7 +182,6 @@ enum WebFocusRequest {
 #[derive(PartialEq, Eq)]
 enum Destination {
     Workbench,
-    Home,
     WebTab(String),
 }
 
@@ -263,12 +260,6 @@ impl WebSurfaceInner {
         self.focus_request = None;
         self.dismiss_peek();
         self.snapshot.presentation = WebSurfacePresentation::Workbench;
-    }
-
-    fn reveal_home(&mut self) {
-        self.reveal_workbench();
-        self.visit(Destination::Home);
-        self.snapshot.presentation = WebSurfacePresentation::Home;
     }
 }
 
@@ -792,7 +783,7 @@ impl WebSurfaceController {
                             .open_tabs
                             .iter()
                             .position(|tab| &tab.tab_id == id),
-                        Destination::Workbench | Destination::Home => None,
+                        Destination::Workbench => None,
                     })
                     .unwrap_or(0);
                 let evicted = guard.snapshot.open_tabs.remove(oldest);
@@ -877,8 +868,6 @@ impl WebSurfaceController {
                     }
                     guard.select_page(&tab.tab_id, &tab.route, &tab.title);
                     guard.navigate(tab.tab_id, tab.route, false);
-                } else if guard.visits.back() == Some(&Destination::Home) {
-                    guard.reveal_home();
                 } else {
                     guard.reveal_workbench();
                 }
@@ -897,16 +886,6 @@ impl WebSurfaceController {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.reveal_workbench();
-        self.publish_locked(&mut guard)
-    }
-
-    /// Shows the native Home page over the pane grid (decision 0169); terminals keep running.
-    pub fn show_home(&self) -> WebSurfaceSnapshot {
-        let mut guard = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.reveal_home();
         self.publish_locked(&mut guard)
     }
 
@@ -984,8 +963,6 @@ impl WebSurfaceController {
         };
         match snap.presentation {
             WebSurfacePresentation::Workbench => false,
-            // Closing the pane hidden under Home would end something the person cannot see.
-            WebSurfacePresentation::Home => true,
             WebSurfacePresentation::Page => {
                 #[cfg(target_os = "macos")]
                 if snap.host == WebHostPhase::Ready {
@@ -1108,7 +1085,7 @@ impl WebSurfaceController {
             return None;
         }
         match snap.presentation {
-            WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => None,
+            WebSurfacePresentation::Workbench => None,
             WebSurfacePresentation::Page => Some((
                 guard.navigation_epoch,
                 snap.active_tab_id.clone(),
@@ -1589,7 +1566,7 @@ impl WebSurfaceController {
                     }
                     let snapshot = &guard.snapshot;
                     let destination = match snapshot.presentation {
-                        WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => None,
+                        WebSurfacePresentation::Workbench => None,
                         WebSurfacePresentation::Page => {
                             Some((&snapshot.active_tab_id, &snapshot.active_route, false))
                         }

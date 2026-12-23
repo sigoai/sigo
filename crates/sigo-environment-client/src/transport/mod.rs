@@ -614,6 +614,23 @@ pub trait EnvironmentConnectionPort: Send + Sync {
         Box::pin(async { Ok(false) })
     }
 
+    /// Executes `TerminalDirectoryService/RerunTerminal`: the new terminal takes the place of the
+    /// finished one in the layout. Resolves with its address.
+    fn rerun_terminal<'a>(
+        &'a self,
+        _environment_id: &'a str,
+        _core_id: &'a str,
+        _terminal_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("RerunTerminal is not implemented on this transport"),
+            })
+        })
+    }
+
     /// Closes the underlying transport session.
     fn close(&self);
 

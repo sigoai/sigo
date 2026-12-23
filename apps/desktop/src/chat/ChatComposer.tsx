@@ -53,7 +53,6 @@ export interface ChatComposerProps {
   /** Sends these words and leaves the draft alone. */
   readonly onSay: (words: string) => void;
   readonly onNext: () => void;
-  readonly onHome: () => void;
   readonly onDismissDraftConflict: () => void;
   readonly onStop: () => void;
   readonly onAnswerPermission: (entryId: string, keys: readonly string[], label: string) => void;
@@ -235,7 +234,6 @@ export function ChatComposer(props: ChatComposerProps) {
         keysWork={keysWork}
         onSay={props.onSay}
         onNext={props.onNext}
-        onHome={props.onHome}
       />
 
       <ChatCompletionMenu

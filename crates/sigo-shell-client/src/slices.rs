@@ -398,6 +398,39 @@ pub struct SidebarInboxSlice {
     pub handoff: Option<InboxHandoffSlice>,
 }
 
+/// One tab of the active Space in the tab strip.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "UI projection slice mirrored 1:1 by the NSH TSX bridge: each flag is an independent display fact (SIGO-1176 follow-up)"
+)]
+pub struct TabItemSlice {
+    pub id: String,
+    pub title: String,
+    /// The name a person gave it, or `None` while it follows its program.
+    pub explicit_name: Option<String>,
+    pub active: bool,
+    /// False while its terminals cannot be reached.
+    pub available: bool,
+    pub program_key: Option<String>,
+    pub is_agent: bool,
+    /// The most urgent state of the agents in it, STRICTLY from `InboxService`.
+    pub agent_state: Option<String>,
+    /// An agent in it finished and nobody has looked yet.
+    pub unread: bool,
+}
+
+/// The tabs of the active Space, in layout order.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TabBarSlice {
+    pub environment_id: String,
+    pub space_id: String,
+    pub space_name: String,
+    pub tabs: Vec<TabItemSlice>,
+}
+
 /// Per-pane chrome slice keyed by `pane_id`.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

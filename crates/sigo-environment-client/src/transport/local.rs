@@ -26,7 +26,7 @@ use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
 use sigo_protocol::terminals::v1::{
     GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse, StreamInboxRequest,
-    StreamInboxResponse, WorktreeServiceClient,
+    StreamInboxResponse, TerminalDirectoryServiceClient, WorktreeServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio_util::sync::CancellationToken;
@@ -47,12 +47,12 @@ use crate::inbox_handoff::{
     map_stream_inbox_display_response, map_stream_inbox_response, to_proto_inbox_cursor,
 };
 use crate::proto_edge::{
-    build_create_terminal_request, build_rename_space_request, map_account_link_status,
-    map_catalog, map_core_log, map_core_state, map_diagnostics, map_edit_layout, map_hello,
-    map_host_daemon_status, map_inbox, map_link_account, map_local_environment, map_local_error,
-    map_local_hello_error, map_owner_devices, map_power_report, map_prepare_restart,
-    map_read_layout, map_rpc_error, map_select_core, map_status, map_stream_event,
-    to_proto_power_event, to_proto_stream_cursor,
+    build_create_terminal_request, build_rename_space_request, build_rerun_terminal_request,
+    map_account_link_status, map_catalog, map_core_log, map_core_state, map_diagnostics,
+    map_edit_layout, map_hello, map_host_daemon_status, map_inbox, map_link_account,
+    map_local_environment, map_local_error, map_local_hello_error, map_owner_devices,
+    map_power_report, map_prepare_restart, map_read_layout, map_rpc_error, map_select_core,
+    map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
     BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
@@ -920,6 +920,24 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             Ok(resp.removed)
+        })
+    }
+
+    fn rerun_terminal<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<String, EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_rerun_terminal_request(environment_id, core_id, terminal_id);
+        Box::pin(async move {
+            let resp = TerminalDirectoryServiceClient::new(rpc?)
+                .rerun_terminal(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(resp.terminal_id)
         })
     }
 

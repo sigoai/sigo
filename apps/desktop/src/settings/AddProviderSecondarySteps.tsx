@@ -2,10 +2,10 @@ import { type Accessor, openUrl, signal, Text, View } from "nsh";
 
 import {
   Dialog,
+  DialogBody,
   Icon,
   ProviderMark,
   SettingsButton,
-  SettingsDialogBody,
   SettingsField,
   SettingsInput,
   SettingsMenuButton,
@@ -309,7 +309,7 @@ export function DisconnectProviderDialog(props: {
   return (
     <Dialog
       open
-      size="confirm"
+      size="question"
       role="alertdialog"
       closeOnEscape
       accessibilityLabel={`Disconnect ${props.providerName}?`}
@@ -318,30 +318,23 @@ export function DisconnectProviderDialog(props: {
         if (!open) props.onCancel();
       }}
     >
-      <SettingsDialogBody
+      <DialogBody
         title={`Disconnect ${props.providerName}?`}
         description={
           inUse
             ? `${deleted} ${joinNames(props.usedBy)} ${one ? "needs" : "need"} another model.`
             : deleted
         }
-        actions={
-          <>
-            <SettingsButton
-              inset
-              testID="desk-add-provider-disconnect-cancel"
-              label="Cancel"
-              onPress={() => props.onCancel()}
-            />
-            <SettingsButton
-              testID="desk-add-provider-disconnect-confirm"
-              variant="danger"
-              label="Disconnect"
-              disabled={props.busy() || (inUse && !chosen())}
-              onPress={() => props.onConfirm(inUse ? chosen() : undefined)}
-            />
-          </>
-        }
+        problem={props.error() || undefined}
+        cancel={{ testID: "desk-add-provider-disconnect-cancel", onPress: () => props.onCancel() }}
+        action={{
+          testID: "desk-add-provider-disconnect-confirm",
+          tone: "danger",
+          label: "Disconnect",
+          waiting: inUse && !chosen(),
+          busy: props.busy() ? "Disconnecting…" : undefined,
+          onPress: () => props.onConfirm(inUse ? chosen() : undefined),
+        }}
       >
         {inUse ? (
           <SettingsRow
@@ -366,14 +359,7 @@ export function DisconnectProviderDialog(props: {
             ) : null}
           </SettingsRow>
         ) : null}
-        {() =>
-          props.error() ? (
-            <Text role="alert" class="text-(--text-label) text-danger">
-              {props.error()}
-            </Text>
-          ) : null
-        }
-      </SettingsDialogBody>
+      </DialogBody>
     </Dialog>
   );
 }

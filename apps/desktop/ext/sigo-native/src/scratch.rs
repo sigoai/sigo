@@ -1684,7 +1684,7 @@ impl ScratchController {
                     route: web.peek_route,
                 });
             }
-            WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => {}
+            WebSurfacePresentation::Workbench => {}
         }
         let pane_id = self.layout.snapshot().focused_pane_id;
         if pane_id.is_empty() {
@@ -2170,7 +2170,7 @@ impl ScratchController {
                     let shown = match ws.presentation {
                         WebSurfacePresentation::Page => Some((ws.active_tab_id, ws.active_route)),
                         WebSurfacePresentation::Peek => Some((ws.peek_tab_id, ws.peek_route)),
-                        WebSurfacePresentation::Workbench | WebSurfacePresentation::Home => None,
+                        WebSurfacePresentation::Workbench => None,
                     };
                     if let Some((active_id, active_route)) = shown {
                         let same_page = allow_restore_caret

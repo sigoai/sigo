@@ -1,69 +1,49 @@
-import type { InboxEntrySliceVm, SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
+import type { SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
 
-import { BOT_CORE_PREFIX, markOf, rollUp, type SidebarRow } from "./sidebar-row.ts";
-import type { SidebarCurrent } from "./sidebar-tree.ts";
+import { PLAIN_ROW, type SidebarCurrent, type SidebarRow } from "./sidebar-row.ts";
 
-/** What every row of the Bots group has in common. */
-const BOT_ROW = {
-  level: 0,
-  program: "",
-  unread: false,
-  expanded: null,
-  addLabel: "",
-  last: false,
-} as const;
+/** Its computer cannot be reached, or it does not run now. */
+export function isBotQuiet(bot: SidebarBotItemSliceVm): boolean {
+  return bot.offlineComputerName !== null || bot.quotaExhausted || bot.paused;
+}
 
-/** The Bots group: every Bot in use, or one row that says how to get the first. */
+/**
+ * The Bots group: every Bot in use, or one row that says how to get the first. What a Bot works
+ * on is in the list of agents, so its row has no mark.
+ */
 export function buildBotRows(
   bots: SidebarBotsSliceVm,
   current: SidebarCurrent,
-  entries: readonly InboxEntrySliceVm[],
 ): readonly SidebarRow[] {
   const listed = [...bots.activeBots, ...bots.pausedBots.filter((bot) => bot.quotaExhausted)];
-  if (listed.length > 0) return listed.map((bot) => botRow(bot, current, entries));
+  if (listed.length > 0) return listed.map((bot) => botRow(bot, current));
   const name = bots.signedIn ? "New Bot" : "Sign in to create Bots";
   return [
     {
-      ...BOT_ROW,
+      ...PLAIN_ROW,
       key: "bot:new",
       target: { kind: "newBot" },
       name,
       icon: "plus",
-      selected: false,
       off: true,
-      mark: null,
-      extra: "",
       tip: name,
     },
   ];
 }
 
-function botRow(
-  bot: SidebarBotItemSliceVm,
-  current: SidebarCurrent,
-  entries: readonly InboxEntrySliceVm[],
-): SidebarRow {
+function botRow(bot: SidebarBotItemSliceVm, current: SidebarCurrent): SidebarRow {
   const offline = bot.offlineComputerName !== null;
-  const paused = bot.quotaExhausted || bot.paused;
-  const off = offline || paused;
-  const tasks = entries.filter(
-    (entry) => entry.coreId === `${BOT_CORE_PREFIX}${bot.botId}` && !entry.pinned,
-  );
+  const off = isBotQuiet(bot);
   return {
-    ...BOT_ROW,
+    ...PLAIN_ROW,
     key: `bot:${bot.botId}`,
     target: { kind: "bot", bot },
     name: bot.name,
-    icon: "bot",
+    bot: { seed: bot.avatarSeed, tone: off ? null : bot.avatarTone },
     selected: current.route !== "" && current.route === bot.route,
     unread: bot.unread && !off,
     off,
-    mark: off
-      ? null
-      : bot.needsYouCount > 0
-        ? "needs"
-        : rollUp(tasks.map((entry) => markOf(entry, false))),
-    extra: offline ? "Offline" : paused ? "Paused" : "",
+    extra: offline ? "Offline" : off ? "Paused" : "",
     tip: offline
       ? `${bot.name}, ${bot.offlineComputerName} is offline`
       : bot.quotaExhausted

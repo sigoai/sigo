@@ -2,6 +2,7 @@ import { computed, effect, type JSX, LayoutAnimation, reduceMotion, View } from 
 
 import { IconButton, Tooltip } from "../ui/index.ts";
 import { SIDEBAR_OPEN_WIDTH } from "./narrow-window.ts";
+import { PageVeil } from "./PageVeil.tsx";
 import type { DeskShellChromeContext } from "./slots.ts";
 
 export interface DeskSidebarDrawerProps {
@@ -27,6 +28,7 @@ const SIDEBAR_ANIMATION = {
  *   state transitions never depend on `LayoutAnimation`'s timer `onEnd`.
  * - Inner track stays fixed at `264px` right-anchored inside `overflow-hidden` so labels never
  *   reflow or wrap during collapse/expand, and stays mounted when collapsed.
+ * - In a narrow window it is a card over the page, which is veiled (rule M15).
  */
 export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
   const isInline = computed(() => props.context.sidebarMode() === "inline");
@@ -67,12 +69,16 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
         testID="workbench-sidebar"
         role="navigation"
         accessibilityLabel="Workbench navigation"
-        class="absolute inset-y-0 h-full flex-col bg-surface-ground select-none px-2.5 pb-2.5"
-        style={{ width: SIDEBAR_OPEN_WIDTH, ...(isOverlay() ? { left: 0 } : { right: 0 }) }}
+        class={`absolute flex-col bg-surface-ground select-none px-2.5 ${
+          isOverlay()
+            ? "inset-y-2 left-2 z-10 pb-2 rounded-(--radius-card) corner-squircle border border-line-overlay shadow-xl"
+            : "inset-y-0 right-0 pb-2.5"
+        }`}
+        style={{ width: SIDEBAR_OPEN_WIDTH }}
       >
         <View
           testID="desk-sidebar-strip"
-          class="h-[60px] shrink-0 flex-row items-center justify-end pr-8"
+          class={`shrink-0 flex-row items-center justify-end pr-8 ${isOverlay() ? "h-[44px]" : "h-[60px]"}`}
           desktop={{ windowDrag: true }}
         >
           <View desktop={{ windowDrag: false }}>
@@ -91,12 +97,10 @@ export function DeskSidebarDrawer(props: DeskSidebarDrawerProps) {
       </View>
       {() =>
         isOverlay() ? (
-          <View
-            testID="desk-sidebar-overlay-scrim"
-            role="button"
-            accessibilityLabel="Close navigation sidebar"
-            class="flex-1 bg-fill-scrim"
-            style={{ marginLeft: SIDEBAR_OPEN_WIDTH }}
+          <PageVeil
+            testID="desk-sidebar-overlay-veil"
+            label="Hide sidebar"
+            class="inset-2"
             onPress={() => props.onDismissOverlay?.()}
           />
         ) : null

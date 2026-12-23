@@ -9,7 +9,6 @@ import {
   SigoScratch,
   SigoShortcuts,
   SigoShell,
-  SigoWebSurface,
   type TerminalCommandQueue,
 } from "sigo-native";
 
@@ -92,10 +91,6 @@ export function runDesktopCommand(
       return;
     case "toggle-scratch":
       void SigoScratch.toggle();
-      return;
-    case "home":
-      runComponentCommand("home");
-      void SigoWebSurface.showHome();
       return;
     case "new-space":
       void SigoLayout.dispatch(JSON.stringify({ type: "createSpace" }));
@@ -201,6 +196,7 @@ export function runDesktopCommand(
     case "toggle-files":
     case "toggle-right-panel":
     case "rename-pane":
+    case "rename-tab":
       runComponentCommand(action);
       return;
     case "select-tab-1":
@@ -211,11 +207,17 @@ export function runDesktopCommand(
     case "select-tab-6":
     case "select-tab-7":
     case "select-tab-8":
-      void SigoLayout.focusTerminalAt(Number(action.slice("select-tab-".length)));
+    case "select-last-tab": {
+      const tabs = layoutSnap?.tabs ?? [];
+      const target =
+        action === "select-last-tab"
+          ? tabs.at(-1)
+          : tabs[Number(action.slice("select-tab-".length)) - 1];
+      if (target) {
+        void SigoLayout.dispatch(JSON.stringify({ type: "selectTab", tabId: target.id }));
+      }
       return;
-    case "select-last-tab":
-      void SigoLayout.focusTerminalAt(0);
-      return;
+    }
     default:
       // Every catalog Command is handled above or declared unsupported.
       action satisfies UnsupportedDesktopCommandId;

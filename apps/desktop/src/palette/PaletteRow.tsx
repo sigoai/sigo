@@ -1,6 +1,6 @@
 import { Text, View } from "nsh";
 
-import { Icon, type IconName, StatusBadgeDot, type DesktopStatusTone } from "../ui/index.ts";
+import { type AgentMarkState, Icon, type IconName, StateMark } from "../ui/index.ts";
 import type { PaletteResultRowVm } from "./palette-types.ts";
 
 export interface PaletteRowProps {
@@ -35,9 +35,9 @@ const LABEL_DOT_CLASSES: Readonly<Record<string, string>> = {
   "label-violet": "bg-label-violet",
 };
 
-function resolveStatusTone(statusDot: string | null): DesktopStatusTone | undefined {
-  if (statusDot === "attention" || statusDot === "error") return "attention";
-  if (statusDot === "active") return "active";
+function resolveMark(statusDot: string | null): AgentMarkState | undefined {
+  if (statusDot === "attention" || statusDot === "error") return "needs";
+  if (statusDot === "active") return "working";
   if (statusDot === "done") return "done";
   return undefined;
 }
@@ -183,14 +183,8 @@ export function PaletteRow(props: PaletteRowProps) {
       }
 
       {() => {
-        const statusTone = resolveStatusTone(props.row.statusDot);
-        return statusTone ? (
-          <StatusBadgeDot
-            tone={statusTone}
-            knockoutSurface="none"
-            class="w-[6px] h-[6px] shrink-0"
-          />
-        ) : null;
+        const mark = resolveMark(props.row.statusDot);
+        return mark ? <StateMark state={mark} /> : null;
       }}
 
       {() =>

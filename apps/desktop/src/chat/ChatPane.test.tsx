@@ -41,9 +41,9 @@ test("renders ChatThread family: tool folding, Detailed mode, Live row, Turn cha
   await app.waitFor("Detailed");
   await app.waitFor("Inspecting chat.rs and checking how tool groups fold in Normal view.");
 
-  // 6. Answer permission inline: nothing else waits, so Home comes next.
+  // 6. Answer permission inline: nothing else waits, so there is no next step.
   await app.press("Yes");
-  await app.waitFor("Back to Home");
+  await app.waitUntil(() => !app.shows("id:chat-next-step"));
 
   // 7. Model anchored Popover selector updates selection cleanly.
   await app.press("Model: Sonnet");

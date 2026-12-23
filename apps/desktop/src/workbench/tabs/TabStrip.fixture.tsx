@@ -1,0 +1,126 @@
+import { mount, setColorScheme, signal, Storage, Text, View } from "nsh";
+import { Window } from "nsh/desktop";
+import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
+
+import { makeFixtureTabBar } from "../../shell/fixture-tabs.ts";
+import { runComponentCommand } from "../../shortcuts/index.ts";
+import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
+import type { TabIntent } from "./tab-strip-actions.ts";
+import { TabStrip } from "./TabStrip.tsx";
+
+/** How many tabs, by the `tabs` of the board DeskShell. */
+const COUNTS: Readonly<Record<string, number>> = { none: 0, one: 1, several: 4, many: 10 };
+
+const state = JSON.parse((await Storage.getItem("sigo_fixture_state")) ?? "{}") as Record<
+  string,
+  unknown
+>;
+setColorScheme((await Storage.getItem("sigo_fixture_theme")) === "dark" ? "dark" : "light");
+
+const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar(COUNTS[String(state["tabs"])] ?? 4));
+const filesOpen = signal(false);
+const last = signal("");
+
+function withFront(tabs: readonly TabItemSliceVm[], id: string | undefined): TabItemSliceVm[] {
+  return tabs.map((tab) =>
+    tab.active === (tab.id === id) ? tab : { ...tab, active: !tab.active },
+  );
+}
+
+/** What the Host does with an intent, as far as the strip shows it. */
+function apply(intent: TabIntent): void {
+  const { tabs } = tabBar();
+  const put = (next: TabItemSliceVm[]) => tabBar.set({ ...tabBar(), tabs: next });
+  switch (intent.type) {
+    case "selectTab":
+      put(withFront(tabs, intent.tabId));
+      return;
+    case "closeTab": {
+      const rest = tabs.filter((tab) => tab.id !== intent.tabId);
+      put(withFront(rest, (rest.find((tab) => tab.active) ?? rest[0])?.id));
+      return;
+    }
+    case "renameTab":
+      put(
+        tabs.map((tab) =>
+          tab.id === intent.tabId ? { ...tab, title: intent.name, explicitName: intent.name } : tab,
+        ),
+      );
+      return;
+    case "moveTab": {
+      const moved = tabs.filter((tab) => tab.id === intent.tabId);
+      const rest = tabs.filter((tab) => tab.id !== intent.tabId);
+      put([...rest.slice(0, intent.index), ...moved, ...rest.slice(intent.index)]);
+      return;
+    }
+    default:
+  }
+}
+
+const menuText = () =>
+  getLastPopupMenuSnapshot()
+    .items.map((item) => (item.disabled ? `(${item.label ?? "-"})` : (item.label ?? "-")))
+    .join(" | ");
+
+mount(() => (
+  <Window id="fixture" title="TabStrip Fixture" defaultSize={{ width: 1168, height: 160 }}>
+    {() => (
+      <View class="flex-1 bg-surface-ground">
+        <TabStrip
+          tabBar={tabBar}
+          leadInset={() => (typeof state["lead"] === "number" ? state["lead"] : 0)}
+          files={{
+            open: filesOpen,
+            toggle: () => filesOpen.set(!filesOpen()),
+            showChanges: () => undefined,
+            changes: () => null,
+          }}
+          onOpenNewTerminal={() => last.set("newTerminal")}
+          skipNativePopup
+          actions={{
+            dispatch: async (intent) => {
+              last.set(JSON.stringify(intent));
+              apply(intent);
+            },
+            toggleScratch: async () => last.set("toggleScratch"),
+            agentAvailability: async () => ({
+              claude: "available",
+              codex: "available",
+              opencode: "missing",
+              antigravity: "available",
+            }),
+          }}
+        />
+        {() =>
+          state["bare"] === true ? null : (
+            <View class="flex-row flex-wrap items-center gap-2 p-2">
+              <Button
+                testID="btn-menu"
+                size="sm"
+                label="Read menu"
+                onPress={() => last.set(menuText())}
+              />
+              <Button
+                testID="btn-rename-command"
+                size="sm"
+                label="Rename command"
+                onPress={() => runComponentCommand("rename-tab")}
+              />
+              {["create-agent-codex", "tab-rename", "tab-move-end", "tab-tab-8"].map((id) => (
+                <Button
+                  testID={`pick-${id}`}
+                  size="sm"
+                  label={id}
+                  onPress={() => selectLastPopupMenuItem(id)}
+                />
+              ))}
+              <Text testID="last" class="text-(--text-caption) text-fg-muted">
+                {last()}
+              </Text>
+            </View>
+          )
+        }
+      </View>
+    )}
+  </Window>
+));

@@ -164,8 +164,11 @@ test("a computer without a browser is linked with its code", async () => {
   await app.press("id:desk-settings-devices-more");
   await app.chooseMenuItem("Link a computer with a code…");
   await app.waitFor("id:desk-settings-device-code-input");
-  await app.press("Approve");
+  expect(app.enabled("id:desk-settings-device-code-approve")).toBe(false);
+  await app.press("Deny");
   await app.waitFor("Enter the code that computer shows");
+  await app.type("id:desk-settings-device-code-input", "ABCD-2345");
+  expect(app.enabled("id:desk-settings-device-code-approve")).toBe(true);
   await app.press("Cancel");
   expect(app.shows("id:desk-settings-device-code-dialog")).toBe(false);
 });

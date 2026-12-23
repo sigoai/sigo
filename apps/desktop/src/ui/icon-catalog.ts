@@ -70,6 +70,7 @@ import settingsSvg from "./assets/icons/settings.svg";
 import shieldSvg from "./assets/icons/shield.svg";
 import slidersHorizontalSvg from "./assets/icons/sliders-horizontal.svg";
 import smartphoneSvg from "./assets/icons/smartphone.svg";
+import sortSvg from "./assets/icons/sort.svg";
 import sparklesSvg from "./assets/icons/sparkles.svg";
 import squareSvg from "./assets/icons/square.svg";
 import sunSvg from "./assets/icons/sun.svg";
@@ -159,6 +160,7 @@ export const ICON_ASSETS = {
   shield: shieldSvg,
   "sliders-horizontal": slidersHorizontalSvg,
   smartphone: smartphoneSvg,
+  sort: sortSvg,
   sparkles: sparklesSvg,
   square: squareSvg,
   sun: sunSvg,

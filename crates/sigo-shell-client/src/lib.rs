@@ -48,5 +48,5 @@ pub use slices::{
     PaletteTerminalItem, PaletteWebResultItem, PaletteWorkspaceItem, PaneChromeSlice,
     RemoteMachineGroupSlice, ResolvedTheme, SidebarBotItemSlice, SidebarBotsSlice,
     SidebarInboxSlice, SidebarSpaceSlice, SidebarSpacesSlice, SidebarTerminalSlice,
-    SidebarWorkspaceItemSlice, ThemePreference, WindowChromeSlice,
+    SidebarWorkspaceItemSlice, TabBarSlice, TabItemSlice, ThemePreference, WindowChromeSlice,
 };

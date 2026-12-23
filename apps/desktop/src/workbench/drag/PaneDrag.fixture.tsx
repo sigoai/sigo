@@ -8,6 +8,7 @@ import {
 } from "../../shell/fixture-snapshots.ts";
 import { Button } from "../../ui/index.ts";
 import { makeFixturePaneSlice } from "../chrome/pane-chrome-fixture-data.ts";
+import { NO_PANE_SPACE } from "../chrome/pane-space.ts";
 import { PaneChrome } from "../chrome/PaneChrome.tsx";
 import {
   activePaneDrag,
@@ -362,6 +363,13 @@ mount(() => (
           snapshot={shellSnap}
           paneSlice={paneSlice}
           offline={offlineMode}
+          around={{
+            space: () => NO_PANE_SPACE,
+            split: () => true,
+            // The panes behind a zoomed one are names in its title row.
+            tucked: () => (zoomedMode() ? [{ paneId: "p2", title: "Behind" }] : []),
+            files: null,
+          }}
           skipNativeMenuPopup={true}
           dragSourceOverride={() => dragState() === "dragSource" || dragState() === "ghost"}
         />
