@@ -1350,6 +1350,26 @@ mod tests {
     }
 
     #[test]
+    fn a_tab_is_found_in_the_space_that_holds_it() {
+        let raw = json!({
+            "spaces": [
+                { "id": "sp-1", "name": "One", "folder": "/tmp/one", "tabs": [{
+                    "id": "tb-1", "name": "A",
+                    "root": { "id": "p-1", "type": "block", "content": { "terminal": "t1" } }
+                }] },
+                { "id": "sp-2", "name": "Two", "folder": "/tmp/two", "tabs": [{
+                    "id": "tb-2", "name": "B",
+                    "root": { "id": "p-2", "type": "block", "content": { "terminal": "t2" } }
+                }] }
+            ]
+        });
+        let doc = VersionedLayoutDocument::from_value(1, Some(raw)).unwrap();
+        let space_of = |tab| doc.model.space_of_tab(tab).map(|space| space.id.as_str());
+        assert_eq!(space_of("tb-2"), Some("sp-2"));
+        assert_eq!(space_of("tb-gone"), None);
+    }
+
+    #[test]
     fn directional_focus_and_zoom_preserve_split_tree() {
         let mut machine = WorkbenchSceneMachine::new();
         machine.apply_document(sample_doc());

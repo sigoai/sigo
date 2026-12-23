@@ -56,6 +56,7 @@ pub mod state;
 pub mod terminal_interactions;
 pub mod terminal_keys;
 pub mod updater;
+mod updater_schedule;
 pub mod web_host;
 pub mod web_surface;
 pub mod window;
@@ -141,6 +142,7 @@ pub use crate::updater::{
     UpdateHandoffReceipt, UpdatePreferences, UpdaterConfig, UpdaterError, UpdaterIntent,
     UpdaterSnapshot, UpdaterStateKind, UpdaterStore, WindowBounds,
 };
+use crate::updater_schedule::Attendance;
 pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
@@ -236,8 +238,12 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         computers.start_background(&runtime);
         layout.attach_computers(computers.clone());
         let updater = UpdaterStore::new(UpdaterConfig::from_env(), store.clone());
-        let computer =
-            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        let computer = ComputerController::from_env(
+            workbench.clone(),
+            account.clone(),
+            store.clone(),
+            updater.clone(),
+        );
         let shortcuts = ShortcutsController::from_env();
         let sidebar_chrome = SidebarChromeController::from_env();
         shortcuts.attach_sidebar_chrome(sidebar_chrome.clone());
@@ -266,6 +272,11 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             scratch.clone(),
             power_events.subscribe(),
         );
+        updater.start_background(
+            &runtime,
+            power_events.subscribe(),
+            desktop_attendance(&workbench, &shortcuts),
+        );
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
         handoff.start_auto_watch(&runtime);
@@ -287,6 +298,10 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             projection.clone(),
         );
         inbox.start_auto_attach(&runtime);
+        let window_foreground = workbench.window_foreground();
+        inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
+        #[cfg(target_os = "macos")]
+        appkit::window_focus::observe_window_foreground(window_foreground);
         let mut files =
             FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
         files.attach_layout(layout.clone());
@@ -404,6 +419,25 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
     match entry {
         Ok(root) => Ok(root),
         Err(err) => Err(ShellError::RuntimeInit(err.to_string())),
+    }
+}
+
+/// Whether somebody uses Sigo: its open windows (the workbench and Settings) and the system idle
+/// time. Platforms without an idle source always read as active.
+fn desktop_attendance(workbench: &WorkbenchManager, shortcuts: &ShortcutsController) -> Attendance {
+    let demand = workbench.window_demand();
+    let shortcuts = shortcuts.clone();
+    Attendance {
+        open_windows: Box::new(move || {
+            usize::from(demand.is_open()) + usize::from(shortcuts.snapshot().settings_open)
+        }),
+        idle: Box::new(|| {
+            #[cfg(target_os = "macos")]
+            let seconds = appkit::idle::system_idle_seconds();
+            #[cfg(not(target_os = "macos"))]
+            let seconds = 0.0;
+            std::time::Duration::try_from_secs_f64(seconds).unwrap_or_default()
+        }),
     }
 }
 
@@ -1654,6 +1688,24 @@ impl SigoUpdater {
         active.updater.open_download_url()
     }
 
+    /// Reports the route, Tab and window placement that an update restart brings back.
+    pub fn record_window_context(
+        route: String,
+        active_tab: String,
+        window_bounds: WindowBounds,
+    ) -> Result<(), UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active
+            .updater
+            .record_window_context(route, active_tab, Some(window_bounds))
+    }
+
+    /// Returns what the update restart that led to this launch asked to bring back.
+    pub fn restored_handoff() -> Result<Option<UpdateHandoffReceipt>, UpdaterError> {
+        let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
+        active.updater.restored_handoff()
+    }
+
     /// Dismisses the one-time "Updated to `<version>`" completion banner.
     pub fn clear_update_complete(_cx: &mut ModuleCx) -> Result<UpdaterSnapshot, UpdaterError> {
         let active = root().map_err(|_| UpdaterError::StatePoisoned)?;
@@ -2307,6 +2359,18 @@ impl SigoChat {
         let active = root()?;
         active.chat.cancel_image(&session_id, upload_id);
         Ok(true)
+    }
+
+    /// Reads what the terminal's agent last reported about its limits: `null` when it reported
+    /// none.
+    pub async fn read_agent_limits(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let chat = active.chat.clone();
+        let limits = active
+            .runtime
+            .run_tracked(async move { chat.read_agent_limits(&session_id).await })
+            .await??;
+        serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
     }
 
     /// Clears a `HasDraft` conflict banner without sending.

@@ -44,6 +44,7 @@ use crate::menu_bar::{MenuBarController, QuitOutcome};
 use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
+use crate::updater::UpdaterStore;
 use crate::workbench::WorkbenchManager;
 
 /// Test-mode environment variable controlling managed daemon respawn backoff delay (`DP-024`).
@@ -363,6 +364,7 @@ pub struct ComputerController {
     workbench: WorkbenchManager,
     account: AccountController,
     shell_store: ShellStore,
+    updater: UpdaterStore,
     login_item: LoginItemStore,
     menu_bar: MenuBarController,
     power: PowerMonitor,
@@ -380,6 +382,7 @@ impl ComputerController {
         workbench: WorkbenchManager,
         account: AccountController,
         shell_store: ShellStore,
+        updater: UpdaterStore,
     ) -> Self {
         let state_dir = workbench.state_dir();
         let window_open = workbench.window_demand().is_open();
@@ -418,6 +421,7 @@ impl ComputerController {
             workbench,
             account,
             shell_store,
+            updater,
             login_item,
             menu_bar,
             power,
@@ -981,6 +985,7 @@ impl ComputerController {
                 // External CLI or OS user service stays running after Desktop quits!
                 self.workbench.detach_without_stopping_daemon().await;
             }
+            self.updater.apply_on_quit().await;
             self.shell_store.request_app_quit();
         }
         Ok(outcome)
@@ -1011,6 +1016,7 @@ impl ComputerController {
             } else {
                 self.workbench.detach_without_stopping_daemon().await;
             }
+            self.updater.apply_on_quit().await;
             self.shell_store.request_app_quit();
         }
         Ok(outcome)
@@ -2328,7 +2334,12 @@ mod tests {
                 }),
             )
             .expect_err("an untrusted runtime must not start");
-        let controller = ComputerController::from_env(workbench, account, store);
+        let controller = ComputerController::from_env(
+            workbench,
+            account,
+            store.clone(),
+            UpdaterStore::disabled(store),
+        );
 
         let error = runtime
             .handle()
@@ -2352,7 +2363,12 @@ mod tests {
         let workbench = WorkbenchManager::new(store.clone());
         let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
             .expect("account");
-        let controller = ComputerController::from_env(workbench, account, store);
+        let controller = ComputerController::from_env(
+            workbench,
+            account,
+            store.clone(),
+            UpdaterStore::disabled(store),
+        );
         let health = |phase| CoreHealthSnapshot {
             phase,
             ..CoreHealthSnapshot::default()

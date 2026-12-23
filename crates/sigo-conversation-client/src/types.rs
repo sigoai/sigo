@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 use sigo_environment_client::EnvironmentClientError;
 use thiserror::Error;
 
+use crate::agent_limits::LimitsAgent;
+
 /// Typed errors returned by `sigo-conversation-client`.
 #[derive(Debug, Error)]
 pub enum ConversationClientError {
@@ -538,6 +540,8 @@ pub struct ConversationSnapshot {
     pub conversation_id: String,
     pub terminal_label: String,
     pub agent_name: String,
+    /// The agent whose limits can be read; `None` until the Inbox names one that reports them.
+    pub limits_agent: Option<LimitsAgent>,
     pub rows: Vec<ChatRow>,
     pub active_permission: Option<PermissionPrompt>,
     pub active_plan: Vec<PlanTask>,

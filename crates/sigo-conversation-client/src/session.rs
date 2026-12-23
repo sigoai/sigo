@@ -15,6 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 
+use crate::agent_limits::AgentLimits;
 use crate::image_upload::{ImageUpload, ImageUploads};
 use crate::port::{ConversationChannelSender, ConversationTransportPort};
 use crate::projection::{ConversationProjection, SendMark, UnansweredMessage};
@@ -96,6 +97,8 @@ enum SessionCommand {
 /// Async handle to one active native Chat conversation session.
 #[derive(Clone)]
 pub struct ConversationSession {
+    core_id: String,
+    transport: Arc<dyn ConversationTransportPort>,
     cmd_tx: mpsc::UnboundedSender<SessionCommand>,
     snap_rx: watch::Receiver<ConversationSnapshot>,
     shutdown: CancellationToken,
@@ -118,12 +121,14 @@ impl ConversationSession {
         let shutdown = CancellationToken::new();
         let tracker = TaskTracker::new();
 
+        let core_id = target.core_id.clone();
+        let actor_transport = Arc::clone(&transport);
         let actor_shutdown = shutdown.clone();
         let actor_tracker = tracker.clone();
         tracker.spawn(async move {
             run_session_actor(
                 target,
-                transport,
+                actor_transport,
                 options,
                 proj,
                 cmd_rx,
@@ -135,6 +140,8 @@ impl ConversationSession {
         });
 
         Self {
+            core_id,
+            transport,
             cmd_tx,
             snap_rx,
             shutdown,
@@ -152,6 +159,18 @@ impl ConversationSession {
     #[must_use]
     pub fn subscribe(&self) -> watch::Receiver<ConversationSnapshot> {
         self.snap_rx.clone()
+    }
+
+    /// Reads what the terminal's agent last reported about its limits (ADR-0053), without waking
+    /// the agent. `None` when it reported no windows, or the session closes meanwhile.
+    pub async fn read_agent_limits(&self) -> Result<Option<AgentLimits>, ConversationClientError> {
+        let Some(agent) = self.snap_rx.borrow().limits_agent else {
+            return Ok(None);
+        };
+        tokio::select! {
+            () = self.shutdown.cancelled() => Ok(None),
+            limits = self.transport.read_agent_limits(self.core_id.clone(), agent) => limits,
+        }
     }
 
     /// Sends a user message to the agent terminal (setting `replace_draft = true` after the user
@@ -1038,6 +1057,7 @@ mod tests {
     use sigo_environment_client::EnvironmentConnectionSnapshot;
 
     use super::*;
+    use crate::agent_limits::LimitsAgent;
     use crate::port::{
         BoxFuture, ConversationChannelReceiver, ConversationChannelSender,
         ConversationTransportPort, InboxStreamPort,
@@ -1146,6 +1166,7 @@ mod tests {
         inbox_replies: Mutex<Vec<(InboxRequestToken, Vec<String>)>>,
         reply_outcome: Mutex<Result<InboxReplyOutcome, String>>,
         conn_tx: watch::Sender<EnvironmentConnectionSnapshot>,
+        limit_reads: Mutex<Vec<(String, LimitsAgent)>>,
     }
 
     impl FakeTransport {
@@ -1166,6 +1187,7 @@ mod tests {
                     status: InboxReplyStatus::Sent,
                 })),
                 conn_tx,
+                limit_reads: Mutex::new(Vec::new()),
             }
         }
 
@@ -1245,6 +1267,21 @@ mod tests {
             _request: InboxRequestToken,
         ) -> BoxFuture<'_, Result<Option<InboxPermissionDetail>, ConversationClientError>> {
             Box::pin(async { Ok(None) })
+        }
+
+        fn read_agent_limits(
+            &self,
+            core_id: String,
+            agent: LimitsAgent,
+        ) -> BoxFuture<'_, Result<Option<AgentLimits>, ConversationClientError>> {
+            self.limit_reads.lock().unwrap().push((core_id, agent));
+            Box::pin(async move {
+                Ok(Some(AgentLimits {
+                    agent,
+                    reported_at_ms: 1_000,
+                    windows: Vec::new(),
+                }))
+            })
         }
 
         fn subscribe_connection(&self) -> Option<watch::Receiver<EnvironmentConnectionSnapshot>> {
@@ -2177,6 +2214,37 @@ mod tests {
             assert!(session.snapshot().rows.iter().any(|row| row.id == "u1"));
             session.close().await;
         }
+    }
+
+    #[tokio::test]
+    async fn limits_are_read_for_the_agent_the_inbox_names_and_no_other() {
+        let transport = Arc::new(FakeTransport::new());
+        let _channel = transport.enqueue_channel();
+        let session = open_session(&transport);
+        // The name on screen is a guess until the Inbox answers, so nothing is read for it.
+        assert_eq!(session.read_agent_limits().await.unwrap(), None);
+        assert!(transport.limit_reads.lock().unwrap().is_empty());
+
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while transport.inbox_txs.lock().unwrap().is_empty() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .expect("inbox stream opened");
+        transport.push_inbox(&working("codex"));
+        wait_for(&session, |s| s.limits_agent == Some(LimitsAgent::Codex)).await;
+        let limits = session.read_agent_limits().await.unwrap().expect("limits");
+        assert_eq!(limits.agent, LimitsAgent::Codex);
+
+        transport.push_inbox(&working("opencode"));
+        wait_for(&session, |s| s.limits_agent.is_none()).await;
+        assert_eq!(session.read_agent_limits().await.unwrap(), None);
+        assert_eq!(
+            *transport.limit_reads.lock().unwrap(),
+            [(String::from("core-1"), LimitsAgent::Codex)]
+        );
+        session.close().await;
     }
 
     fn image_slices(transport: &FakeTransport) -> Vec<ImageSlice> {

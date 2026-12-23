@@ -143,6 +143,7 @@ const CAPABILITIES: &[&str] = &[
     "window.lifecycle",
     "window.minimize",
     "window.restore",
+    "window.setForeground",
     "window.settingsSnapshot",
     "window.setSize",
     "window.screenshot",
@@ -2047,6 +2048,13 @@ async fn dispatch_method(
                 )
             }
         }
+        "window.setForeground" => {
+            let Some(foreground) = params.get("foreground").and_then(Value::as_bool) else {
+                return RpcResponse::err(id, -32602, "missing boolean param: foreground", None);
+            };
+            workbench.window_foreground().script(foreground);
+            RpcResponse::ok(id, json!({ "foreground": foreground }))
+        }
         "window.setSize" => {
             #[cfg(target_os = "macos")]
             {
@@ -2878,8 +2886,12 @@ mod tests {
             store.clone(),
         );
         let computers = ComputersManager::new(&runtime, account.clone(), workbench.clone());
-        let computer =
-            ComputerController::from_env(workbench.clone(), account.clone(), store.clone());
+        let computer = ComputerController::from_env(
+            workbench.clone(),
+            account.clone(),
+            store.clone(),
+            updater.clone(),
+        );
         let socket = dir.join("automation.sock");
         let layout = LayoutController::new(workbench.clone());
         let shortcuts = ShortcutsController::new(dir.join("shortcuts-data"));
