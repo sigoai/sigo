@@ -3,6 +3,7 @@ import { Input } from "nsh/base";
 
 import { Icon, Popover } from "../ui/index.ts";
 import { MAX_IMAGE_BYTES } from "./chat-attachments.ts";
+import type { ChatUsageVm } from "./chat-usage.ts";
 import { ChatComposerAttachments } from "./ChatComposerAttachments.tsx";
 import { ChatComposerBanners } from "./ChatComposerBanners.tsx";
 import { ChatCompletionMenu, ChatComposerSettingsBar } from "./ChatComposerControls.tsx";
@@ -48,6 +49,10 @@ export interface ChatComposerProps {
   readonly fileCandidates?: Accessor<readonly string[]>;
   readonly attachments: Accessor<readonly ComposerAttachmentVm[]>;
   readonly detailMode: Accessor<ChatDetailMode>;
+  /** What the agent used of its limits; null when it reported none (decision 0119). */
+  readonly usage: Accessor<ChatUsageVm | null>;
+  /** Starts with the usage card open, for fixtures. */
+  readonly initialUsageOpen?: boolean;
   /** What the row right above the message field offers (decision 0169). */
   readonly nextStep: Accessor<NextStep>;
   /** Whether this pane takes number and arrow keys while the message field has no focus. */
@@ -352,6 +357,10 @@ export function ChatComposer(props: ChatComposerProps) {
           detailMode={props.detailMode}
           uploadingCount={uploadingCount}
           sendWaiting={props.sending}
+          usage={props.usage}
+          {...(props.initialUsageOpen !== undefined && {
+            initialUsageOpen: props.initialUsageOpen,
+          })}
           onSelectConfig={props.onSelectConfig}
           onToggleDetailMode={props.onToggleDetailMode}
           onOpenTerminal={props.onOpenTerminal}

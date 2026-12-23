@@ -35,7 +35,7 @@ Manifest records (`docs/design/manifest.json`):
 | agent=claude, state=imageWaiting | desktop | partial | 0 |
 | agent=claude, state=mention | desktop | partial | 0 |
 | agent=claude, state=plus | desktop | partial | 0 |
-| agent=claude, state=usage | desktop | partial | 0 |
+| agent=claude, state=usage | desktop | partial | 1 |
 | agent=codex, state=command / skill | desktop | partial | 0 |
 | agent=claude, state=working / model / effort | desktop | partial | 0 |
 | agent=codex, state=idle / model / effort / permissions | desktop | partial | 0 |

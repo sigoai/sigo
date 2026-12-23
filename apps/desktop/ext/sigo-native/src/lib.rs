@@ -2304,6 +2304,18 @@ impl SigoChat {
         Ok(true)
     }
 
+    /// Reads what the terminal's agent last reported about its limits: `null` when it reported
+    /// none.
+    pub async fn read_agent_limits(session_id: String) -> Result<String, ShellError> {
+        let active = root()?;
+        let chat = active.chat.clone();
+        let limits = active
+            .runtime
+            .run_tracked(async move { chat.read_agent_limits(&session_id).await })
+            .await??;
+        serde_json::to_string(&limits).map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
     /// Clears a `HasDraft` conflict banner without sending.
     #[expect(
         clippy::needless_pass_by_value,

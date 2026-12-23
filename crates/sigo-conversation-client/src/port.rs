@@ -9,6 +9,7 @@ use std::pin::Pin;
 use sigo_environment_client::EnvironmentConnectionSnapshot;
 use tokio::sync::watch;
 
+use crate::agent_limits::{AgentLimits, LimitsAgent};
 use crate::types::{
     ConversationChannelCommand, ConversationChannelEvent, ConversationClientError,
     ConversationTarget, InboxPermissionDetail, InboxReplyOutcome, InboxRequestToken,
@@ -81,6 +82,14 @@ pub trait ConversationTransportPort: Send + Sync {
         &self,
         request: InboxRequestToken,
     ) -> BoxFuture<'_, Result<Option<InboxPermissionDetail>, ConversationClientError>>;
+
+    /// Executes `WorktreeService/GetAgentLimits` for one agent on the machine running `core_id`.
+    /// `None` when the agent reported no windows.
+    fn read_agent_limits(
+        &self,
+        core_id: String,
+        agent: LimitsAgent,
+    ) -> BoxFuture<'_, Result<Option<AgentLimits>, ConversationClientError>>;
 
     /// Optional watch subscription to underlying Environment connection generation changes so
     /// sessions automatically reopen after Host daemon restarts (`DP-079`).

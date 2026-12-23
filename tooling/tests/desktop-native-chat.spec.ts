@@ -715,6 +715,54 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       .toBe(true);
   });
 
+  test("SIGO-1226: Chat shows a usage ring with the limits the agent reported to the Host", async () => {
+    const sigoBin = resolveSigoBin();
+    test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
+    test.skip(!sigoBin, "Requires compiled Rust sigo binary.");
+    test.setTimeout(120_000);
+
+    const { home, coreSocket, core } = startCore("/tmp/sigo-n1226-");
+    // What Sigo's status line saves when Claude Code reports: the time, then its input. The second
+    // window has reset, so its 90% no longer counts.
+    const now = Math.floor(Date.now() / 1000);
+    mkdirSync(join(home, ".sigo", "agent-limits"), { recursive: true });
+    writeFileSync(
+      join(home, ".sigo", "agent-limits", "claude-code.json"),
+      `${now - 120}\n${JSON.stringify({
+        rate_limits: {
+          five_hour: { used_percentage: 37, resets_at: now + 3600 },
+          seven_day: { used_percentage: 90, resets_at: now - 60 },
+        },
+      })}\n`,
+    );
+    const claude = startClaude(core, "--label", "sigo.chat-bridge=1");
+    await openPanes(coreSocket, [{ id: "pane-claude", terminal: claude }]);
+    session = await launchDesktop(coreSocket, sigoBin!);
+    const { client } = session;
+
+    await expect
+      .poll(
+        () =>
+          client.paneMetrics("pane-claude").then(
+            (metrics) => metrics.renderThreadAlive,
+            () => false,
+          ),
+        { timeout: 25_000 },
+      )
+      .toBe(true);
+    await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
+    await expect
+      .poll(
+        async () =>
+          z
+            .object({ label: z.string().nullable() })
+            .parse(await client.call("test.window.elementLabel", { testId: "chat-usage-ring" }))
+            .label,
+        { timeout: 25_000 },
+      )
+      .toBe("Usage: 5-hour 37%, weekly 0%");
+  });
+
   test("SIGO-1199: images pasted into the message field reach the agent as files on its computer", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc, "Requires SIGO_TEST_HC for real isolated herdr-core verification.");
