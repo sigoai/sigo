@@ -12,6 +12,7 @@ import { inboxTargetKey, isPending, sameDestination } from "../inbox/index.ts";
 import { sameTerminal } from "../shell/terminal-ref.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { formatApprovalCode } from "../sidebar/spaces-model.ts";
+import { toUnixMs } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
 
 /** An answer that leaves the computer: keys for a terminal, or a decision for the Host. */
@@ -67,10 +68,6 @@ const SHORT_ANSWERS = 3;
 const SHORT_ANSWER_LENGTH = 28;
 /** A longer last message is context, not a headline. */
 const HEADLINE_LENGTH = 90;
-
-function milliseconds(time: number): number {
-  return time < 10_000_000_000 ? time * 1000 : time;
-}
 
 /** Whether the options read well as buttons: at most three, and none longer than 28 characters. */
 export function hasShortAnswers(labels: readonly string[]): boolean {
@@ -184,8 +181,7 @@ class StackBuilder {
   build(): readonly HomeCard[] {
     const { inbox, devices } = this.#input;
     const entries = inbox?.entries ?? [];
-    const waited = (one: HomeCard, other: HomeCard) =>
-      milliseconds(one.since) - milliseconds(other.since);
+    const waited = (one: HomeCard, other: HomeCard) => toUnixMs(one.since) - toUnixMs(other.since);
     const asks = [
       ...devices.map((request) => this.#device(request)),
       ...(inbox?.approvals ?? []).filter(isPending).map((approval) => this.#operation(approval)),

@@ -14,7 +14,7 @@ import {
 import { openInFinder } from "../files/local-file-actions.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { isInFront, spaceIntent, type SpaceRef } from "../shell/space-ref.ts";
-import { copyText, toast } from "../ui/index.ts";
+import { copyText, toast, toastFailure } from "../ui/index.ts";
 import {
   openWorktreePicker,
   type WorktreePickerMode,
@@ -50,12 +50,6 @@ export interface SidebarActions {
   readonly openInBrowser: (url: string) => void;
 }
 
-function failed(title: string) {
-  return () => {
-    toast({ title, tone: "danger" });
-  };
-}
-
 /** For actions on a target, whose error names the reason and the next step. */
 function refused(title: string) {
   return (error: unknown) => {
@@ -69,8 +63,8 @@ function refused(title: string) {
 
 const spaceFailed = refused("Could not open this Space");
 const targetFailed: Readonly<Record<InboxTargetVm["kind"], () => void>> = {
-  terminal: failed("Could not open the terminal. Check its Computer and try again."),
-  botTask: failed("Could not open the Bot. Check its Computer and try again."),
+  terminal: toastFailure("Could not open the terminal. Check its Computer and try again."),
+  botTask: toastFailure("Could not open the Bot. Check its Computer and try again."),
 };
 
 function layout(intent: Readonly<Record<string, unknown>>) {
@@ -79,11 +73,12 @@ function layout(intent: Readonly<Record<string, unknown>>) {
 
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
-  openHome: () => void SigoWebSurface.showHome().catch(failed("Could not open Home. Try again.")),
+  openHome: () =>
+    void SigoWebSurface.showHome().catch(toastFailure("Could not open Home. Try again.")),
   openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
   markAgent: (target, mark) =>
     void SigoInbox.markTerminal(target, mark).catch(
-      failed("Could not save this. Check the Computer and try again."),
+      toastFailure("Could not save this. Check the Computer and try again."),
     ),
   openSpace: (space, next) =>
     void layout({ type: "selectSpace", ...spaceIntent(space) }).then((snapshot) => {
@@ -105,7 +100,7 @@ export const nativeSidebarActions: SidebarActions = {
       refused("Could not open a terminal"),
     ),
   toggleScratch: () =>
-    void SigoScratch.toggle().catch(failed("Could not open Scratch. Try again.")),
+    void SigoScratch.toggle().catch(toastFailure("Could not open Scratch. Try again.")),
   pickWorktree: openWorktreePicker,
   openMachine: (environmentId, machineId, name) =>
     void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(
@@ -117,15 +112,17 @@ export const nativeSidebarActions: SidebarActions = {
     }),
   openPage: (tabId, route, title) =>
     void SigoWebSurface.openTab(tabId, route, title).catch(
-      failed(`Could not open ${title}. Try again.`),
+      toastFailure(`Could not open ${title}. Try again.`),
     ),
   selectPage: (tabId) =>
-    void SigoWebSurface.selectTab(tabId).catch(failed("Could not open this page. Try again.")),
+    void SigoWebSurface.selectTab(tabId).catch(
+      toastFailure("Could not open this page. Try again."),
+    ),
   setComputerOpen: (environmentId, open) => SigoSidebarChrome.setComputerOpen(environmentId, open),
   hideBot: (botId) => SigoSidebarChrome.hideBot(botId),
   showHiddenBots: () => SigoSidebarChrome.showHiddenBots(),
   openSettings,
-  signOut: () => void SigoAccount.signOut().catch(failed("Could not sign out. Try again.")),
+  signOut: () => void SigoAccount.signOut().catch(toastFailure("Could not sign out. Try again.")),
   openInFinder,
   copyPath: (path) => void copyText(path, "the path", "Path copied"),
   openInBrowser: (url) => void openUrl(url),

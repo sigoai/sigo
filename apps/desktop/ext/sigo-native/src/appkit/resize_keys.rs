@@ -17,6 +17,7 @@ use sigo_layout_client::{
     SolvedLayoutGeometry, SplitDirection, StageSize, hit_test_divider, hit_test_pane,
 };
 
+// `PaneResizeActions.test.tsx` holds the views to these numbers.
 /// Height of a pane's title row (`PaneTitleRow`, `h-11`), where Cancel and Save are.
 const TITLE_ROW_HEIGHT: f64 = 44.0;
 /// A first card narrower than this may have no room for them beside the window controls. They are

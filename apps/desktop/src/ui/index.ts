@@ -95,6 +95,7 @@ export {
   dismissToast,
   getDefaultToastController,
   toast,
+  toastFailure,
   ToastViewport,
 } from "./Toast.tsx";
 export type {

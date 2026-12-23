@@ -12,7 +12,7 @@ import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import { spaceKey } from "../sidebar/sidebar-row.ts";
 import { resolveSpacePath } from "../sidebar/space-path.ts";
 import { isGitCheckoutSpace, listedParentKey } from "../sidebar/spaces-model.ts";
-import { copyText, toast } from "../ui/index.ts";
+import { copyText, toastFailure } from "../ui/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import { openWorktreePicker } from "../workbench/worktree/open-worktree-picker.ts";
 import { executePaletteRowActivation } from "./palette-actions.ts";
@@ -174,12 +174,6 @@ function closePalette({ onReset }: PaletteItemActionParams): void {
   void SigoShortcuts.closePalette();
 }
 
-function failed(title: string) {
-  return () => {
-    toast({ title, tone: "danger" });
-  };
-}
-
 function pathOfRow({ row, spaces }: PaletteItemActionParams): string | null {
   const target = spaceOfRow(row, spaces);
   return target && resolveSpacePath(target.space);
@@ -188,7 +182,7 @@ function pathOfRow({ row, spaces }: PaletteItemActionParams): string | null {
 function renameTerminal(params: PaletteItemActionParams): void {
   const { row, spaces } = params;
   const paneId = paneOfRow(row, spaces);
-  const couldNot = failed("Could not go to this terminal. Open it, then rename it.");
+  const couldNot = toastFailure("Could not go to this terminal. Open it, then rename it.");
   closePalette(params);
   if (!paneId) return;
   const intent = { type: "focusTerminal", terminalId: row.targetId };
@@ -207,7 +201,7 @@ function closeTerminalPane(params: PaletteItemActionParams): void {
   if (!paneId) return;
   void SigoLayout.dispatch(
     JSON.stringify({ type: "closePane", paneId, disposition: "keep" }),
-  ).catch(failed("Could not close the pane. Try again."));
+  ).catch(toastFailure("Could not close the pane. Try again."));
 }
 
 /** Runs `act` on the Space of the row, once the palette is closed. */

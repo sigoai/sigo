@@ -172,6 +172,7 @@ test("Reveal in Finder says why it failed and what to do next", async () => {
   const app = await openState("./FilePeek.fixture.tsx", { peek: "binary" });
 
   // The fixture's file does not exist on this machine, so the native check refuses it.
+  expect(app.shows("Reveal in Finder")).toBe(true);
   await app.press("id:file-peek-binary-reveal");
   await app.waitFor("Check whether it was moved or deleted, then try again.");
 });

@@ -414,6 +414,7 @@ impl WorkbenchManager {
         &self,
         env: &EnvironmentClient,
     ) -> Result<TerminalSession, ShellError> {
+        // Held until the new session runs, so two callers never open one each (ADR-0082).
         let _binding = self.inner.session_lock.lock().await;
         if let Some(existing) = self.front_session()
             && existing.env.same_client(env)

@@ -15,7 +15,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
-use crate::appkit::ui_automation::view_with_test_id;
+use crate::appkit::ui_automation::{center_of, mouse_event, view_with_test_id};
 
 /// Reads the held modifiers of a `test.window.keyDown` request.
 pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
@@ -162,28 +162,10 @@ pub(crate) fn send_click(
     let window = view.window()?;
     let point = view.convertPoint_toView(at, None);
     for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-            kind,
-            point,
-            modifiers,
-            NSProcessInfo::processInfo().systemUptime(),
-            window.windowNumber(),
-            None,
-            0,
-            1,
-            1.0,
-        )?;
+        let event = mouse_event(kind, &window, point, modifiers)?;
         window.sendEvent(&event);
     }
     Some(())
-}
-
-fn center(view: &NSView) -> NSPoint {
-    let bounds = view.bounds();
-    NSPoint::new(
-        bounds.origin.x + bounds.size.width / 2.0,
-        bounds.origin.y + bounds.size.height / 2.0,
-    )
 }
 
 /// Clicks the terminal's content, at the middle of `cell` (column, row) or of the whole pane.
@@ -203,7 +185,7 @@ pub(crate) async fn click_terminal(
                 .subviews()
                 .iter()
                 .find_map(|child| child.downcast::<SigoPaneInputView>().ok())?;
-            let at = cell.map_or_else(|| center(&view), |(col, row)| view.cell_center(col, row));
+            let at = cell.map_or_else(|| center_of(&view), |(col, row)| view.cell_center(col, row));
             send_click(&view, at, modifiers)
         })()
         .is_some();

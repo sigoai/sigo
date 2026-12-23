@@ -178,7 +178,7 @@ function NoPreview(props: NoPreviewProps) {
         canReveal()
           ? {
               testID: props.partTestID(`${props.part}-reveal`),
-              label: "Show in Finder",
+              label: "Reveal in Finder",
               onPress: props.onRevealInFinder,
             }
           : {
