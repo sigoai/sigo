@@ -11,7 +11,7 @@ import {
   SigoShell,
 } from "sigo-native";
 
-import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import { type ChatDetailMode, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, confirmAlert, popupMenu } from "../../ui/index.ts";
@@ -22,6 +22,7 @@ import {
   type PaneTransferNotice,
   resolvePaneFocusSurface,
 } from "./pane-chrome-model.ts";
+import { usePaneResize } from "./pane-resize.ts";
 import { NO_PANE_SPACE } from "./pane-space.ts";
 import { buildPaneTitleMenu } from "./pane-title-menu.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
@@ -86,6 +87,7 @@ export function PaneChrome(props: PaneChromeProps) {
   const surfaceRef = signal<PaneSurfaceHandle | undefined>(undefined);
   const renaming = signal(false);
   const renameDraft = signal("");
+  const chatDetailMode = signal<ChatDetailMode>("normal");
   const projectedSliceAccessor = signal<Accessor<PaneChromeSliceVm> | undefined>(undefined);
   const viewModesAccessor = signal<Accessor<ChatViewModesSnapshot> | undefined>(undefined);
 
@@ -255,6 +257,8 @@ export function PaneChrome(props: PaneChromeProps) {
     }
   };
 
+  const resize = usePaneResize(props.paneId, props.layout, focusTerminalSurface);
+
   const startRename = () => {
     renameDraft.set(title());
     renaming.set(true);
@@ -311,6 +315,8 @@ export function PaneChrome(props: PaneChromeProps) {
           current.machineName,
         ),
         fontSizePx: fontSizePx(),
+        chatView: current.chatAvailable ? chatDetailMode() : null,
+        split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
         changes: around.files?.changes() ?? null,
       },
       {
@@ -322,6 +328,8 @@ export function PaneChrome(props: PaneChromeProps) {
         pickWorktree: (mode) => dispatchLayout({ type: "openWorktreePicker", mode }),
         showChanges: () => around.files?.showChanges(),
         copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
+        setChatView: (view) => chatDetailMode.set(view),
+        resize: resize.begin,
         stepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
         close: handleClosePane,
         end: handleEndTerminal,
@@ -366,6 +374,8 @@ export function PaneChrome(props: PaneChromeProps) {
         around={around}
         viewMode={viewMode}
         renaming={renaming}
+        resizing={resize.active}
+        resizeTight={resize.tight}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
         onRenameDraftChange={(value) => renameDraft.set(value)}
@@ -374,6 +384,8 @@ export function PaneChrome(props: PaneChromeProps) {
         onFocus={focusThisPane}
         onSetViewMode={setViewMode}
         onOpenMenu={openPaneMenu}
+        onCancelResize={resize.cancel}
+        onSaveResize={resize.save}
         onOnlyThisOne={() => dispatchLayout({ type: "toggleZoomPane" })}
         onShowBeside={(paneId) => dispatchLayout({ type: "focusPane", paneId })}
       />
@@ -395,6 +407,7 @@ export function PaneChrome(props: PaneChromeProps) {
         coreId={coreId}
         showTerminal={showTerminal}
         showChat={showChat}
+        chatDetailMode={chatDetailMode}
         focused={focused}
         livePane={livePane}
         terminalId={terminalId}

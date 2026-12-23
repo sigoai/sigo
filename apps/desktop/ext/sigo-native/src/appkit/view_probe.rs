@@ -2,27 +2,22 @@
 //! packaged automation tests.
 
 use dispatch2::DispatchQueue;
-use nsh_platform_macos::objc2_app_kit::{NSAccessibility, NSApplication, NSView};
+use nsh_platform_macos::objc2_app_kit::{NSAccessibility, NSView};
 use nsh_platform_macos::objc2_foundation::NSString;
 use tokio::sync::oneshot;
 
-use super::pane::automation::find_element;
+use super::ui_automation::view_with_test_id;
 
 /// Joins the static texts inside the shell element with this `testID`, in reading order. `None`
 /// when no window shows it.
 pub(crate) async fn element_text(test_id: String) -> Option<String> {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
-        let app = NSApplication::sharedApplication(super::require_main_thread());
-        let text = app
-            .windows()
-            .iter()
-            .find_map(|window| find_element(window.contentView()?, &test_id))
-            .map(|view| {
-                let mut out = Vec::new();
-                collect_text(&view, &mut out);
-                out.join("\n")
-            });
+        let text = view_with_test_id(&test_id).map(|view| {
+            let mut out = Vec::new();
+            collect_text(&view, &mut out);
+            out.join("\n")
+        });
         let _ = tx.send(text);
     });
     rx.await.ok().flatten()

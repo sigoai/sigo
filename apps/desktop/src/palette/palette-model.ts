@@ -17,7 +17,6 @@ import {
   type ScopeStack,
 } from "@sigo/commands";
 import {
-  DESKTOP_COMMAND_IDS,
   shortcutTriggerLabel,
   type DesktopCommandId,
   type EffectiveShortcutBindings,
@@ -28,7 +27,8 @@ import type { LayoutShellSnapshot } from "sigo-native";
 import { buildDesktopSettingsPaletteItems } from "../settings/settings-sections.ts";
 import {
   desktopCommandTitle,
-  isUnsupportedDesktopCommand,
+  desktopCommandUnavailableReason,
+  NATIVE_DESKTOP_COMMAND_IDS,
 } from "../shortcuts/desktop-command-routing.ts";
 import {
   currentTimestampMs,
@@ -84,7 +84,8 @@ interface RustCommandInput {
   readonly subtitle: string;
   readonly searchTerms: readonly string[];
   readonly shortcut: string | null;
-  readonly disabled: boolean;
+  /** What the row needs before it can run; `null` when it can. */
+  readonly unavailableReason: string | null;
   readonly targetId: string;
 }
 
@@ -124,7 +125,7 @@ export function buildRustCommandInputs(
 ): readonly RustCommandInput[] {
   const shortcuts = shortcutLabelsByAction(effective);
   const commands: RustCommandInput[] = [];
-  for (const action of DESKTOP_COMMAND_IDS) {
+  for (const action of NATIVE_DESKTOP_COMMAND_IDS) {
     const copy = SHORTCUT_COMMAND_COPY[action];
     const title = desktopCommandTitle(action, layout?.sidebarCollapsed ?? false);
     const binding = shortcuts.get(action)?.[0] ?? null;
@@ -135,7 +136,7 @@ export function buildRustCommandInputs(
       subtitle: copy[1],
       searchTerms: [action, copy[2]],
       shortcut: binding,
-      disabled: isUnsupportedDesktopCommand(action),
+      unavailableReason: desktopCommandUnavailableReason(action, layout),
       targetId: action,
     });
   }
@@ -148,7 +149,7 @@ export function buildRustCommandInputs(
       subtitle: item.subtitle ?? "Settings",
       searchTerms: item.searchTerms ?? ["Settings"],
       shortcut: null,
-      disabled: false,
+      unavailableReason: null,
       targetId: item.ref.pageId,
     });
   }

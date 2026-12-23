@@ -1,6 +1,5 @@
 import { bindingScopeLabel, SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
-  DESKTOP_COMMAND_IDS,
   desktopShortcutLabel,
   isFixedShortcut,
   shortcutTriggerLabel,
@@ -10,6 +9,7 @@ import { type Accessor, computed, signal, Text, View } from "nsh";
 import { type ShortcutsSnapshot, SigoShortcuts } from "sigo-native";
 
 import { SettingsInput, SettingsRow, SettingsSection } from "../ui/index.ts";
+import { NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
 import {
   MACOS_DESKTOP_ENVIRONMENT,
   parseDesktopKeyboardPreferences,
@@ -47,7 +47,7 @@ export function KeyboardSettingsView(props: KeyboardSettingsViewProps) {
 
   const visible = computed(() => {
     const wanted = query().trim().toLowerCase();
-    return DESKTOP_COMMAND_IDS.filter((action) =>
+    return NATIVE_DESKTOP_COMMAND_IDS.filter((action) =>
       [SHORTCUT_COMMAND_COPY[action][0], bindingScopeLabel(action), keyText(action), action]
         .join(" ")
         .toLowerCase()

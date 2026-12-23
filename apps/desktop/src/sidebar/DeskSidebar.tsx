@@ -224,7 +224,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
       case "space":
         showMenu(
           "sidebar-space",
-          spaceMenu(target, actions, { nowMs: now(), onRename: () => renamingKey.set(row.key) }),
+          spaceMenu(target, actions, { onRename: () => renamingKey.set(row.key) }),
           at,
         );
         return;

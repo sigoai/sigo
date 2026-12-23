@@ -15,6 +15,24 @@
           "state": {},
           "what": "The menus open one at a time as native macOS menus. A computer has no Rename.",
           "reason": "Desktop menus are native macOS menus, so they float over terminals and Web content without moving them (decision 0156). A computer takes its name from the system, and Sigo has no call that changes it."
+        },
+        {
+          "state": {},
+          "what": "The reason a row is off follows its label (New worktree… - Not a Git repository), and a footer is a disabled row.",
+          "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "The offline footer reads Offline 12 min.",
+          "reason": "It uses the words the computer row uses for its status.",
+          "ticket": "SIGO-1205"
+        },
+        {
+          "state": {},
+          "what": "New Space is off on every other computer, also when it is online.",
+          "reason": "Desktop cannot create a Space on another computer until SIGO-1214, so the row stays and says why.",
+          "ticket": "SIGO-1214"
         }
       ]
     },
@@ -755,6 +773,18 @@
         "component": "apps/desktop/src/chat/ChatRequestCard.tsx#ChatRequestCard"
       },
       "fixture": "desktop-native:apps/desktop/src/workbench/chrome/PaneChrome.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "PaneCard",
+      "state": {
+        "resize": "none|on|tight"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
       "status": "partial"
     },
     {
@@ -2264,6 +2294,28 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
+    },
+    {
+      "board": "DeskPaneResize",
+      "state": {
+        "state": "menu|menuOff|ready|column|row|limit|changed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/split/PaneResizeOverlay.tsx#PaneResizeOverlay"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|menuOff"
+          },
+          "what": "The More headings are disabled rows, and the reason follows the label of Resize pane. Insert file is not in the menu yet",
+          "reason": "An NSMenu item has no heading style or note on the right. Insert file belongs to SIGO-1196",
+          "ticket": "SIGO-1204"
+        }
+      ]
     },
     {
       "board": "DeskStateCoreLost",

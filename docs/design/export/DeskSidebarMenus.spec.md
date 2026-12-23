@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:849707165c94a9fd`
+- Source hash: `sha256:ac8e96335a22009c`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 900
@@ -21,7 +21,7 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| — | desktop | partial | 1 |
+| — | desktop | partial | 4 |
 
 State screenshots (run `pnpm design:render DeskSidebarMenus` into `docs/design/export/DeskSidebarMenus/`, 2×, not committed):
 
@@ -119,6 +119,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Rename”
 - “Show in My computers”
 - “Computer settings…”
+- “Another computer”
+- “No settings row; offline, the footer says since when”
+- “Offline for 12 minutes”
 - “Space”
 - “Folder actions, then worktrees; the menu opens where you click”
 - “SIGO-13 wrap-up”
@@ -126,10 +129,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Copy path”
 - “New worktree…”
 - “Open worktree…”
-- “main · 3 commits behind”
+- “main · 3 commits behind remote”
 - “Space on another computer”
 - “Offline: what it can’t do stays, with the reason”
-- “Offline for 12 minutes”
 - “+ of a Space”
 - “Click. The + of a computer makes a Space”
 - “New agent”

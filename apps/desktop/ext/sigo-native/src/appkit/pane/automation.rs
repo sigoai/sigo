@@ -5,8 +5,8 @@ use nsh_platform_macos::objc2::rc::Retained;
 use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::sel;
 use nsh_platform_macos::objc2_app_kit::{
-    NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSPasteboardItem, NSPasteboardWriting, NSResponder, NSTextView, NSView,
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard, NSPasteboardItem,
+    NSPasteboardWriting, NSResponder, NSTextView, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSData, NSPoint, NSProcessInfo, NSString, NSURL,
@@ -15,6 +15,7 @@ use serde_json::Value;
 use tokio::sync::oneshot;
 
 use super::{LIVE_PANE_RESPONDERS, input::SigoPaneInputView};
+use crate::appkit::ui_automation::view_with_test_id;
 
 /// Reads the held modifiers of a `test.window.keyDown` request.
 pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
@@ -29,6 +30,29 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
 }
 
+fn key_event(
+    kind: NSEventType,
+    text: &str,
+    modifiers: NSEventModifierFlags,
+    window_number: isize,
+    key_code: u16,
+    repeat: bool,
+) -> Option<Retained<NSEvent>> {
+    let text = NSString::from_str(text);
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        kind,
+        NSPoint::new(0.0, 0.0),
+        modifiers,
+        NSProcessInfo::processInfo().systemUptime(),
+        window_number,
+        None,
+        &text,
+        &text,
+        repeat,
+        key_code,
+    )
+}
+
 /// Sends a test keystroke through AppKit to the window's current responder, which must be
 /// `expected_pane`: a pane ID, `"webview"`, or `"textInput"` for a field of the shell.
 pub(crate) async fn send_window_key(
@@ -38,45 +62,63 @@ pub(crate) async fn send_window_key(
     expected_pane: String,
     modifiers: NSEventModifierFlags,
     repeat: bool,
+    through_application: bool,
 ) -> Option<String> {
     let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let result = (|| {
-            let window = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
+            let window =
+                LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
             let first_responder = window.firstResponder()?;
-            let focused = LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow().iter().find_map(|(pane_id, view)| {
-                    let responder: &NSResponder = view;
-                    std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
+            let focused = LIVE_PANE_RESPONDERS
+                .with(|cell| {
+                    cell.borrow().iter().find_map(|(pane_id, view)| {
+                        let responder: &NSResponder = view;
+                        std::ptr::eq(responder, &raw const *first_responder)
+                            .then(|| pane_id.clone())
+                    })
                 })
-            }).or_else(|| {
-                crate::appkit::webview::contains_responder(first_responder.clone()).then(|| String::from("webview"))
-            }).or_else(|| {
-                first_responder.downcast_ref::<NSTextView>().map(|_| String::from("textInput"))
-            }).unwrap_or_else(|| String::from("shell"));
+                .or_else(|| {
+                    crate::appkit::webview::contains_responder(first_responder.clone())
+                        .then(|| String::from("webview"))
+                })
+                .or_else(|| {
+                    first_responder
+                        .downcast_ref::<NSTextView>()
+                        .map(|_| String::from("textInput"))
+                })
+                .unwrap_or_else(|| String::from("shell"));
             if focused != expected_pane {
                 return None;
             }
-            let text = NSString::from_str(&text);
-            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            let window_number = window.windowNumber();
+            let event = key_event(
                 NSEventType::KeyDown,
-                NSPoint::new(0.0, 0.0),
+                &text,
                 modifiers,
-                NSProcessInfo::processInfo().systemUptime(),
-                window.windowNumber(),
-                None,
-                &text,
-                &text,
-                repeat,
+                window_number,
                 key_code,
+                repeat,
             )?;
+            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
             // The application runs NSH's key monitor, which owns the shell's key bindings, before the
             // window sees a key.
-            if command || window.isKeyWindow() {
-                NSApplication::sharedApplication(crate::appkit::require_main_thread()).sendEvent(&event);
+            if command || through_application || window.isKeyWindow() {
+                app.sendEvent(&event);
             } else {
                 window.sendEvent(&event);
+            }
+            if through_application {
+                let release = key_event(
+                    NSEventType::KeyUp,
+                    &text,
+                    modifiers,
+                    window_number,
+                    key_code,
+                    false,
+                )?;
+                app.sendEvent(&release);
             }
             Some(focused)
         })();
@@ -170,60 +212,6 @@ pub(crate) async fn click_terminal(
     rx.await.unwrap_or(false)
 }
 
-/// Finds the visible view whose `testID` is `test_id`, searching `view` and its descendants.
-pub(in crate::appkit) fn find_element(
-    view: Retained<NSView>,
-    test_id: &str,
-) -> Option<Retained<NSView>> {
-    if view.isHidden() {
-        return None;
-    }
-    if view
-        .accessibilityIdentifier()
-        .is_some_and(|id| id.to_string() == test_id)
-    {
-        return Some(view);
-    }
-    view.subviews()
-        .iter()
-        .find_map(|child| find_element(child, test_id))
-}
-
-/// The accessibility label of the shell element with this `testID`, or `None` when it is absent.
-pub(crate) async fn element_label(test_id: String) -> Option<String> {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-        let label = app
-            .windows()
-            .iter()
-            .find_map(|window| find_element(window.contentView()?, &test_id))
-            .and_then(|view| view.accessibilityLabel())
-            .map(|label| label.to_string());
-        let _ = tx.send(label);
-    });
-    rx.await.ok().flatten()
-}
-
-/// Clicks the center of the shell element with this `testID`. The events go through the window, so
-/// AppKit hit-tests them as it does a user's click.
-pub(crate) async fn click_element(test_id: String) -> bool {
-    let (tx, rx) = oneshot::channel();
-    DispatchQueue::main().exec_async(move || {
-        let clicked = (|| {
-            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let view = app
-                .windows()
-                .iter()
-                .find_map(|window| find_element(window.contentView()?, &test_id))?;
-            send_click(&view, center(&view), NSEventModifierFlags::empty())
-        })()
-        .is_some();
-        let _ = tx.send(clicked);
-    });
-    rx.await.unwrap_or(false)
-}
-
 /// What a test puts on the pasteboard for one paste.
 pub(crate) enum PasteContent {
     Text(String),
@@ -242,11 +230,7 @@ pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
     DispatchQueue::main().exec_async(move || {
         let pasted = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let input = app
-                .windows()
-                .iter()
-                .find_map(|window| find_element(window.contentView()?, &test_id))
-                .and_then(find_text_view)?;
+            let input = view_with_test_id(&test_id).and_then(find_text_view)?;
             if !input.window()?.makeFirstResponder(Some(&input)) {
                 return None;
             }

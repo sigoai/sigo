@@ -101,7 +101,6 @@ const desktopCommandBase = [
   "split-left",
   "split-up",
   "toggle-pane-zoom",
-  "move-tab",
   "resize-split",
   "rename-tab",
   "close-pane",

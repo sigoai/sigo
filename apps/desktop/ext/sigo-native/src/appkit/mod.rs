@@ -12,6 +12,7 @@ pub(crate) mod pane;
 pub(crate) mod pane_edit;
 pub(crate) mod power;
 pub(crate) mod presence;
+pub(crate) mod resize_keys;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 #[cfg(feature = "automation")]
@@ -43,6 +44,7 @@ pub(crate) fn register(components: &Components) {
     pane::register(components);
     pane_edit::register(components);
     divider::register(components);
+    resize_keys::install();
     webview::register(components);
 }
 

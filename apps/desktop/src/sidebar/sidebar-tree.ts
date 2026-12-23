@@ -9,6 +9,7 @@ import type {
 
 import { resolveAgentMark } from "../ui/index.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
+import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
   agentEntries,
   type AgentEntry,
@@ -285,7 +286,7 @@ class TreeBuilder {
           : rollUp([...groups.flatMap((group) => group.items), ...loose].map((item) => item.mark)),
         extra: isOffline ? "Offline" : (status.label ?? ""),
         expanded: holds ? open : null,
-        addLabel: off || !computer.canCreate ? "" : `New Space on ${computer.name}`,
+        addLabel: off || newSpaceUnavailableReason(computer) ? "" : `New Space on ${computer.name}`,
         last: !open,
         tip: [computer.name, status.label ?? ""].filter(Boolean).join(", "),
       },

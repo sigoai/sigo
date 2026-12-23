@@ -26,6 +26,7 @@ export {
   confirmAlert,
   ensureMenuProbeBridge,
   getLastPopupMenuSnapshot,
+  menuLabel,
   popupMenu,
   resetApplicationMenuThrottle,
   selectLastPopupMenuItem,

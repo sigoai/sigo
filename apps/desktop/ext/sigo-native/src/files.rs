@@ -27,7 +27,6 @@ use tokio_util::sync::CancellationToken;
 use crate::computers::ComputersManager;
 use crate::local_files::{LocalFileAction, LocalFileCommand, LocalFileError};
 use crate::runtime::RuntimeSpawner;
-use crate::state::ShellError;
 use crate::terminal_interactions::FilePeekState;
 use crate::workbench::WorkbenchManager;
 
@@ -671,10 +670,13 @@ impl FilesController {
         path: String,
     ) -> Result<(), LocalFileError> {
         let store = self.workbench.store().clone();
-        self.handle
-            .spawn_blocking(move || LocalFileCommand::resolve(action, &path)?.run(&store))
-            .await
-            .unwrap_or(Err(LocalFileError::Failed))
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        self.runtime.spawn_blocking_tracked(move || {
+            let result =
+                LocalFileCommand::resolve(action, &path).and_then(|command| command.run(&store));
+            let _ = tx.send(result);
+        });
+        rx.await.unwrap_or(Err(LocalFileError::Failed))
     }
 
     /// Opens the file of a `PaneContent::File` pane (Entry point #4) on the Environment and core

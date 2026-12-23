@@ -1,5 +1,6 @@
 import type { SidebarSpacesSliceVm, SidebarTerminalSliceVm } from "sigo-native";
 
+import { resolveSpacePath } from "../../sidebar/space-path.ts";
 import { isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
 
 /** The Space in front, as the title rows show it (decision 0168). */
@@ -50,7 +51,7 @@ export function resolvePaneSpace(spaces: SidebarSpacesSliceVm | undefined): Pane
     computerOnline: computer.online,
     terminals: space.terminals,
     branch: space.branch?.trim() ?? "",
-    folder: (space.checkoutPath ?? space.folder).trim(),
+    folder: resolveSpacePath(space) ?? "",
     worktrees: worktrees.map((item) => ({
       spaceId: item.spaceId,
       label: item.branch?.trim() || item.displayName,

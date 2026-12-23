@@ -14,6 +14,10 @@ import {
 import { openInFinder } from "../files/local-file-actions.ts";
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { toast } from "../ui/index.ts";
+import {
+  openWorktreePicker,
+  type WorktreePickerMode,
+} from "../workbench/worktree/open-worktree-picker.ts";
 
 export type InboxMark = "pin" | "unpin" | "unread" | "snooze" | "unsnooze" | "mute" | "unmute";
 
@@ -28,7 +32,8 @@ export interface SidebarActions {
   readonly createSpace: (environmentId: string, machineId?: string) => void;
   readonly createTerminal: (spaceId: string) => void;
   readonly toggleScratch: () => void;
-  readonly pickWorktree: (mode: "new" | "open") => void;
+  /** Opens the worktree picker on a Space without going there. */
+  readonly pickWorktree: (mode: WorktreePickerMode, spaceId: string) => void;
   readonly openMachine: (environmentId: string, machineId: string, name: string) => void;
   readonly retryComputer: (environmentId: string) => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
@@ -86,10 +91,7 @@ export const nativeSidebarActions: SidebarActions = {
     ),
   toggleScratch: () =>
     void SigoScratch.toggle().catch(failed("Could not open Scratch. Try again.")),
-  pickWorktree: (mode) =>
-    void layout({ type: "openWorktreePicker", mode }).catch(
-      failed("Could not list worktrees. Try again."),
-    ),
+  pickWorktree: openWorktreePicker,
   openMachine: (environmentId, machineId, name) =>
     void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(() => {
       toast({

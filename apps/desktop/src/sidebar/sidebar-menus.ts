@@ -1,9 +1,11 @@
-import type { ScratchSnapshot } from "sigo-native";
+import type { ComputerGroupSliceVm, ScratchSnapshot } from "sigo-native";
 
-import type { DesktopMenuEntry } from "../ui/index.ts";
+import { type DesktopMenuEntry, menuLabel } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
+import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-picker.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentTarget, SidebarRowTarget } from "./sidebar-row.ts";
+import { resolveSpacePath } from "./space-path.ts";
 import { formatOfflineDuration, isGitCheckoutSpace } from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
@@ -14,9 +16,48 @@ function footer(text: string): readonly DesktopMenuEntry[] {
   return text ? [{ type: "separator" }, { id: "footer", label: text, disabled: true }] : [];
 }
 
-/** Rows that are off because their computer cannot be reached say so (`DeskSidebarMenus`). */
-function unless(offline: boolean, onSelect: () => void) {
-  return offline ? { disabled: true, hint: "Offline" } : { onSelect };
+type MenuRow = Exclude<DesktopMenuEntry, null | undefined | false | { type: "separator" }>;
+
+/** A row that stays when it cannot be used, and then says why. */
+function row(
+  { label, onSelect, ...rest }: MenuRow & { readonly label: string },
+  unavailableReason: string | null,
+): DesktopMenuEntry {
+  return {
+    ...rest,
+    label: menuLabel(label, unavailableReason),
+    ...(unavailableReason === null ? { ...(onSelect && { onSelect }) } : { disabled: true }),
+  };
+}
+
+/** Why a computer cannot be used now, or `null` when it is online. */
+function computerUnavailableReason({ online, status }: ComputerGroupSliceVm): string | null {
+  if (online) return null;
+  switch (status.trim().toLowerCase()) {
+    case "refused":
+      return "Unable to access";
+    case "pending_approval":
+      return "Approval required";
+    case "sleeping":
+    case "hibernated":
+      return "Sleeping";
+    case "waking":
+    case "starting":
+      return "Waking";
+    case "connecting":
+      return "Connecting";
+    default:
+      return "Offline";
+  }
+}
+
+/** Why `New Space` cannot be used on a computer, or `null` when it can. */
+export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): string | null {
+  const unavailable = computerUnavailableReason(computer);
+  if (unavailable) return unavailable;
+  // removed by SIGO-1214, which creates Spaces on other computers.
+  if (!computer.isSelf) return "Only available on this computer";
+  return computer.canCreate ? null : "Unavailable";
 }
 
 export function computerMenu(
@@ -24,15 +65,18 @@ export function computerMenu(
   actions: SidebarActions,
   options: { readonly serviceOrigin: string; readonly nowMs: number },
 ): readonly DesktopMenuEntry[] {
-  const { environmentId, isSelf, online } = computer;
+  const { environmentId, isSelf } = computer;
   return [
-    {
-      id: "computer-new-space",
-      label: "New Space",
-      icon: "plus",
-      shortcut: "mod+shift+n",
-      ...unless(!online || !computer.canCreate, () => actions.createSpace(environmentId)),
-    },
+    row(
+      {
+        id: "computer-new-space",
+        label: "New Space",
+        icon: "plus",
+        shortcut: "mod+shift+n",
+        onSelect: () => actions.createSpace(environmentId),
+      },
+      newSpaceUnavailableReason(computer),
+    ),
     { type: "separator" },
     options.serviceOrigin
       ? {
@@ -45,47 +89,59 @@ export function computerMenu(
             ),
         }
       : null,
-    {
-      id: "computer-settings",
-      label: "Computer settings…",
-      icon: "settings",
-      onSelect: () => actions.openSettings(isSelf ? "general" : "devices"),
-    },
-    ...footer(online ? "" : formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)),
+    // Computer settings describe this computer only.
+    isSelf
+      ? {
+          id: "computer-settings",
+          label: "Computer settings…",
+          icon: "settings",
+          onSelect: () => actions.openSettings("general"),
+        }
+      : null,
+    ...footer(
+      computerUnavailableReason(computer) === "Offline"
+        ? formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)
+        : "",
+    ),
   ];
 }
 
-/** `New worktree…` and `Open worktree…`, which both start from the Space. */
-function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly DesktopMenuEntry[] {
-  if (!isGitCheckoutSpace(target.space)) return [];
-  const pick = (mode: "new" | "open") =>
-    unless(!target.computer.online, () =>
-      actions.openSpace(target.openSpaceId, () => actions.pickWorktree(mode)),
+/** `New worktree…` and `Open worktree…` of the Space, which does not have to be in front. */
+function worktreeRows(
+  { space, computer }: SpaceTarget,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  const reason =
+    computerUnavailableReason(computer) ??
+    (isGitCheckoutSpace(space) ? null : "Not a Git repository");
+  const pick = (mode: WorktreePickerMode, label: string) =>
+    row(
+      {
+        id: `space-${mode}-worktree`,
+        label,
+        icon: "git-branch",
+        onSelect: () => actions.pickWorktree(mode, space.spaceId),
+      },
+      reason,
     );
-  return [
-    { type: "separator" },
-    { id: "space-new-worktree", label: "New worktree…", icon: "git-branch", ...pick("new") },
-    { id: "space-open-worktree", label: "Open worktree…", icon: "git-branch", ...pick("open") },
-  ];
+  return [{ type: "separator" }, pick("new", "New worktree…"), pick("open", "Open worktree…")];
 }
 
 export function spaceMenu(
   target: SpaceTarget,
   actions: SidebarActions,
-  options: { readonly nowMs: number; readonly onRename: () => void },
+  options: { readonly onRename: () => void },
 ): readonly DesktopMenuEntry[] {
   const { space, computer } = target;
-  const path = (space.checkoutPath ?? space.folder).trim();
+  const path = resolveSpacePath(space);
   const behind = space.behind ?? 0;
   const branch = space.branch?.trim() ?? "";
   const commits = behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
   return [
-    {
-      id: "space-rename",
-      label: "Rename",
-      icon: "pencil",
-      ...unless(!computer.online, options.onRename),
-    },
+    row(
+      { id: "space-rename", label: "Rename", icon: "pencil", onSelect: options.onRename },
+      computerUnavailableReason(computer),
+    ),
     computer.isSelf && path
       ? {
           id: "space-open-in-finder",
@@ -103,10 +159,9 @@ export function spaceMenu(
         }
       : null,
     ...worktreeRows(target, actions),
+    // How long a computer is offline is a fact of the computer, and stands in its own menu.
     ...footer(
-      computer.online
-        ? [branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ")
-        : formatOfflineDuration(computer.lastSeenAtMs, options.nowMs),
+      computer.isSelf ? [branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ") : "",
     ),
   ];
 }
@@ -146,12 +201,13 @@ export function createInSpaceMenu(
     },
     {
       id: "create-scratch",
-      label: scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+      label: menuLabel(
+        scratch?.open ? "Hide Scratch" : "New Scratch Terminal",
+        scratchOff ? scratchDisabledHint(scratch.disabledReason) : null,
+      ),
       // The dot says that something still runs in the hidden Scratch, as in the View menu.
       icon: scratch?.foregroundBusy && !scratch.open ? "terminal-active" : "terminal",
-      ...(scratchOff
-        ? { disabled: true, hint: scratchDisabledHint(scratch.disabledReason) }
-        : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
+      ...(scratchOff ? { disabled: true } : { shortcut: "mod+j", onSelect: actions.toggleScratch }),
     },
     ...worktreeRows(target, actions),
   ];

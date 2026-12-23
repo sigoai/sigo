@@ -1,6 +1,8 @@
 import { expect, test } from "nsh/test";
+import type { LayoutShellSnapshot } from "sigo-native";
 
 import { buildRustCommandInputs } from "../palette/palette-model.ts";
+import { makeFixtureLayoutSnapshot } from "../shell/fixture-snapshots.ts";
 import { registerComponentCommand, runComponentCommand } from "./command-handlers.ts";
 import {
   desktopCommandTitle,
@@ -13,6 +15,7 @@ import {
   buildTerminalEditBindings,
   DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
   pageZoomForBinding,
+  parseDesktopKeyboardPreferences,
   resolveDesktopBindings,
 } from "./nsh-keymap.ts";
 
@@ -140,14 +143,111 @@ test("default bindings reach a focused terminal without taking a text field's ke
   ]);
 });
 
-test("a Command without an implementation has no key and a disabled menu item", () => {
-  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
-  const specs = buildNshKeymapSpecs(effective);
-  expect(specs.some((spec) => spec.action === "open-ready-explainer")).toBe(false);
-  const command = buildRustCommandInputs(undefined, effective, false).find(
-    ({ targetId }) => targetId === "open-ready-explainer",
+test("a Command without an implementation is not shown and does not hold its key", () => {
+  const trigger = { kind: "character", key: "x", modifiers: ["Meta", "Shift"] } as const;
+  const effective = resolveDesktopBindings({
+    ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+    bindings: [
+      {
+        action: "new-terminal",
+        kind: "bind",
+        scope: "workbench",
+        trigger: { ...trigger, modifiers: [...trigger.modifiers] },
+      },
+    ],
+  });
+  const menu = buildDesktopMenuItems(effective, {
+    sidebarCollapsed: false,
+    paletteOpen: false,
+    hasActiveSpace: true,
+    hasFocusedPane: true,
+    hasFocusedTerminal: true,
+    activeSpaceId: "sp-1",
+    menuGeneration: 1,
+  }).map(({ id }) => id);
+  const palette = new Set(
+    buildRustCommandInputs(undefined, effective, false).map(({ targetId }) => targetId),
   );
-  expect(command?.disabled).toBe(true);
+  for (const hidden of ["open-ready-explainer", "rename-tab", "move-tab"]) {
+    expect(menu.some((id) => id === hidden)).toBe(false);
+    expect(palette.has(hidden)).toBe(false);
+  }
+  // Shift+Command+X is the catalog key of the hidden Explainer Command.
+  expect(
+    buildNshKeymapSpecs(effective).find((spec) => spec.keystroke === "shift+cmd+x")?.action,
+  ).toBe("new-terminal");
+});
+
+test("saved keys survive the removal of the Move tab Command", () => {
+  const trigger = { kind: "character", key: "y", modifiers: ["Meta", "Shift"] };
+  const preferences = parseDesktopKeyboardPreferences(
+    JSON.stringify({
+      ...DEFAULT_DESKTOP_KEYBOARD_PREFERENCES,
+      autoCopy: true,
+      bindings: [
+        { action: "move-tab", kind: "bind", scope: "workbench", trigger },
+        { action: "new-terminal", kind: "bind", scope: "workbench", trigger },
+      ],
+    }),
+  );
+  expect(preferences.autoCopy).toBe(true);
+  const specs = buildNshKeymapSpecs(resolveDesktopBindings(preferences));
+  expect(specs.find((spec) => spec.keystroke === "shift+cmd+y")?.action).toBe("new-terminal");
+});
+
+test("the palette says what an unavailable Command needs", () => {
+  const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
+  const reasons = (layout: LayoutShellSnapshot) =>
+    new Map(
+      buildRustCommandInputs(layout, effective, false).map((command) => [
+        command.targetId,
+        command.unavailableReason,
+      ]),
+    );
+
+  const single = makeFixtureLayoutSnapshot("dark", false, false, true);
+  const alone = reasons({ ...single, closedHistoryLen: 0 });
+  expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
+  expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
+  expect(alone.get("resize-split")).toBe("Requires a resizable split");
+  expect(alone.get("next-tab")).toBe("Requires another terminal to switch to");
+  expect(alone.get("select-tab-2")).toBe("Requires a terminal at this position");
+  expect(alone.get("reopen-closed")).toBe("Nothing closed to reopen");
+  expect(alone.get("split-right")).toBe(null);
+  expect(alone.get("select-tab-1")).toBe(null);
+  expect(alone.get("command-palette")).toBe(null);
+
+  const [first] = single.panes;
+  const [rect] = single.stagePanes ?? [];
+  const [firstTab] = single.tabs;
+  if (!first || !rect || !firstTab) throw new Error("the fixture has one pane");
+  const split = {
+    ...single,
+    closedHistoryLen: 1,
+    // Both terminals are in one split, and each has its own place in the Space.
+    tabs: [{ ...firstTab, paneCount: 2 }],
+    panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
+    stagePanes: [
+      { ...rect, width: 477 },
+      { ...rect, paneId: "p2", x: 483, width: 477 },
+    ],
+  };
+  const beside = reasons(split);
+  expect(beside.get("focus-pane-right")).toBe(null);
+  expect(beside.get("focus-pane-left")).toBe("Requires a pane to the left");
+  expect(beside.get("focus-pane-down")).toBe("Requires a pane below");
+  expect(beside.get("toggle-pane-zoom")).toBe(null);
+  expect(beside.get("resize-split")).toBe(null);
+  const zoomed = reasons({ ...split, zoomedPaneId: "p1" });
+  expect(zoomed.get("resize-split")).toBe("Requires a resizable split");
+  expect(beside.get("reopen-closed")).toBe(null);
+  expect(beside.get("select-tab-2")).toBe(null);
+  expect(beside.get("next-tab")).toBe("Requires another terminal to switch to");
+
+  const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false, false));
+  expect(empty.get("split-right")).toBe("Requires an editable terminal pane");
+  expect(empty.get("new-tab")).toBe("Requires an available Space");
+  expect(empty.get("copy-terminal-id")).toBe("No focused terminal pane or open Peek");
 });
 
 test("a component command runs in the component that owns the target", () => {

@@ -1,7 +1,6 @@
 import { SHORTCUT_COMMAND_COPY } from "@sigo/commands";
 import {
   captureShortcutTrigger,
-  DESKTOP_COMMAND_IDS,
   resolveShortcutBindings,
   shortcutBindingScopes,
   shortcutTriggerLabel,
@@ -17,6 +16,7 @@ import { cleanup, effect, type KeyEvent, signal, Text, View, type ViewRef } from
 import { SigoShortcuts } from "sigo-native";
 
 import { Icon, SettingsButton, SettingsMenuButton, SettingsRow } from "../ui/index.ts";
+import { NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
 import { MACOS_DESKTOP_ENVIRONMENT } from "./nsh-keymap.ts";
 
 export interface ShortcutBindingEditorProps {
@@ -204,11 +204,11 @@ export function ShortcutBindingEditor(props: ShortcutBindingEditorProps) {
   }
 
   function isOtherCommand(id: string): id is DesktopCommandId {
-    return id !== props.action && DESKTOP_COMMAND_IDS.some((known) => known === id);
+    return id !== props.action && NATIVE_DESKTOP_COMMAND_IDS.some((known) => known === id);
   }
 
   function resolve(override: ShortcutOverride) {
-    return resolveShortcutBindings(MACOS_DESKTOP_ENVIRONMENT, DESKTOP_COMMAND_IDS, [
+    return resolveShortcutBindings(MACOS_DESKTOP_ENVIRONMENT, NATIVE_DESKTOP_COMMAND_IDS, [
       ...others,
       override,
     ]);

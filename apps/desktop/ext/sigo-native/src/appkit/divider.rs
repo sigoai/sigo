@@ -58,6 +58,11 @@ pub(crate) fn live_divider_slot(split_id: &str, divider_index: usize) -> Option<
     })
 }
 
+/// The flat pane stage, found through any divider on it.
+pub(crate) fn live_stage_view() -> Option<Retained<NSView>> {
+    LIVE_DIVIDERS.with(|cell| cell.borrow().values().find_map(|view| view.stage_view()))
+}
+
 /// Hides dividers removed from the projected stage until NSH applies the same layout.
 pub(crate) fn update_projected_dividers(
     stage: &NSView,

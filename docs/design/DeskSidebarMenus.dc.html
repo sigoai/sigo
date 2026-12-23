@@ -86,16 +86,21 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Space', { note: '\u21e7\u2318N', on: true }), sep, item('pencil', 'Rename'), item('laptop', 'Show in My computers'), item('gear', 'Computer settings\u2026')
         ]),
+        cell('Another computer', 'No settings row; offline, the footer says since when', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline', on: true }), row('service-api', { icon: I.folder, step: 12, off: true })
+        ], [92, 72], [
+          item('plus', 'New Space', offline), sep, item('pencil', 'Rename', offline), item('laptop', 'Show in My computers', { on: true })
+        ], 'Offline for 12 minutes'),
         cell('Space', 'Folder actions, then worktrees; the menu opens where you click', [
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude }), row('edgex-web', { icon: I.folder, step: 12 })
         ], [92, 72], [
           item('pencil', 'Rename', { on: true }), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
-        ], 'main \u00b7 3 commits behind'),
+        ], 'main \u00b7 3 commits behind remote'),
         cell('Space on another computer', 'Offline: what it can\u2019t do stays, with the reason', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { icon: I.folder, step: 12, off: true, on: true })
         ], [92, 102], [
           item('pencil', 'Rename', offline), item('copy', 'Copy path', { on: true }), sep, item('branchNew', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline)
-        ], 'Offline for 12 minutes'),
+        ]),
         cell('+ of a Space', 'Click. The + of a computer makes a Space', [
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude })
         ], [140, 88], [
