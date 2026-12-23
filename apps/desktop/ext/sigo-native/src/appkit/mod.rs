@@ -11,6 +11,8 @@ pub(crate) mod idle;
     reason = "the preview window that uses it comes next (SIGO-1215)"
 )]
 pub(crate) mod live_preview;
+#[cfg(feature = "test-support")]
+pub(crate) mod live_preview_isolation;
 pub(crate) mod login_item;
 pub(crate) mod open_panel;
 pub(crate) mod pane;

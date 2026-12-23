@@ -66,6 +66,9 @@ pub mod web_surface;
 pub mod window;
 pub mod workbench;
 
+#[cfg(all(target_os = "macos", feature = "test-support"))]
+pub use appkit::live_preview_isolation::run as run_live_preview_isolation;
+
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 

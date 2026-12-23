@@ -628,32 +628,32 @@ impl LivePreviewService<DaemonAuthorizer> for LivePreview {
         })
     }
 
-    async fn renew_live_preview(
+    fn renew_live_preview(
         &self,
         caller: WorkbenchCtx,
         request: RenewLivePreviewRequest,
-    ) -> Result<RenewLivePreviewResponse, Trailer> {
+    ) -> impl Future<Output = Result<RenewLivePreviewResponse, Trailer>> + Send {
         let expires_at = self
             .state
             .runtime
             .live_preview()
             .renew(&request.session_id, caller_device_id(&caller).as_deref());
-        Ok(RenewLivePreviewResponse {
+        std::future::ready(Ok(RenewLivePreviewResponse {
             renewed: expires_at.is_some(),
             expires_at: expires_at.unwrap_or_default(),
-        })
+        }))
     }
 
-    async fn end_live_preview(
+    fn end_live_preview(
         &self,
         caller: WorkbenchCtx,
         request: EndLivePreviewRequest,
-    ) -> Result<EndLivePreviewResponse, Trailer> {
+    ) -> impl Future<Output = Result<EndLivePreviewResponse, Trailer>> + Send {
         self.state
             .runtime
             .live_preview()
             .end(&request.session_id, caller_device_id(&caller).as_deref());
-        Ok(EndLivePreviewResponse {})
+        std::future::ready(Ok(EndLivePreviewResponse {}))
     }
 }
 
@@ -1634,7 +1634,7 @@ mod tests {
     async fn renewed_session_outlives_fifteen_minutes_and_an_unrenewed_one_does_not() {
         let (target_url, upstream) = spawn_mock_upstream(ok_page()).await;
         let clock = Arc::new(FakeClock::new(UnixMs(1_000_000)));
-        let broker = LivePreviewBroker::with_dependencies(None, clock.clone());
+        let broker = LivePreviewBroker::with_dependencies(None, Arc::<FakeClock>::clone(&clock));
         let renewed = open_session(&broker, &target_url, None).await;
         let left = open_session(&broker, &target_url, None).await;
 
