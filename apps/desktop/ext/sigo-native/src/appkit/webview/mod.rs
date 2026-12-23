@@ -283,10 +283,12 @@ impl SigoWebHostView {
         {
             return false;
         }
-        // Shortcut Diagnostic only records the key.
+        // Shortcut Diagnostic only records the key, in the Settings window. The page must not get it
+        // either: WebKit sends a key that the page did not take through the app once more, and by
+        // then the recording may be over.
         if crate::shortcuts_handle().is_ok_and(|shortcuts| shortcuts.snapshot().diagnostic_focused)
         {
-            return false;
+            return true;
         }
         crate::web_surface_handles().is_ok_and(|(_, web_surface)| web_surface.zoom_page(zoom))
     }
