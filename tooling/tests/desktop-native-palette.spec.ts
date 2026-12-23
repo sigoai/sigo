@@ -691,7 +691,8 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
   test("Enter on a Computer unfolds its Spaces in the sidebar", async () => {
     const { client, environmentId } = await startActionsApp();
     const row = `sidebar-row-computer:${environmentId}`;
-    const space = `sidebar-row-space:${environmentId}:sp-beta`;
+    const { coreId } = await client.layoutSnapshot();
+    const space = `sidebar-row-space:${environmentId}:${coreId}:sp-beta`;
     const visible = async () =>
       z.object({ ids: z.array(z.string()) }).parse(await client.call("test.ui.visibleIds")).ids;
     await expectViewVisible(client, space);
@@ -709,8 +710,9 @@ test.describe("native NSH desktop Command palette @desktop-native", () => {
   });
 
   test("Copy path in Actions puts the folder of the chosen Space on the clipboard", async () => {
-    const { client, betaFolder } = await startActionsApp();
-    await choosePaletteRow("beta", "space:sp-beta");
+    const { client, betaFolder, environmentId } = await startActionsApp();
+    const { coreId } = await client.layoutSnapshot();
+    await choosePaletteRow("beta", `space:${environmentId}:${coreId}:sp-beta`);
     await expectCopied(() => runPaletteAction("space.copy-path"), betaFolder);
     expect((await client.layoutSnapshot()).activeSpaceId).toBe("sp-alpha");
   });

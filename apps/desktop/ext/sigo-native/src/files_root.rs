@@ -221,10 +221,7 @@ pub fn resolve_files_root_target(
     retained: Option<&FilesRootTarget>,
 ) -> Option<FilesRootTarget> {
     let connected = workbench.connected_core()?;
-    let environment_id = workbench
-        .store_snapshot()
-        .map(|s| s.environment_id)
-        .unwrap_or_default();
+    let environment_id = connected.environment_id;
     let scene = layout.current_scene();
     match scene {
         Some(scene) => {

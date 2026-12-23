@@ -23,6 +23,7 @@ if (!here) throw new Error("the fixture has this computer");
 const onMini = (space: SidebarSpaceSliceVm): SidebarSpaceSliceVm => ({
   ...space,
   environmentId: "env-mini",
+  coreId: "core-mini",
   spaceId: "sp-mini",
   displayName: "media",
   folder: "/srv/media",
@@ -93,6 +94,7 @@ mount(() => (
               spaces.set({
                 ...spaces(),
                 activeEnvironmentId: "env-mini",
+                activeCoreId: "core-mini",
                 activeSpaceId: "sp-mini",
               })
             }

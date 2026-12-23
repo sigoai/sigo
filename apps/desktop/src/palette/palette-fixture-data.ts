@@ -47,6 +47,7 @@ function row(
     paneId: opts?.paneId ?? null,
     copyId: opts?.copyId ?? null,
     environmentId: opts?.environmentId ?? "local",
+    coreId: null,
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
   };
@@ -396,6 +397,7 @@ export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
           paneId: null,
           copyId: null,
           environmentId: "env-local",
+          coreId: null,
           spaceId: null,
           spaceName: "Iris",
         },

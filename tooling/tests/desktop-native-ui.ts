@@ -41,6 +41,23 @@ export async function expectViewVisible(client: NativeDesktopClient, testId: str
     .toContain(testId);
 }
 
+/** Waits for a message at the edge of the window and returns its title and description. */
+export async function messageText(client: NativeDesktopClient): Promise<string> {
+  let text = "";
+  await expect
+    .poll(
+      async () => {
+        const ids = (await acted(client, "test.ui.visibleIds", {})) as readonly string[];
+        const testId = ids.findLast((id) => id.startsWith("toast-item-"));
+        text = testId ? String(await acted(client, "test.window.elementText", { testId })) : "";
+        return text;
+      },
+      { message: "a message is visible", timeout: 15_000 },
+    )
+    .not.toBe("");
+  return text;
+}
+
 /** Clicks a text input, then commits `text` to it. A new dialog ignores a click in its first frames. */
 export async function typeInto(client: NativeDesktopClient, testId: string, text: string) {
   await expect(async () => {

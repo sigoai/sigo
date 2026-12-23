@@ -284,7 +284,7 @@ export function itemRefForPaletteRow(
       return {
         kind: "space",
         environmentId: row.environmentId || LOCAL_ENVIRONMENT_ID,
-        coreId,
+        coreId: row.coreId ?? coreId,
         spaceId: row.targetId,
       };
     case "terminal":
