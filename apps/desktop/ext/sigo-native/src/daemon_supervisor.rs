@@ -41,7 +41,7 @@ use crate::account::AccountController;
 use crate::layout::LayoutController;
 use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
-use crate::power::PowerMonitor;
+use crate::power::{PowerEventStream, PowerMonitor};
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::state::{ShellError, ShellStore, TraySnapshot};
 use crate::workbench::WorkbenchManager;
@@ -443,10 +443,11 @@ impl ComputerController {
         runtime: &ShellRuntime,
         layout: LayoutController,
         scratch: crate::scratch::ScratchController,
+        power: PowerEventStream,
     ) {
         self.spawn_account_watcher(runtime);
         self.spawn_supervisor_loop(runtime, layout, scratch);
-        self.spawn_power_observer(runtime);
+        self.spawn_power_observer(runtime, power);
         self.spawn_login_item_observer(runtime);
         self.spawn_window_demand_watcher(runtime);
     }
@@ -1614,18 +1615,14 @@ impl ComputerController {
         });
     }
 
-    fn spawn_power_observer(&self, runtime: &ShellRuntime) {
+    fn spawn_power_observer(&self, runtime: &ShellRuntime, mut power: PowerEventStream) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
-            let (tx, mut rx) = mpsc::unbounded_channel();
-            #[cfg(target_os = "macos")]
-            crate::appkit::power::observe_system_power(tx.clone());
-            drop(tx);
             loop {
                 let event = tokio::select! {
                     () = shutdown.cancelled() => break,
-                    event = rx.recv() => match event {
+                    event = power.next() => match event {
                         Some(event) => event,
                         None => break,
                     },
