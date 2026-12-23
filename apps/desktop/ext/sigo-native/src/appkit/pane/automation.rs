@@ -29,7 +29,8 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
 }
 
-/// Sends a test keystroke through AppKit to the window's current responder.
+/// Sends a test keystroke through AppKit to the window's current responder, which must be
+/// `expected_pane`: a pane ID, `"webview"`, or `"textInput"` for a field of the shell.
 pub(crate) async fn send_window_key(
     window_pane_id: String,
     text: String,
@@ -50,7 +51,9 @@ pub(crate) async fn send_window_key(
                     std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
                 })
             }).or_else(|| {
-                crate::appkit::webview::contains_responder(first_responder).then(|| String::from("webview"))
+                crate::appkit::webview::contains_responder(first_responder.clone()).then(|| String::from("webview"))
+            }).or_else(|| {
+                first_responder.downcast_ref::<NSTextView>().map(|_| String::from("textInput"))
             }).unwrap_or_else(|| String::from("shell"));
             if focused != expected_pane {
                 return None;
@@ -68,7 +71,9 @@ pub(crate) async fn send_window_key(
                 repeat,
                 key_code,
             )?;
-            if command {
+            // The application runs NSH's key monitor, which owns the shell's key bindings, before the
+            // window sees a key.
+            if command || window.isKeyWindow() {
                 NSApplication::sharedApplication(crate::appkit::require_main_thread()).sendEvent(&event);
             } else {
                 window.sendEvent(&event);
