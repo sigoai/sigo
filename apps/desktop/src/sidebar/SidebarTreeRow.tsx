@@ -37,6 +37,7 @@ export interface SidebarTreeRowProps {
   readonly onOpen: (row: SidebarRow) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
+  readonly onRetry: (row: SidebarRow) => void;
   readonly onMenu: (row: SidebarRow, at: Point) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
   readonly onCancelRename: () => void;
@@ -174,6 +175,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const showAdd = computed(
     () => row().addLabel !== "" && !props.renaming() && (row().expanded === true || hovered()),
   );
+  const showRetry = computed(() => row().retryLabel !== "" && !props.renaming() && hovered());
   const description = computed(() => {
     const { mark, extra, unread, target } = row();
     const state =
@@ -232,7 +234,23 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
           </Text>
         )
       }
-      {() => (showAdd() ? null : <RowEnd row={row} />)}
+      {() => (showAdd() || showRetry() ? null : <RowEnd row={row} />)}
+      {() =>
+        showRetry() ? (
+          <View class="-mr-1.5">
+            <IconButton
+              testID={`sidebar-retry-${row().key}`}
+              icon="refresh-cw"
+              size="sm"
+              iconSize="sm"
+              tone="subtle"
+              accessibilityLabel={row().retryLabel}
+              tooltip={<Tooltip>{() => row().retryLabel}</Tooltip>}
+              onPress={() => props.onRetry(row())}
+            />
+          </View>
+        ) : null
+      }
       {() =>
         showAdd() ? (
           <View class="-mr-1.5">

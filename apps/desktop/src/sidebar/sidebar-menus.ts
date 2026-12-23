@@ -6,7 +6,12 @@ import type { WorktreePickerMode } from "../workbench/worktree/open-worktree-pic
 import type { SidebarActions } from "./sidebar-actions.ts";
 import type { SidebarAgentTarget, SidebarRowTarget } from "./sidebar-row.ts";
 import { resolveSpacePath } from "./space-path.ts";
-import { formatOfflineDuration, isGitCheckoutSpace } from "./spaces-model.ts";
+import {
+  type ComputerUpdateNotice,
+  formatOfflineDuration,
+  isGitCheckoutSpace,
+  resolveComputerUpdate,
+} from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
 type SpaceTarget = Extract<SidebarRowTarget, { kind: "space" }>;
@@ -34,6 +39,10 @@ function row(
 function computerUnavailableReason({ online, status }: ComputerGroupSliceVm): string | null {
   if (online) return null;
   switch (status.trim().toLowerCase()) {
+    case "update_computer":
+      return "Needs an update";
+    case "update_app":
+      return "Update Sigo first";
     case "refused":
       return "Unable to access";
     case "pending_approval":
@@ -63,13 +72,40 @@ export function newSpaceUnavailableReason(computer: ComputerGroupSliceVm): strin
   return computer.canCreate ? null : "Unavailable";
 }
 
+/** What to do about a computer that this app is too old for, or that is too old itself. */
+function updateRows(
+  { side }: ComputerUpdateNotice,
+  { environmentId }: ComputerGroupSliceVm,
+  actions: SidebarActions,
+): readonly DesktopMenuEntry[] {
+  return [
+    side === "app"
+      ? {
+          id: "computer-update-app",
+          label: "Update Sigo…",
+          icon: "settings",
+          onSelect: () => actions.openSettings("general"),
+        }
+      : null,
+    {
+      id: "computer-retry",
+      label: "Try again",
+      icon: "refresh-cw",
+      onSelect: () => actions.retryComputer(environmentId),
+    },
+    { type: "separator" },
+  ];
+}
+
 export function computerMenu(
   { computer }: ComputerTarget,
   actions: SidebarActions,
   options: { readonly serviceOrigin: string; readonly nowMs: number },
 ): readonly DesktopMenuEntry[] {
   const { environmentId, isSelf } = computer;
+  const update = resolveComputerUpdate(computer);
   return [
+    ...(update ? updateRows(update, computer, actions) : []),
     row(
       {
         id: "computer-new-space",
@@ -104,7 +140,7 @@ export function computerMenu(
     ...footer(
       computerUnavailableReason(computer) === "Offline"
         ? formatOfflineDuration(computer.lastSeenAtMs, options.nowMs)
-        : "",
+        : (update?.detail ?? ""),
     ),
   ];
 }

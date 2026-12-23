@@ -31,21 +31,23 @@ use crate::types::{
     CarrierStreamPriority, CreateTerminalSpec, DaemonDiagnostics, DaemonStatus, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, HelloInfo, LayoutEditOutcome, LayoutSnapshot, LinkAccountResult,
-    LocalProtocolMismatchInfo, RelayAccessInfo, RelayTarget, TerminalStreamPriority,
-    TransportTarget,
+    RelayAccessInfo, RelayTarget, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 
-/// Relay-side access state plus the last local Hello mismatch, kept between snapshots.
+/// Relay-side access state plus the last refused version, kept between snapshots.
 #[derive(Debug, Default, Clone)]
 struct RelayStateDetail {
     access: RelayAccessInfo,
-    local_protocol_mismatch: Option<LocalProtocolMismatchInfo>,
+    version_mismatch: Option<VersionMismatchInfo>,
 }
 
 #[derive(Debug)]
 struct AttemptState {
     epoch: u64,
     cancel: CancellationToken,
+    /// Lets go of the channel of a remote computer that refused this version. The next attempt
+    /// cancels it.
+    refused: CancellationToken,
 }
 
 impl Default for AttemptState {
@@ -53,6 +55,7 @@ impl Default for AttemptState {
         Self {
             epoch: 0,
             cancel: CancellationToken::new(),
+            refused: CancellationToken::new(),
         }
     }
 }
@@ -685,7 +688,7 @@ impl EnvironmentClient {
             ) {
                 detail.access = RelayAccessInfo::Clear;
             }
-            detail.local_protocol_mismatch = None;
+            detail.version_mismatch = None;
         }
         let now = self.inner.clock.now();
         {
@@ -859,7 +862,7 @@ impl EnvironmentClient {
                 connected: true,
                 generation: *generation,
                 failure_reason: None,
-                local_protocol_mismatch: None,
+                version_mismatch: None,
                 daemon_pid: *daemon_pid,
                 environment_id: environment_id.clone(),
                 protocol_version: *protocol_version,
@@ -874,10 +877,10 @@ impl EnvironmentClient {
                     | ConnectionState::Failed { reason } => Some(*reason),
                     _ => None,
                 };
-                let local_protocol_mismatch = match other {
+                let version_mismatch = match other {
                     ConnectionState::Failed {
                         reason: DisconnectReason::ProtocolMismatch,
-                    } => detail.local_protocol_mismatch.clone(),
+                    } => detail.version_mismatch.clone(),
                     _ => None,
                 };
                 EnvironmentConnectionSnapshot {
@@ -885,7 +888,7 @@ impl EnvironmentClient {
                     connected: false,
                     generation: machine.generation(),
                     failure_reason,
-                    local_protocol_mismatch,
+                    version_mismatch,
                     daemon_pid: 0,
                     environment_id: match &self.inner.target {
                         TransportTarget::Relay(r) => r.environment_id.clone(),
@@ -910,9 +913,9 @@ fn snapshot_terminal_error(snap: &EnvironmentConnectionSnapshot) -> Option<Envir
     if snap.state_label != "failed" {
         return None;
     }
-    match (snap.failure_reason, &snap.local_protocol_mismatch) {
+    match (snap.failure_reason, &snap.version_mismatch) {
         (Some(DisconnectReason::ProtocolMismatch), Some(mismatch)) => {
-            Some(EnvironmentClientError::LocalProtocolMismatch {
+            Some(EnvironmentClientError::VersionMismatch {
                 update_desktop: mismatch.update_desktop,
                 daemon_version: mismatch.daemon_version.clone(),
             })

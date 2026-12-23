@@ -29,7 +29,7 @@ import { computerKey, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { buildSidebarTree } from "./sidebar-tree.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { type RevealedRow, SidebarTreeRow } from "./SidebarTreeRow.tsx";
-import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
+import { currentTimeMs, resolveComputerUpdate, verificationCodes } from "./spaces-model.ts";
 
 export interface DeskSidebarProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm>;
@@ -183,6 +183,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
         actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
         return;
       case "computer":
+        // Trying again cannot help while this app is the old one, so the row goes to its update.
+        if (resolveComputerUpdate(target.computer)?.side === "app") {
+          actions.openSettings("general");
+          return;
+        }
         retryUnreachable(target.computer);
         setFold(row, row.expanded !== true);
         return;
@@ -196,6 +201,15 @@ export function DeskSidebar(props: DeskSidebarProps) {
         // The Space in front folds and unfolds; any other one is gone to, which opens it.
         if (inFront) {
           setFold(row, row.expanded !== true);
+          return;
+        }
+        const update = resolveComputerUpdate(target.computer);
+        if (update) {
+          toast({
+            title: `Can't open ${target.space.displayName}`,
+            description: `${update.detail}, then try again.`,
+            tone: "danger",
+          });
           return;
         }
         if (!target.computer.online || !target.space.online) {
@@ -315,6 +329,9 @@ export function DeskSidebar(props: DeskSidebarProps) {
           onOpen={open}
           onFold={setFold}
           onAdd={add}
+          onRetry={({ target }) => {
+            if (target.kind === "computer") retryUnreachable(target.computer);
+          }}
           onMenu={contextMenu}
           onRename={(current, name) => {
             renamingKey.set("");

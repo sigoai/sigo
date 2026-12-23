@@ -294,7 +294,7 @@ fn files_error_message(err: &EnvironmentClientError) -> String {
             "The computer took too long to answer. Try again."
         }
         EnvironmentClientError::ProtocolMismatch(_)
-        | EnvironmentClientError::LocalProtocolMismatch { .. } => {
+        | EnvironmentClientError::VersionMismatch { .. } => {
             "Sigo and this computer run different versions. Update both and try again."
         }
         EnvironmentClientError::PermissionDenied(_)

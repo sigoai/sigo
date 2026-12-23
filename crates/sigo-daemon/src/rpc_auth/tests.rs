@@ -104,6 +104,7 @@ fn make_rpc_wiring(
         host: "cli".to_owned(),
         pid: 1,
         started_at_ms: 1000,
+        protocol_versions: sigo_protocol::SUPPORTED_PROTOCOL_VERSIONS,
         features: vec!["access".to_owned()],
         workbench_origin: "http://127.0.0.1:1".to_owned(),
         relay_state: crate::relay_link::RelayState::new(),

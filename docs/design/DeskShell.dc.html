@@ -66,7 +66,7 @@ body{margin:0}
                 </span>
                 <span style="{{r.nameStyle}}">{{r.name}}</span>
                 <sc-if value="{{r.hover}}" hint-placeholder-val="{{ false }}"><span class="tree-hover" style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{r.hover}}</span></sc-if>
-                <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="tree-rest" style="flex: none; max-width: 84px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
+                <sc-if value="{{r.extra}}" hint-placeholder-val="{{ false }}"><span class="tree-rest" style="flex: none; max-width: 110px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; {{r.extraStyle}}">{{r.extra}}</span></sc-if>
                 <sc-if value="{{r.isNeeds}}" hint-placeholder-val="{{ true }}"><span role="img" aria-label="Needs you" style="flex: none; width: 7px; height: 7px; margin: 0 2.5px; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
                 <sc-if value="{{r.isWork}}" hint-placeholder-val="{{ false }}">
                   <!-- In progress: 3 FPS braille spinner (decision 0008), gray here so that red is the only color (decision 0168); the board shows frame U+2839 -->
@@ -89,6 +89,10 @@ body{margin:0}
               </sc-if>
               <sc-if value="{{r.hasAdd}}" hint-placeholder-val="{{ false }}">
                 <button type="button" class="{{r.addClass}}" aria-label="{{r.addLabel}}" title="{{r.addLabel}}" aria-haspopup="{{r.addPopup}}" aria-expanded="{{r.addExpanded}}" onClick="{{r.addClick}}" style="position: absolute; top: 3px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.plus}}"></path></svg></button>
+              </sc-if>
+              <sc-if value="{{r.retry}}" hint-placeholder-val="{{ false }}">
+                <!-- In the place of the +: a computer that needs an update cannot make a Space -->
+                <button type="button" class="tree-add" aria-label="{{r.retry}}" title="{{r.retry}}" style="position: absolute; top: 3px; right: 4px; width: 24px; height: 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-subtle)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{icons.retry}}"></path></svg></button>
               </sc-if>
               <sc-if value="{{r.hasCreate}}" hint-placeholder-val="{{ false }}">
                 <!-- New in this Space. Native NSMenu on macOS (decision 0156). Arrow keys move, Enter selects, Escape returns focus to the + -->
@@ -190,7 +194,7 @@ body{margin:0}
 </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"home":{"editor":null},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"focus":{"editor":"enum","options":["claude","zsh","dev"],"default":"claude"},"claudeView":{"editor":"enum","options":["terminal","chat","changes"],"default":"terminal"},"requestMode":{"editor":"enum","options":["options","terminal"],"default":"options"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"fullScreen":{"editor":"boolean","default":false},"sidebarCollapsed":{"editor":"boolean","default":false},"width":{"editor":"enum","options":["wide","medium","narrow"],"default":"wide"},"sidebarOver":{"editor":"boolean","default":false},"keys":{"editor":"enum","options":["none","sidebar","list"],"default":"none"},"tucked":{"editor":"boolean","default":false},"home":{"editor":null},"tabCreateOpen":{"editor":"boolean","default":false},"scratchRunning":{"editor":null},"bots":{"editor":"enum","options":["signedOut","empty","populated","localOffline","quotaExhausted"],"default":"populated"},"machines":{"editor":"enum","options":["none","online","offline","empty"],"default":"none"},"computerUpdate":{"editor":"enum","options":["none","computer","app"],"default":"none"},"workspaces":{"editor":"enum","options":["off","solo","shared"],"default":"solo"},"workspacesActive":{"editor":null},"current":{"editor":null},"botSelected":{"editor":null},"botAdd":{"editor":null},"panes":{"editor":null},"viewer":{"editor":null},"filesToggle":{"editor":null},"headerEnd":{"editor":null},"offlineMachine":{"editor":null},"offlineFor":{"editor":null},"dimMain":{"editor":null},"workEmpty":{"editor":null},"workNotice":{"editor":null},"grid":{"editor":null},"dividers":{"editor":null},"diffStats":{"editor":null},"inbox":{"editor":null},"explainerEntry":{"editor":null},"paneProps":{"editor":null},"toast":{"editor":null},"computerNotice":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -207,6 +211,7 @@ class Component extends DCLogic {
     // off = Workspaces turned off in Labs; solo = only the Personal Workspace; shared = there are shared Workspaces
     const workspacesMode = this.props.workspaces ?? 'solo';
     const icons = {
+      retry: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
       search: 'm21 21-4.3-4.3M19 11a8 8 0 1 1-16 0a8 8 0 1 1 16 0', layers: 'm12 2 10 5-10 5L2 7zM2 12l10 5 10-5M2 17l10 5 10-5',
       page: 'M7 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM9 9h6M9 13h6',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z',
@@ -370,7 +375,7 @@ class Component extends DCLogic {
         extra: o.extra ?? '', hover: o.hover ?? '', unread: !!o.unread,
         isNeeds: kind === 'needs' && !opened, isWork: kind === 'work' && !opened, isSnoozed: kind === 'snoozed',
         hasMenu: inbox.menu === name,
-        hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: opened ? 'tree-add-on' : 'tree-add', addPopup: o.create ? 'menu' : null, addExpanded: o.create ? String(createOpen) : null,
+        retry: o.retry ?? '', hasAdd: !!o.add && !o.off, addLabel: o.add ?? '', addClass: opened ? 'tree-add-on' : 'tree-add', addPopup: o.create ? 'menu' : null, addExpanded: o.create ? String(createOpen) : null,
         addClick: () => o.create && this.setState({ tabCreateOpen: !createOpen }), hasCreate: !!o.create && createOpen
       };
     };
@@ -420,9 +425,11 @@ class Component extends DCLogic {
       ...(machines === 'empty' ? [] : [row('training', { level: 1, icon: icons.folder, shut: true, off: machines === 'offline', add: 'New in training', extra: machine, tip: 'training on ' + machine })]),
       ...(machines === 'online' ? [] : [row(machine, { level: 1, icon: icons.server, shut: true, off: machines === 'offline', add: 'New Space on ' + machine, extra: machines === 'offline' ? 'Offline' : 'No Spaces', last: true })])
     ];
+    // vps-tokyo and this app cannot work together: computer = it is too old, app = this app is. The row says it and nothing covers the page, since the other computers still work
+    const update = { computer: ['Needs an update', 'Update Sigo on vps-tokyo'], app: ['Update Sigo', 'vps-tokyo has a newer Sigo. Update Sigo on this computer'] }[this.props.computerUpdate];
     const computerRows = computers.flatMap(([name, kind, spaces]) => {
-      const off = name === offlineMachine, shut = off || !openNow.has(name);
-      return [row(name, { computer: true, icon: icons[kind], off, shut, selected: shut && inside(spaces).some(([n]) => n === current), add: 'New Space on ' + name, extra: off ? 'Offline' : '', kind: (inbox.more ?? []).find(([n]) => n === name)?.[2] ?? rolled(spaces), tip: [name, off ? offlineFor : ''].filter(Boolean).join(', '), last: shut }),
+      const old = name === 'vps-tokyo' ? update : null, off = !!old || name === offlineMachine, shut = off || !openNow.has(name);
+      return [row(name, { computer: true, icon: icons[kind], off, shut, selected: shut && inside(spaces).some(([n]) => n === current), add: 'New Space on ' + name, extra: old ? old[0] : off ? 'Offline' : '', retry: old ? 'Try ' + name + ' again' : '', kind: old ? 'idle' : (inbox.more ?? []).find(([n]) => n === name)?.[2] ?? rolled(spaces), tip: old ? name + ', ' + old.join('\n') : [name, off ? offlineFor : ''].filter(Boolean).join(', '), last: shut }),
         ...(shut ? [] : spaces.flatMap((space, i) => {
           const closed = !openNow.has(space);
           const kids = closed ? [] : agentsIn(space);

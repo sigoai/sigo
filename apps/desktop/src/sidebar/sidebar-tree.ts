@@ -30,6 +30,7 @@ import {
 import {
   formatRelativeTime,
   resolveComputerStatusInfo,
+  resolveComputerUpdate,
   resolveRemoteMachineNotice,
 } from "./spaces-model.ts";
 
@@ -206,6 +207,7 @@ class TreeBuilder {
       expanded: null,
       addLabel: "",
       addOff: false,
+      retryLabel: "",
       last: options.last ?? false,
       tip: detail.length > 0 ? `${item.name}\n${detail.join(", ")}` : item.name,
     };
@@ -249,6 +251,7 @@ class TreeBuilder {
       nowMs,
       ...(code !== undefined && { verificationCode: code }),
     });
+    const update = resolveComputerUpdate(computer);
     const off = status.offlineVisual;
     const key = computerKey(computer.environmentId);
     const groups = groupSpaces(computer.spaces).map((group) => ({
@@ -283,8 +286,12 @@ class TreeBuilder {
         // A computer that cannot be reached says so in its row.
         addLabel: off ? "" : menuLabel(`New Space on ${computer.name}`, addUnavailable),
         addOff: !off && addUnavailable !== null,
+        retryLabel: update ? `Try ${computer.name} again` : "",
         last: !open,
-        tip: [computer.name, status.label ?? ""].filter(Boolean).join(", "),
+        tip: [
+          [computer.name, status.label].filter(Boolean).join(", "),
+          ...(update ? [update.detail] : []),
+        ].join("\n"),
       },
     ];
     if (!open) return rows;
@@ -325,6 +332,7 @@ class TreeBuilder {
         expanded: items.length > 0 ? spaceOpen : null,
         addLabel: spaceOff ? "" : `New in ${space.displayName}`,
         addOff: false,
+        retryLabel: "",
         last: false,
         tip: [
           machineName ? `${space.displayName} on ${machineName}` : space.displayName,
@@ -363,6 +371,7 @@ class TreeBuilder {
       expanded: null,
       addLabel: machine.online ? `New Space on ${machine.name}` : "",
       addOff: false,
+      retryLabel: "",
       last: false,
       tip: `${machine.name}, ${notice.detail}`,
     };
@@ -407,6 +416,7 @@ class TreeBuilder {
         expanded: null,
         addLabel: "",
         addOff: false,
+        retryLabel: "",
         last: false,
         tip: "Home ⌘N",
       },

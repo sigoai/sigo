@@ -14,6 +14,36 @@ export interface ComputerStatusInfo {
   readonly offlineVisual: boolean;
 }
 
+export interface ComputerUpdateNotice {
+  /** Which side is too old: the Computer in the row, or this app. */
+  readonly side: "computer" | "app";
+  readonly label: string;
+  /** What to do about it, in one sentence. */
+  readonly detail: string;
+}
+
+/** What to update when a Computer and this app cannot work together, or `null` when they can. */
+export function resolveComputerUpdate(
+  computer: Pick<ComputerGroupSliceVm, "name" | "status">,
+): ComputerUpdateNotice | null {
+  switch (computer.status) {
+    case "update_computer":
+      return {
+        side: "computer",
+        label: "Needs an update",
+        detail: `Update Sigo on ${computer.name}`,
+      };
+    case "update_app":
+      return {
+        side: "app",
+        label: "Update Sigo",
+        detail: `${computer.name} has a newer Sigo. Update Sigo on this computer`,
+      };
+    default:
+      return null;
+  }
+}
+
 /**
  * Formats an unreachable duration for an offline Computer header (e.g., `"Offline 12 min"`).
  */
@@ -62,6 +92,9 @@ export function resolveComputerStatusInfo(
 ): ComputerStatusInfo {
   const status = computer.status.trim().toLowerCase();
   const freshness = computer.freshness.trim().toLowerCase();
+
+  const update = resolveComputerUpdate(computer);
+  if (update) return { label: update.label, offlineVisual: true };
 
   if (status === "refused") {
     return {

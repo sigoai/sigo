@@ -1,4 +1,4 @@
-import { mount, signal, View } from "nsh";
+import { mount, signal, Text, View } from "nsh";
 import type { ComputerFoldVm } from "sigo-native";
 
 import { makeFixtureSidebarSpaces } from "../shell/fixture-snapshots.ts";
@@ -7,6 +7,27 @@ import { DeskSidebar } from "./DeskSidebar.tsx";
 
 const folds = signal<readonly ComputerFoldVm[]>([]);
 const hidden = signal<readonly string[]>([]);
+const retried = signal<readonly string[]>([]);
+const settings = signal("");
+
+/** This computer, then one remote computer in each state that its row can say. */
+const spaces = () => {
+  const slice = makeFixtureSidebarSpaces();
+  const [local] = slice.computers;
+  const remotes = ["update_computer", "update_app", "connecting", "refused", "offline"].map(
+    (status) =>
+      Object.assign({}, local, {
+        environmentId: status,
+        name: "vps",
+        isSelf: false,
+        status,
+        online: false,
+        canCreate: false,
+        spaces: [],
+      }),
+  );
+  return { ...slice, computers: [...slice.computers, ...remotes] };
+};
 
 const bots = () => {
   const slice = makeFixtureBotsSlice("populated", "off", false, false, false);
@@ -18,7 +39,7 @@ const bots = () => {
 mount(() => (
   <View class="w-[264px] flex-1 px-2.5 bg-surface-ground">
     <DeskSidebar
-      spaces={makeFixtureSidebarSpaces}
+      spaces={spaces}
       computerFolds={folds}
       bots={bots}
       stageMode={() => "home"}
@@ -29,9 +50,13 @@ mount(() => (
             ...folds().filter((fold) => fold.environmentId !== environmentId),
             { environmentId, open },
           ]),
+        retryComputer: (environmentId) => retried.set([...retried(), environmentId]),
+        openSettings: (section) => settings.set(section ?? ""),
         hideBot: (botId) => hidden.set([...hidden(), botId]),
         showHiddenBots: () => hidden.set([]),
       }}
     />
+    <Text>{() => `Retried: ${retried().join(" ")}`}</Text>
+    <Text>{() => `Settings: ${settings()}`}</Text>
   </View>
 ));

@@ -11,8 +11,8 @@
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166 and 0168: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
      Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
-<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 900px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(2, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <sc-for list="{{cells}}" as="c" hint-placeholder-count="8">
+<main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 1320px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(3, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
+  <sc-for list="{{cells}}" as="c" hint-placeholder-count="10">
     <section aria-label="{{c.title}} menu" style="position: relative">
       <h2 style="margin: 0; font-size: 13px; line-height: 18px; font-weight: 500">{{c.title}}</h2>
       <p style="margin: 2px 0 14px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{c.sub}}</p>
@@ -51,11 +51,12 @@
   </sc-for>
 </main>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":1904,"height":1320}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const I = {
+      retry: 'M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5',
       folder: 'M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z', open: 'm6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2', plus: 'M5 12h14M12 5v14', pencil: 'M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z',
       copy: 'M10 8h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H10a2 2 0 0 1-2-2V10a2 2 0 0 1 2-2zM4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2',
       branch: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM18 9a9 9 0 0 1-9 9', branchNew: 'M6 3v12M18 9a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM6 21a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM15 6a9 9 0 0 0-9 9M18 15v6M21 18h-6',
@@ -120,7 +121,17 @@ class Component extends DCLogic {
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [
           item('gear', 'Settings', { note: '⌘,', on: true }), item('phone', 'Add phone…'), item('page', 'Explainers'), sep, item('out', 'Sign out')
-        ])
+        ]),
+        cell('A computer that is too old', 'The footer says where to update; a click on the row tries again too', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Needs an update', on: true })
+        ], [92, 72], [
+          item('retry', 'Try again', { on: true }), sep, item('plus', 'New Space', { note: 'Needs an update', off: true }), sep, item('laptop', 'Show in My computers')
+        ], 'Update Sigo on vps-tokyo'),
+        cell('A computer newer than this app', 'Update Sigo\u2026 opens General in Settings, and so does a click on the row', [
+          row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Update Sigo', on: true })
+        ], [92, 72], [
+          item('gear', 'Update Sigo\u2026', { on: true }), item('retry', 'Try again'), sep, item('plus', 'New Space', { note: 'Update Sigo first', off: true }), sep, item('laptop', 'Show in My computers')
+        ], 'vps-tokyo has a newer Sigo. Update Sigo on this computer')
       ]
     };
   }

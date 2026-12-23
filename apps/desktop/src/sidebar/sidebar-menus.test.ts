@@ -74,6 +74,39 @@ test("a computer menu: this computer, another online, offline, and not reachable
   ]);
 });
 
+test("a computer that cannot work with this version says which side to update", () => {
+  const { calls, actions } = recordingActions();
+  const menuOf = (status: string) =>
+    computerMenu(
+      { kind: "computer", computer: { ...other, status, online: false, canCreate: false } },
+      actions,
+      { serviceOrigin: "", nowMs: NOW_MS },
+    );
+  expect(rows(menuOf("update_computer"))).toEqual([
+    "Try again",
+    "---",
+    "New Space (needs an update) (off)",
+    "---",
+    "---",
+    "Update Sigo on vps-tokyo (off)",
+  ]);
+  const app = menuOf("update_app");
+  expect(rows(app)).toEqual([
+    "Update Sigo…",
+    "Try again",
+    "---",
+    "New Space (update Sigo first) (off)",
+    "---",
+    "---",
+    "vps-tokyo has a newer Sigo. Update Sigo on this computer (off)",
+  ]);
+  for (const entry of app) if (entry && "onSelect" in entry) entry.onSelect?.();
+  expect(calls).toEqual([
+    ["openSettings", "general"],
+    ["retryComputer", "tokyo"],
+  ]);
+});
+
 test("a Space menu: Git, behind remote, not Git, and this computer offline", () => {
   const usable = [
     "Rename",

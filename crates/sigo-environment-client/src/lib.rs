@@ -101,8 +101,8 @@ pub use types::{
     DaemonStatus, DegradedCapabilityInfo, DeviceAccessInfo, EnvironmentCatalog,
     EnvironmentClientError, EnvironmentClientOptions, EnvironmentConnectionSnapshot,
     EnvironmentDevicesInfo, EnvironmentInbox, HelloInfo, InboxEntryInfo, LayoutEditOutcome,
-    LayoutSnapshot, LinkAccountResult, LocalProtocolMismatchInfo, PendingDeviceApprovalInfo,
-    RelayAccessInfo, RelayTarget, RevokedDeviceInfo, TerminalStreamPriority, TransportTarget,
+    LayoutSnapshot, LinkAccountResult, PendingDeviceApprovalInfo, RelayAccessInfo, RelayTarget,
+    RevokedDeviceInfo, TerminalStreamPriority, TransportTarget, VersionMismatchInfo,
 };
 pub use worktree::{
     AgentAvailabilityInfo, AgentPresetAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo,

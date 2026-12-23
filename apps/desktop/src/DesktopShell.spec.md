@@ -33,6 +33,7 @@ The one main window ([DeskShell.dc.html](../../../docs/design/DeskShell.dc.html)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `machines`: none / online / offline / empty
+- `computerUpdate`: none / computer / app
 - `workspaces`: off / solo / shared
 - `tucked`: true / false
 - `width`: wide / medium / narrow
@@ -58,6 +59,7 @@ Full screen has no window controls, so Search and the sidebar button start at th
 | `scratchRunning`   | `createInSpaceMenu` / `ScratchSheet`                                      | From `SigoScratch`                                                     |
 | `bots`             | `DeskSidebar` (`buildBotRows`)                                            | From `SigoProjection.sidebarBots()`                                    |
 | `machines`         | `DeskSidebar` (`buildSidebarTree`)                                        | A row of its own only when offline or without a Space                  |
+| `computerUpdate`   | `DeskSidebar` (`resolveComputerUpdate`)                                   | From the status of the Computer: `update_computer` or `update_app`     |
 | `workspaces`       | `SidebarAccountRow`                                                       | Workspaces button beside the account                                   |
 | `workspacesActive` | `SidebarAccountRow`                                                       | Selected while the Web surface shows Workspaces                        |
 | `botSelected`      | `DeskSidebar`                                                             | Selected while the Web surface shows the Bot                           |
