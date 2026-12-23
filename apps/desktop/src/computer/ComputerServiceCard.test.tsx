@@ -13,12 +13,32 @@ test("computer notice covers every actionable recovery phase and failure", () =>
   expect(hasComputerNotice({ ...healthy, degradedCount: 1 })).toBe(true);
 });
 
-test("General holds this computer and what is rarely changed", async () => {
+test("General holds this computer, and Start at login can be turned on", async () => {
   const app = await open("../../App.tsx", { platform: "macos" });
   await app.press("id:desk-sidebar-settings-button");
   await app.waitFor("id:desktop-computer-reach");
-  expect(app.shows("Start at login")).toBe(true);
+  const startsAtLogin = () =>
+    app.accessibility("id:desk-settings-general-login-switch")?.checked === "true";
+  expect(startsAtLogin()).toBe(false);
+  await app.press("id:desk-settings-general-login-switch");
+  await app.waitUntil(startsAtLogin);
+  expect(app.shows("id:desktop-login-item-note")).toBe(false);
   await app.window("settings").pressClose();
+});
+
+test("Start at login says why it is off and leads to Login Items", async () => {
+  for (const [loginItemIssue, note] of [
+    ["needsApproval", "Allow Sigo in System Settings to use this"],
+    ["turnOnFailed", "macOS couldn't turn this on. Try again, or add Sigo in Login Items"],
+  ] as const) {
+    const app = await open("../settings/SettingsDialog.fixture.tsx", {
+      platform: "macos",
+      storage: { sigo_fixture_state: JSON.stringify({ loginItemIssue }) },
+    });
+    await app.waitFor(note);
+    await app.press("id:desktop-login-item-settings");
+    expect(app.shows("id:desktop-computer-error")).toBe(false);
+  }
 });
 
 test("a CLI-held computer stays online and says where to stop it", () => {

@@ -5,6 +5,7 @@ import type {
   ComputerSnapshot,
   ComputersSnapshot,
   LayoutShellSnapshot,
+  LoginItemIssue,
   ShellSnapshot,
   ShortcutsSnapshot,
   UpdaterSnapshot,
@@ -47,6 +48,7 @@ async function readBoot() {
         section: "general" as DesktopSettingsSection,
         signedIn: true,
         degraded: false,
+        loginItemIssue: "none" as const,
         theme,
       };
     }
@@ -57,6 +59,7 @@ async function readBoot() {
       section: normalizeDesktopSettingsSection(rawSection, signedIn),
       signedIn,
       degraded: parsed["view"] === "degraded",
+      loginItemIssue: (parsed["loginItemIssue"] ?? "none") as LoginItemIssue,
       theme,
     };
   } catch {
@@ -64,6 +67,7 @@ async function readBoot() {
       section: "general" as DesktopSettingsSection,
       signedIn: true,
       degraded: false,
+      loginItemIssue: "none" as const,
       theme: "dark" as const,
     };
   }
@@ -82,6 +86,7 @@ const layoutSnap = signal<LayoutShellSnapshot>(
 );
 const computerSnap = signal<ComputerSnapshot>({
   ...makeFixtureComputerSnapshot("connected"),
+  loginItemIssue: boot.loginItemIssue,
   degradedCount: boot.degraded ? 1 : 0,
   degradedSummary: boot.degraded ? "Relay bridge degraded" : "",
   degradedModules: boot.degraded

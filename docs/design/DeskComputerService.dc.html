@@ -82,6 +82,7 @@ body{margin:0}
 .svc{display:flex;flex-direction:column;gap:22px;padding:0 14px;background:var(--surface-pane)}
 .set-note.list{display:block}
 .set-kit .set-note.list p{margin-bottom:6px}
+.set-kit .set-btn.inset{margin-right:0}
 </style>
 </helmet>
 <!-- This computer (decisions 0152, 0167): two switches, and nothing else while it works. A tinted block comes first only when your other devices cannot reach it; it says so and holds the one step that fixes it.
@@ -107,14 +108,17 @@ body{margin:0}
   </sc-if>
   <div class="set-group">
     <div class="set-row two"><span class="set-text"><label for="reach">Available to your other devices</label><span class="set-sub">{{reachSub}}</span></span><button type="button" id="reach" class="set-sw" role="switch" aria-checked="{{reachOn}}"></button></div>
-    <div class="set-row"><span class="set-text"><label for="login">Start at login</label></span><button type="button" id="login" class="set-sw" role="switch" aria-checked="{{loginOn}}"></button></div>
+    <!-- Start at login shows what macOS says, not what was asked. When they differ for a reason the person can clear, the row says why and leads to Login Items in System Settings -->
+    <div class="{{loginRow}}"><span class="set-text"><label for="login">Start at login</label><sc-if value="{{loginNote}}" hint-placeholder-val="{{ true }}"><span class="set-sub warn">{{loginNote}}</span></sc-if></span><sc-if value="{{loginNote}}" hint-placeholder-val="{{ true }}">
+      <button type="button" class="set-btn fix inset">Open Login Items</button>
+    </sc-if><button type="button" id="login" class="set-sw" role="switch" aria-checked="{{loginOn}}"></button></div>
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","degraded","offline","starting","updating","attention","startFailed","updateDesktop","updateComputer","removed"],"default":"running"},"$preview":{"width":540,"height":320}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["running","degraded","offline","starting","updating","attention","startFailed","updateDesktop","updateComputer","removed"],"default":"running"},"login":{"editor":"enum","options":["chosen","needsApproval","turnOnFailed","turnOffFailed","legacyItemKept"],"default":"chosen"},"$preview":{"width":540,"height":320}}'>
 class Component extends DCLogic {
   renderVals() {
-    const { theme, state = 'running' } = this.props;
+    const { theme, state = 'running', login = 'chosen' } = this.props;
     const [problem, why, action] = {
       attention: ["Your other devices can't reach this computer", '', 'Go online'],
       startFailed: ["Sigo couldn't start on this computer", 'Another process is using the database. Failed 4 times, last at 2:02 PM', 'Try again'],
@@ -129,7 +133,14 @@ class Component extends DCLogic {
         { name: 'Bots', message: 'file is not a database', code: 'store_degraded', command: 'sigo doctor', link: '' },
         { name: 'Linear', message: 'Sign in again to keep using it', code: 'credential_unavailable', command: '', link: 'Reconnect' }
       ],
-      reachOn: String(!off), loginOn: String(state !== 'removed'),
+      reachOn: String(!off), loginOn: String(login === 'chosen' ? state !== 'removed' : login === 'turnOffFailed'),
+      loginRow: login === 'chosen' ? 'set-row' : 'set-row two',
+      loginNote: {
+        needsApproval: 'Allow Sigo in System Settings to use this',
+        turnOnFailed: "macOS couldn't turn this on. Try again, or add Sigo in Login Items",
+        turnOffFailed: "macOS couldn't turn this off. Remove Sigo in Login Items",
+        legacyItemKept: 'An older version of Sigo still starts at login. Remove it in Login Items'
+      }[login] ?? '',
       reachSub: { starting: 'Going online…', updating: 'Updating…' }[state] ?? 'Even after you quit Sigo'
     };
   }

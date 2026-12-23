@@ -1,4 +1,4 @@
-import type { ComputerSnapshot, UpdaterSnapshot } from "sigo-native";
+import type { ComputerSnapshot, LoginItemIssue, UpdaterSnapshot } from "sigo-native";
 
 export function hasComputerNotice(snap: ComputerSnapshot | undefined): boolean {
   return Boolean(
@@ -145,3 +145,12 @@ export function describeReach(snap: ComputerSnapshot): ReachState {
     note: notes[phase] ?? "Even after you quit Sigo",
   };
 }
+
+/** Why Start at login is not what the person chose. The way out is always Login Items. */
+export const LOGIN_ITEM_NOTES: Readonly<Record<LoginItemIssue, string>> = {
+  none: "",
+  needsApproval: "Allow Sigo in System Settings to use this",
+  turnOnFailed: "macOS couldn't turn this on. Try again, or add Sigo in Login Items",
+  turnOffFailed: "macOS couldn't turn this off. Remove Sigo in Login Items",
+  legacyItemKept: "An older version of Sigo still starts at login. Remove it in Login Items",
+};

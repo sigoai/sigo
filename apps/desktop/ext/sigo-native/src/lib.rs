@@ -87,7 +87,7 @@ pub use crate::layout::{
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
     WorktreeEntryVm, WorktreePickerVm,
 };
-pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
 pub use crate::menu_probe::{
     MenuProbeController, MenuProbeItem, MenuProbeSnapshot, MenuSelectionRequest,
@@ -1647,13 +1647,22 @@ impl SigoComputer {
     }
 
     /// Toggles "Start in the background at login" explicitly (`DP-020`).
-    pub fn set_open_at_login(
-        enabled: bool,
-        _cx: &mut ModuleCx,
-    ) -> Result<ComputerSnapshot, ShellError> {
+    pub async fn set_open_at_login(enabled: bool) -> Result<ComputerSnapshot, ShellError> {
         let active = root()?;
-        let updated = active.computer.set_login_item_manual(enabled);
-        Ok(updated)
+        let computer = active.computer.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                tokio::task::block_in_place(|| computer.set_login_item_manual(enabled))
+            })
+            .await
+    }
+
+    /// Opens Login Items in System Settings, where the user allows or removes Sigo.
+    pub fn open_login_items_settings(_cx: &mut ModuleCx) -> Result<(), ShellError> {
+        let computer = root()?.computer.clone();
+        computer.login_item().open_system_settings();
+        Ok(())
     }
 
     /// Switches the selected local `herdr-core` socket (`DP-010`).

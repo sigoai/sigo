@@ -315,6 +315,7 @@ const computerSnap = signal<ComputerSnapshot>({
   degradedModules: [],
   openAtLogin: false,
   loginItemPolicy: "autoFollow",
+  loginItemIssue: "none",
   startedHidden: false,
   windowOpen: true,
   trayStatus: phase === "connected" ? "Online" : "Offline",
