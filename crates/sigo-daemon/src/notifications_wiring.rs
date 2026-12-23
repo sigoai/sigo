@@ -57,6 +57,12 @@ impl InboxPort for DaemonInboxPort {
         self.agents.subscribe_version()
     }
 
+    fn ensure_projected(&self) -> PortFuture<'_, ()> {
+        Box::pin(async move {
+            self.agents.ensure_projected().await;
+        })
+    }
+
     fn subscribe_marks(&self) -> watch::Receiver<u64> {
         self.marks.subscribe()
     }

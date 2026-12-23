@@ -144,12 +144,16 @@ where
     A::TrustedRelayCtx: TrustedRelayCall,
     A::WorkbenchCtx: WorkbenchCall,
 {
-    fn register_push(
+    async fn register_push(
         &self,
         caller: A::TrustedRelayCtx,
         request: RegisterPushRequest,
-    ) -> impl Future<Output = Result<RegisterPushResponse, Trailer>> + Send {
-        std::future::ready(self.register_push_now(caller.relay_device_id(), request))
+    ) -> Result<RegisterPushResponse, Trailer> {
+        let registered = self.register_push_now(caller.relay_device_id(), request)?;
+        // The Inbox feed starts on demand: without this, a newly trusted device gets no alert until
+        // some client opens the Inbox, and requests raised before that count as history.
+        self.manager.inner.inbox.ensure_projected().await;
+        Ok(registered)
     }
 
     async fn open_inbox_from_push(
