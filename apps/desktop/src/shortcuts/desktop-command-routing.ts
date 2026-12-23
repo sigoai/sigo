@@ -1,5 +1,5 @@
 import { SHORTCUT_COMMAND_COPY, sidebarCommandTitle } from "@sigo/commands";
-import { DESKTOP_COMMAND_IDS, type DesktopCommandId } from "@sigo/keymap";
+import { DESKTOP_COMMAND_IDS, TERMINAL_EDIT_SHORTCUTS, type DesktopCommandId } from "@sigo/keymap";
 import type { LayoutShellSnapshot } from "sigo-native";
 
 /**
@@ -23,6 +23,14 @@ function isNativeDesktopCommand(action: DesktopCommandId): action is NativeDeskt
 /** Every Command people can see, bind and run in the NSH app. */
 export const NATIVE_DESKTOP_COMMAND_IDS: readonly NativeDesktopCommandId[] =
   DESKTOP_COMMAND_IDS.filter(isNativeDesktopCommand);
+
+/** A shortcut whose key people can set: a Command, or a line-editing key of a focused terminal. */
+export type DesktopShortcutId = NativeDesktopCommandId | (typeof TERMINAL_EDIT_SHORTCUTS)[number];
+
+export const DESKTOP_SHORTCUT_IDS: readonly DesktopShortcutId[] = [
+  ...NATIVE_DESKTOP_COMMAND_IDS,
+  ...TERMINAL_EDIT_SHORTCUTS,
+];
 
 const FOCUS_DIRECTIONS = {
   "focus-pane-left": [-1, 0],

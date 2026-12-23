@@ -11,7 +11,6 @@ import {
   keyboardPreferencesSchema,
   resolveShortcutBindings,
   shortcutTriggerLabel,
-  TERMINAL_EDIT_SHORTCUTS,
   triggerFromDefault,
   type Binding,
   type DesktopCommandId,
@@ -26,6 +25,7 @@ import type { LayoutShellSnapshot, NativeMenuItemVm, RegisteredKeyBindingVm } fr
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
 import {
+  DESKTOP_SHORTCUT_IDS,
   desktopCommandTitle,
   desktopCommandUnavailableReason,
   NATIVE_DESKTOP_COMMAND_IDS,
@@ -300,7 +300,7 @@ export function resolveDesktopBindings(
 ): EffectiveShortcutBindings {
   return resolveShortcutBindings(
     MACOS_DESKTOP_ENVIRONMENT,
-    [...NATIVE_DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS],
+    DESKTOP_SHORTCUT_IDS,
     preferences.bindings,
   );
 }

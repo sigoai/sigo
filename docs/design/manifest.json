@@ -3294,7 +3294,8 @@
       "target": {
         "component": "apps/desktop/src/shortcuts/KeyboardSettingsView.tsx#KeyboardSettingsView"
       },
-      "status": "not-started"
+      "fixture": "desktop-native:apps/desktop/src/shortcuts/KeyboardSettingsView.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "DeskKeyboardSettings",
