@@ -201,6 +201,31 @@ test("an upload that fails after Send calls the message off and keeps the rest",
 test("Replace and send repeats the message with its images", async () => {
   const { app, sent, replies } = await openChat({ draftConflict: "typed in terminal" });
   replies.send = JSON.stringify({ status: "has_draft", draft: "typed in terminal" });
+test("a failure notice stays while the next message waits for its image", async () => {
+  const { app, sent, replies } = await openChat();
+  replies.send = JSON.stringify({
+    status: "failed",
+    reason: "unavailable",
+    title: "Your message was not sent",
+    message: "This terminal can no longer take input.",
+  });
+  await app.type(INPUT, "look");
+  await app.press(SEND);
+  await app.waitFor("id:chat-notice");
+
+  replies.send = SENT;
+  let shownWhileWaiting = false;
+  replies.upload = async () => {
+    await app.press(SEND);
+    shownWhileWaiting = app.shows("id:chat-notice");
+    return uploaded("'/tmp/a.png'");
+  };
+  await pasteScreenshot(app);
+  await app.waitUntil(() => sent.length === 2);
+  expect(shownWhileWaiting).toBe(true);
+  await app.waitUntil(() => !app.shows("id:chat-notice"));
+});
+
   await app.type(INPUT, "look");
   await pasteScreenshot(app);
   await app.waitFor("label:Picture 1");
