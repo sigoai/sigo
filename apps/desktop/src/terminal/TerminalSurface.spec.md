@@ -26,9 +26,10 @@ The terminal inside a pane, the Scratch sheet and the terminal peek ([TerminalVi
 
 ## Props mapping
 
-| Board   | Code                                     | Notes                                                    |
-| ------- | ---------------------------------------- | -------------------------------------------------------- |
-| `state` | Scroll position and scale in `sigo.pane` | `atBottom` and `scrollbackRowsFromBottom` come from Rust |
+| Board   | Code                                     | Notes                                                     |
+| ------- | ---------------------------------------- | --------------------------------------------------------- |
+| `state` | Scroll position and scale in `sigo.pane` | `atBottom` and `scrollbackRowsFromBottom` come from Rust  |
+| -       | `terminalId`                             | A pane that gets another terminal draws and types into it |
 
 ## Tokens
 

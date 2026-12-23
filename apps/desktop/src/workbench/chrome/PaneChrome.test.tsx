@@ -173,3 +173,15 @@ test("terminal keyboard status follows attachment and control while preserving t
   expect(app.shows(status)).toBe(false);
   expect(app.layout(surface)).toEqual(frame);
 });
+
+test("a pane that gets another terminal tells its surface which one is mounted", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  const surface = "id:pane-surface-p1";
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t1" } });
+  await app.press("id:btn-p1-replace-terminal");
+  expect(app.nativeProps(surface)).toMatchObject({ props: { paneId: "p1", terminalId: "t9" } });
+});

@@ -227,6 +227,7 @@ export interface LayoutShellSnapshot {
 export interface SigoLayoutModule {
   snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
+  focusTerminalAt(position: number): Promise<void>;
   resolveDropZone(queryJson: string): string;
   agentAvailability(): Promise<AgentAvailabilityVm>;
 }

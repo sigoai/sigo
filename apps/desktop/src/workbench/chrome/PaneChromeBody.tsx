@@ -56,6 +56,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                   }
                 }}
                 paneId={props.paneId}
+                terminalId={props.livePane()?.terminalId ?? ""}
                 visible={props.showTerminal()}
                 focused={props.focused() && props.showTerminal()}
                 padding={PANE_TERMINAL_PADDING}

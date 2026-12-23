@@ -254,6 +254,28 @@ export async function sendInputAndWaitEcho(params: {
   }
 }
 
+/**
+ * Types a new marker every 250 ms until one echoes, like a person who sees no reaction. A key typed
+ * while the terminal stream is replaced is dropped, never replayed, so one attempt cannot tell a
+ * lost key from a pane that did not recover. The caller's elapsed time still includes every retry.
+ */
+export async function typeUntilEcho(params: {
+  readonly client: NativeDesktopClient;
+  readonly marker: string;
+  readonly timeoutMs: number;
+}): Promise<boolean> {
+  const deadline = performance.now() + params.timeoutMs;
+  for (let attempt = 0; performance.now() < deadline; attempt += 1) {
+    const echoed = await sendInputAndWaitEcho({
+      client: params.client,
+      marker: `${params.marker}_${attempt}_`,
+      timeoutMs: 250,
+    });
+    if (echoed) return true;
+  }
+  return false;
+}
+
 export function resolveSigoForStack(ctx: ScenarioContext): string {
   return resolveSigoDaemonBinary(ctx.daemonBin);
 }

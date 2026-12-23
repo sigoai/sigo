@@ -257,6 +257,12 @@ mount(() => (
               onPress={() => patchLivePane("p1", { atBottom: false, scrollbackRowsFromBottom: 42 })}
             />
             <Button
+              testID="btn-p1-replace-terminal"
+              size="sm"
+              label="Replace Terminal"
+              onPress={() => patchLivePane("p1", { terminalId: "t9" })}
+            />
+            <Button
               testID="btn-p1-solo"
               size="sm"
               label="Toggle Solo"

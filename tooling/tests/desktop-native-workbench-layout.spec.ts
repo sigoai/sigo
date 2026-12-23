@@ -144,9 +144,8 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       .toBe("tb-split");
 
     // Signed out, the local Host is still this computer.
-    await expect
-      .poll(() => session!.client.call("computers.snapshot"), { timeout: 10_000 })
-      .toMatchObject({ computers: [{ isSelf: true }] });
+    const computers = () => session!.client.call("computers.snapshot");
+    await expect.poll(computers).toMatchObject({ computers: [{ isSelf: true }] });
 
     // Verify both split panes mounted with real probe output.
     await expect
