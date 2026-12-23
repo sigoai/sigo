@@ -3,7 +3,7 @@
 # Desktop · New Workspace (DeskNewWorkspace)
 
 - Source: [DeskNewWorkspace.dc.html](../DeskNewWorkspace.dc.html)
-- Source hash: `sha256:5a2e680b5e4e4a90`
+- Source hash: `sha256:1c738e58fa9fcb63`
 - Page title: Desktop · New Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,14 +17,16 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | blank / suggested / keyTaken / keyInvalid / submitting | "suggested" |
+| `state` | enum | blank / named / creating / failed / limit | "blank" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=desktop | desktop | implemented | 0 |
-| state=blank / suggested / keyTaken / keyInvalid / submitting, platform=web | web | implemented | 0 |
+| state=blank / named / creating, platform=desktop | desktop | implemented | 0 |
+| state=blank / named / creating, platform=web | web | implemented | 0 |
+| platform=desktop, state=failed / limit | desktop | not-started | 0 |
+| platform=web, state=failed / limit | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/export/DeskNewWorkspace/`, 2×, not committed):
 
@@ -32,24 +34,24 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 | --- | --- | --- |
 | platform=desktop, state=blank | dark | `DeskNewWorkspace/platform-desktop__state-blank.dark.png` |
 | platform=desktop, state=blank | light | `DeskNewWorkspace/platform-desktop__state-blank.light.png` |
-| platform=desktop, state=suggested | dark | `DeskNewWorkspace/platform-desktop__state-suggested.dark.png` |
-| platform=desktop, state=suggested | light | `DeskNewWorkspace/platform-desktop__state-suggested.light.png` |
-| platform=desktop, state=keyTaken | dark | `DeskNewWorkspace/platform-desktop__state-keyTaken.dark.png` |
-| platform=desktop, state=keyTaken | light | `DeskNewWorkspace/platform-desktop__state-keyTaken.light.png` |
-| platform=desktop, state=keyInvalid | dark | `DeskNewWorkspace/platform-desktop__state-keyInvalid.dark.png` |
-| platform=desktop, state=keyInvalid | light | `DeskNewWorkspace/platform-desktop__state-keyInvalid.light.png` |
-| platform=desktop, state=submitting | dark | `DeskNewWorkspace/platform-desktop__state-submitting.dark.png` |
-| platform=desktop, state=submitting | light | `DeskNewWorkspace/platform-desktop__state-submitting.light.png` |
+| platform=desktop, state=named | dark | `DeskNewWorkspace/platform-desktop__state-named.dark.png` |
+| platform=desktop, state=named | light | `DeskNewWorkspace/platform-desktop__state-named.light.png` |
+| platform=desktop, state=creating | dark | `DeskNewWorkspace/platform-desktop__state-creating.dark.png` |
+| platform=desktop, state=creating | light | `DeskNewWorkspace/platform-desktop__state-creating.light.png` |
 | platform=web, state=blank | dark | `DeskNewWorkspace/platform-web__state-blank.dark.png` |
 | platform=web, state=blank | light | `DeskNewWorkspace/platform-web__state-blank.light.png` |
-| platform=web, state=suggested | dark | `DeskNewWorkspace/platform-web__state-suggested.dark.png` |
-| platform=web, state=suggested | light | `DeskNewWorkspace/platform-web__state-suggested.light.png` |
-| platform=web, state=keyTaken | dark | `DeskNewWorkspace/platform-web__state-keyTaken.dark.png` |
-| platform=web, state=keyTaken | light | `DeskNewWorkspace/platform-web__state-keyTaken.light.png` |
-| platform=web, state=keyInvalid | dark | `DeskNewWorkspace/platform-web__state-keyInvalid.dark.png` |
-| platform=web, state=keyInvalid | light | `DeskNewWorkspace/platform-web__state-keyInvalid.light.png` |
-| platform=web, state=submitting | dark | `DeskNewWorkspace/platform-web__state-submitting.dark.png` |
-| platform=web, state=submitting | light | `DeskNewWorkspace/platform-web__state-submitting.light.png` |
+| platform=web, state=named | dark | `DeskNewWorkspace/platform-web__state-named.dark.png` |
+| platform=web, state=named | light | `DeskNewWorkspace/platform-web__state-named.light.png` |
+| platform=web, state=creating | dark | `DeskNewWorkspace/platform-web__state-creating.dark.png` |
+| platform=web, state=creating | light | `DeskNewWorkspace/platform-web__state-creating.light.png` |
+| platform=desktop, state=failed | dark | `DeskNewWorkspace/platform-desktop__state-failed.dark.png` |
+| platform=desktop, state=failed | light | `DeskNewWorkspace/platform-desktop__state-failed.light.png` |
+| platform=desktop, state=limit | dark | `DeskNewWorkspace/platform-desktop__state-limit.dark.png` |
+| platform=desktop, state=limit | light | `DeskNewWorkspace/platform-desktop__state-limit.light.png` |
+| platform=web, state=failed | dark | `DeskNewWorkspace/platform-web__state-failed.dark.png` |
+| platform=web, state=failed | light | `DeskNewWorkspace/platform-web__state-failed.light.png` |
+| platform=web, state=limit | dark | `DeskNewWorkspace/platform-web__state-limit.dark.png` |
+| platform=web, state=limit | light | `DeskNewWorkspace/platform-web__state-limit.light.png` |
 
 ## Shared components
 
@@ -57,65 +59,61 @@ State screenshots (run `pnpm design:render DeskNewWorkspace` into `docs/design/e
 
 ## Token
 
-`--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line-control`, `--line-hair`, `--line-well`, `--line-well-focus`, `--radius-capsule`, `--radius-panel`, `--radius-tile`, `--surface-card`, `--surface-ground`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskTaskList**
-- section role=“dialog” aria-modal=“true”
-  - header
+- if `{{form}}`
+  - form role=“dialog” aria-modal=“true”
     - h2 “New Workspace”
-    - button aria-label=“Close” type=“button”
-      - svg
-  - label
-    - “Name”
-    - span role=“textbox” aria-label=“Workspace name” “{{nameText}}”
-  - “Workspace key”
-  - if `{{suggested}}` “Suggested from the name”
-  - span role=“textbox” “{{keyText}}”
-  - “{{example}}”
-  - span role=“{{helpRole}}” “{{keyHelp}}”
-  - “Color”
-  - div role=“radiogroup”
-    - each `{{tiles}}` as `t`
-      - button role=“radio” aria-label=“{{t.name}}” aria-checked=“{{t.checked}}” type=“button”
-  - footer
-    - svg
-    - “Only you until you invite people”
+    - p “Only you see it until you invite people.”
+    - label “Name”
+    - if `{{name}}`
+      - span role=“textbox” “{{name}}”
+    - if `{{typing}}`
+    - if `{{blank}}` “Mobile app”
+    - “{{hint}}”
+    - if `{{problem}}`
+      - p role=“alert” “{{problem}}”
+    - button type=“button” “Cancel”
+    - button type=“submit”
+      - if `{{busy}}`
+        - svg
+        - “Creating…”
+      - if `{{idle}}`
+        - “Create Workspace”
+        - kbd “⌘⏎”
+- if `{{limit}}`
+  - div role=“alertdialog” aria-modal=“true”
+    - h2 “Free includes one Workspace”
+    - p “You already own one. With Pro you can own as many as you like.”
     - button type=“button” “Cancel”
     - button type=“button”
-      - if `{{submitting}}`
-        - svg
-      - “{{createLabel}}”
+      - “See Pro”
+      - kbd “⌘⏎”
 
 ## Copy
 
 ### Template
 
 - “New Workspace”
-- “Close”
+- “Only you see it until you invite people.”
 - “Name”
-- “Workspace name”
-- “Workspace key”
-- “Suggested from the name”
-- “Color”
-- “Only you until you invite people”
+- “Mobile app”
 - “Cancel”
+- “Creating…”
+- “Create Workspace”
+- “⌘⏎”
+- “Free includes one Workspace”
+- “You already own one. With Pro you can own as many as you like.”
+- “See Pro”
 
 ### Script (default data and state-switched copy)
 
-- “Platform tools”
+- “You can change it later”
+- “Its Tasks are numbered MA-1, MA-2 and so on”
 - “Mobile app”
-- “PLT”
-- “MOBILE”
-- “MA”
-- “Color”
-- “, unused”
-- “e.g. Mobile app”
-- “KEY”
-- “You already use PLT for another Workspace or as a former key.”
-- “Use 2–5 letters, A–Z.”
-- “Creating…”
-- “Create Workspace”
+- “Not created. Sigo could not be reached. Try again in a moment.”

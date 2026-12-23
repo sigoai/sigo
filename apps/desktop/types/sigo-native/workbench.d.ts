@@ -15,8 +15,8 @@ export interface PaneSummarySnapshot {
   readonly viewerPresenceLabel: string;
   readonly scrollbackRowsFromBottom: number;
   readonly atBottom: boolean;
-  /** Set at the top of local history; empty elsewhere and without scrollable history. */
-  readonly historyBoundary: "" | "earliest" | "trimmed";
+  /** `"earliest"` or `"trimmed"` at the top of local history; empty elsewhere and without scrollable history. */
+  readonly historyBoundary: string;
   readonly searchOpen: boolean;
   readonly searchQuery: string;
   readonly searchCaseSensitive: boolean;

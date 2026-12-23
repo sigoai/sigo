@@ -2,11 +2,12 @@ import { act, type ReactElement } from "react";
 import { createRoot, type TestInstance } from "test-renderer";
 import { describe, expect, it, vi } from "vitest";
 
+import { PlatformContext } from "../../../platform/theme/themeState.ts";
 import { Input } from "./Input.tsx";
 
 vi.mock("react-native", () => ({ TextInput: "TextInput" }));
 vi.mock("../../../platform/theme/useThemeColors.ts", () => ({
-  useThemeColors: () => ({ fgSubtle: "#6b7280", fillPrimary: "#f2f2f2" }),
+  useThemeColors: () => ({ fgSubtle: "#6b7280", accent: "#f2f2f2", accentDim: "#333333" }),
 }));
 
 function render(node: ReactElement) {
@@ -80,6 +81,30 @@ describe("Input", () => {
     );
 
     expect(getInput(renderer.container).props.inputAccessoryViewButtonLabel).toBeUndefined();
+    await act(async () => renderer.unmount());
+  });
+
+  it("tints the iOS caret and selection from the accent color alone", async () => {
+    const renderer = render(<Input accessibilityLabel="Name" value="" onChangeText={vi.fn()} />);
+
+    const { props } = getInput(renderer.container);
+    expect(props.selectionColor).toBe("#f2f2f2");
+    expect(props.cursorColor).toBeUndefined();
+    expect(props.selectionHandleColor).toBeUndefined();
+    await act(async () => renderer.unmount());
+  });
+
+  it("dims only the Android selection highlight so selected text stays readable", async () => {
+    const renderer = render(
+      <PlatformContext value="android">
+        <Input accessibilityLabel="Name" value="" onChangeText={vi.fn()} />
+      </PlatformContext>,
+    );
+
+    const { props } = getInput(renderer.container);
+    expect(props.selectionColor).toBe("#333333");
+    expect(props.cursorColor).toBe("#f2f2f2");
+    expect(props.selectionHandleColor).toBe("#f2f2f2");
     await act(async () => renderer.unmount());
   });
 });

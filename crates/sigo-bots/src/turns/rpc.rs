@@ -179,8 +179,8 @@ impl TurnEngine {
 
         let active_wait = self.supervisor.cancel_matching(bot_id, turn_id).await;
 
-        if let Some(notify) = active_wait {
-            let waited = tokio::time::timeout(Duration::from_secs(10), notify.notified()).await;
+        if let Some(done) = active_wait {
+            let waited = tokio::time::timeout(Duration::from_secs(10), done.cancelled()).await;
             if waited.is_err() {
                 return Ok(StopBotTurnResponse {
                     status: "failed".to_owned(),
@@ -353,45 +353,39 @@ impl TurnEngine {
             && card.payload.get("settingKind").and_then(Value::as_str) == Some("automation")
             && let Err(err) = routines.apply_proposal_by_card_id(card_id).await
         {
-            let stale_reason = err.to_string();
-            let ts_stale = self.core.turn_store.clone();
-            let bid = bot_id.to_owned();
-            let cid = card_id.to_owned();
-            let reason_owned = stale_reason.clone();
-            let expected_v = req.expected_version;
-            let stale_now = self.core.now_ms();
-            let updated = tokio::task::spawn_blocking(move || {
-                ts_stale.mark_decision_card_stale(&bid, &cid, expected_v, &reason_owned, stale_now)
-            })
-            .await
-            .map_err(internal_err)?
-            .map_err(internal_err)?;
-            let mut card_json = String::new();
-            if let Some((stale_card, stale_bot)) = updated {
-                let rev = self.next_revision();
-                self.emit_event(
-                    "decision_card_updated",
-                    rev,
-                    Some(bot_id),
-                    &serde_json::json!({
-                        "kind": "decision_card_updated",
-                        "revision": rev,
-                        "botId": bot_id,
-                        "card": stale_card,
-                        "bot": bot_summary_to_json(&stale_bot),
-                    }),
-                );
-                self.emit_bots_updated();
-                card_json = serde_json::to_string(&stale_card).unwrap_or_default();
-            }
-            return Ok(AnswerDecisionCardResponse {
-                ok: false,
-                reason: "stale".to_owned(),
-                detail: stale_reason,
-                card_json,
-                bot: None,
-                task_json: String::new(),
-            });
+            return self
+                .reject_stale_card(bot_id, card_id, req.expected_version, err.to_string())
+                .await;
+        }
+
+        // Preflight: approving a tool call only means something while its turn is parked on it.
+        if answer.get("decision").and_then(Value::as_str) == Some("approve")
+            && let Some(card) = self
+                .core
+                .turn_store
+                .get_decision_card(card_id)
+                .map_err(internal_err)?
+            && card.bot_id == bot_id
+            && card.kind == "guardrail"
+            && card.status == "pending"
+            && card.version == req.expected_version
+            && let Some(turn_id) = card
+                .payload
+                .get("signalKey")
+                .and_then(Value::as_str)
+                .and_then(|key| key.strip_prefix("gate:"))
+                .and_then(|key| key.split(':').next())
+            && self
+                .core
+                .turn_store
+                .get_turn(turn_id)
+                .map_err(internal_err)?
+                .is_none_or(|turn| turn.parked_card_id.as_deref() != Some(card_id))
+        {
+            let reason = "The turn that asked for this has already ended, so nothing ran. Ask the Bot again.";
+            return self
+                .reject_stale_card(bot_id, card_id, req.expected_version, reason.to_owned())
+                .await;
         }
 
         let answered_by = if req.device_label.trim().is_empty() {
@@ -539,6 +533,51 @@ impl TurnEngine {
                 })
             }
         }
+    }
+
+    /// Settles a pending card as `stale` and tells the caller why its answer did not apply.
+    async fn reject_stale_card(
+        &self,
+        bot_id: &str,
+        card_id: &str,
+        expected_version: u32,
+        stale_reason: String,
+    ) -> Result<AnswerDecisionCardResponse, Trailer> {
+        let store = self.core.turn_store.clone();
+        let (bid, cid, reason) = (bot_id.to_owned(), card_id.to_owned(), stale_reason.clone());
+        let now_ms = self.core.now_ms();
+        let updated = tokio::task::spawn_blocking(move || {
+            store.mark_decision_card_stale(&bid, &cid, expected_version, &reason, now_ms)
+        })
+        .await
+        .map_err(internal_err)?
+        .map_err(internal_err)?;
+        let mut card_json = String::new();
+        if let Some((stale_card, stale_bot)) = updated {
+            let rev = self.next_revision();
+            self.emit_event(
+                "decision_card_updated",
+                rev,
+                Some(bot_id),
+                &serde_json::json!({
+                    "kind": "decision_card_updated",
+                    "revision": rev,
+                    "botId": bot_id,
+                    "card": stale_card,
+                    "bot": bot_summary_to_json(&stale_bot),
+                }),
+            );
+            self.emit_bots_updated();
+            card_json = serde_json::to_string(&stale_card).unwrap_or_default();
+        }
+        Ok(AnswerDecisionCardResponse {
+            ok: false,
+            reason: "stale".to_owned(),
+            detail: stale_reason,
+            card_json,
+            bot: None,
+            task_json: String::new(),
+        })
     }
 
     pub async fn reply_decision(

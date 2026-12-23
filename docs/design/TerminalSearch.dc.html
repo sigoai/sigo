@@ -2,99 +2,65 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Web · Terminal search</title>
+<title>Desktop · Search in a terminal</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
-<helmet><style>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
 body{margin:0}
-.search-pane{height:360px;display:flex;flex-direction:column;background:var(--surface-card);color:var(--fg);font:13px/20px var(--font-sans)}
-.search-bar{display:grid;gap:8px;padding:12px;border-bottom:.5px solid var(--line-hair)}
-.search-controls{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
-.search-controls input,.search-controls button{min-height:28px;box-sizing:border-box;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-size:12px}
-.search-controls input{flex:1;min-width:12ch;padding-inline:14px;font-size:13px}
-.search-controls button{padding-inline:12px;font-weight:500}
-.search-controls button[aria-pressed=true]{background:var(--accent-dim);color:var(--fg-on-accent-dim)}
-.search-controls button[aria-disabled=true]{color:var(--fg-subtle)}
-.search-controls [data-focused=true],.search-terminal[data-focused=true]{outline:2px solid var(--accent);outline-offset:-2px}
-.search-status{margin:0;color:var(--fg-muted)}
-.search-terminal{flex:1;padding:12px;color:var(--fg-terminal);font:13px/20px var(--font-mono)}
-.search-terminal p{margin:0}
-.search-terminal mark{background:var(--accent-dim);color:inherit}
-.search-terminal mark[aria-current=true]{background:var(--accent);color:var(--surface-card)}
-</style></helmet>
-<section aria-label="Terminal viewport" class="{{themeClass}} search-pane">
-  <sc-if value="{{open}}" hint-placeholder-val="{{ true }}">
-    <section role="search" aria-label="Search current terminal" class="search-bar">
-      <div class="search-controls">
-        <input type="search" aria-label="Find terminal content" aria-describedby="search-status" value="{{query}}" data-focused="{{inputFocused}}" readonly="{{unavailable}}" placeholder="Find terminal content">
-        <button type="button" aria-pressed="{{caseSensitive}}" aria-disabled="{{unavailable}}">Match case</button>
-        <button type="button" aria-disabled="{{navigationDisabled}}">Previous match</button>
-        <button type="button" aria-disabled="{{navigationDisabled}}">Next match</button>
-        <button type="button" data-focused="{{unavailable}}">Close search</button>
-      </div>
-      <p id="search-status" role="status" aria-live="polite" class="search-status">{{status}}</p>
-      <sc-if value="{{retry}}" hint-placeholder-val="{{ true }}">
-        <div class="search-controls"><button type="button">{{retryLabel}}</button></div>
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.ib{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg-muted)}
+.ib:hover{background:var(--fill-hover);color:var(--fg)}
+.vp{position:relative;height:360px;box-sizing:border-box;overflow:hidden;background:var(--surface-terminal);color:var(--fg-terminal);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.bar{position:absolute;top:8px;right:8px;width:380px;box-sizing:border-box;display:flex;align-items:center;gap:2px;padding:4px 4px 4px 12px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.ib[aria-pressed=true]{background:var(--fill-selected);color:var(--fg)}
+.ib:disabled{background:transparent;color:var(--fg-disabled);opacity:.45}
+</style>
+</helmet>
+<!-- Command-F in a terminal: a small bar over its top right corner. The terminal keeps its size, and the output is searched while you type.
+     Return goes to the next one, Shift-Return to the one before, Escape closes and gives the keys back to the terminal -->
+<section aria-label="Terminal" class="{{themeClass}} vp">
+  <pre role="region" aria-label="Terminal screen" style="margin: 0; padding: 8px; font-family: var(--font-mono); font-size: 13px; line-height: 20px"><sc-for list="{{lines}}" as="l" hint-placeholder-count="12"><div style="height: 20px"><sc-for list="{{l}}" as="s" hint-placeholder-count="2"><span style="{{s.style}}">{{s.text}}</span></sc-for></div></sc-for></pre>
+    <div role="search" class="bar">
+      <input aria-label="Search this terminal" placeholder="Search this terminal" value="{{query}}" style="flex: 1; min-width: 0; padding: 0; border: 0; outline: 0; background: transparent; color: var(--fg)">
+      <span role="status" style="flex: none; margin: 0 6px; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{status}}</span>
+      <sc-if value="{{retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font-size: 12px; font-weight: 500">Try again</button></sc-if>
+      <sc-if value="{{canMove}}" hint-placeholder-val="{{ true }}">
+        <button type="button" class="ib" aria-label="Match case" title="Match case" aria-pressed="{{matchCase}}" style="font-size: 12px; font-weight: 500">Aa</button>
+        <button type="button" class="ib" aria-label="Previous" title="Previous ⇧⏎" disabled="{{still}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button>
+        <button type="button" class="ib" aria-label="Next" title="Next ⏎" disabled="{{still}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M12 5v14M5 12l7 7 7-7"></path></svg></button>
       </sc-if>
-    </section>
-  </sc-if>
-  <div role="region" aria-label="Terminal screen" tabindex="0" data-focused="{{returned}}" class="search-terminal">
-    <sc-if value="{{highlighted}}" hint-placeholder-val="{{ true }}">
-      <sc-if value="{{showAllCases}}" hint-placeholder-val="{{ true }}">
-        <p><mark>error</mark> loading settings</p>
-      </sc-if>
-      <sc-if value="{{caseSensitive}}" hint-placeholder-val="{{ false }}">
-        <p>error loading settings</p>
-      </sc-if>
-      <p><mark aria-current="true">ERROR</mark> unable to open cache</p>
-    </sc-if>
-    <sc-if value="{{plain}}" hint-placeholder-val="{{ false }}">
-      <p>error loading settings</p>
-      <p>ERROR unable to open cache</p>
-    </sc-if>
-    <p>$</p>
-  </div>
+      <button type="button" class="ib" aria-label="Close" title="Close Esc"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+    </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["empty","loading","matches","caseSensitive","noMatch","error","unavailable","truncated","largeResults","pageLoading","pageError","waitingForScreen","refreshed","refreshError","returned"],"default":"matches"},"$preview":{"width":720,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["empty","matches","caseSensitive","noMatch","largeResults","loading","error"],"default":"matches"},"$preview":{"width":720,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
-    const state = this.props.state || 'matches';
-    const statuses = {
-      empty: 'Search the current terminal’s screen and loaded history',
-      loading: 'Searching…',
-      matches: 'Item 1 of 2',
-      caseSensitive: 'Item 1 of 1',
-      noMatch: 'No matches',
-      error: 'Search failed. Try again.',
-      unavailable: 'Search is not supported in the current terminal.',
-      truncated: 'Item 1, can step through 1000 of 1004 items; results truncated.',
-      largeResults: 'Item 1 of 1004; 1000 items loaded on the current page.',
-      pageLoading: 'Loading item 1001… current item 1000 of 1004.',
-      pageError: 'Failed to load item 1001. Current item 1000 of 1004.',
-      waitingForScreen: 'Waiting for the terminal screen to update…',
-      refreshed: 'Terminal output changed; restarted from item 1. Item 1 of 2',
-      refreshError: 'The terminal screen is still changing. Try the search again.'
-    };
-    const highlighted = ['matches', 'caseSensitive', 'truncated', 'largeResults', 'pageLoading', 'pageError', 'refreshed'].includes(state);
+    const theme = this.props.theme ?? 'dark';
+    // empty = just opened; matches; caseSensitive; noMatch; largeResults = a long history, counted in full; loading = after 300ms; error = the search stopped
+    const state = this.props.state ?? 'matches';
+    const query = state === 'empty' ? '' : state === 'noMatch' ? 'timeout' : 'error';
+    const found = ['matches', 'caseSensitive', 'largeResults'].includes(state);
+    const screen = ['\u279c sigo git:(feat/sigo-13) pnpm dev:web', '', 'VITE v7.1.3  ready in 412 ms', '', '  \u279c  Local:   http://127.0.0.1:5173/', '', '09:38:07 hmr update /src/ui/sidebar.tsx', '09:38:22 Error: cannot find "./open-folders"', '         1 error in /src/ui/sidebar.tsx', '09:39:52 hmr update /src/workbench-layout.tsx', '09:40:11 reload after an error', '09:40:30 hmr update /src/terminal-reply.tsx'];
+    let first = true;
+    const lines = screen.map((text) => {
+      if (!found) return [{ text, style: '' }];
+      return text.split(state === 'caseSensitive' ? /(error)/ : /(error)/i).filter(Boolean).map((part) => {
+        const hit = state === 'caseSensitive' ? part === 'error' : part.toLowerCase() === 'error';
+        const now = hit && first; if (hit) first = false;
+        return { text: part, style: !hit ? '' : now ? 'background: var(--accent); color: var(--fg-on-accent);' : 'background: var(--accent-dim);' };
+      });
+    });
     return {
-      themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
-      open: state !== 'returned',
-      returned: state === 'returned',
-      caseSensitive: state === 'caseSensitive',
-      showAllCases: highlighted && state !== 'caseSensitive',
-      unavailable: state === 'unavailable',
-      inputFocused: state !== 'unavailable',
-      query: state === 'noMatch' ? 'missing' : state === 'empty' ? '' : 'ERROR',
-      navigationDisabled: !highlighted || state === 'pageLoading',
-      retry: ['pageError', 'error', 'refreshError'].includes(state),
-      retryLabel: state === 'pageError' ? 'Retry loading matches' : 'Retry search',
-      highlighted,
-      plain: !highlighted,
-      status: statuses[state] || ''
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', lines, query,
+      status: { matches: '1 of 3', caseSensitive: '1 of 2', noMatch: 'No results', largeResults: '1 of 1,004', loading: 'Searching\u2026', error: 'The search stopped' }[state] ?? '',
+      retry: state === 'error', canMove: state !== 'error', still: !found, matchCase: String(state === 'caseSensitive')
     };
   }
 }

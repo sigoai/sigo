@@ -34,6 +34,18 @@ export const FORBIDDEN_PATHS = [
   "apps/web/src/features/host",
   "apps/web/src/features/files",
   "apps/web/src/features/inbox",
+  // TypeScript Host daemon and Runtime code replaced by the Rust crates (ADR-0072).
+  ...["bots", "routines", "model-access", "connectors", "skills"].flatMap((context) => [
+    `contexts/${context}/src/application`,
+    `contexts/${context}/src/domain`,
+    `contexts/${context}/src/infrastructure`,
+    `contexts/${context}/src/server.ts`,
+  ]),
+  "contexts/files/src/server",
+  "contexts/files/src/server.ts",
+  "packages/bot-tooling",
+  "packages/decision-protocol",
+  "packages/pi-brain-adapter",
 ];
 
 // Historical documentation, lockfiles, and this guard's own files are exempt from token scans.
@@ -88,6 +100,13 @@ export const FORBIDDEN_RULES = [
     id: "no-terminal-renderer-pkg",
     pattern: /(?:packages\/terminal-renderer|@sigo\/terminal-renderer)/,
     message: "References deleted wasm terminal renderer package (`packages/terminal-renderer`).",
+  },
+  {
+    id: "no-typescript-daemon-server",
+    pattern:
+      /@sigo\/(?:(?:bots|routines|model-access|connectors|skills|files)\/server|bot-tooling|decision-protocol|pi-brain-adapter)\b/,
+    message:
+      "References deleted TypeScript Host daemon code; the Rust crates own this behavior (ADR-0072).",
   },
   {
     id: "no-loopback-cookie-files",

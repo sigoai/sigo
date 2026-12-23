@@ -26,6 +26,7 @@ function createHarness(initialNow = 1_765_700_000_000) {
   const store = openNodeSqliteStore(":memory:");
   let now = initialNow;
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now,
     modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],

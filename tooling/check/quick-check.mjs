@@ -26,6 +26,10 @@ export const RUST_CHECK_NOTICES = /^(?:\[(?:WARNING|SKIP)\]| {2}Install:) /;
 const PROTO_INPUT =
   /^(?:proto\/|buf(?:\.gen(?:\.[^/]+)?)?\.yaml$|packages\/daemon-protocol\/scripts\/)/;
 
+/** Sources of the exported Workspace sync contract and its generated outputs. */
+const SYNC_CONTRACT_INPUT =
+  /^(?:contexts\/(?:workspaces|tasks|documents|explainers)\/|apps\/server\/(?:scripts\/export-sync-contract|src\/workspace-sync-contract)\.ts$|crates\/sigo-service-client\/src\/sync_contract\.rs$|tooling\/check\/sync-contract)/;
+
 const script = (name) => ({ name, script: name, command: "pnpm", args: ["run", "--silent", name] });
 
 /**
@@ -89,6 +93,11 @@ export function quickCheckSteps(cwd) {
     // Affected skips it: turbo `test` tasks already depend on the builds they need (`^build`).
     { ...script("static:build"), unit: true, affected: null },
     { ...script("db:check"), unit: true, affected: /^apps\/server\/(?:migrations\/|src\/db\/)/ },
+    {
+      ...script("check:sync-contract"),
+      notices: /^\[sync-contract\] /,
+      affected: SYNC_CONTRACT_INPUT,
+    },
     // Affected-only: the quick gate covers it through the tooling Vitest project (see above).
     { ...script("terms:check"), quick: false, affected: /^apps\/server\/migrations\// },
     {

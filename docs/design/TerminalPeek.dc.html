@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo Workbench · Terminal peek</title>
+<title>Desktop · Terminal preview</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,191 +13,95 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+.ib{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border:0;border-radius:var(--radius-row);background:transparent;color:var(--fg-muted)}
+.ib:hover{background:var(--fill-hover);color:var(--fg)}
+.sheet{position:absolute;z-index:3;box-sizing:border-box;display:flex;flex-direction:column;border:1px solid var(--line-overlay);border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-overlay);overflow:hidden}
+.head{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 8px 0 16px}
+.head h2{margin:0;flex:none;font-size:13px;line-height:20px;font-weight:500;white-space:nowrap}
+.place{color:var(--fg-subtle);white-space:nowrap}
+.term{font-family:var(--font-mono);font-size:12px;line-height:20px;white-space:pre}
+.term div{height:20px}
+/* The message block of a pane (rule M7), as in PaneCard */
+.message{flex:none;display:flex;flex-direction:column;gap:2px;margin:0 8px 8px;padding:14px 16px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.message b{font-weight:600}
+.message span{color:var(--fg-muted)}
+.message div{display:flex;gap:6px;margin-top:10px}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; font-family: var(--font-sans); font-size: 13px; line-height: 18px; color: var(--fg); -webkit-font-smoothing: antialiased">
-  <div style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" focus="claude" bots="signedOut" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
+<!-- Terminal peek (decision 0083): look at a helper of an agent without moving anything. It covers the work area, one at a time, shared with the file preview.
+     It opens observing: the program keeps its size. The first key, paste or send takes over, and the program gets the size of this sheet -->
+<div class="{{themeClass}} page">
+  <div class="behind">
+    <dc-import name="DeskShell" theme="{{theme}}" focus="claude" inbox="{{inbox}}" hint-size="100%,900px"></dc-import>
   </div>
-
-  <!-- Terminal peek (decision 0083): a transient sheet that covers the work area exactly with no scrim. It opens Observing: the picture uses the terminal font size and scrolls if the existing grid overflows. The first key press, paste or send takes control and reflows the PTY to the sheet. One peek at a time, shared with File peek. -->
-  <section role="dialog" aria-modal="false" aria-label="{{t.title}} peek" style="{{peekStyle}}">
-    <header style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair)">
-      <img src="{{t.icon}}" alt="" aria-hidden="true" width="16" height="16" style="width: 16px; height: 16px; flex: none; display: block">
-      <h2 style="margin: 0; flex: none; max-width: 320px; font-size: 13px; line-height: 18px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{t.title}}</h2>
-      <span role="status" style="flex: none; display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-muted)">
-        <span aria-hidden="true" style="{{t.dotStyle}}"></span>{{t.status}}
-      </span>
-      <a href="#" title="Open the parent agent" style="flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; padding: 0 6px; height: 24px; border-radius: var(--radius-inner); text-decoration: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden">
-        <span style="flex: none">from</span>
-        <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--fg-muted)">{{t.parent}}</span>
-      </a>
+  <section role="dialog" aria-modal="false" aria-label="{{title}}" class="sheet" style="top: 7px; right: 7px; bottom: 7px; left: 263px">
+    <header class="head">
+      <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="codex" size="16" hint-size="16px,16px"></dc-import>
+      <h2>{{title}}</h2>
+      <a href="#" class="place" title="Open Review MR 769" style="min-width: 0; overflow: hidden; text-overflow: ellipsis; text-decoration: none">for Review MR 769</a>
       <span style="flex: 1"></span>
-      <sc-if value="{{hasViewer}}" hint-placeholder-val="{{ false }}">
-        <span style="flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{viewer}}</span>
-      </sc-if>
-      <button type="button" title="Open as pane ⌘↵" style="flex: none; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap">Open as pane<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">⌘↵</kbd></button>
-      <button type="button" aria-label="More actions" title="Copy terminal ID" aria-haspopup="menu" aria-expanded="{{menuExpanded}}" style="{{moreBtn}}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1"></circle><circle cx="8" cy="8" r="1.1"></circle><circle cx="12.5" cy="8" r="1.1"></circle></svg>
-      </button>
-      <button type="button" aria-label="Close peek" title="{{closeTitle}}" style="{{iconBtn}}">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-      </button>
+      <span role="status" class="place">{{status}}</span>
+      <button type="button" class="btn small" style="margin-left: 8px">Open as pane<span class="key" aria-hidden="true">⌘⏎</span></button>
+      <button type="button" class="ib" aria-label="Close" title="Close"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
     </header>
-
-    <!-- More actions: native macOS NSMenu (decision 0156) with the same item, ID and shortcut as the pane menu (decision 0144) -->
-    <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
-      <div role="menu" aria-label="More actions" style="position: absolute; z-index: 3; top: 38px; right: 44px; width: 248px; box-sizing: border-box; padding: 5px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); color: var(--fg); font-size: 13px">
-        <button type="button" role="menuitem" style="width: 100%; height: 28px; display: flex; align-items: center; gap: 12px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: var(--fill-selected)">
-          <span style="flex: 1; white-space: nowrap">Copy terminal ID</span>
-          <span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted)">t2k</span>
-          <kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">⌘.</kbd>
-        </button>
-      </div>
-    </sc-if>
-
-    <sc-if value="{{hasStrip}}" hint-placeholder-val="{{ false }}">
-      <p role="status" style="flex: none; margin: 0; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 14px; box-shadow: inset 0 -1px 0 var(--line-hair); font-size: 12px; color: var(--fg-muted)">
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{strip.text}}</span>
-        <span style="flex: none; color: var(--fg-subtle)">{{strip.right}}</span>
-      </p>
-    </sc-if>
-
-    <div style="flex: 1; min-height: 0; position: relative; overflow: hidden; background: var(--surface-card)">
-      <sc-if value="{{hasScreen}}" hint-placeholder-val="{{ true }}">
-        <!-- Observing uses the normal terminal font size. The viewport scrolls to reveal an oversized grid. In control the grid matches the sheet. -->
-        <div role="region" aria-label="Terminal output" style="{{screenStyle}}">
-          <sc-for list="{{lines}}" as="l" hint-placeholder-count="24">
-            <div style="height: 20px; white-space: pre; width: max-content"><sc-for list="{{l}}" as="seg" hint-placeholder-count="2"><span style="{{seg.style}}">{{seg.text}}</span></sc-for></div>
-          </sc-for>
-        </div>
-        <sc-if value="{{canFit}}" hint-placeholder-val="{{ false }}">
-          <button type="button" style="position: absolute; right: {{fitButtonRight}}; bottom: 8px; height: 28px; padding-inline: 10px; border: 1px solid var(--line-hair); border-radius: var(--radius-capsule); background: var(--surface-float); color: var(--fg); font-size: 12px">Fit view</button>
-          <sc-if value="{{fitted}}" hint-placeholder-val="{{ false }}">
-            <button type="button" style="position: absolute; right: 16px; bottom: 8px; height: 28px; padding-inline: 10px; border: 1px solid var(--line-hair); border-radius: var(--radius-capsule); background: var(--surface-float); color: var(--fg); font-size: 12px">Actual size</button>
-          </sc-if>
-        </sc-if>
-      </sc-if>
-      <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
-        <div role="status" aria-label="Connecting to the terminal" style="padding: 18px 16px 0; display: flex; flex-direction: column; gap: 12px">
-          <sc-for list="{{bars}}" as="b" hint-placeholder-count="10">
-            <span aria-hidden="true" style="{{b.style}}"></span>
-          </sc-for>
-        </div>
-      </sc-if>
+    <div style="flex: 1; min-height: 0; position: relative; overflow: hidden">
+      <sc-if value="{{lines}}" hint-placeholder-val="{{ true }}"><div role="region" aria-label="Terminal output" class="term" style="{{screenStyle}}"><sc-for list="{{lines}}" as="l" hint-placeholder-count="12"><div><sc-for list="{{l}}" as="s" hint-placeholder-count="2"><span style="{{s.style}}">{{s.text}}</span></sc-for></div></sc-for></div></sc-if>
+      <sc-if value="{{bars}}" hint-placeholder-val="{{ false }}"><div role="status" aria-label="Loading" style="display: flex; flex-direction: column; gap: 12px; padding: 14px 16px"><sc-for list="{{bars}}" as="b" hint-placeholder-count="8"><span style="{{b}}"></span></sc-for></div></sc-if>
+      <sc-if value="{{size}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn small" title="Changes only how it looks here" style="position: absolute; right: 12px; bottom: 12px; background: var(--surface-float); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair)">{{size}}</button></sc-if>
     </div>
-
-    <footer style="height: 30px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px; box-shadow: inset 0 1px 0 var(--line-hair); font-size: 11.5px; color: var(--fg-subtle)">
-      <sc-for list="{{hints}}" as="h" hint-placeholder-count="3">
-        <span style="display: flex; align-items: center; gap: 6px; white-space: nowrap"><kbd style="height: 18px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; color: var(--fg-muted)">{{h.key}}</kbd>{{h.label}}</span>
-      </sc-for>
-      <span style="flex: 1"></span>
-      <span style="white-space: nowrap; font-family: var(--font-mono); font-size: 11px">{{t.info}}</span>
-    </footer>
+    <sc-if value="{{message}}" hint-placeholder-val="{{ false }}">
+      <div role="status" class="message"><b>{{message.title}}</b><span>{{message.text}}</span><div><button type="button" class="btn small primary">Try again</button></div></div>
+    </sc-if>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","fitted","control","exited","loading","nested","menu"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["observing","fitted","control","exited","loading","failed"],"default":"observing"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Terminal peek (decision 0083). peek: observing = just opened from a helper row in the sidebar, the PTY keeps its existing size and the picture uses the normal font size /
-    // control = after the first key press, the PTY reflows to the sheet and Esc belongs to the terminal / exited = the helper has finished, the last screen stays readable /
-    // loading = header first, screen later / nested = a helper of a helper, nested one level deeper in the sidebar.
-    // menu = observing with More actions open (decision 0144).
-    const menuOpen = this.props.peek === 'menu';
-    const state = menuOpen ? 'observing' : (this.props.peek ?? 'observing');
     const theme = this.props.theme ?? 'dark';
-    const codex = "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIyIDIgMjAgMjAiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNvZGV4PC90aXRsZT48cGF0aCBkPSJNOS4wNjQgMy4zNDRhNC41NzggNC41NzggMCAwMTIuMjg1LS4zMTJjMSAuMTE1IDEuODkxLjU0IDIuNjczIDEuMjc1LjAxLjAxLjAyNC4wMTcuMDM3LjAyMWEuMDkuMDkgMCAwMC4wNDMgMCA0LjU1IDQuNTUgMCAwMTMuMDQ2LjI3NWwuMDQ3LjAyMi4xMTYuMDU3YTQuNTgxIDQuNTgxIDAgMDEyLjE4OCAyLjM5OWMuMjA5LjUxLjMxMyAxLjA0MS4zMTUgMS41OTVhNC4yNCA0LjI0IDAgMDEtLjEzNCAxLjIyMy4xMjMuMTIzIDAgMDAuMDMuMTE1Yy41OTQuNjA3Ljk4OCAxLjMzIDEuMTgzIDIuMTcuMjg5IDEuNDI1LS4wMDcgMi43MS0uODg3IDMuODU0bC0uMTM2LjE2NmE0LjU0OCA0LjU0OCAwIDAxLTIuMjAxIDEuMzg4LjEyMy4xMjMgMCAwMC0uMDgxLjA3NmMtLjE5MS41NTEtLjM4MyAxLjAyMy0uNzQgMS40OTQtLjkgMS4xODctMi4yMjIgMS44NDYtMy43MTEgMS44MzgtMS4xODctLjAwNi0yLjIzOS0uNDQtMy4xNTctMS4zMDJhLjEwNy4xMDcgMCAwMC0uMTA1LS4wMjRjLS4zODguMTI1LS43OC4xNDMtMS4yMDQuMTM4YTQuNDQxIDQuNDQxIDAgMDEtMS45NDUtLjQ2NiA0LjU0NCA0LjU0NCAwIDAxLTEuNjEtMS4zMzVjLS4xNTItLjIwMi0uMzAzLS4zOTItLjQxNC0uNjE3YTUuODEgNS44MSAwIDAxLS4zNy0uOTYxIDQuNTgyIDQuNTgyIDAgMDEtLjAxNC0yLjI5OC4xMjQuMTI0IDAgMDAuMDA2LS4wNTYuMDg1LjA4NSAwIDAwLS4wMjctLjA0OCA0LjQ2NyA0LjQ2NyAwIDAxLTEuMDM0LTEuNjUxIDMuODk2IDMuODk2IDAgMDEtLjI1MS0xLjE5MiA1LjE4OSA1LjE4OSAwIDAxLjE0MS0xLjZjLjMzNy0xLjExMi45ODItMS45ODUgMS45MzMtMi42MTguMjEyLS4xNDEuNDEzLS4yNTEuNjAxLS4zMy4yMTUtLjA4OS40My0uMTY0LjY0Ni0uMjI3YS4wOTguMDk4IDAgMDAuMDY1LS4wNjYgNC41MSA0LjUxIDAgMDEuODI5LTEuNjE1IDQuNTM1IDQuNTM1IDAgMDExLjgzNy0xLjM4OHptMy40ODIgMTAuNTY1YS42MzcuNjM3IDAgMDAwIDEuMjcyaDMuNjM2YS42MzcuNjM3IDAgMTAwLTEuMjcyaC0zLjYzNnpNOC40NjIgOS4yM2EuNjM3LjYzNyAwIDAwLTEuMTA2LjYzMWwxLjI3MiAyLjIyNC0xLjI2NiAyLjEzNmEuNjM2LjYzNiAwIDEwMS4wOTUuNjQ5bDEuNDU0LTIuNDU1YS42MzYuNjM2IDAgMDAuMDA1LS42NEw4LjQ2MiA5LjIzeiIgZmlsbD0idXJsKCNsb2JlLWljb25zLWNvZGV4LV9SXzBfKSI+PC9wYXRoPjxkZWZzPjxsaW5lYXJHcmFkaWVudCBncmFkaWVudFVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgaWQ9ImxvYmUtaWNvbnMtY29kZXgtX1JfMF8iIHgxPSIxMiIgeDI9IjEyIiB5MT0iMyIgeTI9IjIxIj48c3RvcCBzdG9wLWNvbG9yPSIjQjFBN0ZGIj48L3N0b3A+PHN0b3Agb2Zmc2V0PSIuNSIgc3RvcC1jb2xvcj0iIzdBOURGRiI+PC9zdG9wPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzM5NDFGRiI+PC9zdG9wPjwvbGluZWFyR3JhZGllbnQ+PC9kZWZzPjwvc3ZnPg==";
-    const nested = state === 'nested';
-    const fitted = state === 'fitted';
-    const exited = state === 'exited';
-    const statusOf = exited ? ['Done', 'var(--status-done)'] : ['In progress', 'var(--status-active)'];
-    const t = {
-      title: nested ? 'e2e shard 2' : exited ? 'Compare API docs' : 'Run e2e regression',
-      parent: nested ? 'Run e2e regression' : 'Review MR 769',
-      status: statusOf[0],
-      dotStyle: 'width: 6px; height: 6px; border-radius: var(--radius-capsule); background: ' + statusOf[1] + ';',
-      icon: codex,
-      info: state === 'control' ? '128×38' : state === 'loading' ? '' : '175×54'
-    };
-    const c = (text, tone) => ({ text, style: 'color: ' + ({ dim: 'var(--fg-subtle)', done: 'var(--status-done)', active: 'var(--status-active)', accent: 'var(--accent)', attention: 'var(--status-attention)', cursor: 'var(--fg); background: var(--fg);' }[tone] || 'var(--fg)') + ';' });
-    const codexScreen = [
-      [c('>_ ', 'accent'), c('OpenAI Codex '), c('(v0.174.0)', 'dim')],
-      [c('   ~/repos/edgex-web/.worktrees/mr-769', 'dim')],
-      [],
-      [c('› ', 'dim'), c('Run the e2e regression for MR 769 and report failures to the parent via hc send.')],
-      [],
-      [c('• ', 'done'), c('Ran pnpm exec playwright test --shard 1/2')],
-      [c('  └ 142 passed, 0 failed (3m 12s)', 'dim')],
-      [],
-      [c('• ', 'done'), c('Started e2e shard 2 as a helper (hc run --bg)')],
-      [],
-      [c('• ', 'active'), c('Waiting for shard 2 · 61 of 138 specs')],
-      [c('  └ checkout.spec.ts  ✓ applies coupon  ✓ shows totals', 'dim')],
-      [c('  └ orders.spec.ts    ✓ lists open orders', 'dim')],
-      [],
-      [c('• ', 'done'), c('Compared screenshots against main: no visual diff')],
-      [],
-      [c('  Working (4m 07s · esc to interrupt)', 'dim')]
+    // observing = just opened from its row; fitted = a wide terminal made small enough to see all of it; control = after the first key, Escape belongs to the program;
+    // exited = it has finished and its last screen stays; loading = after 300ms; failed = nothing came within 10 seconds
+    const state = this.props.peek ?? 'observing';
+    const tones = { dim: 'var(--fg-subtle)', done: 'var(--status-done)', accent: 'var(--accent)', error: 'var(--danger)', hash: 'var(--status-active)', cursor: 'var(--fg); background: var(--fg)' };
+    const c = (text, tone) => ({ text, style: 'color: ' + (tones[tone] ?? 'var(--fg)') + ';' });
+    const exited = state === 'exited', title = exited ? 'Compare API docs' : 'Run e2e regression';
+    const work = [
+      [c('>_ ', 'accent'), c('OpenAI Codex')], [c('   ~/Code/edgex-web', 'dim')], [],
+      [c('› ', 'dim'), c('Run the e2e regression for MR 769 and tell me what fails.')], [],
+      [c('• ', 'done'), c('Ran pnpm exec playwright test --shard 1/2')], [c('  └ 142 passed, 0 failed (3m 12s)', 'dim')], [],
+      [c('• ', 'done'), c('Started e2e shard 2')], [],
+      [c('• ', 'dim'), c('Waiting for shard 2: 61 of 138 specs')], [c('  └ checkout.spec.ts  ✓ applies coupon  ✓ shows totals', 'dim')], [c('  └ orders.spec.ts    ✓ lists open orders', 'dim')], [],
+      [c('• ', 'done'), c('Compared the screenshots with main: no difference')], []
     ];
-    const shardScreen = [
-      [c('$ ', 'dim'), c('pnpm exec playwright test --shard 2/2')],
-      [],
-      [c('Running 138 tests using 4 workers', 'dim')],
-      [],
-      [c('  ✓ ', 'done'), c('checkout.spec.ts:14:3 › applies coupon (2.1s)')],
-      [c('  ✓ ', 'done'), c('checkout.spec.ts:38:3 › shows totals (1.4s)')],
-      [c('  ✓ ', 'done'), c('orders.spec.ts:9:3 › lists open orders (3.0s)')],
-      [c('  ✓ ', 'done'), c('orders.spec.ts:51:3 › cancels an order (2.6s)')],
-      [c('  ✓ ', 'done'), c('positions.spec.ts:22:3 › closes a position (1.9s)')],
-      [c('  · ', 'active'), c('positions.spec.ts:64:3 › shows liquidation price')],
-      [],
-      [c('  61/138 ', 'dim'), c('[====================                  ]', 'accent')]
-    ];
-    const doneScreen = [
-      [c('>_ ', 'accent'), c('OpenAI Codex '), c('(v0.174.0)', 'dim')],
-      [],
-      [c('› ', 'dim'), c('Compare the order API docs with the implementation in MR 769.')],
-      [],
-      [c('• ', 'done'), c('Read docs/api/orders.md and src/api/orders.ts')],
-      [c('• ', 'done'), c('Two fields differ: ')],
-      [c('  └ ', 'dim'), c('closeTime', 'attention'), c(' is documented as seconds, sent as milliseconds')],
-      [c('  └ ', 'dim'), c('fee', 'attention'), c(' is optional in code but required in docs')],
-      [],
-      [c('• ', 'done'), c('Sent the summary to the parent with hc send t1xg.')],
-      [],
-      [c('  Worked for 5m 14s', 'dim')]
-    ];
-    const typed = state === 'control'
-      ? codexScreen.slice(0, 16).concat([[], [c('› ', 'dim'), c('also rerun the flaky positions spec'), c(' ', 'cursor')]])
-      : codexScreen;
-    const lines = nested ? shardScreen : exited ? doneScreen : typed;
-    const screenStyle = 'box-sizing: border-box; height: 100%; overflow: auto; padding: 12px 16px; font-family: var(--font-mono); line-height: 20px; font-size: 12.5px; color: var(--fg);' + (fitted ? ' zoom: 0.72; margin-inline: auto; width: max-content;' : '');
-
-    const strips = {
-      fitted: { text: 'Observing · type to take control', right: 'Size kept at 175×54 for MacBook Pro' },
-      observing: { text: 'Observing · type to take control', right: 'Size kept at 175×54 for MacBook Pro' },
-      nested: { text: 'Observing · type to take control', right: '' },
-      exited: { text: 'Finished 3 min ago · exit code 0', right: 'Last screen' }
-    };
-    const iconBtn = 'flex: none; width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted);';
-    const hints = state === 'control'
-      ? [{ key: '⌘↵', label: 'Open as pane' }, { key: 'Click outside', label: 'Close' }]
-      : [{ key: 'Esc', label: 'Close' }, { key: '⌘↵', label: 'Open as pane' }, { key: '↑ ↓', label: 'Browse tasks' }];
+    const lines = exited ? [
+      [c('>_ ', 'accent'), c('OpenAI Codex')], [], [c('› ', 'dim'), c('Compare the order API docs with the code of MR 769.')], [],
+      [c('• ', 'done'), c('Read docs/api/orders.md and src/api/orders.ts')], [c('• ', 'done'), c('Two fields differ')],
+      [c('  └ closeTime is documented in seconds and sent in milliseconds', 'dim')], [c('  └ fee is optional in the code and required in the docs', 'dim')], [],
+      [c('• ', 'done'), c('Told Review MR 769')], [], [c('  Worked for 5m 14s', 'dim')]
+    ] : state === 'control' ? work.concat([[c('› ', 'dim'), c('also run the flaky positions spec again'), c(' ', 'cursor')]]) : work.concat([[c('  Working (4m 07s)', 'dim')]]);
+    const empty = state === 'loading' || state === 'failed';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      inbox: { peek: t.title === 'Compare API docs' ? 'Compare API docs' : t.title },
-      // Covers the pane grid exactly (left edge of the grid to the window edge, 8px from the top); outset by 1px so a covered pane's ring does not show.
-      peekStyle: 'position: absolute; z-index: 3; top: 7px; bottom: 7px; left: 263px; right: 7px; box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
-      t, lines, screenStyle,
-      hasScreen: state !== 'loading', isLoading: state === 'loading', canFit: state === 'observing' || nested || fitted,
-      fitted, fitButtonRight: fitted ? '96px' : '16px',
-      hasStrip: !!strips[state], strip: strips[state] ?? { text: '', right: '' },
-      hasViewer: state === 'control', viewer: 'You took control',
-      closeTitle: state === 'control' ? 'Close' : 'Close Esc',
-      hints, iconBtn,
-      hasMenu: menuOpen, menuExpanded: menuOpen ? 'true' : 'false', moreBtn: menuOpen ? iconBtn.replace('background: transparent', 'background: var(--fill-selected)') : iconBtn,
-      bars: [260, 340, 0, 420, 0, 300, 220, 0, 380, 180].map((w) => ({ style: 'height: 8px; width: ' + w + 'px; border-radius: var(--radius-capsule); background: ' + (w ? 'var(--fill-regular)' : 'transparent') + ';' }))
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', inbox: { peek: title }, title,
+      lines: empty ? null : lines,
+      screenStyle: 'box-sizing: border-box; height: 100%; padding: 8px 16px;' + (state === 'fitted' ? ' zoom: .75;' : ''),
+      status: { observing: 'Observing. Type to take over.', fitted: 'Observing. Type to take over.', exited: 'Finished 3 minutes ago' }[state] ?? '',
+      size: { observing: 'Fit to window', fitted: 'Actual size' }[state] ?? '',
+      message: state === 'failed' ? { title: 'This terminal does not answer', text: 'Run e2e regression may still be running.' } : null,
+      bars: state === 'loading' ? [260, 340, 0, 420, 300, 220, 0, 380].map((w) => 'height: 8px; width: ' + w + 'px; border-radius: var(--radius-capsule); background: var(--fill-regular);') : null
     };
   }
 }

@@ -10,7 +10,7 @@ Who you are, and what belongs to you (`DeskAccount.dc.html`, Decision 0167). The
 ## Structure
 
 - `AccountPanel` (`account/AccountPanel.tsx`): a face, a name, one line, and `Sign out`. Signed out, the same place says how to sign in; `Use your own server` opens a field on the page.
-- A tinted block for each device that just connected: `Yes` keeps it, `No, revoke` removes it in one press.
+- One line for each device that just connected: `It was me` keeps it, `Disconnect it` removes it in one press. Neither is filled, because Sigo cannot know which is right.
 - Rows for `Plan`, `Devices` and `Personal access tokens`, each with its value, each a page inside this one.
 - `Delete account…` is behind the dots in the header.
 
@@ -40,7 +40,7 @@ The app has no data yet for `environmentTaken` and `keyChanged`. `menu` is a nat
 
 ## Tokens
 
-- `surface-pane`, `fill-strong`, `fill-faint`, `fill-hover`, `fill-primary`, `fg-on-primary`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `radius-capsule`, `radius-row`, `radius-inner`, `text-body`, `text-label`.
+- `surface-pane`, `fill-strong`, `fill-regular`, `fill-faint`, `line-well`, `fill-hover`, `fill-primary`, `fg-on-primary`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `radius-capsule`, `radius-row`, `text-body`, `text-label`.
 
 ## Accessibility
 

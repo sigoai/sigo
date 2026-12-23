@@ -24,7 +24,7 @@ date: 2026-12-11
 - **A sent message shows only once the agent's transcript has it.** Only a message sent while the agent works shows at once, as queued ([0117](./0117-chat-task-board-and-status-line.md) §4). Otherwise it goes through the terminal, the agent writes it down, and Host daemon reads it back; in a new conversation Host daemon also looks for the new transcript once a second. Until then the composer is empty and the stream unchanged, and then the message, the stream and the working line appear one after another.
 - **Stop before the answer sends the old message again.** Claude Code (checked on 2.1.345) puts a message stopped before its answer back into its own input and drops it from the conversation. Chat does neither: the message stays in the stream, and the next one is pasted after it, so the agent gets both as one (`FIRSTMSG…SECONDMSG…`). Codex (0.177) keeps a message stopped early and leaves its input empty; a message queued in either agent goes out when the turn stops; a Chat bridge takes messages through ACP, not the terminal. Text typed in the terminal view and never sent is also pasted in front of a Chat message, for both agents.
 
-Boards: [ChatComposer](../ChatComposer.dc.html), [ChatAgentSettings](../ChatAgentSettings.dc.html), [ChatThread](../ChatThread.dc.html) (`status` = `sent`), [ChatToolRow](../ChatToolRow.dc.html), [ChatToolGroup](../ChatToolGroup.dc.html), [RequestCard](../RequestCard.dc.html).
+Boards: [ChatComposer](../ChatComposer.dc.html), ChatAgentSettings, [ChatThread](../ChatThread.dc.html) (`status` = `sent`), [ChatToolRow](../ChatToolRow.dc.html), ChatToolGroup, [RequestCard](../RequestCard.dc.html).
 
 ## Decision
 

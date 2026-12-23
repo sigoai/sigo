@@ -5,19 +5,15 @@ import {
 } from "@sigo/sync-client";
 
 import { workspaceRoleSchema } from "../contract.ts";
-import {
-  LEGACY_TASK_MOVE_MESSAGE,
-  WORKSPACE_REPLICA_SCHEMA_VERSION,
-  upgradeCachedWorkspacePatch,
-  upgradeCachedWorkspaceRow,
-  upgradeWorkspaceOutboxMutation,
-} from "../contract/replica-upgrade.ts";
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "../contract/sync-contract-version.ts";
+import { WORKSPACE_SYNC_ERROR_CODES } from "../sync-contract.ts";
 import type {
   OpenWorkspaceSyncSessionOptions,
   WorkspaceSyncSession,
 } from "./workspace-sync-client-types.ts";
 import {
   deleteWorkspaceSyncReplica,
+  supersededWorkspaceSyncDbNames,
   workspaceSyncDbName,
   workspaceSyncMetadataFields,
 } from "./workspace-sync-idb.ts";
@@ -58,20 +54,28 @@ export type { WorkspaceSyncPersistedState } from "./workspace-sync-idb.ts";
 
 export { defineSyncCollection as defineWorkspaceCollection };
 
+const OUTDATED_CHANGE_MESSAGE =
+  "This change was made with an older version of Sigo and was not synced. Make it again if you still need it.";
+
 export function openWorkspaceSyncSession(
   options: OpenWorkspaceSyncSessionOptions,
 ): WorkspaceSyncSession {
   const { workspaceId, serviceOrigin, accountId, storage, onAccessRevoked, onMutationRejected } =
     options;
-  const legacyDb = workspaceSyncDbName(serviceOrigin, workspaceId);
   const session = openSyncSession({
     ...options,
     scope: { serviceOrigin, id: workspaceId, kind: "workspace", accountId: accountId ?? "" },
+    contractVersion: WORKSPACE_SYNC_CONTRACT_VERSION,
     transport: createWorkspaceSyncTransport(options),
     replica: {
-      dbName: options.dbName ?? (accountId ? undefined : legacyDb),
+      dbName: options.dbName ?? workspaceSyncDbName(serviceOrigin, workspaceId, accountId),
       metadataFields: workspaceSyncMetadataFields,
-      legacy: accountId && !options.dbName ? { dbName: legacyDb, accountId } : undefined,
+      supersedes: options.dbName
+        ? undefined
+        : {
+            dbNames: supersededWorkspaceSyncDbNames(serviceOrigin, workspaceId, accountId),
+            accountId,
+          },
     },
     storage: storage && {
       async loadInitialState() {
@@ -88,22 +92,19 @@ export function openWorkspaceSyncSession(
       saveDelta: (input) => storage.saveDelta(input),
       clear: () => storage.clear(),
     },
-    upgradeReplica: {
-      version: WORKSPACE_REPLICA_SCHEMA_VERSION,
-      upgradeRow: upgradeCachedWorkspaceRow,
-      upgradePatch: upgradeCachedWorkspacePatch,
-      upgradeMutation: upgradeWorkspaceOutboxMutation,
-      rejectedMutationReason: LEGACY_TASK_MOVE_MESSAGE,
+    outdatedMutation: {
+      code: WORKSPACE_SYNC_ERROR_CODES.invalidMutation,
+      reason: OUTDATED_CHANGE_MESSAGE,
     },
     permanentRejectionCodes: workspacePermanentRejectionCodes,
     onMutationRejected: onMutationRejected && workspaceRejectionListener(onMutationRejected),
     onAccessRevoked(reason) {
       if (accountId && !options.dbName && !storage && options.indexedDB !== null) {
-        void deleteWorkspaceSyncReplica({
-          serviceOrigin,
-          workspaceId,
-          indexedDB: options.indexedDB ?? undefined,
-        }).catch(() => undefined);
+        const indexedDB = options.indexedDB ?? undefined;
+        for (const dbName of supersededWorkspaceSyncDbNames(serviceOrigin, workspaceId, accountId))
+          void deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId, dbName, indexedDB }).catch(
+            () => undefined,
+          );
       }
       onAccessRevoked?.(reason);
     },

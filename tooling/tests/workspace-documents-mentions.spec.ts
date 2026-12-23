@@ -355,7 +355,7 @@ test("Documents mention picker, live mention chips, deleted states, Backlinks, a
     await leenPage.keyboard.type("/");
     const taskSlashMenu = leenPage.getByRole("menu", { name: "Insert block" });
     await expect(taskSlashMenu).toBeVisible();
-    await expect(taskSlashMenu.getByRole("menuitem", { name: /^Paragraph$/ })).toBeVisible();
+    await expect(taskSlashMenu.getByRole("menuitem", { name: /^Paragraph\b/ })).toBeVisible();
     await expect(taskSlashMenu.getByRole("menuitem", { name: /Heading 1/ })).toBeVisible();
     await expect(taskSlashMenu.getByRole("menuitem", { name: /Toggle/ })).toBeVisible();
     await expect(taskSlashMenu.getByRole("menuitem", { name: /Callout/ })).toBeVisible();

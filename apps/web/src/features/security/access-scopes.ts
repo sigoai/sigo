@@ -17,7 +17,7 @@ import {
   useStore,
 } from "@sigo/state/react";
 import { eraseSyncReplicas } from "@sigo/sync-client";
-import { deleteWorkspaceSyncReplica, workspacesCleanup } from "@sigo/workspaces/headless";
+import { eraseWorkspaceSyncReplicas, workspacesCleanup } from "@sigo/workspaces/headless";
 import type { QueryClient } from "@tanstack/react-query";
 
 import { forgetBotDrafts } from "../bots/bot-draft-storage.ts";
@@ -87,6 +87,7 @@ async function eraseWorkspaceTaskReplicas(scope: AccessScopeCleanup): Promise<vo
     eraseAllDocumentSearchIndexes(),
     eraseAllDocumentOfflineReasons(),
     eraseLegacyWorkspaceReplicas(scope.origin),
+    eraseWorkspaceSyncReplicas(scope.origin),
   ]);
 }
 
@@ -102,7 +103,7 @@ export async function eraseWorkspaceTaskStorage(
   removeCachedWorkspace(serviceOrigin, workspaceId);
   forgetPaletteFavorites({ kind: "workspace", origin: serviceOrigin, workspaceId });
   await Promise.allSettled([
-    deleteWorkspaceSyncReplica({ serviceOrigin, workspaceId }),
+    eraseWorkspaceSyncReplicas(serviceOrigin, { workspaceId }),
     eraseSyncReplicas(serviceOrigin, ({ kind, id }) => kind === "workspace" && id === workspaceId),
     clearWorkspaceCollabStorage(workspaceId),
     eraseWorkspaceDocumentSearchIndex(workspaceId),

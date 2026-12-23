@@ -1,5 +1,4 @@
-//! Pure Model readiness and Bot model resolution logic matching
-//! `contexts/model-access/src/domain/{bot-model-resolution,model-readiness}.ts`.
+//! Pure Model readiness and Bot model resolution logic.
 
 use std::collections::HashSet;
 

@@ -8,50 +8,41 @@
 </head>
 <body>
 <x-dc>
-<helmet><style>body{margin:0}</style></helmet>
-<section aria-label="Terminal viewport" class="{{themeClass}}" style="height:360px; box-sizing:border-box; display:flex; flex-direction:column; overflow:hidden; background:var(--surface-card); color:var(--fg); font-family:var(--font-sans)">
-  <!-- Terminal area fills edge to edge (decision 0055 revision, consistent with PaneCard) -->
-  <div style="position:relative; flex:1; min-height:0; overflow:hidden; background:{{screenBackground}}">
-    <div role="region" aria-label="Terminal screen" tabindex="0" style="height:100%; overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; scrollbar-color:var(--fg-subtle) transparent">
-      <pre style="{{screenStyle}}">{{screen}}</pre>
-    </div>
-    <!-- Top of local history: plain text, never takes the pointer or changes the terminal size -->
-    <sc-if value="{{boundary}}" hint-placeholder-val="{{ '' }}">
-      <div role="status" style="position:absolute; top:8px; left:50%; transform:translateX(-50%); padding:4px 10px; border-radius:var(--radius-capsule); background:var(--surface-float); box-shadow:var(--elevation-rest), 0 0 0 .5px var(--line-hair); color:var(--fg); font-size:12px; line-height:18px; white-space:nowrap; pointer-events:none">{{boundary}}</div>
-    </sc-if>
-    <div style="position:absolute; right:16px; bottom:8px; display:flex; gap:8px">
-      <sc-if value="{{reviewing}}" hint-placeholder-val="{{ true }}">
-        <button type="button" style="{{buttonStyle}}">Back to latest</button>
-      </sc-if>
-      <sc-if value="{{showMode}}" hint-placeholder-val="{{ false }}">
-        <button type="button" aria-pressed="{{original}}" title="Adjusts local display only and does not change terminal size; Shift + scroll wheel pans the screen" style="{{buttonStyle}}">{{modeLabel}}</button>
-      </sc-if>
-    </div>
-  </div>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.vp{position:relative;height:360px;box-sizing:border-box;overflow:hidden;background:var(--surface-terminal);color:var(--fg-terminal);font-family:var(--font-sans);-webkit-font-smoothing:antialiased}
+.float{position:absolute;right:12px;bottom:12px;height:28px;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:var(--surface-float);box-shadow:var(--elevation-rest),0 0 0 .5px var(--line-hair);color:var(--fg);font-size:12px;line-height:18px;font-weight:500}
+.notice{position:absolute;top:8px;left:50%;transform:translateX(-50%);padding:4px 10px;border-radius:var(--radius-capsule);background:var(--surface-float);box-shadow:var(--elevation-rest),0 0 0 .5px var(--line-hair);color:var(--fg);font-size:12px;line-height:18px;white-space:nowrap;pointer-events:none}
+</style>
+</helmet>
+<!-- The screen of a terminal, edge to edge (decision 0055). At most one button floats over it, and only while what you see is not the latest at its own size.
+     At the top of the history a line of text says whether the output starts here or older output was dropped. It never takes the pointer or changes the size of the terminal, and it sits below an open search bar -->
+<section aria-label="Terminal viewport" class="{{themeClass}} vp">
+  <div role="region" aria-label="Terminal screen" tabindex="0" style="height: 100%; overflow: auto; scrollbar-width: thin; scrollbar-gutter: stable; scrollbar-color: var(--fill-scrollbar) transparent"><pre style="{{screenStyle}}">{{screen}}</pre></div>
+  <sc-if value="{{boundary}}" hint-placeholder-val="{{ '' }}"><div role="status" class="notice">{{boundary}}</div></sc-if>
+  <sc-if value="{{action}}" hint-placeholder-val="{{ true }}"><button type="button" class="float">{{action}}</button></sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["latest","history","earliest","trimmed","fit","original","fullscreen","alternate"],"default":"history"},"$preview":{"width":720,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["latest","history","earliest","trimmed","fit","original","fullscreen"],"default":"latest"},"$preview":{"width":720,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
-    const state = this.props.state || 'history';
-    const original = state === 'original';
-    const fit = state === 'fit';
-    const boundary = { earliest: 'Earliest available output', trimmed: 'Earlier output exceeded retention limit' }[state] || '';
-    const reviewing = state === 'history' || boundary !== '';
-    const fullscreen = state === 'fullscreen';
-    const alternate = state === 'alternate';
-    const lines = Array.from({length: reviewing ? 30 : 16}, (_, i) =>
-      fullscreen || alternate ? '  ' + (i + 1) + '  const terminal = openTerminal();' : 'HISTORY-' + String(i + (state === 'trimmed' ? 2048 : reviewing ? 0 : 104)).padStart(3, '0')
-    );
+    const theme = this.props.theme ?? 'dark';
+    // latest = follows the output; history = scrolled up; earliest, trimmed = scrolled to the top, with nothing dropped, or with older output dropped by this computer; fit, original = another device decides the size: made small enough to see all, or at its own size and scrolled;
+    // fullscreen = a program that fills the screen, so there is no history
+    const state = this.props.state ?? 'latest';
+    const latest = ['\u279c sigo git:(feat/sigo-13) pnpm check', '', '  lint         passed    2.1 s', '  types        passed    6.8 s', '  boundaries   passed    0.4 s', '', '  tests/chords.test.ts        11 passed', '  tests/bindings.test.ts      24 passed', '  tests/platform.test.ts       8 passed', '  tests/conflicts.test.ts      6 passed', '', '  412 passed, 0 failed in 38 s', '', '\u279c sigo git:(feat/sigo-13) '];
+    const older = ['\u279c sigo git:(feat/sigo-13) git log --oneline', ...[['5a993123', 'Merge SIGO-22'], ['5d1375e7', 'feat(ui): mobile overlays'], ['9ff0c9f7', 'Merge SIGO-19 mobile forms'], ['240405cd', 'fix(web): keep the order of Spaces'], ['dd3225d7', 'feat(web): product and legal pages'], ['a508c662', 'docs: how to report a problem'], ['71be0c14', 'fix(chat): show the last answer once'], ['c22d9e80', 'feat(files): changes since the last commit'], ['0f6a1b3d', 'test(keymap): two keys for one action'], ['88e4d5a2', 'fix(sidebar): scroll to the open agent']].map(([hash, text]) => hash + ' ' + text), ...latest];
+    const editor = ['  1  import { useState } from "react";', '  2  import { loadOpenFolders } from "./open-folders";', '  3  ', '  4  export function Sidebar({ folders }) {', '  5    const [open, setOpen] = useState(() => loadOpenFolders(folders));', '  6    return folders.map((folder) => (', '  7      <Folder key={folder.id} open={open.has(folder.id)} />', '  8    ));', '  9  }', '~', '~', '~', '~', '~', '~', ' Sidebar.tsx                                        5,9           All'];
     return {
-      themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
-      original, reviewing, boundary, showMode: original || fit,
-      modeLabel: original ? 'Full view' : 'Original size',
-      screen: lines.join('\n'),
-      // The alternate screen sample shows its program background extending through the padding.
-      screenBackground: alternate ? 'var(--surface-float)' : 'var(--surface-terminal)',
-      screenStyle: 'margin:0; padding:' + (alternate ? '8px' : '10px 12px') + '; white-space:pre; font-family:var(--font-mono); font-size:' + (fit ? 10 : 13) + 'px; line-height:20px; color:var(--fg-terminal);' + (original ? 'width:1100px; height:600px;' : ''),
-      buttonStyle: 'height:28px; padding:0 12px; border:0; border-radius:var(--radius-capsule); background:var(--surface-float); box-shadow:var(--elevation-rest), 0 0 0 .5px var(--line-hair); color:var(--fg); font:500 12px/18px var(--font-sans); cursor:pointer;'
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      screen: (['history', 'earliest', 'trimmed'].includes(state) ? older : state === 'fullscreen' ? editor : latest).join('\n'),
+      boundary: { earliest: 'Earliest available output', trimmed: 'Earlier output exceeded retention limit' }[state] ?? '',
+      action: { history: 'Back to latest', earliest: 'Back to latest', trimmed: 'Back to latest', fit: 'Actual size', original: 'Fit to window' }[state] ?? '',
+      screenStyle: 'margin: 0; padding: 8px; white-space: pre; font-family: var(--font-mono); font-size: ' + (state === 'fit' ? 9 : 13) + 'px; line-height: ' + (state === 'fit' ? 14 : 20) + 'px;' + (state === 'original' ? ' width: 1100px; height: 600px;' : '')
     };
   }
 }

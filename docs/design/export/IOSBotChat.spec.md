@@ -3,8 +3,8 @@
 # iOS · Bot session (IOSBotChat)
 
 - Source: [IOSBotChat.dc.html](../IOSBotChat.dc.html)
-- Source hash: `sha256:49c3b81a05642049`
-- Page title: iOS · Bot conversation
+- Source hash: `sha256:42579af933f4e3e6`
+- Page title: iOS · Bot chat
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -16,324 +16,261 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `page` | enum | chat / card | "chat" |
-| `sheet` | enum | none / half / full / settings | "none" |
-| `voice` | enum | idle / recording / transcribed | "idle" |
-| `model` | enum | ready / keyReady / noModel / notFound / signIn / limitReached / keyRejected | "ready" |
-| `turn` | enum | normal / modelError / interrupted | "normal" |
-| `scroll` | enum | top / scrolled | "top" |
-| `failure` | enum | none / incompatible / invalid / missing / offline / connection | "none" |
+| `platform` | enum | ios / android | "ios" |
+| `state` | enum | guardrail / note / notSent / question / delivery / deliveryEnd / answered / answeredElsewhere / working / typing / modelError / interrupted / noModel / signIn / limitReached / keyRejected / first / loading / offline / failed / update / gone / menu / tasks / model / modelProblem | "guardrail" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| page=chat, sheet=none, failure=incompatible / invalid / missing / offline / connection | ios | implemented | 0 |
-| page=chat, sheet=none / half / full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | ios | implemented | 1 |
-| page=chat, sheet=none, voice=recording / transcribed, scroll=top | ios | partial | 0 |
-| page=card, scroll=top | ios | partial | 0 |
-| page=chat, sheet=none, voice=idle, model=noModel / notFound / signIn / limitReached / keyRejected, scroll=top | ios | implemented | 0 |
-| page=chat, sheet=settings, voice=idle, model=ready / keyReady / noModel / signIn / keyRejected, scroll=top | ios | implemented | 0 |
-| page=chat, sheet=none, voice=idle, turn=modelError / interrupted, scroll=top | ios | not-started | 0 |
-| page=chat / card, scroll=scrolled | ios | partial | 1 |
+| platform=ios, state=guardrail / answered / answeredElsewhere / tasks | ios | partial | 0 |
+| platform=ios, state=offline / failed / update / gone | ios | partial | 0 |
+| platform=ios, state=delivery / deliveryEnd | ios | partial | 0 |
+| platform=ios, state=noModel / signIn / limitReached / keyRejected | ios | partial | 0 |
+| platform=ios, state=model / modelProblem | ios | partial | 0 |
+| platform=ios, state=question / note / notSent / working / typing / modelError / interrupted / first / loading / menu | ios | not-started | 0 |
+| platform=android, state=guardrail / delivery / question | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotChat` into `docs/design/export/IOSBotChat/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| page=chat, sheet=none, failure=incompatible | dark | `IOSBotChat/page-chat__sheet-none__failure-incompatible.dark.png` |
-| page=chat, sheet=none, failure=incompatible | light | `IOSBotChat/page-chat__sheet-none__failure-incompatible.light.png` |
-| page=chat, sheet=none, failure=invalid | dark | `IOSBotChat/page-chat__sheet-none__failure-invalid.dark.png` |
-| page=chat, sheet=none, failure=invalid | light | `IOSBotChat/page-chat__sheet-none__failure-invalid.light.png` |
-| page=chat, sheet=none, failure=missing | dark | `IOSBotChat/page-chat__sheet-none__failure-missing.dark.png` |
-| page=chat, sheet=none, failure=missing | light | `IOSBotChat/page-chat__sheet-none__failure-missing.light.png` |
-| page=chat, sheet=none, failure=offline | dark | `IOSBotChat/page-chat__sheet-none__failure-offline.dark.png` |
-| page=chat, sheet=none, failure=offline | light | `IOSBotChat/page-chat__sheet-none__failure-offline.light.png` |
-| page=chat, sheet=none, failure=connection | dark | `IOSBotChat/page-chat__sheet-none__failure-connection.dark.png` |
-| page=chat, sheet=none, failure=connection | light | `IOSBotChat/page-chat__sheet-none__failure-connection.light.png` |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
-| page=chat, sheet=none, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
-| page=chat, sheet=half, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-half__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | dark | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top__failure-none.dark.png` |
-| page=chat, sheet=full, voice=idle, model=ready, turn=normal, scroll=top, failure=none | light | `IOSBotChat/page-chat__sheet-full__voice-idle__model-ready__turn-normal__scroll-top__failure-none.light.png` |
-| page=chat, sheet=none, voice=recording, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=recording, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-recording__scroll-top.light.png` |
-| page=chat, sheet=none, voice=transcribed, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-transcribed__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=transcribed, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-transcribed__scroll-top.light.png` |
-| page=card, scroll=top | dark | `IOSBotChat/page-card__scroll-top.dark.png` |
-| page=card, scroll=top | light | `IOSBotChat/page-card__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, model=noModel, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=noModel, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-noModel__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, model=notFound, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=notFound, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-notFound__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, model=signIn, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=signIn, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-signIn__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, model=limitReached, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=limitReached, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-limitReached__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, model=keyRejected, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, model=keyRejected, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__model-keyRejected__scroll-top.light.png` |
-| page=chat, sheet=settings, voice=idle, model=ready, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=ready, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-ready__scroll-top.light.png` |
-| page=chat, sheet=settings, voice=idle, model=keyReady, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyReady__scroll-top.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=keyReady, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyReady__scroll-top.light.png` |
-| page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=noModel, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-noModel__scroll-top.light.png` |
-| page=chat, sheet=settings, voice=idle, model=signIn, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn__scroll-top.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=signIn, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-signIn__scroll-top.light.png` |
-| page=chat, sheet=settings, voice=idle, model=keyRejected, scroll=top | dark | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected__scroll-top.dark.png` |
-| page=chat, sheet=settings, voice=idle, model=keyRejected, scroll=top | light | `IOSBotChat/page-chat__sheet-settings__voice-idle__model-keyRejected__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, turn=modelError, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, turn=modelError, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-modelError__scroll-top.light.png` |
-| page=chat, sheet=none, voice=idle, turn=interrupted, scroll=top | dark | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted__scroll-top.dark.png` |
-| page=chat, sheet=none, voice=idle, turn=interrupted, scroll=top | light | `IOSBotChat/page-chat__sheet-none__voice-idle__turn-interrupted__scroll-top.light.png` |
-| page=chat, scroll=scrolled | dark | `IOSBotChat/page-chat__scroll-scrolled.dark.png` |
-| page=chat, scroll=scrolled | light | `IOSBotChat/page-chat__scroll-scrolled.light.png` |
-| page=card, scroll=scrolled | dark | `IOSBotChat/page-card__scroll-scrolled.dark.png` |
-| page=card, scroll=scrolled | light | `IOSBotChat/page-card__scroll-scrolled.light.png` |
+| platform=ios, state=guardrail | dark | `IOSBotChat/platform-ios__state-guardrail.dark.png` |
+| platform=ios, state=guardrail | light | `IOSBotChat/platform-ios__state-guardrail.light.png` |
+| platform=ios, state=answered | dark | `IOSBotChat/platform-ios__state-answered.dark.png` |
+| platform=ios, state=answered | light | `IOSBotChat/platform-ios__state-answered.light.png` |
+| platform=ios, state=answeredElsewhere | dark | `IOSBotChat/platform-ios__state-answeredElsewhere.dark.png` |
+| platform=ios, state=answeredElsewhere | light | `IOSBotChat/platform-ios__state-answeredElsewhere.light.png` |
+| platform=ios, state=tasks | dark | `IOSBotChat/platform-ios__state-tasks.dark.png` |
+| platform=ios, state=tasks | light | `IOSBotChat/platform-ios__state-tasks.light.png` |
+| platform=ios, state=offline | dark | `IOSBotChat/platform-ios__state-offline.dark.png` |
+| platform=ios, state=offline | light | `IOSBotChat/platform-ios__state-offline.light.png` |
+| platform=ios, state=failed | dark | `IOSBotChat/platform-ios__state-failed.dark.png` |
+| platform=ios, state=failed | light | `IOSBotChat/platform-ios__state-failed.light.png` |
+| platform=ios, state=update | dark | `IOSBotChat/platform-ios__state-update.dark.png` |
+| platform=ios, state=update | light | `IOSBotChat/platform-ios__state-update.light.png` |
+| platform=ios, state=gone | dark | `IOSBotChat/platform-ios__state-gone.dark.png` |
+| platform=ios, state=gone | light | `IOSBotChat/platform-ios__state-gone.light.png` |
+| platform=ios, state=delivery | dark | `IOSBotChat/platform-ios__state-delivery.dark.png` |
+| platform=ios, state=delivery | light | `IOSBotChat/platform-ios__state-delivery.light.png` |
+| platform=ios, state=deliveryEnd | dark | `IOSBotChat/platform-ios__state-deliveryEnd.dark.png` |
+| platform=ios, state=deliveryEnd | light | `IOSBotChat/platform-ios__state-deliveryEnd.light.png` |
+| platform=ios, state=noModel | dark | `IOSBotChat/platform-ios__state-noModel.dark.png` |
+| platform=ios, state=noModel | light | `IOSBotChat/platform-ios__state-noModel.light.png` |
+| platform=ios, state=signIn | dark | `IOSBotChat/platform-ios__state-signIn.dark.png` |
+| platform=ios, state=signIn | light | `IOSBotChat/platform-ios__state-signIn.light.png` |
+| platform=ios, state=limitReached | dark | `IOSBotChat/platform-ios__state-limitReached.dark.png` |
+| platform=ios, state=limitReached | light | `IOSBotChat/platform-ios__state-limitReached.light.png` |
+| platform=ios, state=keyRejected | dark | `IOSBotChat/platform-ios__state-keyRejected.dark.png` |
+| platform=ios, state=keyRejected | light | `IOSBotChat/platform-ios__state-keyRejected.light.png` |
+| platform=ios, state=model | dark | `IOSBotChat/platform-ios__state-model.dark.png` |
+| platform=ios, state=model | light | `IOSBotChat/platform-ios__state-model.light.png` |
+| platform=ios, state=modelProblem | dark | `IOSBotChat/platform-ios__state-modelProblem.dark.png` |
+| platform=ios, state=modelProblem | light | `IOSBotChat/platform-ios__state-modelProblem.light.png` |
+| platform=ios, state=question | dark | `IOSBotChat/platform-ios__state-question.dark.png` |
+| platform=ios, state=question | light | `IOSBotChat/platform-ios__state-question.light.png` |
+| platform=ios, state=note | dark | `IOSBotChat/platform-ios__state-note.dark.png` |
+| platform=ios, state=note | light | `IOSBotChat/platform-ios__state-note.light.png` |
+| platform=ios, state=notSent | dark | `IOSBotChat/platform-ios__state-notSent.dark.png` |
+| platform=ios, state=notSent | light | `IOSBotChat/platform-ios__state-notSent.light.png` |
+| platform=ios, state=working | dark | `IOSBotChat/platform-ios__state-working.dark.png` |
+| platform=ios, state=working | light | `IOSBotChat/platform-ios__state-working.light.png` |
+| platform=ios, state=typing | dark | `IOSBotChat/platform-ios__state-typing.dark.png` |
+| platform=ios, state=typing | light | `IOSBotChat/platform-ios__state-typing.light.png` |
+| platform=ios, state=modelError | dark | `IOSBotChat/platform-ios__state-modelError.dark.png` |
+| platform=ios, state=modelError | light | `IOSBotChat/platform-ios__state-modelError.light.png` |
+| platform=ios, state=interrupted | dark | `IOSBotChat/platform-ios__state-interrupted.dark.png` |
+| platform=ios, state=interrupted | light | `IOSBotChat/platform-ios__state-interrupted.light.png` |
+| platform=ios, state=first | dark | `IOSBotChat/platform-ios__state-first.dark.png` |
+| platform=ios, state=first | light | `IOSBotChat/platform-ios__state-first.light.png` |
+| platform=ios, state=loading | dark | `IOSBotChat/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSBotChat/platform-ios__state-loading.light.png` |
+| platform=ios, state=menu | dark | `IOSBotChat/platform-ios__state-menu.dark.png` |
+| platform=ios, state=menu | light | `IOSBotChat/platform-ios__state-menu.light.png` |
+| platform=android, state=guardrail | dark | `IOSBotChat/platform-android__state-guardrail.dark.png` |
+| platform=android, state=guardrail | light | `IOSBotChat/platform-android__state-guardrail.light.png` |
+| platform=android, state=delivery | dark | `IOSBotChat/platform-android__state-delivery.dark.png` |
+| platform=android, state=delivery | light | `IOSBotChat/platform-android__state-delivery.light.png` |
+| platform=android, state=question | dark | `IOSBotChat/platform-android__state-question.dark.png` |
+| platform=android, state=question | light | `IOSBotChat/platform-android__state-question.light.png` |
 
 ## Shared components
 
-- **BotDecisionCard** (theme={{theme}}, platform=ios, kind=guardrail, state=open)
-- **BotDecisionCard** (theme={{theme}}, platform=ios, kind=failed, state=open, cause=model)
-- **BotDecisionCard** (theme={{theme}}, platform=ios, kind=failed, state=open, cause=interrupted)
-- **BotDecisionCard** (theme={{theme}}, platform=ios, kind=delivery, state=open, preview=ready)
+- **BotDecisionCard** (theme={{theme}}, platform={{platform}}, kind={{m.card}}, state={{m.state}}, cause={{m.cause}})
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who=iris, size=24)
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, size=24)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--fg`, `--fg-bot-1`, `--fg-muted`, `--fg-on-accent`, `--fg-subtle`, `--fg-terminal`, `--fill-key`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line-control`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-active`, `--status-attention`, `--status-done`, `--status-idle`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- if `{{isChat}}`
-  - header aria-label=“Bot navigation bar”
-    - a aria-label=“Back to Bots” → IOSBotsList
-      - svg
-      - “Bots”
-    - button aria-expanded=“{{sheetOpen}}” type=“button”
-      - svg
-      - “Iris”
-      - if `{{notReady}}`
-        - span role=“status” “{{readinessLabel}}”
-      - svg
-  - “How is the Safari payment button fix going?”
-  - p “Fixed. The delivery card is in the task, waiting on your review.”
-  - button aria-expanded=“false” type=“button”
-    - svg
-    - “Worked 6m”
-    - svg
-  - if `{{turnNormal}}`
-    - p
-      - “#43”
-      - “index migration needs to touch the production database, your approval required:”
-    - component **BotDecisionCard**
-  - if `{{turnModelError}}`
-    - “Draft the 2.14 release notes from the merged PRs”
-    - component **BotDecisionCard**
-  - if `{{turnInterrupted}}`
-    - component **BotDecisionCard**
-  - if `{{hasFix}}`
-    - section role=“status” aria-label=“{{fix.title}}”
-      - “{{fix.title}}”
-      - “{{fix.body}}”
-      - if `{{fix.hasCommand}}`
-        - “{{fix.command}}”
-        - button aria-label=“Copy command” type=“button”
+- main aria-label=“Chat with Iris”
+  - if `{{thread}}`
+    - each `{{thread}}` as `m`
+      - if `{{m.mine}}`
+        - p “{{m.mine}}”
+      - if `{{m.iris}}`
+        - p “{{m.iris}}”
+      - if `{{m.card}}`
+        - component **BotDecisionCard**
+      - if `{{m.working}}`
+        - p role=“status”
           - svg
-      - each `{{fix.actions}}` as `a`
-        - button type=“button” “{{a.label}}”
-  - if `{{isTranscribed}}` “Dictation result is in the input; review before sending”
-  - if `{{isRecording}}`
-    - div role=“status”
-      - each `{{wave}}` as `w`
-      - “0:04”
-  - if `{{notRecording}}`
-    - label
-      - “Message Iris”
-      - “{{field}}”
-  - if `{{isTranscribed}}`
+          - “{{m.working}}”
+  - if `{{loading}}`
+    - div role=“status” aria-label=“Loading”
+      - each `{{bars}}` as `b`
+  - if `{{composer}}`
+    - if `{{fix}}`
+      - section role=“status” aria-label=“{{fix.title}}”
+        - h2 “{{fix.title}}”
+        - p “{{fix.text}}”
+        - each `{{fix.buttons}}` as `b`
+          - button type=“button” “{{b.text}}”
+    - button aria-label=“Add a picture” type=“button”
+      - svg
+    - span role=“textbox” aria-label=“Message Iris” “{{draft}}”
     - button aria-label=“Send” type=“button”
       - svg
-  - button aria-label=“Hold to talk” type=“button”
-    - svg
-  - if `{{isRecording}}` “Release to transcribe; not sent automatically · swipe up to cancel”
-  - if `{{scrolled}}`
-  - if `{{sheetOpen}}`
-    - section role=“dialog” aria-label=“Iris home”
-      - svg
-      - “Iris”
-      - “1 task running · cloud”
-      - button aria-label=“Bot settings” type=“button”
+  - header aria-label=“Navigation bar”
+    - a aria-label=“Back” → IOSInbox
+      - if `{{ios}}`
         - svg
-      - if `{{isSettingsSheet}}`
-        - section aria-label=“Bot model”
-          - h3 “Bot model”
-          - if `{{hasPlanLead}}`
-            - p “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
-          - div role=“radiogroup” aria-label=“Bot model”
-            - p “Coding plans”
-            - each `{{plans}}` as `c`
-              - span role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}”
-              - “{{c.name}}”
-              - “{{c.status}}”
-              - if `{{c.hasAction}}`
-                - button type=“button” “{{c.action}}”
-            - p “API keys”
-            - each `{{keys}}` as `k`
-              - span role=“radio” aria-label=“{{k.name}}” aria-checked=“{{k.on}}”
-              - span role=“img” aria-label=“{{k.name}}”
-                - svg
-              - “{{k.name}}”
-              - “{{k.status}}”
-              - if `{{k.hasAction}}`
-                - button type=“button” “{{k.action}}”
-              - if `{{k.showPicker}}`
-                - button aria-label=“Model” type=“button”
-                  - “Model”
-                  - “{{k.model}}”
-                  - svg
-            - button type=“button”
+      - if `{{android}}`
+        - svg
+    - component **MarkIcon**
+    - h1 “Iris”
+    - span role=“status” “{{place}}”
+    - button aria-label=“More” aria-expanded=“{{menu}}” type=“button”
+      - if `{{ios}}`
+        - svg
+      - if `{{android}}`
+        - svg
+  - if `{{message}}`
+    - h2 “{{message.title}}”
+    - p “{{message.text}}”
+    - if `{{message.action}}`
+      - button type=“button” “{{message.action}}”
+  - if `{{menu}}`
+    - div role=“menu” aria-label=“More”
+      - each `{{menuItems}}` as `i`
+        - button role=“menuitem” type=“button”
+          - svg
+          - “{{i.name}}”
+          - “{{i.value}}”
+  - if `{{sheet}}`
+    - section role=“dialog” aria-label=“{{sheet.title}}” aria-modal=“true”
+      - header
+        - h2 “{{sheet.title}}”
+        - button aria-label=“Close” type=“button”
+          - svg
+      - if `{{sheet.text}}`
+        - p “{{sheet.text}}”
+      - each `{{sheet.groups}}` as `g`
+        - if `{{g.label}}`
+          - h3 “{{g.label}}”
+        - each `{{g.rows}}` as `r`
+          - button type=“button”
+            - if `{{r.who}}`
+              - component **MarkIcon**
+            - if `{{r.d}}`
               - svg
-              - “Add provider”
-          - p “Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.”
-      - if `{{isHomeSheet}}`
-        - div role=“tablist” aria-label=“Home”
-          - button role=“tab” aria-selected=“true” type=“button” “Tasks”
-          - button role=“tab” aria-selected=“false” type=“button” “Profile”
-        - each `{{taskGroups}}` as `g`
-          - section aria-label=“{{g.label}}”
-            - h3 “{{g.label}} {{g.count}}”
-            - each `{{g.items}}` as `i`
-              - a
-                - “{{i.id}}”
-                - “{{i.title}}”
-                - if `{{i.hasTag}}` “{{i.tag}}”
-        - if `{{isFull}}`
-          - a
-            - “Done 12”
-            - svg
-- if `{{hasFailure}}`
-  - header aria-label=“Bot navigation bar”
-    - a aria-label=“Back to Bots” → IOSBotsList
-      - svg
-      - “Bots”
-  - main aria-label=“{{failureTitle}}”
-    - h1 “{{failureTitle}}”
-    - p “{{failureDescription}}”
-    - if `{{canRetry}}`
-      - button type=“button” “Try again”
-- if `{{isCard}}`
-  - header aria-label=“Bot decision navigation bar”
-    - a aria-label=“Back to Inbox” → IOSInbox
-      - svg
-      - “Inbox”
-    - “Iris · awaiting review”
-    - “1 more needs you”
-    - a aria-label=“Open terminal” → IOSTerminal
-      - svg
-  - component **BotDecisionCard**
-  - if `{{scrolled}}`
+            - “{{r.name}}”
+            - if `{{r.line}}` “{{r.line}}”
+            - if `{{r.needs}}`
+              - span role=“img” aria-label=“Needs you”
+            - if `{{r.runs}}`
+              - svg
+            - if `{{r.time}}` “{{r.time}}”
+            - if `{{r.on}}`
+              - svg
+      - if `{{sheet.action}}`
+        - button type=“button” “{{sheet.action}}”
 
 ## Copy
 
 ### Template
 
-- “Bot navigation bar”
-- “Back to Bots”
-- “Bots”
-- “Iris”
-- “How is the Safari payment button fix going?”
-- “Fixed. The delivery card is in the task, waiting on your review.”
-- “Worked 6m”
-- “#43”
-- “index migration needs to touch the production database, your approval required:”
-- “Draft the 2.14 release notes from the merged PRs”
-- “Copy command”
-- “Dictation result is in the input; review before sending”
-- “0:04”
+- “Chat with Iris”
+- “Loading”
+- “Add a picture”
 - “Message Iris”
 - “Send”
-- “Hold to talk”
-- “Release to transcribe; not sent automatically · swipe up to cancel”
-- “Iris home”
-- “1 task running · cloud”
-- “Bot settings”
-- “Bot model”
-- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider with your API key.”
-- “Coding plans”
-- “API keys”
-- “Model”
-- “Add provider”
-- “Coding plans checked on the cloud computer just now. API keys stay on that computer. Routines use the same model.”
-- “Home”
-- “Tasks”
-- “Profile”
-- “Done 12”
-- “Try again”
-- “Bot decision navigation bar”
-- “Back to Inbox”
-- “Inbox”
-- “Iris · awaiting review”
-- “1 more needs you”
-- “Open terminal”
+- “Navigation bar”
+- “Back”
+- “Iris”
+- “More”
+- “Close”
+- “Needs you”
 
 ### Script (default data and state-switched copy)
 
-- “Bot conversation is incompatible”
-- “Update Sigo on this device and the Computer that hosts this Bot, then try again.”
-- “Could not read the Bot conversation”
-- “Sigo received conversation data in an unexpected format.”
-- “Bot is no longer available”
-- “This Bot could not be found on its Computer.”
-- “Offline conversation unavailable”
-- “Connect to the Computer that hosts this Bot to load its conversation.”
-- “Could not connect to the Bot”
-- “Check the connection to the Computer that hosts this Bot and try again.”
-- “Ready”
-- “No model”
-- “Not found”
-- “Sign in required”
-- “Limit reached”
-- “Key rejected”
-- “Other model”
-- “Iris has no model yet”
-- “Nothing on the cloud computer can answer yet. Sign in to a coding plan, or add a provider.”
-- “Open model settings”
-- “Codex is not installed”
-- “Install it on the cloud computer. Sigo notices on its own.”
-- “npm install -g @openai/codex”
-- “Install guide”
-- “Codex needs you to sign in”
-- “Sign in opens a terminal on the cloud computer running codex login.”
+- “M62.4575 3.89441C61.7888 3.56726 61.501 4.1908 61.1101 4.50769C60.9763 4.60999 60.863 4.7428 60.75 4.86548C59.7727 5.9082 58.6311 6.59302 57.1394 6.51123C54.9587 6.38855 53.0969 7.07349 51.4512 8.73975C51.1013 6.68506 49.939 5.45837 48.1699 4.67126C47.2441 4.26233 46.3081 3.85352 45.6599 2.96411C45.2073 2.33032 45.084 1.625 44.8577 0.929932C44.7136 0.510864 44.5696 0.081543 44.0862 0.0098877C43.5615 -0.0718994 43.3557 0.367676 43.1501 0.735718C42.3271 2.2384 42.0083 3.89441 42.0391 5.5708C42.1111 9.34277 43.7056 12.3481 46.8738 14.4846C47.2336 14.73 47.3264 14.9753 47.2131 15.333C46.9971 16.0691 46.74 16.7847 46.5137 17.5206C46.3696 17.9908 46.1538 18.093 45.6497 17.8887C43.9114 17.1628 42.4094 16.0895 41.0825 14.7913C38.8298 12.6139 36.7932 10.2117 34.2524 8.33081C33.6558 7.89124 33.0593 7.48242 32.4421 7.09399C29.8499 4.57922 32.7815 2.5144 33.4604 2.26904C34.1702 2.01343 33.7073 1.1344 31.4133 1.14465C29.1196 1.15479 27.0212 1.92151 24.3467 2.94373C23.9558 3.09705 23.5444 3.20947 23.1226 3.30151C20.6951 2.84143 18.1748 2.73926 15.5415 3.03577C10.5835 3.58777 6.62329 5.92859 3.7124 9.92554C0.215088 14.73 -0.60791 20.1886 0.400146 25.8824C1.45972 31.8828 4.5249 36.8508 9.23608 40.7354C14.1221 44.7629 19.7488 46.7357 26.1675 46.3575C30.0659 46.1327 34.4067 45.6113 39.303 41.4713C40.5374 42.0847 41.8335 42.33 43.9834 42.514C45.6394 42.6674 47.2336 42.4323 48.468 42.1766C50.4019 41.7678 50.2683 39.9789 49.5688 39.6517C43.9009 37.0144 45.1455 38.0878 44.0142 37.2189C46.8943 33.8148 51.2351 30.278 52.9324 18.8188C53.0662 17.9091 52.9529 17.3367 52.9324 16.6006C52.9221 16.1509 53.0249 15.9771 53.5393 15.9259C54.9587 15.7625 56.3372 15.3739 57.6023 14.6788C61.2747 12.6753 62.7559 9.38367 63.1055 5.43799C63.157 4.83484 63.0952 4.2113 62.4575 3.89441ZM30.4568 39.4065C24.9639 35.0927 22.2998 33.6718 21.199 33.7332C20.1704 33.7944 20.3557 34.97 20.5818 35.7367C20.8186 36.493 21.1272 37.0144 21.5591 37.6788C21.8574 38.1184 22.0632 38.7727 21.2607 39.2633C19.4915 40.3571 16.416 38.8953 16.272 38.8237C12.6924 36.718 9.69897 33.9375 7.59033 30.1349C5.55347 26.4753 4.37061 22.5499 4.17529 18.3589C4.12378 17.3468 4.42212 16.989 5.43018 16.8051C6.75708 16.5597 8.12524 16.5087 9.45215 16.7029C15.0581 17.5206 19.8311 20.025 23.8323 23.9913C26.116 26.2504 27.844 28.9491 29.6235 31.5864C31.5164 34.3873 33.553 37.0553 36.145 39.2429C37.0605 40.0095 37.791 40.5922 38.4905 41.0215C36.3816 41.2567 32.8638 41.3077 30.4568 39.4065ZM33.0901 22.4886C33.0901 22.0388 33.4502 21.681 33.9026 21.681C34.0056 21.681 34.0981 21.7015 34.1804 21.7322C34.2935 21.7731 34.3965 21.8344 34.4788 21.9264C34.6228 22.0695 34.7051 22.2739 34.7051 22.4886C34.7051 22.9384 34.345 23.2961 33.8923 23.2961C33.4397 23.2961 33.0901 22.9384 33.0901 22.4886ZM41.2676 26.6798C40.7432 26.8944 40.2185 27.0784 39.7144 27.0989C38.9326 27.1398 38.0789 26.8229 37.616 26.4344C36.896 25.8313 36.3816 25.494 36.1658 24.441C36.073 23.9913 36.1245 23.2961 36.2068 22.8975C36.3921 22.0388 36.1863 21.4868 35.5793 20.986C35.0857 20.577 34.4583 20.4646 33.769 20.4646C33.5117 20.4646 33.2751 20.3522 33.1003 20.2601C32.8123 20.1171 32.5757 19.7593 32.802 19.3197C32.874 19.1766 33.2239 18.8291 33.3062 18.7677C34.2422 18.2362 35.3223 18.4099 36.3201 18.8086C37.2458 19.1869 37.9453 19.882 38.9534 20.8633C39.9819 22.0491 40.167 22.3762 40.7534 23.2655C41.2163 23.9607 41.6379 24.6761 41.926 25.494C42.1008 26.0051 41.8745 26.4242 41.2676 26.6798Z”
+- “The orders page takes a second to open. Can you find out why?”
+- “It reads the whole orders table every time. An index fixes that: on staging it went from 1.2 s to 90 ms.”
+- “Write the release notes for 0.2.0 from what was merged.”
+- “People can’t pay in Safari. Can you look?”
+- “I found it. Safari holds the click back until the payment window is ready.”
+- “Adding the index”
+- “Reading 14 merged pull requests”
+- “Checkout totals round wrong for JPY. Take a look.”
+- “Iris has nothing to think with yet”
+- “Use a plan you already pay for, or paste a key.”
+- “Choose a model”
+- “Codex signed you out”
+- “Iris goes on as soon as you sign in again.”
 - “Sign in”
-- “Codex limit reached until 14:30”
-- “Wait until your plan resets, or switch Iris to another model now.”
-- “Choose another model”
-- “Anthropic rejected Iris’s API key”
-- “The key may have been revoked or expired.”
+- “Use another model”
+- “Your ChatGPT plan is used up until 14:30”
+- “Iris goes on then, or now with another model.”
+- “DeepSeek rejected the key”
+- “Iris goes on as soon as it has a new one.”
 - “Replace key”
-- “Limit reached · resets 14:30”
-- “Claude Code”
-- “Codex”
-- “Antigravity”
-- “M-0.00143743 24L9.56656 -1.90735e-06H15.0546L24.6226 24H19.2626L17.3106 18.96H7.29456L5.34256 24H-0.00143743ZM9.02256 14.496H15.5826L12.3026 6.064L9.02256 14.496ZM29.0386 24L19.4706 -1.90735e-06H24.7186L34.2866 24H29.0386Z”
-- “Anthropic”
-- “Key rejected · ••••4f2a”
-- “API key ••••4f2a · verified Dec 12”
-- “Claude Sonnet 5.5”
-- “M”
+- “Tasks”
 - “Needs you”
-- “Safari payment button unresponsive”
-- “Awaiting review”
-- “Add index to orders table”
-- “Guardrail”
+- “Orders page is slow”
+- “Add an index to the orders table?”
 - “In progress”
-- “Checkout first screen slow, 1.2s”
-- “Coupon stacking rules”
-- “Waiting on CI”
-- “Planned”
-- “Retire legacy payment SDK”
-- “Also open a task for the occasional Chrome failure; no rush”
+- “Release notes for 0.2.0”
+- “Done”
+- “Fix the Safari pay click”
+- “You accepted it”
+- “Retire the old payment SDK”
+- “Dec 18”
+- “Model”
+- “What Iris thinks with, also in its routines.”
+- “Add provider”
+- “DeepSeek”
+- “Key rejected. Replace it, or pick another.”
+- “API key”
+- “Codex”
+- “Your ChatGPT plan”
+- “Claude Code”
+- “Sign in to use your Claude plan”
+- “What should Iris do?”
+- “It works on its own, on the Cloud computer, and asks you here when it needs a decision.”
+- “The chat could not be loaded”
+- “The Cloud computer did not answer. Iris is not affected.”
+- “Try again”
+- “Update Sigo to read this chat”
+- “Iris already uses a newer version than this phone.”
+- “Open App Store”
+- “Open Google Play”
+- “Iris was deleted”
+- “That happened on another of your devices.”
+- “See your Bots”
+- “No connection”
+- “Cloud computer”
+- “Leave out the test changes”
+- “Kept until you are back”
 - “Message Iris”
+- “M9 6h11M9 12h11M9 18h11M4 6h.010M4 12h.010M4 18h.010”
+- “M12 3v3M12 18v3M3 12h3M18 12h3M8 8h8v8H8z”
+- “Open terminal”
+- “m5 7 5 5-5 5M12.500 18H19”
+- “Pause Iris”
+- “M8 5v14M16 5v14”

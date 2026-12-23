@@ -7,10 +7,10 @@ export interface TerminalHistoryBoundaryProps {
   readonly belowStatus?: Accessor<boolean>;
 }
 
-const BOUNDARY_COPY = {
-  earliest: "Earliest available output",
-  trimmed: "Earlier output exceeded retention limit",
-} as const;
+const BOUNDARY_COPY: ReadonlyMap<string, string> = new Map([
+  ["earliest", "Earliest available output"],
+  ["trimmed", "Earlier output exceeded retention limit"],
+]);
 
 /**
  * Says whether the top of local history is where the output starts or where older lines were
@@ -22,8 +22,8 @@ export function TerminalHistoryBoundary(props: TerminalHistoryBoundaryProps) {
     <>
       {() => {
         const current = props.pane();
-        if (!current || current.historyBoundary === "") return null;
-        const copy = BOUNDARY_COPY[current.historyBoundary];
+        const copy = current && BOUNDARY_COPY.get(current.historyBoundary);
+        if (!current || !copy) return null;
         const offset = current.searchOpen ? "top-14" : props.belowStatus?.() ? "top-9" : "top-2";
         return (
           <View

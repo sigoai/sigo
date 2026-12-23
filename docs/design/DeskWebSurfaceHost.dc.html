@@ -2,66 +2,67 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Web surface loading</title>
+<title>Desktop · A page that does not load</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-.wh{width:100%;height:900px;display:flex;flex-direction:column;background:var(--surface-ground);color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
-.wh-top{height:52px;flex:none;display:flex;align-items:center;padding:0 12px;font-weight:600}
-.wh-skeleton{width:100%;max-width:672px;box-sizing:border-box;margin:0 auto;padding:32px 24px;display:flex;flex-direction:column;gap:12px}
-.wh-block{height:12px;border-radius:var(--radius-inner);background:var(--fill-regular)}
-.wh-slow{display:flex;align-items:center;gap:12px;padding-top:12px;color:var(--fg-muted)}
-.wh-failed{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:0 24px 52px;text-align:center}
-.wh-failed h1{margin:0;font-size:15px;line-height:20px;font-weight:600}
-.wh-failed p{margin:0;max-width:420px;color:var(--fg-muted)}
-.wh button{height:32px;padding:0 12px;border:1px solid var(--line);border-radius:var(--radius-row);background:var(--surface-card);color:var(--fg);font:13px/18px var(--font-sans)}
-.wh-failed button{margin-top:8px}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
 </style>
 </helmet>
-<!-- The sidebar and terminals stay usable; only the main stage shows these states. -->
-<section class="{{themeClass}} wh" aria-label="Web surface">
-  <div class="wh-top">Nova</div>
-  <sc-if value="{{isLoading}}">
-    <div class="wh-skeleton" role="status" aria-label="Loading Nova">
-      <div class="wh-block" style="width:38%"></div>
-      <div class="wh-block" style="width:92%"></div>
-      <div class="wh-block" style="width:84%"></div>
-      <div class="wh-block" style="width:56%"></div>
-      <sc-if value="{{isSlow}}">
-        <div class="wh-slow"><span>This is taking longer than usual.</span><button type="button">Reload</button></div>
-      </sc-if>
-    </div>
-  </sc-if>
-  <sc-if value="{{isFailed}}">
-    <div class="wh-failed" role="alert">
-      <h1>{{title}}</h1>
-      <p>{{detail}}</p>
-      <sc-if value="{{canRetry}}"><button type="button">Try again</button></sc-if>
-    </div>
-  </sc-if>
-</section>
+<!-- Workspaces and Explainers come from the Sigo service, so they can be slow or away while everything else works. The card keeps its title row, and the sidebar stays usable (rules M9, M10) -->
+<div class="{{themeClass}} page">
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import></div>
+  <main aria-label="Workspaces" style="position: absolute; top: 8px; right: 8px; bottom: 8px; left: 264px; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-pane); box-shadow: 0 0 0 .5px var(--line)">
+    <header style="height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 18px"><h1 style="margin: 0; font-size: 13px; line-height: 20px; font-weight: 500">Tasks</h1><span style="color: var(--fg-subtle)">Payments</span></header>
+    <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
+      <div role="status" aria-label="Loading" style="padding: 12px 22px">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="9"><div style="height: 40px; display: flex; align-items: center; gap: 14px"><span style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-capsule); background: var(--fill-regular)"></span><span style="{{r}}"></span></div></sc-for>
+      </div>
+    </sc-if>
+    <sc-if value="{{slow}}" hint-placeholder-val="{{ false }}">
+      <div role="status" style="display: flex; align-items: center; gap: 12px; padding: 8px 22px; color: var(--fg-muted)">Still loading the Tasks of Payments. The connection is slow.<button type="button" class="btn small">Try again</button></div>
+    </sc-if>
+    <sc-if value="{{stop}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 24px 64px; text-align: center">
+        <h2 style="margin: 0; font-size: 15px; font-weight: 600">{{stop.title}}</h2>
+        <p style="margin: 4px 0 16px; max-width: 420px; color: var(--fg-muted)">{{stop.text}}</p>
+        <button type="button" class="btn primary">{{stop.action}}</button>
+      </div>
+    </sc-if>
+  </main>
+</div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["loading","slow","unreachable","crashed","bundleMissing","originMissing"],"default":"loading"},"$preview":{"width":1176,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["loading","slow","unreachable","crashed","bundleMissing"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const { theme, state } = this.props;
-    const failures = {
-      unreachable: ["Can't load this page", 'Sigo keeps trying in the background and opens the page when it responds.'],
-      crashed: ['This page stopped working', 'It crashed again after reloading. Your terminals are not affected.'],
-      bundleMissing: ['Sigo is missing files', 'Reinstall Sigo to open this page. Your terminals still work.'],
-      originMissing: ['This build has no Web app', 'Start Desktop with pnpm dev:desktop to open this page.'],
-    };
-    const failure = failures[state];
+    const theme = this.props.theme ?? 'dark';
+    // loading = after 300ms; slow = after 10 seconds; unreachable = no answer, tried again by itself; crashed = it stopped twice; bundleMissing = the app is damaged
+    const state = this.props.state ?? 'loading';
+    const stop = {
+      unreachable: { title: 'Payments cannot be reached', text: 'Check your internet connection. The page opens by itself when it is back, and your terminals are not affected.', action: 'Try again' },
+      crashed: { title: 'This page stopped twice', text: 'Your Tasks are saved, and your terminals are not affected.', action: 'Open again' },
+      bundleMissing: { title: 'A part of Sigo is missing', text: 'Install Sigo again to open Workspaces. Your terminals keep running meanwhile.', action: 'Install again' }
+    }[state] ?? null;
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isLoading: !failure, isSlow: state === 'slow', isFailed: Boolean(failure),
-      canRetry: state === 'unreachable' || state === 'crashed',
-      title: failure ? failure[0] : '', detail: failure ? failure[1] : '',
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', stop, slow: state === 'slow',
+      rows: stop ? null : [46, 62, 38, 54, 70, 42, 58, 34, 50].map((w) => 'width: ' + w + '%; height: 8px; border-radius: var(--radius-capsule); background: var(--fill-regular);')
     };
   }
 }

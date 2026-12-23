@@ -16,8 +16,9 @@ import {
   readinessLabel,
   readinessTone,
 } from "@sigo/model-access/headless";
-import { Linking, Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
+import { openLink } from "../platform/open-link.ts";
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Button, Icon } from "../ui/index.ts";
 import { ProviderMarkTile } from "./add-provider/index.ts";
@@ -63,7 +64,7 @@ export function PlanFixButton({
   if (!label) return null;
   if (fix?.kind === "install") {
     return (
-      <Button size="small" variant="secondary" onPress={() => void Linking.openURL(fix.guideUrl)}>
+      <Button size="small" variant="secondary" onPress={() => void openLink(fix.guideUrl)}>
         {label}
       </Button>
     );
@@ -167,7 +168,7 @@ export function BotModelCredentialRow({
             variant="secondary"
             testID={`credential-credit-${credential.id}`}
             onPress={() => {
-              if (providerDef.usageUrl) void Linking.openURL(providerDef.usageUrl);
+              if (providerDef.usageUrl) void openLink(providerDef.usageUrl);
             }}
           >
             Add credit

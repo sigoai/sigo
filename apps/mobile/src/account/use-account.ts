@@ -96,6 +96,8 @@ export function useAccount(service: URL) {
 
   return {
     state,
+    /** The session or the server is being checked, including again after a failure. */
+    checking: session.isFetching || probe.isFetching,
     accountDeleted,
     deleteAccount: () => removeAccount.mutateAsync(),
     signingIn,

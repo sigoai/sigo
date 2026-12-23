@@ -27,7 +27,7 @@ Desktop and Web share one implementation; native mobile terminals are outside th
 
 ## States
 
-- `state`: latest / history / earliest / trimmed / fit / original / fullscreen / alternate
+- `state`: latest / history / earliest / trimmed / fit / original / fullscreen
 
 ## Props mapping
 

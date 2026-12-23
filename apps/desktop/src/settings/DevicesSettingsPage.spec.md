@@ -9,24 +9,24 @@ Your computers, and the phones and browsers that can open this one (`DeskDevices
 
 ## Structure
 
-- Header: `Add phone`, and dots with `Link a computer with a code…` for a computer without a browser.
-- One tinted block per approval request, above the lists, with the code to compare.
-- `Computers` (`ComputersGroup.tsx`) with how many of the plan's computers are used, then `Phones and browsers`.
-- `Revoked` opens a page inside this one, and only shows when there is something in it.
+- Header: `Add phone`, and dots with `Server without a screen…`, the only place with a command.
+- One line per approval request, above the lists: who, the code to compare, then `Deny` and `Approve`. No tint.
+- `Computers` (`ComputersGroup.tsx`), then `Phones and browsers`.
+- `Disconnected` opens a page inside this one, and only shows when there is something in it.
 - `Ask before a new device connects` stands alone at the end.
 
 ## Variants
 
-- `view=revoked`: one row for each revoked device, with `Restore`. Only the start of its id is kept.
+- `view=revoked`: one row for each revoked device, with `Restore`.
 
 ## States
 
-- `view`: devices / menu / linkComputer / revoked
+- `view`: devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked
 - `requireApproval`: true / false
 - `removal`: none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice
 - `platform`: desktop / web
 
-Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
+`linkTyped` and `linkWrong` are the code dialog with a code in it, and with one no server shows. Loading, and a Host daemon that can't be read (`Try again`), change the second group only. `menu` and the revoke confirmation are native, so a fixture picture does not show them.
 
 ## Props mapping
 
@@ -40,7 +40,7 @@ Loading, and a Host daemon that can't be read (`Try again`), change the second g
 
 ## Tokens
 
-- `surface-pane`, `surface-popover`, `fill-faint`, `fill-hover`, `fill-primary`, `fill-scrim`, `fill-switch-on`, `fill-switch-off`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `radius-panel`, `radius-row`, `radius-inner`, `text-body`, `text-label`, `font-mono`.
+- `surface-pane`, `surface-popover`, `surface-float`, `fill-faint`, `fill-regular`, `line-well`, `fill-hover`, `fill-primary`, `fill-scrim`, `fill-switch-on`, `fill-switch-off`, `danger`, `fg`, `fg-muted`, `fg-subtle`, `line-focus`, `radius-panel`, `radius-row`, `radius-capsule`, `text-body`, `text-label`, `font-mono`.
 
 ## Accessibility
 

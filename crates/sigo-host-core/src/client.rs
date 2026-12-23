@@ -85,6 +85,8 @@ pub enum LocalClientError {
         code: String,
         message: String,
         request_id: Option<String>,
+        /// Contract version named by a `sync_contract_mismatch`.
+        required_version: Option<String>,
     },
 
     #[error("RPC call failed: {0}")]
@@ -1256,10 +1258,12 @@ fn map_rpc_error(err: RpcError) -> LocalClientError {
                     .or_else(|| details.get("requestId"))
                     .filter(|v| !v.is_empty())
                     .cloned();
+                let required_version = details.get("required_version").cloned();
                 return LocalClientError::Domain {
                     code: domain_code,
                     message,
                     request_id,
+                    required_version,
                 };
             }
             if status == sigo_rpc::StatusCode::Unauthenticated as i32 {

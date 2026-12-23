@@ -15,30 +15,33 @@
 body{margin:0}
 </style>
 </helmet>
-<div style="width: 100%; height: 900px">
-  <sc-if value="{{home}}" hint-placeholder-val="{{ true }}"><dc-import name="DeskHome" theme="{{theme}}" state="firstUse" hint-size="100%,900px"></dc-import></sc-if>
-  <sc-if value="{{workEmpty}}" hint-placeholder-val="{{ false }}"><dc-import name="DeskShell" theme="{{theme}}" bots="signedOut" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import></sc-if>
+<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px">
+  <dc-import name="DeskShell" theme="{{theme}}" panes="{{panes}}" work-empty="{{workEmpty}}" work-notice="{{notice}}" hint-size="100%,900px"></dc-import>
+  <sc-if value="{{loading}}" hint-placeholder-val="{{ true }}">
+    <!-- The page's own shape (rule M10): a title row and lines of text, in the split that was open last -->
+    <div aria-hidden="true" style="position: absolute; z-index: 1; top: 8px; right: 8px; bottom: 8px; left: 264px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 8px; background: var(--surface-ground)">
+      <sc-for list="{{bones}}" as="b" hint-placeholder-count="2">
+        <div style="{{b.style}}"><sc-for list="{{b.bars}}" as="w" hint-placeholder-count="5"><span style="{{w}}"></span></sc-for></div>
+      </sc-for>
+    </div>
+  </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","noTerminals","noCore"],"default":"noTerminals"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"kind":{"editor":"enum","options":["loading","loadingLong","noCore"],"default":"loading"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    // Decision 0080: there is no welcome page. The first launch opens Home like every later launch, signed out (decision 0169). Only a core that is missing or still connecting explains itself in the work area.
-    const kind = this.props.kind ?? 'noTerminals';
-    const workEmpty = kind === 'noCore'
-      ? {
-          title: 'herdr-core not found',
-          detail: 'Start herdr-core, or choose another core in Settings.',
-          primary: 'Find again',
-          secondary: 'Choose core in Settings'
-        }
-      : kind === 'loading'
-      ? {
-          title: 'Loading terminals',
-          detail: 'Connecting to this computer and loading its workbench.'
-        }
-      : null;
-    return { theme: this.props.theme ?? 'dark', panes: [], workEmpty, home: !workEmpty };
+    // The terminals of this computer are not there yet; the sidebar, Home and other computers work meanwhile. The very first launch is DeskHome, state firstUse.
+    // loading = after 300ms; loadingLong = after 10 seconds; noCore = what runs terminals is missing or has never started here, and Sigo sets it up
+    const theme = this.props.theme ?? 'dark', kind = this.props.kind ?? 'loading', loading = kind !== 'noCore';
+    const bar = (w, first) => 'display: block; width: ' + w + '%; height: 10px; margin-bottom: ' + (first ? 28 : 9) + 'px; border-radius: var(--radius-capsule); background: var(' + (first ? '--fill-strong' : '--fill-regular') + ');';
+    return {
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], loading,
+      workEmpty: loading ? { title: '', spaces: ['sigo', 'edgex-web', 'acme-app'] }
+        : { title: 'Set up this computer to run agents', detail: 'Sigo adds a small helper that keeps your terminals running, also when the window is closed.', primary: 'Set up' },
+      notice: kind === 'loadingLong' ? { title: 'Your terminals take longer than usual', detail: 'What is running is not affected.', primary: 'Try again' } : null,
+      bones: [[24, 62, 48, 55, 36, 58, 41], [30, 70, 52, 64]].map(([title, ...lines], i) => ({
+        style: 'box-sizing: border-box; padding: 17px 24px; border-radius: var(--radius-card); background: var(' + (i ? '--surface-pane-dim' : '--surface-pane') + '); box-shadow: 0 0 0 .5px var(--line);', bars: [bar(title, true), ...lines.map((w) => bar(w))] }))
+    };
   }
 }
 </script>

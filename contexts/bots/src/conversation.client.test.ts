@@ -1,7 +1,12 @@
 import { createFakeRpcClient } from "@sigo/daemon-protocol/testing";
 import { expect, test, vi } from "vitest";
 
-import { createBotConversationStore, runBotStream } from "./client.ts";
+import { createBotConversationStore, runBotStream, streamBots } from "./client.ts";
+import {
+  BOT_CONVERSATION_PROTOCOL_VERSION,
+  type BotStreamEvent,
+  type BotSummary,
+} from "./contract.ts";
 
 const botId = "bot_abc";
 const item = (seq: number) => ({
@@ -65,4 +70,134 @@ test("resubscribes at exponential delays after disconnect and stops on abort", a
     controller.abort();
     vi.useRealTimers();
   }
+});
+
+test("streamBots delivers typed events and fails closed on an unreadable one", async () => {
+  const received: BotStreamEvent[] = [];
+  const snapshot = {
+    kind: "snapshot",
+    protocolVersion: BOT_CONVERSATION_PROTOCOL_VERSION,
+    revision: 0,
+    environmentId: "env",
+    bots: [],
+  };
+  const stream = (...events: unknown[]) =>
+    createFakeRpcClient(
+      () => ({}),
+      () => events.map((event) => ({ eventJson: JSON.stringify(event) })),
+    );
+  await streamBots(stream(snapshot, { kind: "heartbeat", revision: 1, at: 1234 }), {
+    onEvent: (event) => received.push(event),
+  });
+  expect(received).toEqual([
+    { kind: "snapshot", revision: 0, environmentId: "env", bots: [] },
+    { kind: "heartbeat", revision: 1, at: 1234 },
+  ]);
+
+  const onEvent = () => undefined;
+  await expect(
+    streamBots(stream({ kind: "heartbeat", revision: 1, at: 1234 }), { onEvent }),
+  ).rejects.toMatchObject({ kind: "invalid_response" });
+  await expect(
+    streamBots(stream(snapshot, { kind: "heartbeat" }), { onEvent }),
+  ).rejects.toMatchObject({ kind: "invalid_response" });
+});
+
+const startReply = (conversation: ReturnType<typeof createBotConversationStore>, text: string) =>
+  conversation.apply({
+    kind: "part_started",
+    botId,
+    revision: 1,
+    turnId: "turn_1",
+    startedAt: 1,
+    part: { kind: "text", id: "reply", text },
+  });
+
+test("appends deltas at UTF-16 offsets, restarts a retried reply, and rejects a gap", () => {
+  const conversation = createBotConversationStore(botId);
+  const reply = { botId, turnId: "turn_1", partId: "reply" };
+  const parts = () => conversation.getState().view.activeTurn?.parts;
+  startReply(conversation, "");
+  conversation.apply({ kind: "part_delta", revision: 2, ...reply, offset: 0, delta: "A\u{1F600}" });
+  conversation.apply({ kind: "part_delta", revision: 3, ...reply, offset: 3, delta: " draft" });
+  expect(parts()).toEqual([{ kind: "text", id: "reply", text: "A\u{1F600} draft" }]);
+  conversation.apply({ kind: "part_reset", revision: 4, ...reply });
+  conversation.apply({ kind: "part_delta", revision: 5, ...reply, offset: 0, delta: "Answer" });
+  expect(parts()).toEqual([{ kind: "text", id: "reply", text: "Answer" }]);
+  // The stream runner reconnects on this error and receives a fresh snapshot.
+  expect(() =>
+    conversation.apply({ kind: "part_delta", revision: 6, ...reply, offset: 7, delta: "!" }),
+  ).toThrow("does not match the active turn snapshot");
+});
+
+test("announces only an observed reply finished during a disconnect, once", () => {
+  const bot: BotSummary = {
+    id: botId,
+    environmentId: "env",
+    name: "Nova",
+    preset: "blank",
+    avatar: { seed: 1, tone: 1 },
+    responsibility: "",
+    runtime: "local",
+    agentDriver: "claude-code",
+    status: "idle",
+    createdAt: 1,
+    updatedAt: 2,
+    lastActivityAt: 2,
+    lastMessagePreview: "Finished offline",
+    lastMessageSeq: 1,
+    readSeq: 0,
+    unread: true,
+    needsYouCount: 0,
+    inProgressCount: 0,
+    pausedAt: null,
+    soulUpdatedAt: 1,
+    soulUpdatedBy: "user",
+    memoryUpdatedAt: 1,
+    memoryUpdatedBy: "user",
+    memoryNoteCount: 0,
+    autonomyLevel: "routine_questions",
+    guardrails: [],
+  };
+  const finished: BotStreamEvent = {
+    kind: "snapshot",
+    revision: 9,
+    environmentId: "env",
+    bots: [bot],
+    conversation: {
+      bot,
+      items: [
+        {
+          kind: "assistant_message",
+          id: "answer",
+          botId,
+          seq: 1,
+          turnId: "turn_1",
+          parts: [{ kind: "text", id: "reply", text: "Finished offline" }],
+          createdAt: 2,
+        },
+      ],
+      documents: [],
+      tasks: [],
+      decisionCards: [],
+      delegatedAnswers: [],
+      proofs: [],
+      activeTurn: null,
+    },
+  };
+  const observer = createBotConversationStore(botId);
+  const fresh = createBotConversationStore(botId);
+  const completions: string[] = [];
+  observer.store.subscribe((next, previous) => {
+    if (next.completedReply && next.completedReply !== previous.completedReply) {
+      completions.push(next.completedReply.id);
+    }
+  });
+  startReply(observer, "Working");
+  observer.disconnect();
+  observer.apply(finished);
+  observer.apply(finished);
+  fresh.apply(finished);
+  expect(completions).toEqual(["answer"]);
+  expect(fresh.store.getState().completedReply).toBeUndefined();
 });

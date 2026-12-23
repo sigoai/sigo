@@ -21,6 +21,7 @@ import { createTasksWorkspaceModule } from "./server.ts";
 async function fixture() {
   const store = openNodeSqliteStore(":memory:");
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     modules: [createTasksWorkspaceModule()],
     now: () => 1_800_000_000_000,

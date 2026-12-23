@@ -23,6 +23,7 @@ function createTestKernel(initialNow = 1_000) {
   const store = openNodeSqliteStore(":memory:");
   let now = initialNow;
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now,
     modules: [createProjectsWorkspaceModule(), createWorkspaceDocumentsModule()],
