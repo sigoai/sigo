@@ -7,7 +7,7 @@ import type {
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
-import { resolveAgentMark } from "../ui/index.ts";
+import { menuLabel, resolveAgentMark } from "../ui/index.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
 import {
@@ -220,6 +220,7 @@ class TreeBuilder {
       extra: options.extra ?? "",
       expanded: null,
       addLabel: "",
+      addOff: false,
       last: options.last ?? false,
       tip: detail.length > 0 ? `${item.name}\n${detail.join(", ")}` : item.name,
     };
@@ -268,6 +269,7 @@ class TreeBuilder {
     const inUse = computer.environmentId === slice.activeEnvironmentId;
     const holds = groups.length + loose.length + computer.remoteMachines.length > 0;
     const open = holds && this.#isOpen(key, inUse && !off);
+    const addUnavailable = newSpaceUnavailableReason(computer);
     const isOffline = !computer.online && status.label?.startsWith("Offline");
 
     const rows: SidebarRow[] = [
@@ -286,7 +288,9 @@ class TreeBuilder {
           : rollUp([...groups.flatMap((group) => group.items), ...loose].map((item) => item.mark)),
         extra: isOffline ? "Offline" : (status.label ?? ""),
         expanded: holds ? open : null,
-        addLabel: off || newSpaceUnavailableReason(computer) ? "" : `New Space on ${computer.name}`,
+        // A computer that cannot be reached says so in its row.
+        addLabel: off ? "" : menuLabel(`New Space on ${computer.name}`, addUnavailable),
+        addOff: !off && addUnavailable !== null,
         last: !open,
         tip: [computer.name, status.label ?? ""].filter(Boolean).join(", "),
       },
@@ -320,6 +324,7 @@ class TreeBuilder {
         extra: "",
         expanded: items.length > 0 ? spaceOpen : null,
         addLabel: off ? "" : `New in ${space.displayName}`,
+        addOff: false,
         last: false,
         tip: space.displayName,
       });
@@ -350,6 +355,7 @@ class TreeBuilder {
       extra: machine.online ? "" : "Offline",
       expanded: null,
       addLabel: notice.showNewSpace ? `New Space on ${machine.name}` : "",
+      addOff: false,
       last: false,
       tip: [machine.name, notice.label].filter(Boolean).join(", "),
     };
@@ -392,6 +398,7 @@ class TreeBuilder {
         extra: count > 0 ? String(count) : "",
         expanded: null,
         addLabel: "",
+        addOff: false,
         last: false,
         tip: "Home ⌘N",
       },

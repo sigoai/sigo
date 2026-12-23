@@ -213,6 +213,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
               size="sm"
               iconSize="sm"
               tone="subtle"
+              disabled={row().addOff}
               accessibilityLabel={row().addLabel}
               tooltip={<Tooltip>{() => row().addLabel}</Tooltip>}
               onPress={() => props.onAdd(row())}

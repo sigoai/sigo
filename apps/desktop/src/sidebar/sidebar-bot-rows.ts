@@ -15,6 +15,7 @@ const BOT_ROW = {
   unread: false,
   expanded: null,
   addLabel: "",
+  addOff: false,
   last: false,
 } as const;
 
@@ -43,7 +44,6 @@ export function buildBotRows(
   ];
 }
 
-function botRow(
 function tasksOf(bot: SidebarBotItemSliceVm, entries: readonly InboxEntrySliceVm[]) {
   return entries.filter(
     ({ target }) =>
@@ -61,6 +61,7 @@ export function unseenResultOf(
   return tasksOf(bot, entries).find((entry) => entry.state === "Done" && entry.unread)?.target;
 }
 
+function botRow(
   bot: SidebarBotItemSliceVm,
   current: SidebarCurrent,
   entries: readonly InboxEntrySliceVm[],
