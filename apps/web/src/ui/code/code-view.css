@@ -83,6 +83,7 @@
 
 .file-peek-code-line[data-selected="true"] {
   background: var(--accent-dim);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 
 .file-peek-code-line[data-just-written="true"] {

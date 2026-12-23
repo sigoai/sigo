@@ -170,6 +170,18 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
       ws.connectToServer();
     });
 
+    // Workspace mutations travel on the sync WebSocket, so holding the frames it sends keeps a
+    // mutation pending for as long as the assertions need.
+    let heldSyncFrames: (() => void)[] | null = null;
+    await leenPage.routeWebSocket(/\/v1\/workspaces\/[^/]+\/sync(\?|$)/, (ws) => {
+      const server = ws.connectToServer();
+      ws.onMessage((message) => {
+        const forward = () => server.send(message);
+        if (heldSyncFrames) heldSyncFrames.push(forward);
+        else forward();
+      });
+    });
+
     await leenPage.goto(runbookUrl.href);
     await meiPage.goto(runbookUrl.href);
 
@@ -190,28 +202,17 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
     ).toBeVisible();
 
     // 1. Online pending (`N changes pending` in WorkspaceOfflineStatus without Offline prefix or error banner).
-    let releaseMutation: (() => void) | null = null;
-    const mutationHeld = new Promise<void>((resolve) => {
-      releaseMutation = resolve;
-    });
-    let holdNextMutation = true;
-    await leenPage.route(`**/v1/workspaces/${workspace.id}/mutations`, async (route) => {
-      if (holdNextMutation) {
-        holdNextMutation = false;
-        await mutationHeld;
-      }
-      await route.continue();
-    });
-
+    heldSyncFrames = [];
     await leenPage.locator('[data-slot="document-tree-new"]').click();
     await expect(topBarStatus).toBeVisible();
     await expect(topBarStatus).toHaveAttribute("data-state", "pending");
     await expect(topBarStatus).toHaveText("1 change pending");
     await expect(leenPage.locator('[data-slot="document-sync-error-banner"]')).toHaveCount(0);
 
-    releaseMutation!();
+    const held = heldSyncFrames;
+    heldSyncFrames = null;
+    for (const forward of held) forward();
     await expect(topBarStatus).toHaveCount(0, { timeout: 10_000 });
-    await leenPage.unroute(`**/v1/workspaces/${workspace.id}/mutations`);
 
     // Return to Checkout runbook for offline, sync-error, save-error, and size-limit flows.
     await leenPage
@@ -273,9 +274,18 @@ test("Documents sync status: online pending, offline, non-blocking sync-error + 
 
     await captureDocumentSyncDesign(leenPage, "sync-error", { captureBarPending: true });
 
-    // Recover server and click Retry -> syncs all local edits, banner clears, pending count returns to 0.
-    failCollabWs = false;
-    await syncBanner.getByRole("button", { name: "Retry" }).click();
+    // Click Retry -> syncs all local edits, banner clears, pending count returns to 0. The page also
+    // reconnects on its own, so the outage has to last until the click: ending it earlier lets the
+    // banner clear itself before there is anything to click.
+    await leenPage.exposeFunction("endSyncOutage", () => {
+      failCollabWs = false;
+    });
+    const retry = syncBanner.getByRole("button", { name: "Retry" });
+    await retry.evaluate((button) => {
+      const page = globalThis as unknown as { endSyncOutage: () => Promise<void> };
+      button.addEventListener("click", () => void page.endSyncOutage(), { once: true });
+    });
+    await retry.click();
     await expect(syncBanner).toHaveCount(0, { timeout: 10_000 });
     await expect(topBarStatus).toHaveCount(0, { timeout: 10_000 });
     await expect(meiBody).toContainText("Local edit 2 during sync outage.", { timeout: 10_000 });

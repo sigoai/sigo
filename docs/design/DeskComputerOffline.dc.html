@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Startup recovery</title>
+<title>Desktop · This computer is not running</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,106 +13,29 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
-   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
-.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
-.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
-/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
-.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
-.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
-.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
-.set-kit *{box-sizing:border-box}
-.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
-.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
-.set-kit svg{flex:none}
-.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
-.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
-.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
-.set-kit .set-corner button:first-child{background:var(--danger)}
-.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
-.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
-.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
-.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
-.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
-.set-group{display:flex;flex-direction:column}
-.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
-.set-label span{margin-left:auto}
-.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
-.set-kit .set-row.two{min-height:46px}
-.set-text{flex:1;min-width:0}
-.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
-.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
-.set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
-.set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
-.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
-.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
-.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
-.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
-.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
-.set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
-.set-kit .set-note .set-btn{margin-right:0}
-.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
-.set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
-.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
-.set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
-.set-kit .set-actions .set-btn{margin-right:0}
-.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
-.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
-.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
-.set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
-.set-dialog p{color:var(--fg-muted)}
-.set-mono{font-family:var(--font-mono);font-size:12px}
-.start{height:900px;display:flex;flex-direction:column;padding:0 8px 8px;background:var(--surface-ground)}
-.start .bar{height:52px;flex:none;display:flex;align-items:center;justify-content:space-between;padding:0 12px}
-.start .bar .set-btn{margin:0}
-.start .lights{display:flex;gap:8px}
-.start .lights i{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
-.start .sheet{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding-bottom:72px;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line);text-align:center}
-.start h1{font-size:17px;line-height:22px;font-weight:600}
-.start p{max-width:480px;color:var(--fg-muted)}
-.start .set-actions{margin-top:14px}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
 </style>
 </helmet>
-<!-- Startup recovery (decisions 0160, 0167, 0168): the main window until this computer can open its workbench. Same ground and raised card as the workbench, one sentence, and one button -->
-<div class="{{themeClass}} set-kit start" role="region" aria-label="Sigo main window">
-  <header class="bar"><span class="lights" aria-hidden="true"><i></i><i></i><i></i></span><button type="button" class="set-btn">Settings</button></header>
-  <main class="sheet">
-    <h1>{{title}}</h1>
-    <p>{{why}}</p>
-    <div class="set-actions"><button type="button" class="set-btn main">{{action}}</button><sc-if value="{{hasCopy}}" hint-placeholder-val="{{ true }}">  <button type="button" class="set-btn">Copy details</button></sc-if></div>
-  </main>
+<!-- What runs the terminals of this computer is off, broken or newer than the app. Only the work area says so: Home, Bots and the other computers go on, and Settings stays in reach.
+     Loading and the first set-up are DeskStateEmptyWork; a connection that is lost while you work is DeskStateCoreLost -->
+<div class="{{themeClass}} page">
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" focus="none" panes="{{panes}}" work-empty="{{workEmpty}}" hint-size="100%,900px"></dc-import></div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["offline","attention","startFailed","updateDesktop","updateComputer"],"default":"offline"},"$preview":{"width":1280,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["offline","startFailed","updateDesktop"],"default":"offline"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const { theme, state = 'offline' } = this.props;
-    // The same words as This computer (DeskComputerService)
-    const [title, why, action] = {
-      offline: ['This computer is offline', 'Your terminals are here once it is back', 'Go online'],
-      attention: ["Sigo can't reach this computer", 'Your terminals are here once it is back', 'Try again'],
-      startFailed: ["Sigo couldn't start on this computer", 'Another process is using the database. Failed 4 times, last at 2:02 PM', 'Try again'],
-      updateDesktop: ['Update Sigo to continue', 'This computer runs 0.5.0, newer than this app', 'Update'],
-      updateComputer: ['This computer needs an update', 'It runs 0.1.0, too old for this app', 'Update']
-    }[state];
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', title, why, action, hasCopy: state === 'startFailed' };
+    const theme = this.props.theme ?? 'dark';
+    // offline = someone turned Sigo off on this computer; startFailed = it did not start after four tries; updateDesktop = the part that runs terminals was updated from elsewhere, and the app is too old for it.
+    // The other way round needs nobody: the app updates that part by itself
+    const workEmpty = {
+      offline: { title: 'Sigo is turned off on this computer', detail: 'Turn it on to open your terminals here and to reach them from your phone.', primary: 'Turn on' },
+      startFailed: { title: 'Sigo could not start on this computer', detail: 'It tried four times. Your files are not affected, and saved conversations can go on.', primary: 'Try again', secondary: 'Copy details' },
+      updateDesktop: { title: 'Update Sigo to open your terminals', detail: 'The app is older than what runs your terminals. The update takes a minute, and your agents keep running.', primary: 'Update Sigo' }
+    }[this.props.state ?? 'offline'];
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', panes: [], workEmpty };
   }
 }
 </script>

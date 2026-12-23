@@ -3,8 +3,8 @@
 # Desktop · Workbench · File peek (wide window) (FilePeekWide)
 
 - Source: [FilePeekWide.dc.html](../FilePeekWide.dc.html)
-- Source hash: `sha256:365256d1e7c17d07`
-- Page title: Sigo Workbench · File peek (wide window)
+- Source hash: `sha256:5e916f43a3ff3171`
+- Page title: Desktop · File preview in a wide window
 - Group: Desktop / Web
 - Preview size: 1920 × 900
 - Theme: dark / light

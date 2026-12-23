@@ -110,7 +110,7 @@ Upgrading again restores everything at once. Export works in every state.
   - [Plan](../design/DeskPlanUsage.dc.html), [Compare plans](../design/DeskPlans.dc.html), [Checkout handoff](../design/DeskCheckout.dc.html)
   - [Models](../design/DeskModels.dc.html), [Choose what stays active](../design/DeskDowngrade.dc.html), [Transfer a Workspace](../design/DeskWorkspaceTransfer.dc.html)
   - [iOS upgrade](../design/IOSPaywall.dc.html)
-  - Components: [LimitNotice](../design/LimitNotice.dc.html), [PlanBanner](../design/PlanBanner.dc.html), [ModelNeededCard](../design/ModelNeededCard.dc.html)
+  - Components: [LimitNotice](../design/LimitNotice.dc.html), PlanBanner, [ModelNeededCard](../design/ModelNeededCard.dc.html)
 - **Prices are working values.** The USD prices may change before launch without a new ADR. The iOS prices must map to App Store price points.
 
 ## Considered Options

@@ -2,6 +2,7 @@
 
 mod backend;
 mod catalog;
+mod contract;
 mod documents;
 mod helpers;
 mod outbox;
@@ -86,7 +87,7 @@ impl WorkspaceReplicaStore {
         let now_ms = clock.now().0;
         store.write(move |conn| {
             conn.execute_batch("PRAGMA secure_delete = ON;")?;
-            outbox::upgrade_task_outbox_tx(conn, now_ms)?;
+            contract::rebuild_for_contract(conn, now_ms)?;
             Ok(())
         })?;
         Ok(Self {

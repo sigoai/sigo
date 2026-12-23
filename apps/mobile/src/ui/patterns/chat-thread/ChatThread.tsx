@@ -210,9 +210,13 @@ export function ChatThread({
   /** A command goes in the draft so input can follow; one that opens a dialog runs at once, in the terminal. */
   function pickCommand({ name, terminal }: ConversationCommand) {
     if (terminal) {
+      const line = `/${name}`;
       setDraft("");
-      void onSend(`/${name}`);
-      onTerminal();
+      void onSend(line).then((sent) => {
+        // Not sent: stay in Chat, where the reason shows, with the command back in the draft.
+        if (sent) onTerminal();
+        else setDraft((current) => current || line);
+      });
       return;
     }
     const inserted = `/${name} `;

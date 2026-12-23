@@ -34,6 +34,19 @@ function tilePalette(
   }
 }
 
+function joinLimitCopy(
+  state: Extract<MobileWorkspaceJoinState, { kind: "upgrade" }>,
+  canUpgrade: boolean,
+): string {
+  const limit = "On Free, you can join one other Workspace as a Member.";
+  const reason = state.joinedWorkspaceName
+    ? `You're already a member of ${state.joinedWorkspaceName}. ${limit}`
+    : limit;
+  if (canUpgrade) return reason;
+  const inviter = state.source === "invitation" ? state.inviterName : "someone there";
+  return `${reason} You can't buy a plan yet. Ask ${inviter} to invite you as a Guest instead, which is always free.`;
+}
+
 export interface WorkspaceJoinSheetViewProps {
   readonly state: MobileWorkspaceJoinState;
   readonly busy: boolean;
@@ -44,7 +57,8 @@ export interface WorkspaceJoinSheetViewProps {
   readonly onJoin: () => void;
   readonly onDecline: () => void;
   readonly onUseAnotherAccount: () => void;
-  readonly onUpgrade: () => void;
+  /** Omitted when this build cannot sell a plan: the sheet then explains the limit without an upgrade button. */
+  readonly onUpgrade?: (() => void) | undefined;
   readonly onRequestAccess: () => void;
   readonly onWithdrawRequest: () => void;
   readonly onGoToInbox: () => void;
@@ -93,9 +107,7 @@ export function WorkspaceJoinSheetView({
       : state.kind === "upgrade"
         ? {
             kind: "upgrade" as const,
-            text: state.joinedWorkspaceName
-              ? `You're already a member of ${state.joinedWorkspaceName}. On Free, you can join one other Workspace as a Member.`
-              : "On Free, you can join one other Workspace as a Member.",
+            text: joinLimitCopy(state, onUpgrade !== undefined),
           }
         : undefined;
 
@@ -121,7 +133,9 @@ export function WorkspaceJoinSheetView({
           testID: "workspace-join-primary",
         };
       case "upgrade":
-        return { label: "Upgrade to join", onPress: onUpgrade, testID: "workspace-join-upgrade" };
+        return onUpgrade
+          ? { label: "Upgrade to join", onPress: onUpgrade, testID: "workspace-join-upgrade" }
+          : { label: "Go to Inbox", onPress: onGoToInbox, testID: "workspace-join-inbox" };
       case "expired":
       case "revoked":
       case "linkOff":
@@ -158,7 +172,9 @@ export function WorkspaceJoinSheetView({
           testID: "workspace-join-secondary",
         };
       case "upgrade":
-        return { label: "Not now", onPress: onClose, testID: "workspace-join-secondary" };
+        return onUpgrade
+          ? { label: "Not now", onPress: onClose, testID: "workspace-join-secondary" }
+          : undefined;
       default:
         return undefined;
     }

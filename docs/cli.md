@@ -181,19 +181,20 @@ Prompts, warnings, and device-code progress go to stderr. Human output is the de
 
 ## Exit codes
 
-| Status | Error code              | Meaning                                                              |
-| -----: | ----------------------- | -------------------------------------------------------------------- |
-|      0 |                         | Success                                                              |
-|      1 | `failed`                | An operation failed                                                  |
-|      2 | `usage`                 | Invalid command, argument, configuration, or missing confirmation    |
-|      3 | `sign_in_required`      | A valid account credential is required                               |
-|      4 | `account_mismatch`      | The credential belongs to a different account from the Computer link |
-|      5 | `computer_offline`      | A required Host daemon is offline                                    |
-|      6 | `approval_required`     | The operation is awaiting approval                                   |
-|      7 | `remote_write_disabled` | Cross-Computer writes are disabled                                   |
-|      8 | `document_conflict`     | A concurrent edit needs a choice at the Document block               |
-|      9 | `wait_timeout`          | The agent did not reach Done before the timeout                      |
-|     10 | `cloud_wake_failed`     | Cloud wake failed or the selected Terminal did not become ready      |
+| Status | Error code               | Meaning                                                                                                                                |
+| -----: | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+|      0 |                          | Success                                                                                                                                |
+|      1 | `failed`                 | An operation failed                                                                                                                    |
+|      1 | `sync_contract_mismatch` | This Sigo build cannot sync Workspaces with the Service; run `sigo update`. JSON includes `requiredVersion` when the Service states it |
+|      2 | `usage`                  | Invalid command, argument, configuration, or missing confirmation                                                                      |
+|      3 | `sign_in_required`       | A valid account credential is required                                                                                                 |
+|      4 | `account_mismatch`       | The credential belongs to a different account from the Computer link                                                                   |
+|      5 | `computer_offline`       | A required Host daemon is offline                                                                                                      |
+|      6 | `approval_required`      | The operation is awaiting approval                                                                                                     |
+|      7 | `remote_write_disabled`  | Cross-Computer writes are disabled                                                                                                     |
+|      8 | `document_conflict`      | A concurrent edit needs a choice at the Document block                                                                                 |
+|      9 | `wait_timeout`           | The agent did not reach Done before the timeout                                                                                        |
+|     10 | `cloud_wake_failed`      | Cloud wake failed or the selected Terminal did not become ready                                                                        |
 
 The Chat bridge preserves terminal signal exits (such as 130 for SIGINT). It reports an agent session failure with status 1.
 

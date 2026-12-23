@@ -8,6 +8,8 @@
 //! 2. Right AFTER executing a side-effecting tool call, BEFORE durable result commit
 //! 3. While parked awaiting human approval on a `guardrail` Decision card (including idle-exit & taint non-escape)
 //! 4. During context compaction (zero message loss, atomic checkpoint, taint preservation across compaction + restart)
+//!
+//! Boundaries 1 and 2 are covered for built-in tools and for approved connector actions.
 
 #![cfg(unix)]
 
@@ -28,6 +30,9 @@ use sigo_protocol::bots::v1::{
     AnswerDecisionCardRequest, AnswerDecisionCardResponse, BotAvatar, CompactBotContextRequest,
     CompactBotContextResponse, CreateBotRequest, CreateBotResponse, GetBotRequest, GetBotResponse,
     SendBotMessageRequest, SendBotMessageResponse, bots_service,
+};
+use sigo_protocol::connectors::v1::{
+    ConnectConnectorTokenRequest, ConnectConnectorTokenResponse, connectors_service,
 };
 use sigo_protocol::model_access::v1::{
     DetectCliAgentsRequest, DetectCliAgentsResponse, ModelSlotTarget, UpdateSlotsRequest,
@@ -977,4 +982,233 @@ echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
 
     daemon.stop();
     let _ = fs::remove_dir_all(&root);
+}
+
+/// Stub GitHub API that counts the comments it was asked to post.
+async fn start_github_stub() -> (String, Arc<AtomicUsize>, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let comments = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&comments);
+    let task = tokio::spawn(async move {
+        while let Ok((mut stream, _)) = listener.accept().await {
+            let counter = Arc::clone(&counter);
+            tokio::spawn(async move {
+                let mut buf = [0u8; 4096];
+                let read = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..read]);
+                if request.starts_with("POST ") && request.contains("/issues/7/comments") {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                }
+                let body = r#"{"id":707,"login":"octocat","html_url":"https://github.test/c/1"}"#;
+                let _ = stream
+                    .write_all(
+                        format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                            body.len()
+                        )
+                        .as_bytes(),
+                    )
+                    .await;
+            });
+        }
+    });
+    (format!("http://127.0.0.1:{port}"), comments, task)
+}
+
+async fn answer_card(
+    client: &LocalDaemonClient,
+    bot_id: &str,
+    card_id: &str,
+) -> AnswerDecisionCardResponse {
+    client
+        .rpc()
+        .unary(
+            bots_service::methods::ANSWER_DECISION_CARD,
+            &AnswerDecisionCardRequest {
+                bot_id: bot_id.to_owned(),
+                card_id: card_id.to_owned(),
+                expected_version: 1,
+                answer_json: r#"{"decision":"approve"}"#.to_owned(),
+                device_label: "Test".to_owned(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap()
+}
+
+/// Approves a real GitHub connector action a CLI requested over the MCP bridge. With `kill_at`,
+/// the Runtime gets `SIGKILL` at that boundary of the approved run. Returns how many comments
+/// GitHub received once the turn has settled.
+async fn approve_github_comment(kill_at: Option<&str>) -> usize {
+    let root = temp_dir("sigo-sigkill-connector");
+    let state_dir = root.join("state");
+    let barrier_dir = root.join("barriers");
+    ensure_private_dir(&state_dir).unwrap();
+    ensure_private_dir(&barrier_dir).unwrap();
+    let (github, comments, github_task) = start_github_stub().await;
+    install_fake_codex(
+        &root,
+        r#"#!/bin/sh
+if [ "$1" = "--version" ]; then echo "codex 0.99.0"; exit 0; fi
+if [ "$1" = "login" ]; then exit 0; fi
+input=$(cat)
+if printf '%s' "$input" | grep -q 'ToolResult github_comment_issue'; then
+  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Comment handled."}}'
+else
+  /usr/bin/curl -sS -o /dev/null -X POST "$SIGO_MCP_URL" -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $SIGO_MCP_TOKEN" \
+    -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"github_comment_issue","arguments":{"owner":"acme","repo":"app","issueNumber":7,"body":"Shipped"}}}'
+  echo '{"type":"item.completed","item":{"type":"agent_message","text":"Waiting for approval."}}'
+fi
+echo '{"type":"turn.completed","usage":{"input_tokens":1,"output_tokens":1}}'
+"#,
+    );
+    let daemon = SpawnedDaemon::start(
+        &root,
+        &state_dir,
+        &root.join("absent-core.sock"),
+        &[("SIGO_RUNTIME_BARRIER_DIR", barrier_dir.to_str().unwrap())],
+    );
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    let bot_id = setup_bot_with_codex(&client).await;
+    let _: ConnectConnectorTokenResponse = client
+        .rpc()
+        .unary(
+            connectors_service::methods::CONNECT_CONNECTOR_TOKEN,
+            &ConnectConnectorTokenRequest {
+                connector_id: "github".to_owned(),
+                token: "test-token".to_owned(),
+                bot_id: Some(bot_id.clone()),
+                grant_level: Some("write".to_owned()),
+                own_write_auto: Some(false),
+                api_base_url_override: Some(github),
+                display_name: None,
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+
+    // The unapproved request crosses the first boundary too; let it through.
+    release_barrier(&barrier_dir, "before_tool_exec");
+    let sent: SendBotMessageResponse = client
+        .rpc()
+        .unary(
+            bots_service::methods::SEND_BOT_MESSAGE,
+            &SendBotMessageRequest {
+                bot_id: bot_id.clone(),
+                text: "Tell the reporter it shipped".to_owned(),
+                operation_id: "op_connector".to_owned(),
+                untrusted_source: String::new(),
+            },
+            RpcCallOptions::default(),
+        )
+        .await
+        .unwrap();
+    let parked = poll_bot(&state_dir, &bot_id, |resp| {
+        resp.active_turn_json.is_empty()
+            && parse_cards(resp)
+                .iter()
+                .any(|c| c["kind"] == "guardrail" && c["status"] == "pending")
+    })
+    .await;
+    let card_id = parse_cards(&parked)
+        .into_iter()
+        .find(|c| c["kind"] == "guardrail")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(comments.load(Ordering::SeqCst), 0);
+
+    for stage in ["before_tool_exec", "after_tool_exec_before_commit"] {
+        let _ = fs::remove_file(barrier_dir.join(format!("{stage}.ready")));
+        if kill_at == Some(stage) {
+            let _ = fs::remove_file(barrier_dir.join(format!("{stage}.release")));
+        } else {
+            release_barrier(&barrier_dir, stage);
+        }
+    }
+    assert!(answer_card(&client, &bot_id, &card_id).await.ok);
+
+    let (turn_status, tool_status) = if let Some(stage) = kill_at {
+        let runtime = wait_for_barrier_ready(&barrier_dir, stage).await;
+        sigkill_pid(runtime);
+        wait_for_runtime_exit(daemon.pid, runtime).await;
+        release_barrier(&barrier_dir, stage);
+        tokio::time::sleep(Duration::from_millis(120)).await;
+        let recovered = poll_bot(&state_dir, &bot_id, |resp| {
+            parse_cards(resp)
+                .iter()
+                .any(|c| c["kind"] == "error" && c["payload"]["cause"] == "interrupted")
+        })
+        .await;
+        let summary = parse_cards(&recovered)
+            .into_iter()
+            .find(|c| c["kind"] == "error")
+            .unwrap()["payload"]["summary"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(
+            summary.contains("github_comment_issue")
+                && summary.contains("was not retried automatically"),
+            "the card must name the action whose outcome is unknown, got: {summary}"
+        );
+        ("interrupted", "uncertain")
+    } else {
+        poll_bot(&state_dir, &bot_id, |resp| {
+            resp.items
+                .iter()
+                .any(|item| item.payload_json.contains("Comment handled."))
+        })
+        .await;
+        ("done", "committed")
+    };
+
+    // The restarted Runtime must not run the action again when a device repeats the approval.
+    let client = LocalDaemonClient::connect(&state_dir, Duration::from_secs(5))
+        .await
+        .unwrap();
+    assert!(!answer_card(&client, &bot_id, &card_id).await.ok);
+    client.close();
+
+    let conn = Connection::open(state_dir.join("bots.sqlite")).unwrap();
+    let row: (String, String) = conn
+        .query_row(
+            "SELECT t.status, c.status FROM bot_turns t
+             JOIN bot_tool_idempotency c ON c.turn_id = t.id WHERE t.id = ?1",
+            [&sent.turn_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(row, (turn_status.to_owned(), tool_status.to_owned()));
+
+    let posted = comments.load(Ordering::SeqCst);
+    github_task.abort();
+    daemon.stop();
+    let _ = fs::remove_dir_all(&root);
+    posted
+}
+
+#[tokio::test]
+async fn approved_connector_action_runs_once() {
+    assert_eq!(approve_github_comment(None).await, 1);
+}
+
+#[tokio::test]
+async fn sigkill_before_an_approved_connector_action_never_runs_it() {
+    assert_eq!(approve_github_comment(Some("before_tool_exec")).await, 0);
+}
+
+#[tokio::test]
+async fn sigkill_after_an_approved_connector_action_never_runs_it_twice() {
+    assert_eq!(
+        approve_github_comment(Some("after_tool_exec_before_commit")).await,
+        1
+    );
 }

@@ -12,6 +12,7 @@ import {
 } from "@sigo/workspaces/headless";
 // Container inbox integration for Home: shared-container invitations, access requests, transfers, and removals.
 import { useEffect, useEffectEvent } from "react";
+import { Alert } from "react-native";
 
 import type { WorkspaceInboxHandlers } from "../inbox/inbox-workspace-rows.tsx";
 import type { MobileWorkspaceJoinTarget } from "./workspace-join-state.ts";
@@ -115,7 +116,13 @@ export function useContainerInbox({
       });
     },
     onMarkNotificationRead: (notification) => {
-      markNotificationRead.mutate({ notificationId: notification.id });
+      markNotificationRead.mutate(
+        { notificationId: notification.id },
+        {
+          onError: () =>
+            Alert.alert("Could not mark this as read", "Check your connection and try again."),
+        },
+      );
     },
     onOpenRemoved: (workspaceName) => {
       onOpenJoin?.({ kind: "removed", workspaceName });

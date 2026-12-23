@@ -11,7 +11,7 @@
 <helmet>
 <style>
 body { margin: 0 }
-.xp { container-type: inline-size; width: 100%; background: var(--surface-canvas); color: var(--fg); font: 16px/26px var(--font-sans); -webkit-font-smoothing: antialiased }
+.xp { container-type: inline-size; width: 100%; min-height: 900px; background: var(--surface-canvas); color: var(--fg); font: 16px/26px var(--font-sans); -webkit-font-smoothing: antialiased }
 .xp * { box-sizing: border-box }
 .xp h1, .xp h2, .xp h3, .xp p, .xp ol, .xp figure { margin: 0 }
 .xp .sheet { width: min(100%, 1040px); margin: 0 auto; padding: 64px 48px 96px; display: grid; grid-template-columns: 168px minmax(0, 1fr); column-gap: 56px }
@@ -78,7 +78,7 @@ body { margin: 0 }
 </helmet>
 <!-- Content an agent wrote, shown inside the isolated frame. It has its own layout, ink color and light or dark paper, independent of the app around it. Sigo draws nothing in here except the highlight of a selected or discussed passage. Sample content only: every Explainer board and thumbnail imports this component. -->
 <div class="{{paperClass}}">
-<article class="xp" style="{{inkStyle}}" aria-label="{{title}}">
+<article class="xp" data-content style="{{inkStyle}}" aria-label="{{title}}">
   <sc-if value="{{isTerminal}}" hint-placeholder-val="{{ true }}">
   <div class="sheet">
     <nav class="toc" aria-label="On this page"><ol><li>One keystroke</li><li>Who sets the size</li><li>When it drops</li><li>In the code</li></ol></nav>
@@ -181,7 +181,7 @@ view.<span class="f">onKey</span>(<span class="k">async</span> (key) =&gt; {
       <g fill="var(--surface-canvas)" stroke="var(--line)"><rect x="4" y="90" width="170" height="80" rx="18"></rect><rect x="339" y="90" width="170" height="80" rx="18"></rect></g><rect x="674" y="90" width="170" height="80" rx="18" fill="var(--ink-dim)"></rect>
       <g text-anchor="middle"><text x="89" y="136" class="name">Checkout</text><text x="424" y="136" class="name">Retry queue</text><text x="759" y="136" class="name" style="fill: var(--ink)">Bank</text></g>
       <g fill="none" stroke="var(--ink)" stroke-width="2" stroke-linecap="round"><path d="M178 130h157M513 130h157"></path><path d="M750 174c-30 80-290 80-320 4M430 86c40-84 290-84 324 0" stroke-dasharray="5 7"></path></g>
-      <text x="592" y="22" text-anchor="middle" class="code">same key</text><text x="590" y="256" text-anchor="middle" class="code">timeout</text>
+      <text x="592" y="12" text-anchor="middle" class="code">same key</text><text x="590" y="256" text-anchor="middle" class="code">timeout</text>
     </svg></figure>
   </div>
   </sc-if>

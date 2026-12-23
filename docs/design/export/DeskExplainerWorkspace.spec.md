@@ -3,8 +3,8 @@
 # Desktop · Explainer Workspace (DeskExplainerWorkspace)
 
 - Source: [DeskExplainerWorkspace.dc.html](../DeskExplainerWorkspace.dc.html)
-- Source hash: `sha256:1a15a41aab615482`
-- Page title: Desktop / Web - Explainers in Documents and Workspaces
+- Source hash: `sha256:a0094d7c6a7fa3b4`
+- Page title: Desktop · Explainers in a Workspace
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -54,12 +54,13 @@ State screenshots (run `pnpm design:render DeskExplainerWorkspace` into `docs/de
 
 - **DeskExplainerReader** (theme={{theme}}, view=member, copy={{copy}}, gone={{gone}}, count={{count}})
 - **DeskShell** (theme={{theme}}, focus=none, explainer-entry=available, workspaces=shared, workspaces-active=true)
+- **MarkIcon** (theme={{theme}}, platform=desk, who=person, letter=K, size=18)
 - **DeskWorkspaceBar** (theme={{theme}}, tab={{tab}}, explainer-tab=available, primary=false)
 - **ExplainerPage** (theme={{theme}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-1`
+`--accent`, `--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-sans`, `--label-yellow`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -68,36 +69,37 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{reader}}`
   - component **DeskExplainerReader**
 - if `{{copyMenu}}`
-  - div role=“menu” aria-label=“Explainer actions”
+  - div role=“menu” aria-label=“More”
+    - button role=“menuitem” type=“button”
+      - svg
+      - “Find in the page”
+      - “⌘F”
     - button role=“menuitem” type=“button”
       - svg
       - “Copy link”
     - button role=“menuitem” type=“button”
       - svg
-      - “Add to Project…”
+      - “Add to a Project…”
     - div role=“separator”
     - button role=“menuitem” type=“button”
       - svg
       - “Remove from Payments…”
 - if `{{doc}}`
   - component **DeskShell**
-  - component **DeskWorkspaceBar**
   - main aria-label=“{{heading}}”
     - “{{crumb}}”
     - “/”
     - “{{heading}}”
-    - “Edited by Mei, 4m ago”
-    - button aria-label=“More actions” type=“button”
+    - “Mei, 4m”
+    - button aria-label=“More” type=“button” title=“More”
       - svg
     - article
       - h1 “{{heading}}”
       - if `{{task}}`
-        - “Status”
         - svg
         - “In progress”
-        - “Assignee”
+        - component **MarkIcon**
         - “Ken”
-        - “Project”
         - “Safari checkout”
       - p “On-call needs to answer from a phone. A laptop is not always within reach, and waiting until morning has cost us twice this quarter.”
       - h2 “How it works”
@@ -117,6 +119,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - li “Approve a request from the lock screen”
         - li “Show which device is in control”
         - li “Try it on hotel Wi-Fi with the on-call group”
+  - component **DeskWorkspaceBar**
   - if `{{typing}}`
     - div role=“listbox” aria-label=“Mention”
       - “Explainers”
@@ -127,35 +130,33 @@ Only semantic elements, control flow (if / each) and component references are ke
       - “Tasks”
       - button role=“option” aria-selected=“false” type=“button”
         - svg
-        - “PAY-52 Terminal link in alerts”
+        - “PAY-81 Terminal link in alerts”
   - if `{{offer}}`
     - section role=“dialog”
-      - h2 “Share it with Payments?”
-      - p “Only you can open this page. Others here see “Private Explainer”.”
-      - button type=“button” “Share with Payments”
+      - h2 “Share this page with Payments?”
+      - p “Only you can open it. The others see “Private Explainer”.”
+      - button type=“button” “Share”
       - button type=“button” “Keep private”
   - if `{{preview}}`
     - a → DeskExplainerReader
       - component **ExplainerPage**
       - “How a terminal reaches your phone”
-      - “Leen · v5, today · 3 source files changed”
+      - “You, 29m. The code has changed since”
 
 ## Copy
 
 ### Template
 
-- “Explainer actions”
+- “More”
+- “Find in the page”
+- “⌘F”
 - “Copy link”
-- “Add to Project…”
+- “Add to a Project…”
 - “Remove from Payments…”
 - “/”
-- “Edited by Mei, 4m ago”
-- “More actions”
-- “Status”
+- “Mei, 4m”
 - “In progress”
-- “Assignee”
 - “Ken”
-- “Project”
 - “Safari checkout”
 - “On-call needs to answer from a phone. A laptop is not always within reach, and waiting until morning has cost us twice this quarter.”
 - “How it works”
@@ -172,16 +173,16 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Explainers”
 - “Only you”
 - “Tasks”
-- “PAY-52 Terminal link in alerts”
-- “Share it with Payments?”
-- “Only you can open this page. Others here see “Private Explainer”.”
-- “Share with Payments”
+- “PAY-81 Terminal link in alerts”
+- “Share this page with Payments?”
+- “Only you can open it. The others see “Private Explainer”.”
+- “Share”
 - “Keep private”
-- “Leen · v5, today · 3 source files changed”
+- “You, 29m. The code has changed since”
 
 ### Script (default data and state-switched copy)
 
-- “PAY-47”
+- “PAY-80”
 - “Runbooks”
 - “Answer an agent from the lock screen”
 - “On-call from a phone”

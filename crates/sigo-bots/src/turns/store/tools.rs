@@ -293,6 +293,7 @@ impl TurnStore {
         })
     }
 
+    /// Settles a pending card whose answer can no longer apply, keeping the reason for the user.
     pub fn mark_decision_card_stale(
         &self,
         bot_id: &str,
@@ -308,7 +309,7 @@ impl TurnStore {
             let tx = conn.unchecked_transaction()?;
             let changed = tx.execute(
                 "UPDATE bot_decision_cards
-                 SET status = 'stale',
+                 SET status = 'superseded',
                      version = version + 1,
                      stale_reason = ?1,
                      updated_at = ?2,

@@ -2,8 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS Settings</title>
+<title>Phone · Settings</title>
 <script src="./support.js"></script>
+<link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
@@ -12,141 +14,101 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.66);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--accent:#8B93FF;--status-done:#30D158;--fill-switch-off:rgba(120,120,128,.36);--danger:#FF453A;--accent-dim:rgba(139,147,255,.22)}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--status-done:#248A3D;--fill-switch-off:rgba(120,120,128,.16);--danger:#D70015;--accent-dim:rgba(139,147,255,.22)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <!-- Decision 0126: Settings is a native formSheet over Inbox; the presenting screen recedes behind the system dimming -->
-  <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; bottom: 0; background: var(--fill-scrim)"></div>
-  <section role="dialog" aria-modal="true" aria-label="Settings" style="position: absolute; left: 0; right: 0; top: 62px; bottom: 0; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-canvas)">
-  <span aria-hidden="true" style="position: absolute; left: 50%; top: 6px; z-index: 4; width: 36px; height: 5px; margin-left: -18px; border-radius: 999px; background: var(--fill-key-active)"></span>
-  <div style="{{scrollContent}}">
-  <div style="height: 60px"></div>
-  <h1 style="margin: 0; padding: 0 20px 2px; font-size: 34px; line-height: 41px; font-weight: 700">Settings</h1>
-
-  <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
-    <section style="padding: 0 16px">
-      <div style="padding: 16px 4px 7px; font-size: 13px; font-weight: 600; color: var(--fg-muted)">{{g.label}}</div>
-      <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
-        <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-          <sc-if value="{{r.isLink}}" hint-placeholder-val="{{ true }}">
-            <a href="{{r.href}}" style="min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none; color: var(--fg)">
-              <span style="{{r.leadStyle}}">
-                <sc-if value="{{r.isDot}}" hint-placeholder-val="{{ false }}"><span style="{{r.dotStyle}}"></span></sc-if>
-                <sc-if value="{{r.isIcon}}" hint-placeholder-val="{{ false }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.path}}"></path></svg></sc-if>
-              </span>
-              <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: {{r.sep}}">
-                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0">
-                  <span style="{{r.labelStyle}}">{{r.label}}</span>
-                  <sc-if value="{{r.hasSub}}" hint-placeholder-val="{{ false }}"><span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{r.sub}}</span></sc-if>
-                </span>
-                <span style="font-size: 17px; color: var(--fg-subtle); white-space: nowrap">{{r.value}}</span>
-                <sc-if value="{{r.isNav}}" hint-placeholder-val="{{ true }}">
-                  <svg width="8" height="13" viewBox="0 0 8 13" fill="none" stroke="var(--fg-subtle)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1.5 1.5l5 5-5 5"></path></svg>
-                </sc-if>
-              </span>
-            </a>
-          </sc-if>
-          <sc-if value="{{r.isSwitch}}" hint-placeholder-val="{{ false }}">
-            <div style="min-height: 48px; display: flex; align-items: center; gap: 12px; padding: 0 16px">
-              <span style="{{r.leadStyle}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{r.path}}"></path></svg></span>
-              <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: {{r.sep}}">
-                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 6px 0">
-                  <span style="font-size: 17px; line-height: 22px">{{r.label}}</span>
-                  <span style="font-size: 13px; line-height: 17px; color: var(--fg-subtle)">{{r.sub}}</span>
-                </span>
-                <button type="button" role="switch" aria-checked="{{r.on}}" aria-label="{{r.label}}" style="{{r.trackStyle}}"><span style="{{r.thumbStyle}}"></span></button>
-              </span>
+<!-- Settings, a sheet from Home. The words and the order are those of Desktop Settings; what Desktop has only for a computer is not here. Computers have their own tab, so they are not listed again. How notifications look on the lock screen belongs to the phone's own settings -->
+<div class="{{themeClass}}" style="{{page}}">
+  <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div></sc-if>
+  <section role="dialog" aria-modal="true" aria-label="Settings" style="{{s.sheet}}">
+<sc-if value="{{ios}}" hint-placeholder-val="{{ true }}">
+    <span aria-hidden="true" style="{{h.grab}}"></span>
+    <header style="{{h.row}}">
+      <sc-if value="{{sub}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Back to Settings" style="{{h.close}} color: var(--fg)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"></path></svg></button></sc-if>
+      <h1 style="flex: 1; {{h.title}}">{{title}}</h1>
+      <button type="button" aria-label="Close" style="{{h.close}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+    </header>
+    </sc-if>
+    <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
+      <!-- Android opens Settings as a page of its own, with the small top app bar -->
+      <header style="height: 64px; display: flex; align-items: center; gap: 4px; padding: 0 4px"><button type="button" aria-label="Back" style="width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg)"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></button><h1 style="flex: 1; {{h.title}}">{{title}}</h1></header>
+    </sc-if>
+    <sc-for list="{{groups}}" as="g" hint-placeholder-count="4">
+      <section aria-label="{{g.name}}">
+        <sc-if value="{{g.label}}" hint-placeholder-val="{{ true }}"><h2 style="margin: 0; {{s.label}}">{{g.label}}</h2></sc-if>
+        <div style="{{g.list}}">
+          <sc-if value="{{g.message}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px">
+              <span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">{{g.message}}</span>
+              <span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">{{g.detail}}</span>
+              <button type="button" style="{{s.filled}}">{{g.action}}</button>
             </div>
           </sc-if>
-        </sc-for>
-      </div>
-      <sc-if value="{{g.hasFoot}}" hint-placeholder-val="{{ false }}">
-        <p style="margin: 6px 4px 0; font-size: 13px; line-height: 18px; color: var(--fg-subtle)">{{g.foot}}</p>
-      </sc-if>
-    </section>
-  </sc-for>
-  </div>
-
-  <!-- System scroll edge effect (automatic) once content is under the bar; illustrative only, never a custom bar background -->
-  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 96px; pointer-events: none; background: linear-gradient(var(--surface-canvas) 62%, transparent)"></div>
-  </sc-if>
-
-  <!-- Sheet navigation bar (decision 0126): pinned and transparent; trailing native Done dismisses the sheet; swipe down also dismisses -->
-  <header aria-label="Settings navigation bar" style="position: absolute; left: 0; right: 0; top: 8px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-      <span style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600">Settings</span>
-    </sc-if>
-    <button type="button" aria-label="Done" style="height: 44px; padding: 0 18px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--accent); font: inherit; font-size: 17px; font-weight: 600">Done</button>
-  </header>
+          <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
+            <sc-if value="{{r.person}}" hint-placeholder-val="{{ false }}">
+              <button type="button" aria-label="Account, zio-314" style="width: 100%; min-height: 74px; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="person" letter="Z" quiet="false" size="44" hint-size="44px,44px"></dc-import><span style="flex: 1; min-width: 0; display: flex; flex-direction: column"><span style="font-size: {{s.body}}; line-height: 22px; font-weight: {{s.med}}">zio-314</span><span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">zio@example.com</span></span><sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
+            </sc-if>
+            <sc-if value="{{r.go}}" hint-placeholder-val="{{ true }}">
+              <button type="button" style="{{r.style}}"><span style="{{r.nameStyle}}">{{r.name}}<sc-if value="{{r.under}}" hint-placeholder-val="{{ false }}"><span style="display: block; font-size: 14px; line-height: 20px; color: var(--fg-muted)">{{r.under}}</span></sc-if></span><span style="flex: none; color: var(--fg-muted)">{{r.value}}</span><sc-if value="{{r.more}}" hint-placeholder-val="{{ true }}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="m9 6 6 6-6 6"></path></svg></sc-if></button>
+            </sc-if>
+            <sc-if value="{{r.toggle}}" hint-placeholder-val="{{ false }}">
+              <div style="{{r.style}}"><span style="{{r.nameStyle}}">{{r.name}}</span><button type="button" role="switch" aria-checked="true" aria-label="{{r.name}}" style="{{s.switch}}"><span style="{{s.track}}"></span><span style="{{s.thumb}}"><sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></span></button></div>
+            </sc-if>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+    <sc-if value="{{version}}" hint-placeholder-val="{{ true }}"><p style="margin: 0; padding: 18px 20px 0; font-size: 13px; line-height: 18px; color: var(--fg-muted); text-align: center">Sigo 0.2.0</p></sc-if>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","notificationsOff","account"],"default":"open"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const P = {
-      plus: 'M12 5v14M5 12h14',
-      finger: 'M5 11a7 7 0 0 1 14 0v1M8.5 20c1-2 1.5-4.5 1.5-7a2 2 0 0 1 4 0c0 3-.5 5.5-1.5 8M16 19c.4-1.5.6-3.5.6-6',
-      shield: 'M12 3l7 3v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6zM9 12l2 2 4-4',
-      bell: 'M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15zM10 20.5h4',
-      check: 'M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0M8.5 12l2.5 2.5 4.5-5',
-      keys: 'M3 7h18v10H3zM6.5 10.5h1M10 10.5h1M13.5 10.5h1M17 10.5h.5M8 14h8',
-      mic: 'M9 4a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0zM5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
-      swap: 'M7 8h12l-3-3M17 16H5l3 3',
-      look: 'M12 3a9 9 0 1 0 0 18 9 9 0 1 0 0-18zM12 3v18M12 8h5M12 12h6M12 16h5',
-      term: 'M3 5h18v14H3zM7 10l3 2-3 2M12 15h4',
-      font: 'M3 19l5-14 5 14M5 14h6M14 19l3.5-9 3.5 9M15.2 16h4.6',
-      out: 'M14 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H4',
-      plan: 'M12 3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.6l-5.3 2.9 1.1-6-4.4-4.2 6-.8z',
-      model: 'M12 3l2 5 5 2-5 2-2 5-2-5-5-2 5-2z'
+    // open = everything on one page; notificationsOff = the phone itself does not let Sigo notify, so the switches would do nothing; account = the page behind the first row
+    const state = this.props.state ?? 'open';
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    // Material 3: Roboto with 500 where iOS has 600, corners of 24 instead of 26, targets of 48 instead of 44
+    const radius = ios ? 26 : 24, med = ios ? 600 : 500, tap = ios ? 44 : 48, big = ios ? 50 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
+    const themeClass = (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark');
+    const page = 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;';
+    const h = {
+      grab: 'position: absolute; left: 50%; width: 36px; margin-left: -18px; border-radius: 999px; ' + (ios ? 'top: 6px; height: 5px; background: var(--fill-key-active);' : 'top: 14px; height: 4px; background: var(--line-control);'),
+      row: 'flex: none; display: flex; align-items: center; gap: 12px; padding: ' + (ios ? '18px 16px 8px 20px' : '30px 8px 4px 24px') + ';',
+      title: 'margin: 0; font-size: 22px; line-height: 28px; font-weight: ' + (ios ? 700 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+      sub: 'font-size: ' + small + 'px; line-height: 20px; color: var(--fg-muted);', x: ios ? 18 : 24,
+      close: 'width: ' + tap + 'px; height: ' + tap + 'px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: 999px; background: ' + (ios ? 'var(--fill-strong)' : 'transparent') + '; color: var(--fg-muted);'
     };
-    const box = (bg) => 'width: 30px; height: 30px; flex: none; border-radius: 8px; display: grid; place-items: center; background: ' + bg + ';';
-    const base = { isLink: true, isSwitch: false, href: '#', isDot: false, isIcon: false, dotStyle: '', path: '', sub: '', hasSub: false, value: '', isNav: true, labelStyle: 'font-size: 17px; line-height: 22px;' };
-    const row = (o) => Object.assign({}, base, o, { hasSub: !!o.sub });
-    const machine = (label, sub, c) => row({ label, sub, isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; display: grid; place-items: center;', dotStyle: 'width: 9px; height: 9px; border-radius: 999px; background: ' + c + ';' });
-    const icon = (p, bg, label, value, o) => row(Object.assign({ label, value, isIcon: true, path: P[p], leadStyle: box(bg) }, o || {}));
-    const sw = (p, bg, label, sub, on) => Object.assign({}, base, {
-      isLink: false, isSwitch: true, label, sub, path: P[p], leadStyle: box(bg), on: on ? 'true' : 'false',
-      trackStyle: 'position: relative; flex: none; width: 63px; height: 28px; padding: 0; border: 0; border-radius: 999px; background: ' + (on ? 'var(--status-done)' : 'var(--fill-switch-off)') + ';',
-      thumbStyle: 'position: absolute; top: 2px; ' + (on ? 'right' : 'left') + ': 2px; width: 37px; height: 24px; border-radius: 999px; background: #fff; box-shadow: 0 2px 6px rgba(0,0,0,.2);'
-    });
-    const seps = (rows) => rows.map((r, i) => Object.assign(r, { sep: i === rows.length - 1 ? '0' : '0.5px solid var(--line-hair)' }));
-    const groups = [
-      { label: 'Account', hasFoot: false, foot: '', rows: seps([
-        row({ label: 'alex-chen', sub: 'GitHub sign-in · official server', isDot: true, leadStyle: 'width: 30px; height: 30px; flex: none; border-radius: 999px; display: grid; place-items: center; background: var(--accent-dim);', dotStyle: 'width: 12px; height: 12px; border-radius: 999px; background: var(--accent);' }),
-        // Plan opens the In-App Purchase sheet; Models matches desktop Settings › Models
-        icon('plan', 'var(--accent)', 'Plan', 'Free', { href: 'IOSPaywall.dc.html' }),
-        icon('model', 'var(--fg-subtle)', 'Models', 'Sigo free model')
-      ])},
-      { label: 'Computers', hasFoot: true, foot: 'Install Sigo on a computer and sign in with the same account to add it. Connects directly when on the same network, which is faster.', rows: seps([
-        machine('MacBook Pro', 'Online · LAN direct · 14 terminals', 'var(--status-done)'),
-        machine('vps-tokyo', 'Online · Relay · end-to-end encrypted', 'var(--status-done)'),
-        machine('home-mini', 'Offline 3 days', 'var(--fg-subtle)')
-      ])},
-      // Look (decision 0061): display settings live on this phone only; pinching the terminal writes back to Font
-      { label: 'Look', hasFoot: true, foot: 'Pinch the terminal to change the font size. Only this phone changes; the computer keeps its own size.', rows: seps([
-        icon('look', 'var(--accent)', 'Appearance', 'System'),
-        icon('term', 'var(--fg-subtle)', 'Terminal theme', 'Follow appearance'),
-        icon('font', 'var(--fg-subtle)', 'Font', 'SF Mono · 13 pt')
-      ])},
-      { label: 'Notifications', hasFoot: false, foot: '', rows: seps([
-        sw('bell', '#FF9500', 'Needs you', 'Show issue summary on lock screen', true),
-        sw('check', '#34C759', 'Done', 'Notify only when away from computer', true)
-      ])},
-      { label: 'Input', hasFoot: false, foot: '', rows: seps([
-        icon('keys', '#5E5CE6', 'Key bar', '3 pages · 18 keys'),
-        icon('mic', '#FF3B30', 'Dictation', 'Apple on-device')
-      ])}
+    const go = (name, value, o) => ({ go: true, name, more: ios, ...(ios ? { value } : { under: value }), ...o }), toggle = (name) => ({ toggle: true, name });
+    const all = state === 'account' ? [
+      { name: 'Account', rows: [go('zio@example.com', 'GitHub', { more: false })] },
+      { name: 'Leave', gap: true, rows: [go('Sign out', '', { more: false }), go('Delete account…', '', { more: false, danger: true })] }
+    ] : [
+      { name: 'Account', rows: [{ person: true }, go('Plan', 'Pro'), go('Devices', '')] },
+      state === 'notificationsOff'
+        ? { label: 'Notify me when an agent', message: ios ? 'Your iPhone keeps Sigo quiet' : 'Your phone keeps Sigo quiet', detail: 'Allow notifications for Sigo to hear when an agent needs you.', action: ios ? 'Open iPhone Settings' : 'Open phone settings', rows: [] }
+        : { label: 'Notify me when an agent', rows: [toggle('Needs you'), toggle('Finishes')] },
+      { label: 'Appearance', rows: [go('Theme', 'System'), go('Terminal colors', 'Follow theme'), go('Terminal size', '13')] },
+      { name: 'Models', gap: true, rows: [go('Models', '')] }
     ];
-    // Native sheet navigation bar (decision 0126): top = large title at rest; scrolled = title collapsed inline, rows under the bar
-    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    return { themeClass: theme === 'light' ? 't-light' : 't-dark', groups, scrolled,
-      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-120px);' : '') };
+    const groups = all.map((g) => ({ label: '', name: g.label, message: '', detail: '', action: '', ...g, list: 'margin: ' + (g.gap ? 22 : g.label ? 0 : 4) + 'px 16px 0; overflow: hidden; border-radius: ' + radius + 'px; background: ' + (ios ? 'var(--fill-regular)' : 'var(--surface-card)') + ';',
+      rows: g.rows.map((r, i) => ({ person: false, go: false, toggle: false, value: '', under: '', more: false, ...r,
+        style: 'width: calc(100% - 16px); height: ' + (r.under ? 64 : 52) + 'px; box-sizing: border-box; margin-left: 16px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; border: 0; background: transparent; color: ' + (r.danger ? 'var(--danger)' : 'var(--fg)') + '; font: inherit; font-size: ' + body + 'px; line-height: 22px; text-align: left;' + (i ? ' box-shadow: inset 0 .5px 0 var(--line-overlay-divider);' : ''),
+        nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;' })) }));
+    const sub = state === 'account';
+    if (sub) h.row = h.row.replace('20px', '16px');
+    return { theme, platform, ios, android: !ios, themeClass, page, h, groups, title: sub ? 'zio-314' : 'Settings', sub, version: state === 'open',
+      s: {
+        sheet: ios ? 'position: absolute; left: 0; right: 0; top: 58px; bottom: 0; overflow: hidden; border-radius: 38px 38px 0 0; background: var(--surface-modal);' : 'position: absolute; inset: 0; padding-top: 40px; overflow: hidden;',
+        body: body + 'px', small: small + 'px', med, label: 'padding: ' + (ios ? 22 : 18) + 'px 20px 8px; font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
+        filled: 'height: ' + big + 'px; margin-top: 12px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
+        // Each system's own switch: iOS wide and green, Material 52 by 32 in the accent with a check on its thumb
+        switch: 'position: relative; width: ' + (ios ? 64 : 52) + 'px; height: ' + tap + 'px; flex: none; margin-right: -2px; padding: 0; border: 0; background: transparent;',
+        track: 'position: absolute; left: 0; right: 0; top: 8px; height: ' + (ios ? 28 : 32) + 'px; border-radius: 999px; background: var(--fill-switch-on);',
+        thumb: 'position: absolute; display: grid; place-items: center; border-radius: 999px; background: ' + (ios ? 'var(--fill-switch-thumb)' : 'var(--fg-on-accent)') + '; color: var(--accent); ' + (ios ? 'right: 2px; top: 10px; width: 38px; height: 24px;' : 'right: 4px; top: 12px; width: 24px; height: 24px;')
+      } };
   }
 }
 </script>

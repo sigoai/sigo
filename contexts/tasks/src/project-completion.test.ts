@@ -14,6 +14,7 @@ it("lists completion history for the Project's current Tasks, including inherite
   const store = openNodeSqliteStore(":memory:");
   let now = 100;
   const kernel = new WorkspaceStoreKernel({
+    verifyOutgoing: true,
     store,
     now: () => now++,
     modules: [createProjectsWorkspaceModule(), createTasksWorkspaceModule()],

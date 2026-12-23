@@ -249,7 +249,9 @@ const projectRecordSchema = z.strictObject({
 /** Validates a Project already normalized for consumers, including the CLI JSON Schema. */
 export const canonicalWorkspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema;
 
+/** Synced rows ignore unknown fields, so the Service can add one before clients read it (ADR-0090). */
 export const workspaceProjectSchema: z.ZodType<WorkspaceProject> = projectRecordSchema
+  .strip()
   .extend({
     shortId: projectShortIdSchema.optional(),
     color: projectFields.color.default("tile-1"),
@@ -275,7 +277,7 @@ export type ProjectEvent = {
   createdAt: number;
 };
 
-export const projectEventSchema: z.ZodType<ProjectEvent> = z.strictObject({
+export const projectEventSchema: z.ZodType<ProjectEvent> = z.object({
   id: z.uuid(),
   projectId: z.uuid(),
   kind: z.enum(["status", "lead", "target_date", "name", "repositories", "deleted", "restored"]),
@@ -372,11 +374,9 @@ export function applyProjectOverlay(
   }
 }
 
-export const projectMutationResultSchema: z.ZodType<{ project: WorkspaceProject }> = z.strictObject(
-  {
-    project: workspaceProjectSchema,
-  },
-);
+export const projectMutationResultSchema: z.ZodType<{ project: WorkspaceProject }> = z.object({
+  project: workspaceProjectSchema,
+});
 
 const projectStatusOrder: Readonly<Record<ProjectStatus, number>> = {
   in_progress: 0,

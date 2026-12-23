@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:a37f242391b5a779`
+- Source hash: `sha256:47d7d217929ea09f`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -63,19 +63,18 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Closed "zsh", still running”
+- “zsh is closed and keeps running”
 - “Undo”
 - “⇧⌘T”
-- “Closed 3 terminals, still running”
-- “Reopened "zsh" on its own”
-- “Its place in the split is gone.”
-- “Reopened 2 terminals”
-- “Could not reopen "zsh"”
-- “Its program has ended.”
+- “zsh is open again, on its own”
+- “The split it was in is gone.”
+- “The third one had ended.”
+- “zsh could not be opened again”
+- “It has ended in the meantime.”
 - “SIGO-13 wrap-up”
 - “claude · sigo-13 · feat/sigo-13”
-- “Waiting for reply · 4 min”
 - “pnpm dev:web”
+- “zsh · sigo-13”
 - “VITE”
 - “v7.1.3 ready in 412 ms”
 - “➜ Local: http://127.0.0.1:5173/”

@@ -15,6 +15,8 @@ import {
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { desktopLaunchEnvironment } from "../dev/src/desktop-launch.ts";
@@ -50,7 +52,11 @@ async function serviceMutate(
 ) {
   const res = await service.fetch(`${workspaceSyncRpcBasePath(workspaceId)}/mutate`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    headers: {
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
     body: JSON.stringify({ json: { mutationId: crypto.randomUUID(), type, payload } }),
   });
   expect(res.status, `mutate ${type}`).toBe(200);

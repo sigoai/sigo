@@ -24,17 +24,17 @@ Unified cross-computer sidebar Inbox section inside persistent `DeskShell` ([Des
 
 ## States
 
-- `pins`: pinned / menu / snoozed / folded
+- `state`: pinned / rowMenu / reminder / closed
 
-`snoozed` and `folded` come from [Decision 0168](../../../../docs/design/decisions/0168-main-window-one-tree-one-sheet.md) (one tree instead of the Inbox) and are not in code yet.
+`reminder` and `closed` come from [Decision 0168](../../../../docs/design/decisions/0168-main-window-one-tree-one-sheet.md) (one tree instead of the Inbox) and are not in code yet.
 
 Controls whether pinned Inbox rows are displayed in the `Pinned` group or with the row action menu open (native `NSMenu` on Desktop per Decision 0156).
 
 ## Props mapping
 
-| Board  | Code                                                     | Notes                                                                                 |
-| ------ | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
-| `pins` | `InboxPanelProps.inbox().entries[].pinned` & `popupMenu` | Pinned entries move into the leading `Pinned` group; row actions open native `NSMenu` |
+| Board   | Code                                                     | Notes                                                                                 |
+| ------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------- |
+| `state` | `InboxPanelProps.inbox().entries[].pinned` & `popupMenu` | Pinned entries move into the leading `Pinned` group; row actions open native `NSMenu` |
 
 ## Tokens
 

@@ -31,6 +31,8 @@ export interface WorkspaceStoreBindings {
   CLOUD_STORAGE?: R2Bucket;
   EXPLAINER_CONTENT?: R2Bucket;
   COLLAB_ROOM?: DurableObjectNamespace<CollabRoom>;
+  /** "1" validates every outgoing sync row. Set only in the local and test configuration. */
+  SIGO_VERIFY_SYNC_CONTRACT?: string;
 }
 
 const socketAttachmentSchema = z.object({
@@ -78,13 +80,15 @@ export function createWorkspaceStoreKernel(input: {
   readonly store: SqliteStore;
   readonly sockets: SyncSocketTransport<SocketAttachment>;
   readonly modules: readonly WorkspaceContentModule[];
+  readonly verifyOutgoing: boolean;
   readonly now: () => number;
   readonly resetPurgedState: () => void;
 }): WorkspaceStoreKernel {
-  const { ctx, store, sockets, modules, now, resetPurgedState } = input;
+  const { ctx, store, sockets, modules, verifyOutgoing, now, resetPurgedState } = input;
   return new WorkspaceStoreKernel({
     store,
     modules,
+    verifyOutgoing,
     now,
     alarmScheduler: durableSyncAlarmScheduler(ctx.storage),
     onBroadcastChanges: (changes, excludeSocketId) => {

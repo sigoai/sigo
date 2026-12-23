@@ -3,7 +3,7 @@
 # Desktop · Workbench · Changes view (MainChanges)
 
 - Source: [MainChanges.dc.html](../MainChanges.dc.html)
-- Source hash: `sha256:926f897b3743b6a1`
+- Source hash: `sha256:23aba830171dfa73`
 - Page title: Sigo Workbench · Changes view
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -62,5 +62,8 @@ The template has no copy.
 
 ### Script (default data and state-switched copy)
 
-- “Binary file, no preview”
-- “git gives no line counts for binary files, only lists them as changed; oversized text files (over 512 KB) keep their line counts, no preview”
+- “New”
+- “Image”
+- “Large”
+- “No preview for this file”
+- “It is not text. Open it in an editor to see it.”

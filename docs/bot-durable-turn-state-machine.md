@@ -44,26 +44,26 @@ Authoritative lifecycle row for each Bot turn.
 
 Write-ahead execution journal for every tool invocation within a Bot.
 
-| Column            | Type                         | Constraints / Semantics                                                                  |
-| :---------------- | :--------------------------- | :--------------------------------------------------------------------------------------- |
-| `bot_id`          | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                  |
-| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(bot_id, pi_tool_call_id)`).                                 |
-| `turn_id`         | `TEXT NOT NULL`              | Owning `bot_turns.id`.                                                                   |
-| `tool_name`       | `TEXT NOT NULL`              | Registered tool name from `BotToolPack`.                                                 |
-| `effect_class`    | `TEXT NOT NULL`              | `'read'`, `'own_write'`, or `'external_send'`.                                           |
-| `args_json`       | `TEXT NOT NULL`              | Canonical JSON arguments passed to the tool.                                             |
-| `args_hash`       | `TEXT NOT NULL`              | Lowercase SHA-256 hex digest of canonical `(bot_id, tool_name, args_json)`.              |
-| `status`          | `TEXT NOT NULL`              | `'parked'`, `'in_flight'`, `'committed'`, or `'uncertain'`.                              |
-| `result_json`     | `TEXT`                       | Serialized `ToolExecutionResult { text, isError, details }` when `status = 'committed'`. |
-| `task_id`         | `TEXT`                       | Optional associated task ID.                                                             |
-| `signal_key`      | `TEXT`                       | Unique decision signal key (`gate:<turn_id>:<tool_call_id>`) when parked.                |
-| `card_id`         | `TEXT`                       | Linked `bot_decision_cards.id` when parked or approved/rejected.                         |
-| `tainted_at_call` | `INTEGER NOT NULL DEFAULT 0` | Snapshot of `turn.tainted` when the tool call was evaluated.                             |
-| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last transition.                                                             |
+| Column            | Type                         | Constraints / Semantics                                                                     |
+| :---------------- | :--------------------------- | :------------------------------------------------------------------------------------------ |
+| `bot_id`          | `TEXT NOT NULL`              | FK -> `bot_bots(id) ON DELETE CASCADE`.                                                     |
+| `pi_tool_call_id` | `TEXT NOT NULL`              | Tool call ID (composite PK `(bot_id, pi_tool_call_id)`).                                    |
+| `turn_id`         | `TEXT NOT NULL`              | Owning `bot_turns.id`.                                                                      |
+| `tool_name`       | `TEXT NOT NULL`              | Built-in tool name from `BotToolPack`, or the connector's own tool name.                    |
+| `effect_class`    | `TEXT NOT NULL`              | `'read'`, `'own_write'`, or `'external_send'`; a connector tool takes it from its manifest. |
+| `args_json`       | `TEXT NOT NULL`              | Canonical JSON arguments passed to the tool.                                                |
+| `args_hash`       | `TEXT NOT NULL`              | Lowercase SHA-256 hex digest of canonical `(bot_id, tool_name, args_json)`.                 |
+| `status`          | `TEXT NOT NULL`              | `'parked'`, `'in_flight'`, `'committed'`, or `'uncertain'`.                                 |
+| `result_json`     | `TEXT`                       | Serialized `ToolExecutionResult { text, isError, details }` when `status = 'committed'`.    |
+| `task_id`         | `TEXT`                       | Optional associated task ID.                                                                |
+| `signal_key`      | `TEXT`                       | Unique decision signal key (`gate:<turn_id>:<tool_call_id>`) when parked.                   |
+| `card_id`         | `TEXT`                       | Linked `bot_decision_cards.id` when parked or approved/rejected.                            |
+| `tainted_at_call` | `INTEGER NOT NULL DEFAULT 0` | Snapshot of `turn.tainted` when the tool call was evaluated.                                |
+| `updated_at`      | `INTEGER NOT NULL`           | Epoch ms of last transition.                                                                |
 
 ### 2.3 `bot_decision_cards`
 
-Optimistic CAS-versioned Decision card store matching `@sigo/decision-protocol`.
+Optimistic CAS-versioned Decision card store.
 
 | Column          | Type                         | Constraints / Semantics                                               |
 | :-------------- | :--------------------------- | :-------------------------------------------------------------------- |
@@ -164,13 +164,17 @@ Every tool call `(bot_id, tool_call_id)` obeys a strict write-ahead state machin
 
 ### Mandatory Ordering Invariants
 
-1. **Intent before side effect**: `record_in_flight(bot_id, tool_call_id, ...)` MUST commit to SQLite WAL **before** any external HTTP call, MCP call, or filesystem mutation begins.
+1. **Intent before side effect**: `record_in_flight(bot_id, tool_call_id, ...)` MUST commit to SQLite WAL **before** any external HTTP call, MCP call, or filesystem mutation begins. This covers built-in tools and connector actions on every path (provider tool calls, the MCP bridge, and approved calls).
+   - If that write fails, the tool MUST NOT run. A provider tool call or an approved call settles the turn `failed` with an `Error` Decision card that says the tool did not run; an MCP bridge call returns the same message to the CLI as a tool error.
+   - If the write succeeds but saving the result fails, the tool has run. The turn settles `failed` (or the bridge returns an error) with a message to check the outcome before retrying; the row stays `in_flight`.
+   - The connector policy is evaluated by the same request that runs the action, so a connector row is `in_flight` before the policy answers. `park_for_decision` moves it to `parked`; nothing has run at that point.
 2. **Idempotent lookup before dispatch**: Before evaluating or running a tool call, the engine checks `bot_tool_idempotency(bot_id, tool_call_id)`:
    - `committed`: return the persisted `result_json` verbatim; **never** invoke the tool again.
    - `parked`: do not invoke; verify the linked `DecisionCard` is still `pending` (or consume its settled answer).
    - `uncertain`: return an explicit non-retryable `outcome_unknown` tool error (`"Tool '<name>' was interrupted before its result was confirmed and was not re-executed."`); **never** auto-retry.
    - `in_flight` (impossible during normal execution because startup recovery converts every `in_flight` row to `uncertain` before accepting turns): fail closed as `uncertain` (`outcome_unknown`), **never** re-execute.
-3. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(bot_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card.
+3. **One call at a time, none after parking**: A CLI may request several bridge tools in parallel. They run one at a time, and once one parks the turn every later call of that provider run is refused without running. The run then ends as `parked_decision`, however the CLI exits, unless the user stopped the turn. An answer that arrives while the CLI is still exiting waits for that run to end.
+4. **Approval binding**: Approving a `guardrail` Decision card unlocks execution **strictly** for the single `(bot_id, tool_call_id, args_hash)` bound to that card's `signal_key` and `intent_hash`. A second call to the same tool or with different arguments requires a new Decision card. An approved connector action runs on the `connectionId` its card carries, through the connector runtime. Approving a card whose turn is no longer parked on it runs nothing: the card settles `superseded` and the answer is rejected as `stale`.
 
 ---
 
@@ -233,7 +237,7 @@ Whenever `sigo-runtime` boots and opens `bots.sqlite`, `reconcile_on_startup()` 
 
 ## 8. Mandatory `SIGKILL` Crash-Injection Verification Matrix
 
-All four boundaries below MUST be verified by spawning a real `sigo --internal-runtime` child process, injecting real `SIGKILL` (`kill -9`) at the exact boundary, restarting the process against the same `bots.sqlite` state directory, and verifying every invariant:
+All four boundaries below MUST be verified (boundaries 1 and 2 for a built-in tool and for an approved connector action) by spawning a real `sigo --internal-runtime` child process, injecting real `SIGKILL` (`kill -9`) at the exact boundary, restarting the process against the same `bots.sqlite` state directory, and verifying every invariant:
 
 | #   | Injection Boundary                                            | What `SIGKILL` Interrupts                                                                                                           | Required Post-Restart Invariants                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | :-- | :------------------------------------------------------------ | :---------------------------------------------------------------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

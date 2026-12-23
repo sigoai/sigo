@@ -22,7 +22,7 @@ export interface DesktopThemeArtifact {
  * (`Dialog`, `Popover`, `Sheet`, `Tabs`, `Command`, `AlertDialog`, `Toast`, `Tooltip`) adopt
  * Sigo's palette in both light and dark modes.
  *
- * Note: `accent` is intentionally left as Sigo's own brand indigo token (`COLOR_TOKENS.accent`)
+ * Note: `accent` is intentionally left as Sigo's own neutral emphasis token (`COLOR_TOKENS.accent`)
  * rather than overridden to a hover fill.
  */
 const SHADCN_ROLE_ALIASES: Readonly<Record<string, string>> = {

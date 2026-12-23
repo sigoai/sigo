@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Brand · Sigo mark component</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+body{margin:0}
+</style>
+</helmet>
+<span role="img" aria-label="Sigo" style="{{frameStyle}}">
+  <sc-if value="{{isNebula}}" hint-placeholder-val="{{ true }}">
+    <svg width="{{size}}" height="{{size}}" viewBox="0 0 24 24" aria-hidden="true" style="display: block; flex: none"><sc-for list="{{nebula}}" as="p" hint-placeholder-count="97"><path d="{{p.d}}" fill="{{p.c}}"/></sc-for></svg>
+  </sc-if>
+  <sc-if value="{{isMono}}" hint-placeholder-val="{{ false }}">
+    <svg width="{{size}}" height="{{size}}" viewBox="0 0 24 24" aria-hidden="true" style="display: block; flex: none"><path d="{{mono}}" fill="currentColor"/></svg>
+  </sc-if>
+</span>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"paint":{"editor":"enum","options":["nebula","mono"],"default":"nebula"},"size":{"editor":null},"frame":{"editor":null},"$preview":{"width":320,"height":320}}'>
+class Component extends DCLogic {
+  renderVals() {
+    // The one importable Sigo mark (decision 0042). Geometry and colors repeat BrandHalftone / BrandColor and packages/brand.
+    // paint: nebula is for dark grounds only; mono takes the color of the text around it.
+    // size: side length in px; 32 and below draws the small version. frame: "none" when another board imports the mark; the default draws the dark plate this board shows alone.
+    const paint = this.props.paint ?? 'nebula';
+    const size = Number(this.props.size ?? 200);
+    const framed = (this.props.frame ?? 'plate') !== 'none';
+    const contrast = 0.55, arms = 0.12;
+    const clamp = (v) => Math.max(0, Math.min(1, v));
+    const f = (n) => n.toFixed(2);
+    const circ = (x, y, r) => 'M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z';
+    const R = 10;
+    const sPts = [];
+    for (let i = 0; i <= 80; i++) { const a = (-270 * i / 80) * Math.PI / 180; sPts.push([12 + 3.9 * Math.cos(a), 12 - 3.9 + 3.9 * Math.sin(a)]); }
+    for (let i = 0; i <= 80; i++) { const a = (-90 + 270 * i / 80) * Math.PI / 180; sPts.push([12 + 3.9 * Math.cos(a), 12 + 3.9 + 3.9 * Math.sin(a)]); }
+    const armPts = [];
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60, ang = (-45 + 115 * t) * Math.PI / 180, rho = 5.5 + 3.4 * t;
+      armPts.push([12 + rho * Math.cos(ang), 12 + rho * Math.sin(ang)]);
+      armPts.push([12 - rho * Math.cos(ang), 12 - rho * Math.sin(ang)]);
+    }
+    const nearest = (list, x, y) => { let m = 1e9; for (const [px, py] of list) { const d = Math.hypot(x - px, y - py); if (d < m) m = d; } return m; };
+    const N = 13, s = (2 * R) / (N - 1);
+    const fall = 3.8 - 1.5 * contrast, gamma = 0.95 + 1.1 * contrast, lo = 0.12 - 0.06 * contrast, hi = 0.46 + 0.05 * contrast;
+    const ROUT = 10.5;
+    const smooth = (t) => { const u = clamp(t); return u * u * (3 - 2 * u); };
+    const dots = [];
+    for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+      const x = 12 - R + i * s, y = 12 - R + j * s;
+      const dc = Math.hypot(x - 12, y - 12);
+      if (dc > ROUT - 0.05) continue;
+      let k = Math.pow(clamp(1 - nearest(sPts, x, y) / fall), gamma);
+      k = Math.max(k, arms * Math.pow(clamp(1 - nearest(armPts, x, y) / 2.4), gamma));
+      let r = s * (lo + (hi - lo) * k);
+      r *= 0.9 + 0.1 * (1 - Math.min(dc, R) / R);
+      const e = smooth((ROUT - dc) / 3.2);
+      r *= e + (1 - e) * k * 0.6;
+      r = Math.min(r, ROUT - dc);
+      if (r > 0.05) dots.push({ d: circ(x, y, r), k, ang: Math.atan2(y - 12, x - 12) });
+    }
+    const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    const mix = (a, b, t) => { const A = hex(a), B = hex(b), u = clamp(t); return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * u).toString(16).padStart(2, '0')).join(''); };
+    const stops = ['#5B63F0', '#8B5CF6', '#EC4899', '#22D3EE', '#5B63F0'];
+    const ramp = (t) => { const u = clamp(t) * (stops.length - 1), i = Math.min(stops.length - 2, Math.floor(u)); return mix(stops[i], stops[i + 1], u - i); };
+    const angT = (p) => ((p.ang + Math.PI * 0.75) / (Math.PI * 2) + 1) % 1;
+    // 32px and below: the small version, 21 dots on the S plus a ring of 20, in one color.
+    const small = size <= 32;
+    const smallParts = [];
+    const hs = 2.6, hh = hs * Math.sqrt(3) / 2;
+    for (let j = -5; j <= 5; j++) for (let i = -5; i <= 5; i++) {
+      const x = 12 + i * hs + (j % 2 ? hs / 2 : 0), y = 12 + j * hh;
+      if (Math.hypot(x - 12, y - 12) > 8.6) continue;
+      if (nearest(sPts, x, y) < 1.5) smallParts.push(circ(x, y, 1.05));
+    }
+    for (let m = 0; m < 20; m++) { const a = (2 * Math.PI * m) / 20; smallParts.push(circ(12 + 10.5 * Math.cos(a), 12 + 10.5 * Math.sin(a), 0.75)); }
+    const smallPath = smallParts.join(' ');
+    const nebula = small
+      ? [{ d: smallPath, c: '#B9A6FF' }]
+      : dots.map((p) => ({ d: p.d, c: mix(ramp(angT(p)), '#FFFFFF', p.k * 0.55) }));
+    const frameStyle = framed
+      ? 'display: flex; align-items: center; justify-content: center; width: 320px; height: 320px; background: #0B0B0E; color: #FFFFFF'
+      : 'display: inline-flex; flex: none; color: inherit';
+    return {
+      size,
+      frameStyle,
+      isNebula: paint === 'nebula',
+      isMono: paint === 'mono',
+      nebula,
+      mono: small ? smallPath : dots.map((p) => p.d).join(' ')
+    };
+  }
+}
+</script>
+</body>
+</html>

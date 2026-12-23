@@ -3,7 +3,7 @@
 # iOS · Add provider (IOSAddProvider)
 
 - Source: [IOSAddProvider.dc.html](../IOSAddProvider.dc.html)
-- Source hash: `sha256:e320e183edfd9946`
+- Source hash: `sha256:150dab49649ae286`
 - Page title: iOS · Add provider
 - Group: iOS
 - Preview size: 390 × 844
@@ -65,178 +65,86 @@ State screenshots (run `pnpm design:render IOSAddProvider` into `docs/design/exp
 
 ## Shared components
 
-Does not reference shared components.
+- **IOSModels** (theme={{theme}}, view={{behind}})
+- **MarkIcon** (theme={{theme}}, platform=ios, who={{r.who}}, size=24)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-accent`, `--fg-on-danger`, `--fg-subtle`, `--fill-faint`, `--fill-key`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-strong`, `--line-hair`, `--status-attention`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-grouped`
+`--accent`, `--danger`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--line-focus`, `--line-hair`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- “Models”
+- component **IOSModels**
 - section role=“dialog” aria-label=“{{title}}” aria-modal=“true”
   - header
     - if `{{hasBack}}`
-      - button aria-label=“Back to providers” type=“button”
+      - button aria-label=“Back” type=“button”
         - svg
-    - if `{{noBack}}`
-      - button aria-label=“Close” type=“button”
-        - svg
-    - h2 “{{title}}”
+    - h1 “{{title}}”
+    - button aria-label=“Close” type=“button”
+      - svg
   - if `{{isList}}`
-    - p “Connect a model on {{computer}}. Keys go to that computer through Sigo’s secure channel, never to Sigo’s servers.”
     - each `{{groups}}` as `g`
       - section aria-label=“{{g.label}}”
-        - h3 “{{g.label}}”
+        - h2 “{{g.label}}”
         - each `{{g.rows}}` as `r`
           - button type=“button”
-            - span role=“img” aria-label=“{{r.name}}”
+            - if `{{r.who}}`
+              - component **MarkIcon**
+            - if `{{r.d}}`
               - svg
             - “{{r.name}}”
-            - “{{r.desc}}”
-            - if `{{r.hasStatus}}`
-              - span aria-label=“{{r.status}}”
+            - “{{r.line}}”
+            - if `{{r.status}}` “{{r.status}}”
             - svg
-  - if `{{isKeyForm}}`
-    - span role=“img” aria-label=“Anthropic”
-      - svg
-    - p “{{formLead}}”
-    - if `{{isReplace}}`
-      - “Current key”
-      - “••••4f2a”
-    - label
-      - “{{fieldLabel}}”
-      - input aria-label=“{{fieldLabel}}” type=“password” placeholder=“Paste your key”
-      - if `{{showPaste}}`
-        - button type=“button” “Paste”
-      - if `{{showClear}}`
-        - button aria-label=“Clear key” type=“button”
-          - svg
-    - if `{{hasSwitch}}`
-      - div role=“status”
-        - span role=“img” aria-label=“OpenRouter”
-          - svg
-        - “This looks like an”
-        - “OpenRouter”
-        - “key.”
-        - button type=“button” “Switch”
-    - if `{{isFailed}}`
-      - p role=“alert”
-        - svg
-        - “{{errorTitle}}.”
-        - “{{errorBody}}”
-        - if `{{hasErrorAction}}`
-          - a “{{errorAction}}”
-    - if `{{isVerifying}}`
+  - if `{{lead}}`
+    - p “{{lead}}”
+  - if `{{fields}}`
+    - each `{{fields}}` as `f`
+      - label
+        - “{{f.label}}”
+        - “{{f.value}}”
+        - if `{{f.paste}}`
+          - button type=“button” “Paste”
+        - if `{{f.clear}}`
+          - button aria-label=“Clear” type=“button”
+            - svg
+    - if `{{help}}`
       - p role=“status”
-        - svg
-        - “{{computer}} is sending a one-token test to {{host}}…”
-    - if `{{showHelp}}`
-      - a
-        - “Get a key on {{keyHost}}”
-        - svg
-      - p “Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.”
-    - button type=“button”
-      - if `{{isVerifying}}`
-        - svg
-      - “{{submitLabel}}”
-  - if `{{isCustom}}`
-    - p “Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.”
-    - label
-      - “Base URL”
-      - input aria-label=“Base URL” type=“url”
-    - label
-      - “API key · optional”
-      - input aria-label=“API key” type=“password”
-      - button type=“button” “Paste”
-    - div role=“radiogroup” aria-label=“API format”
-      - button role=“radio” aria-checked=“true” type=“button” “OpenAI API”
-      - button role=“radio” aria-checked=“false” type=“button” “Anthropic API”
-    - “Model · 3 found”
-    - div role=“listbox” aria-label=“Model”
-      - each `{{customModels}}` as `m`
-        - div role=“option” aria-selected=“{{m.on}}”
-          - “{{m.id}}”
-          - if `{{m.isOn}}`
+        - if `{{trouble}}` “{{trouble}}”
+        - “{{help}}”
+  - if `{{models}}`
+    - h2 “Model”
+    - div role=“radiogroup” aria-label=“Model”
+      - each `{{models}}` as `m`
+        - div role=“radio” aria-checked=“{{m.on}}”
+          - “{{m.name}}”
+          - if `{{m.on}}`
             - svg
-    - button type=“button” “Verify and connect”
-  - if `{{isDone}}`
-    - svg
-    - p “The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.”
-    - button type=“button”
-      - “Model for Iris”
-      - “Recommended: fast, strong at code and tool use.”
-      - “Sonnet 5.5”
-      - svg
-    - button type=“button” “Done”
-  - if `{{isManage}}`
-    - span role=“img” aria-label=“Anthropic”
-      - svg
+  - if `{{facts}}`
     - each `{{facts}}` as `f`
       - “{{f.label}}”
-      - if `{{f.hasDot}}`
       - “{{f.value}}”
-    - button type=“button” “Check again”
-    - button type=“button” “Check usage on console.anthropic.com”
-    - button type=“button” “Disconnect”
-    - button type=“button” “Replace key”
-  - if `{{isDisconnect}}`
-    - p “The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.”
-    - button type=“button”
-      - “Switch to”
-      - “Codex”
-      - svg
-    - button type=“button” “Disconnect Anthropic”
-    - button type=“button” “Cancel”
+      - if `{{f.picks}}`
+        - svg
+  - if `{{hasButtons}}`
+    - each `{{buttons}}` as `b`
+      - button type=“button”
+        - if `{{b.busy}}`
+          - svg
+        - “{{b.text}}”
 
 ## Copy
 
 ### Template
 
-- “Models”
-- “Back to providers”
+- “Back”
 - “Close”
-- “Connect a model on {{computer}}. Keys go to that computer through Sigo’s secure channel, never to Sigo’s servers.”
-- “Anthropic”
-- “Current key”
-- “••••4f2a”
-- “Paste your key”
 - “Paste”
-- “Clear key”
-- “OpenRouter”
-- “This looks like an”
-- “key.”
-- “Switch”
-- “{{errorTitle}}.”
-- “{{computer}} is sending a one-token test to {{host}}…”
-- “Get a key on {{keyHost}}”
-- “Keys stay encrypted on {{computer}} and are only sent to {{host}}; Sigo’s servers never see them. A monthly limit in the Anthropic Console caps what a busy Bot can spend.”
-- “Any server that speaks the OpenAI or Anthropic API, such as Ollama, LM Studio, vLLM or a company gateway. The model must support tool calls.”
-- “Base URL”
-- “API key · optional”
-- “API key”
-- “API format”
-- “OpenAI API”
-- “Anthropic API”
-- “Model · 3 found”
+- “Clear”
 - “Model”
-- “Verify and connect”
-- “The key works on {{computer}}. Iris now thinks with Claude Sonnet 5.5.”
-- “Model for Iris”
-- “Recommended: fast, strong at code and tool use.”
-- “Sonnet 5.5”
-- “Done”
-- “Check again”
-- “Check usage on console.anthropic.com”
-- “Disconnect”
-- “Replace key”
-- “The key is deleted from {{computer}}. Iris and Atlas use it; choose what they think with instead.”
-- “Switch to”
-- “Codex”
-- “Disconnect Anthropic”
-- “Cancel”
 
 ### Script (default data and state-switched copy)
 
@@ -248,70 +156,81 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M12 0C12 6.627 17.373 12 24 12C17.373 12 12 17.373 12 24C12 17.373 6.627 12 0 12C6.627 12 12 6.627 12 0Z”
 - “M4 3h4.2v7.6L15.4 3h5.3l-8.1 8.4L21 21h-5.3l-6.1-7.1-1.4 1.4V21H4V3Z”
 - “M3 3h18v8H3V3Zm2 2v4h14V5H5Zm-2 8h18v8H3v-8Zm2 2v4h14v-4H5Zm2-9h2v2H7V6Zm0 10h2v2H7v-2Z”
-- “leendeMacBook-Pro”
-- “Coding plans”
+- “Plans you already pay for”
 - “Claude Code”
-- “Claude Pro or Max plan”
-- “Sign in required”
+- “Claude Pro or Max”
 - “Codex”
-- “ChatGPT Plus, Pro or Business plan”
-- “Ready”
+- “ChatGPT Plus or Pro”
+- “Added”
 - “Antigravity”
 - “Google AI plan”
 - “API keys”
 - “Anthropic”
-- “Claude models, direct from Anthropic”
-- “Connected”
+- “Claude models”
 - “OpenAI”
-- “GPT models, direct from OpenAI”
+- “GPT models”
 - “Google Gemini”
-- “Gemini models from Google AI Studio”
+- “Gemini models”
 - “OpenRouter”
-- “One key for models from many makers”
+- “One key for many models”
 - “DeepSeek”
-- “DeepSeek V4 models at low cost”
+- “DeepSeek models”
 - “Kimi”
-- “Kimi K3 models from Moonshot AI”
-- “Self-hosted”
-- “Custom endpoint”
-- “Ollama, LM Studio, vLLM or a gateway”
-- “Anthropic didn’t accept this key”
-- “Check that you copied all of it, or create a new key.”
-- “Open console”
-- “This key has no credit left”
-- “The key is valid, but the Anthropic account behind it is out of credit. Add credit, then try again.”
+- “Kimi models”
+- “Your own server”
+- “Ollama, LM Studio or another server”
+- “This looks like an OpenRouter key.”
+- “Use OpenRouter”
+- “MacBook Pro is trying it with a one-word question.”
+- “••••4f2a keeps working until the new key does.”
+- “It stays on MacBook Pro. Sigo’s servers never see it.”
+- “Anthropic didn’t accept this key.”
+- “Check that you copied all of it.”
+- “Open Anthropic Console”
+- “This key has no credit left.”
+- “Add some in Anthropic Console, then try again.”
 - “Add credit”
-- “Anthropic is busy with this key”
-- “It is rate-limiting requests right now. Try again in a minute; nothing was saved.”
-- “Try again”
-- “This key can’t use Claude Sonnet 5.5”
-- “Your Anthropic account may need a higher usage tier. Connect anyway and pick another model, or raise your tier.”
-- “Pick a model”
-- “Claude Sonnet 5.5 answered without calling tools”
-- “Bots need tool calls. A proxy in between may strip them. Use a direct key or another model.”
-- “Couldn’t reach”
-- “had no answer within 30 seconds. Check its network, VPN or proxy, then try again.”
-- “Add provider”
-- “Connect Anthropic”
-- “Anthropic connected”
-- “Replace key”
-- “Disconnect Anthropic?”
-- “Status”
-- “Working · 2 min ago”
+- “Anthropic is busy.”
+- “Try again in a minute. The key is not saved yet.”
+- “This key can’t use Claude Sonnet 5.5.”
+- “Raise its limit in Anthropic Console, then try again.”
+- “This model can talk but not act.”
+- “Bots need one that can use tools. Choose another model.”
+- “Choose another model”
+- “MacBook Pro can’t reach Anthropic.”
+- “Check its network or VPN, then try again.”
+- “New key”
 - “API key”
+- “Paste your key”
+- “sk-or-v1-8f2c••••••••91d0”
+- “sk-ant-api03-Qm7x••••••4f2a”
+- “Address”
+- “https://llm.example.com/v1”
+- “API key, if it needs one”
+- “Checking…”
+- “Try again”
+- “Connect”
+- “Replace key”
+- “Get a key”
+- “Use Sonnet 5.5”
+- “Disconnect…”
+- “Disconnect”
+- “Key”
 - “••••4f2a”
-- “Saved on”
-- “Sent only to”
+- “On”
+- “MacBook Pro”
 - “Used by”
-- “Iris, Atlas”
+- “PR acceptance”
+- “Use instead”
+- “Claude Sonnet 5.5”
+- “Claude Opus 5.5”
+- “Claude Haiku 5.5”
 - “qwen2.5-coder:32b”
 - “llama3.3:70b”
 - “deepseek-r1:32b”
-- “Paste the new key. Your current key keeps working until the new one passes.”
-- “Paste an API key from your Anthropic Console. Sigo checks it with Anthropic before saving.”
-- “New API key”
-- “sk-or-v1-8f2c••••••••91d0”
-- “sk-ant-api03-Qm7x••••••••4f2a”
-- “Verifying…”
-- “Verify and replace”
-- “Verify and connect”
+- “Add provider”
+- “Anthropic is connected”
+- “Disconnect Anthropic?”
+- “Pick what PR acceptance uses. You can change it any time.”
+- “Ollama, LM Studio or another server. MacBook Pro has to reach it.”
+- “The key is removed from MacBook Pro. PR acceptance goes on with Codex.”

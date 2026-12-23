@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,44 +47,56 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 .stage{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding-bottom:40px;text-align:center}
-.stage h2{font-size:15px;line-height:20px;font-weight:600}
-.stage p{color:var(--fg-subtle)}
-.stage .set-actions{margin-top:14px}
-.code{margin-bottom:8px;font:500 28px/36px var(--font-mono);letter-spacing:.06em}
+.stage h2{font-size:17px;line-height:24px;font-weight:600}
+.stage p{color:var(--fg-muted)}
+.stage .set-help{margin-top:12px;color:var(--fg-subtle)}
+.stage .set-actions{margin-top:16px}
+.code{margin-top:16px;font:500 28px/36px var(--font-mono);letter-spacing:.06em}
 .ok{margin-bottom:8px;color:var(--status-done)}
 </style>
 </helmet>
@@ -105,33 +118,30 @@ body{margin:0}
       </header>
       <main class="set-page">
         <div class="stage">
-          <sc-if value="{{isReady}}" hint-placeholder-val="{{ true }}">
-            <!-- Names the computer and the account before there is a code (decision 0161) -->
-            <h2>Add a phone to MacBook Pro</h2>
-            <p>It signs in as zio-314 on api.sigo.sh</p>
-            <div class="set-actions"><button type="button" class="set-btn main">Create QR code</button></div>
-          </sc-if>
           <sc-if value="{{isWaiting}}" hint-placeholder-val="{{ true }}">
+            <!-- The code is there at once: opening this page is the choice. It names the computer and the account under it (decision 0161), and says the one thing about encryption that is said anywhere (rule W4) -->
             <div role="img" aria-label="QR code for adding a phone" style="{{qrStyle}}"><sc-for list="{{cells}}" as="c" hint-placeholder-count="3">  <span style="{{c}}"></span></sc-for></div>
-            <h2>Scan this with Sigo on your phone</h2>
-            <p>Expires in 4:52</p>
-            <p class="set-help" style="margin-top: 14px">No Sigo on it yet? Get it from the App Store or Google Play first</p>
+            <h2>Scan this with your phone's camera</h2>
+            <p>It opens Sigo, or the store if Sigo is not on it yet, and signs in as zio-314.</p>
+            <p class="set-help">Works for 4:52 · What you see on the phone is encrypted, so only your devices can read it</p>
           </sc-if>
           <sc-if value="{{isApproval}}" hint-placeholder-val="{{ true }}">
-            <span class="code">ABCD-EFGH</span>
-            <h2>iPhone 17 Pro wants to connect</h2>
-            <p>Its screen should show the same code</p>
-            <div class="set-actions"><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
+            <h2>iPhone wants to connect</h2>
+            <p>Approve only if its screen shows this code.</p>
+            <span class="code">K7QM-2XFD</span>
+            <div class="set-actions"><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
           </sc-if>
           <sc-if value="{{isDone}}" hint-placeholder-val="{{ true }}">
             <span class="ok"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></span>
-            <h2>iPhone 17 Pro is connected</h2>
-            <div class="set-actions"><button type="button" class="set-btn">Add another</button><button type="button" class="set-btn main">Done</button></div>
+            <h2>iPhone is connected</h2>
+            <p>What needs you now reaches you there too.</p>
+            <div class="set-actions"><button type="button" class="set-btn">Add another</button><button type="button" class="set-btn main">Show devices</button></div>
           </sc-if>
-          <sc-if value="{{isProblem}}" hint-placeholder-val="{{ true }}">
+          <sc-if value="{{problem}}" hint-placeholder-val="{{ true }}">
             <!-- Every problem looks like this: what happened, at most one sentence, one way on -->
-            <h2>This code expired</h2>
-            <div class="set-actions"><button type="button" class="set-btn main">Get a new code</button></div>
+            <h2>{{problem}}</h2>
+            <p>{{problemWhy}}</p>
+            <div class="set-actions"><button type="button" class="set-btn main">{{problemFix}}</button></div>
           </sc-if>
         </div>
       </main>
@@ -139,11 +149,16 @@ body{margin:0}
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["ready","waiting","approval","connected","problem"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["waiting","approval","connected","problem","denied","offline"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
     const state = this.props.state ?? 'waiting';
+    const [problem, problemWhy, problemFix] = {
+      problem: ['This code no longer works', 'A code works once, for five minutes.', 'Get a new code'],
+      denied: ['iPhone was not connected', 'You pressed Deny. If that was a mistake, scan again.', 'Get a new code'],
+      offline: ['This computer is offline', 'A phone can find it as soon as the network is back.', 'Try again']
+    }[state] ?? ['', '', ''];
     const N = 21;
     const finder = (r, c) => {
       for (const [r0, c0] of [[0, 0], [0, N - 7], [N - 7, 0]]) {
@@ -160,8 +175,8 @@ class Component extends DCLogic {
     }
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', sceneKind: '',
-      isReady: state === 'ready', isProblem: state === 'problem', isWaiting: state === 'waiting', isApproval: state === 'approval', isDone: state === 'connected', cells,
-      qrStyle: 'width: 212px; height: 212px; margin-bottom: 8px; padding: 16px; border-radius: var(--radius-card); background: #FFFFFF; box-shadow: 0 0 0 .5px var(--line-hair); display: grid; grid-template-columns: repeat(21, 1fr); grid-auto-rows: 1fr; gap: 0;'
+      problem, problemWhy, problemFix, isWaiting: state === 'waiting', isApproval: state === 'approval', isDone: state === 'connected', cells,
+      qrStyle: 'width: 212px; height: 212px; margin-bottom: 14px; padding: 16px; border-radius: var(--radius-card); background: #FFFFFF; box-shadow: 0 0 0 .5px var(--line-hair); display: grid; grid-template-columns: repeat(21, 1fr); grid-auto-rows: 1fr; gap: 0;'
     };
   }
 }

@@ -2,119 +2,40 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Terminal keyboard entry and exit</title>
+<title>Desktop · Leave a terminal by keyboard</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-.access-root{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/18px var(--font-sans)}
-.access-backdrop{position:absolute;inset:0;pointer-events:none;isolation:isolate}
-/* One pane is one raised card, as in the workbench (decision 0168) */
-.access-pane{position:absolute;top:8px;right:8px;bottom:8px;left:264px;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
-.pane-header{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:2px 8px 2px 14px;min-height:32px;box-sizing:border-box;box-shadow:inset 0 -1px 0 var(--line-hair)}
-.pane-header h1,.calibration h2{margin:0;font-size:15px;line-height:20px;font-weight:600}
-.pane-header h1{font-size:13px;line-height:18px}
-.pane-header .pane-menu-button{display:grid;place-items:center;width:24px;min-height:24px;padding:0;background:transparent;color:var(--fg-subtle)}
-.calibration p{margin:0;color:var(--fg-muted)}
-.output{flex:1;min-height:0;margin:0;padding:8px 12px;background:var(--surface-terminal);overflow:hidden}
-.output[data-terminal-input-active="true"] pre::after{content:"";display:inline-block;width:.6em;height:1em;margin-left:.4em;vertical-align:text-bottom;background:var(--fg-terminal)}
-.focus-frame{outline:2px solid var(--line-focus);outline-offset:-2px}
-.access-pane button,.calibration button,.key-capture{min-height:30px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-size:12px;font-weight:500}
-.calibration button{min-height:26px;padding:0 9px;border-radius:var(--radius-inner);background:transparent;color:var(--fg-muted);font-size:13px;font-weight:400}
-.calibration button[disabled]{color:var(--fg-subtle);background:var(--fill-faint)}
-.calibration .primary{padding:0 12px;background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500}
-kbd{display:inline-flex;align-items:center;height:20px;padding:0 8px;border-radius:var(--radius-capsule);background:var(--fill-regular);white-space:nowrap;font:500 11px/18px var(--font-sans);color:var(--fg)}
-.menu{position:absolute;z-index:1;top:32px;right:8px;box-sizing:border-box;min-width:200px;padding:4px;border:1px solid var(--line-overlay);border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay);color:var(--fg-on-popover)}
-.menu button{display:flex;align-items:center;gap:8px;width:100%;height:28px;min-height:0;padding:0 8px;border-radius:var(--radius-inner);background:transparent;color:inherit;font-size:13px;line-height:18px;font-weight:400;text-align:left;white-space:nowrap}
-.menu button:first-child{background:var(--fill-strong)}
-.menu .menu-danger{color:var(--danger)}
-.menu-sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
-.access-settings{position:absolute;inset:0;z-index:2}
-.over{position:absolute;inset:0;z-index:3;display:grid;place-items:center}
-.calibration{width:380px;box-sizing:border-box;display:grid;gap:12px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.calibration-actions{display:flex;justify-content:flex-end;gap:8px}
-.key-capture{display:grid;place-items:center;min-height:52px;border-radius:var(--radius-card);background:var(--fill-regular)}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+.notice{position:absolute;z-index:4;bottom:14px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.notice{padding:10px 16px}
 </style>
 </helmet>
-<div class="access-root {{themeClass}}">
-  <div class="access-backdrop" aria-hidden="true">
-    <dc-import name="DeskShell" platform="{{platform}}" theme="{{theme}}" hint-size="100%,900px"></dc-import>
-  </div>
-  <section class="access-pane" aria-labelledby="keyboard-pane-title">
-    <header class="pane-header">
-      <h1 id="keyboard-pane-title">zsh</h1>
-      <button class="pane-menu-button" type="button" aria-label="Pane menu" aria-haspopup="menu" aria-expanded="{{menuExpanded}}">
-        <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-      </button>
-    </header>
-    <!-- A click enters input even before calibration. A configured exit shortcut returns focus to Terminal screen. -->
-    <div class="output {{outputFocus}}" data-terminal-input-active="{{inputActive}}">
-      <dc-import name="TerminalViewport" theme="{{theme}}" state="latest" hint-size="100%,100%"></dc-import>
-    </div>
-    <sc-if value="{{menuOpen}}">
-      <div class="menu" role="menu" aria-label="Pane menu">
-        <button type="button" role="menuitem">Zoom pane</button>
-        <button type="button" role="menuitem" aria-haspopup="menu">Font size</button>
-        <button type="button" role="menuitem">Close pane (keep running)</button>
-        <div class="menu-sep" role="separator"></div>
-        <button class="menu-danger" type="button" role="menuitem">End terminal</button>
-      </div>
-    </sc-if>
-  </section>
-  <!-- The real Keyboard page (DeskKeyboardSettings); testing a key is a dialog over that window -->
-  <sc-if value="{{settingsOpen}}" hint-placeholder-val="{{ false }}">
-    <div class="access-settings"><dc-import name="DeskKeyboardSettings" theme="{{theme}}" platform="{{platform}}" state="list" dimmed="{{calibrationOpen}}" exit-unbound="{{isWeb}}" hint-size="100%,900px"></dc-import></div>
-  </sc-if>
-  <sc-if value="{{calibrationOpen}}">
-    <div class="over">
-      <section class="calibration" role="dialog" aria-modal="true" aria-labelledby="calibration-title" aria-describedby="calibration-help">
-        <h2 id="calibration-title">Key to leave the terminal</h2>
-        <p id="calibration-help">{{calibrationHelp}}</p>
-        <div class="key-capture {{captureFocus}}" role="region" aria-label="Test exit combination" tabindex="0"><kbd>{{testCombination}}</kbd></div>
-        <p role="status">{{calibrationStatus}}</p>
-        <div class="calibration-actions">
-          <button type="button">Cancel</button>
-          <sc-if value="{{canRetry}}"><button type="button">Try another</button></sc-if>
-          <sc-if value="{{calibrationReceived}}"><button class="primary" type="button">Save</button></sc-if>
-        </div>
-      </section>
-    </div>
+<!-- In a terminal every key belongs to the program, Tab too. Shift-Escape takes the keys out, to the frame of the pane: then Tab and the arrow keys walk through Sigo, and Return goes back in.
+     The key can be changed in Settings, Keyboard (DeskKeyboardSettings). The notice comes the first three times -->
+<div class="{{themeClass}} page">
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" focus="zsh" hint-size="100%,900px"></dc-import></div>
+  <sc-if value="{{out}}" hint-placeholder-val="{{ true }}">
+    <div aria-hidden="true" style="position: absolute; z-index: 2; top: 8px; right: 8px; width: 484px; height: 438px; box-sizing: border-box; border: 2px solid var(--line-focus); border-radius: var(--radius-card)"></div>
+    <div role="status" class="notice" style="z-index: 4; left: calc(50% + 128px)"><span style="font-weight: 500">You left the terminal. Press Return to type in it again.</span></div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"web"},"state":{"editor":"enum","options":["uncalibrated","settings","testing","notReceived","received","ready","input","output","menu"],"default":"uncalibrated"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["input","output"],"default":"output"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const platform = this.props.platform ?? 'web';
-    const state = this.props.state ?? 'uncalibrated';
-    const isWeb = platform === 'web';
-    const calibrationOpen = ['testing', 'notReceived', 'received'].includes(state);
-    const calibrationReceived = state === 'received';
-    const calibrationFailed = state === 'notReceived';
-    const inputActive = state === 'input';
-    const menuOpen = state === 'menu';
-    const calibrationHelp = 'Press it here once, to make sure nothing else takes it first.';
-    const interceptors = isWeb ? 'the browser and macOS' : 'macOS';
-    const calibrationStatus = calibrationReceived
-      ? 'Got it. Save it if ' + interceptors + ' did nothing else.'
-      : calibrationFailed
-        ? 'Nothing arrived. ' + (isWeb ? 'The browser, macOS' : 'macOS') + ' or another app may use it. Try another.'
-        : 'Waiting for the keys…';
-    return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform, isWeb, calibrationOpen, calibrationReceived, calibrationHelp,
-      settingsOpen: state === 'settings' || calibrationOpen,
-      inputActive, menuOpen, canRetry: !isWeb || calibrationReceived || calibrationFailed,
-      menuExpanded: menuOpen ? 'true' : 'false',
-      outputFocus: state === 'output' ? 'focus-frame' : '',
-      captureFocus: state === 'testing' ? 'focus-frame' : '',
-      testCombination: 'Ctrl + Shift + F12', calibrationStatus
-    };
+    // input = the keys go to the program, and its cursor shows where; output = the keys go to Sigo, and the pane has the focus frame
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', out: (this.props.state ?? 'output') === 'output' };
   }
 }
 </script>

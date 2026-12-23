@@ -3,8 +3,8 @@
 # Desktop · Workbench · Sidebar states (MainInboxPins)
 
 - Source: [MainInboxPins.dc.html](../MainInboxPins.dc.html)
-- Source hash: `sha256:17c9b6cc556cebcd`
-- Page title: Sigo Workbench · Sidebar states
+- Source hash: `sha256:2099de6978325bec`
+- Page title: Main window · Pinned, reminders and closed Spaces
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -16,28 +16,28 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `pins` | enum | pinned / menu / snoozed / folded | "pinned" |
+| `state` | enum | pinned / rowMenu / reminder / closed | "pinned" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| pins=pinned / menu | desktop | partial | 2 |
-| pins=pinned / menu / snoozed / folded | web | not-started | 0 |
-| pins=snoozed / folded | desktop | not-started | 0 |
+| state=pinned / rowMenu | desktop | partial | 2 |
+| state=pinned / rowMenu / reminder / closed | web | not-started | 0 |
+| state=reminder / closed | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render MainInboxPins` into `docs/design/export/MainInboxPins/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| pins=pinned | dark | `MainInboxPins/pins-pinned.dark.png` |
-| pins=pinned | light | `MainInboxPins/pins-pinned.light.png` |
-| pins=menu | dark | `MainInboxPins/pins-menu.dark.png` |
-| pins=menu | light | `MainInboxPins/pins-menu.light.png` |
-| pins=snoozed | dark | `MainInboxPins/pins-snoozed.dark.png` |
-| pins=snoozed | light | `MainInboxPins/pins-snoozed.light.png` |
-| pins=folded | dark | `MainInboxPins/pins-folded.dark.png` |
-| pins=folded | light | `MainInboxPins/pins-folded.light.png` |
+| state=pinned | dark | `MainInboxPins/state-pinned.dark.png` |
+| state=pinned | light | `MainInboxPins/state-pinned.light.png` |
+| state=rowMenu | dark | `MainInboxPins/state-rowMenu.dark.png` |
+| state=rowMenu | light | `MainInboxPins/state-rowMenu.light.png` |
+| state=reminder | dark | `MainInboxPins/state-reminder.dark.png` |
+| state=reminder | light | `MainInboxPins/state-reminder.light.png` |
+| state=closed | dark | `MainInboxPins/state-closed.dark.png` |
+| state=closed | light | `MainInboxPins/state-closed.light.png` |
 
 ## Shared components
 

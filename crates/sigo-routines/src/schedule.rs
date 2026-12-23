@@ -1,5 +1,5 @@
 //! Cron & interval schedule evaluation, deterministic FNV-1a condition stagger, and trigger
-//! formatting matching `@sigo/routines` (`contexts/routines/src/domain/schedule.ts`).
+//! formatting.
 
 use std::collections::BTreeSet;
 

@@ -15,6 +15,8 @@ import {
 import Animated, { FadeIn, FadeOut, LayoutAnimationConfig } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { textSelectionColors } from "../../../platform/theme/palette.ts";
+import { useMobilePlatform } from "../../../platform/theme/themeState.ts";
 import { useThemeColors } from "../../../platform/theme/useThemeColors.ts";
 import { motionDurations } from "../../foundation/motionTokens.ts";
 import { surfaceFade } from "../../foundation/surfaceFade.ts";
@@ -183,6 +185,7 @@ export function ChatComposer({
 }: ChatComposerProps) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
+  const platform = useMobilePlatform();
   const readOnlyDraft = locked || readOnly;
   const disabled = readOnlyDraft || !ready || sending || (value.trim() === "" && !allowEmptySend);
   const rowShown = inputHidden !== true;
@@ -237,7 +240,7 @@ export function ChatComposer({
       accessibilityLabel={placeholder}
       placeholder={placeholder}
       placeholderTextColor={colors.fgSubtle}
-      selectionColor={colors.fillPrimary}
+      {...textSelectionColors(colors, platform)}
       value={locked ? "" : value}
       onChangeText={(text) => {
         menus.onTyping();

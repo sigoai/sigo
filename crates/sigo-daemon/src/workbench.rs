@@ -2,7 +2,7 @@
 //! supporting local `herdr-core` targets and `hc machine` Remote machines (ADR-0063, ADR-0072).
 
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use herdr_client::error::CoreError;
 use herdr_client::session::{CoreRpcCallOptions, CoreSession};
@@ -420,7 +420,7 @@ async fn read_spaces_for_target(
                 if let Some(cached) = checkout_cache.get(dir) {
                     cached.clone()
                 } else {
-                    let resolved = git_checkout_root(dir).await;
+                    let resolved = checkout_root(dir).await;
                     checkout_cache.insert(dir.clone(), resolved.clone());
                     resolved
                 }
@@ -499,21 +499,44 @@ fn collect_panes(
     }
 }
 
-async fn git_checkout_root(cwd: &str) -> Option<String> {
-    let fut = tokio::process::Command::new("git")
-        .args(["rev-parse", "--show-toplevel"])
-        .current_dir(cwd)
-        .output();
-    let out = tokio::time::timeout(std::time::Duration::from_secs(3), fut)
+/// The working tree root that contains `cwd`, read from the file system. Desktop waits for the
+/// catalog before it can show a terminal, so this must not spawn `git` once per Space.
+async fn checkout_root(cwd: &str) -> Option<String> {
+    let cwd = PathBuf::from(cwd);
+    let lookup = tokio::task::spawn_blocking(move || find_checkout_root(&cwd));
+    // A directory on an unresponsive network volume must not hold up the catalog.
+    let root = tokio::time::timeout(std::time::Duration::from_secs(3), lookup)
         .await
         .ok()?
-        .ok()?;
-    if !out.status.success() {
-        return None;
+        .ok()??;
+    root.into_os_string().into_string().ok()
+}
+
+fn find_checkout_root(cwd: &Path) -> Option<PathBuf> {
+    let cwd = cwd.canonicalize().ok()?;
+    for dir in cwd.ancestors() {
+        let marker = dir.join(".git");
+        if marker.is_file() {
+            // Linked worktrees and submodules point at their Git directory.
+            let text = std::fs::read_to_string(&marker).ok()?;
+            let target = text.strip_prefix("gitdir:")?.trim();
+            return is_git_dir(&dir.join(target)).then(|| dir.to_owned());
+        }
+        if is_git_dir(&marker) {
+            return Some(dir.to_owned());
+        }
+        if is_git_dir(dir) {
+            // Inside a bare repository or a Git directory there is no working tree.
+            return None;
+        }
     }
-    let text = String::from_utf8(out.stdout).ok()?;
-    let trimmed = text.trim_end_matches(&['\n', '\r'][..]);
-    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+    None
+}
+
+fn is_git_dir(dir: &Path) -> bool {
+    dir.join("HEAD").symlink_metadata().is_ok()
+        && (dir.join("commondir").is_file()
+            || (dir.join("objects").is_dir() && dir.join("refs").is_dir()))
 }
 
 fn resolve_local_home() -> Option<String> {
@@ -561,7 +584,73 @@ mod tests {
     use serde_json::json;
     use sigo_types::space_name::{SpaceNameSources, space_display_name};
 
-    use super::derive_catalog_space_name;
+    use super::{derive_catalog_space_name, find_checkout_root};
+
+    fn git(cwd: &std::path::Path, args: &[&str]) -> Option<std::path::PathBuf> {
+        let output = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
+            .args(["-c", "protocol.file.allow=always"])
+            .args(args)
+            .current_dir(cwd)
+            .output()
+            .unwrap();
+        let text = String::from_utf8(output.stdout).unwrap();
+        output.status.success().then(|| text.trim_end().into())
+    }
+
+    #[test]
+    fn checkout_root_agrees_with_git_for_every_repository_layout() {
+        let root = std::env::temp_dir().join(format!("sigo-checkout-root-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let root = root.as_path();
+        for dir in [
+            "plain/a",
+            "repo/a/b",
+            "repo/.git-not",
+            "broken/.git",
+            "stale",
+        ] {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        let repo = root.join("repo");
+        git(root, &["init", "-q", "repo"]).unwrap();
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "first"]).unwrap();
+        git(&repo, &["worktree", "add", "-q", "../linked"]).unwrap();
+        git(root, &["init", "-q", "--bare", "bare.git"]).unwrap();
+        git(root, &["init", "-q", "outer"]).unwrap();
+        git(
+            &root.join("outer"),
+            &["submodule", "add", "-q", "../repo", "sub"],
+        )
+        .unwrap();
+        std::fs::write(root.join("stale/.git"), "gitdir: /nonexistent/repo\n").unwrap();
+        std::os::unix::fs::symlink(repo.join("a"), root.join("alias")).unwrap();
+
+        for (dir, inside) in [
+            ("repo", true),
+            ("repo/a/b", true),
+            ("alias", true),
+            ("linked", true),
+            ("outer/sub", true),
+            ("outer", true),
+            ("plain/a", false),
+            ("broken", false),
+            ("stale", false),
+            ("bare.git", false),
+            ("bare.git/refs", false),
+            ("repo/.git/refs", false),
+            ("missing", false),
+        ] {
+            let cwd = root.join(dir);
+            let expected = cwd
+                .is_dir()
+                .then(|| git(&cwd, &["rev-parse", "--show-toplevel"]))
+                .flatten();
+            assert_eq!(expected.is_some(), inside, "git: {dir}");
+            assert_eq!(find_checkout_root(&cwd), expected, "{dir}");
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn daemon_catalog_space_name_matches_shared_rule_including_home_tilde_and_fallback() {

@@ -106,10 +106,7 @@ test("D1 space names are blocked in Drizzle schema and the workspaces context; b
   }
   assert.ok(stringViolation("contexts/workspaces/src/x.ts", "herdr.space joins space_memberships"));
   // bots keeps herdr space ids in its own store.
-  assert.equal(
-    stringViolation("contexts/bots/src/infrastructure/bot-task-store.ts", "active_space_id"),
-    null,
-  );
+  assert.equal(stringViolation("contexts/bots/src/contract/tasks.ts", "active_space_id"), null);
   assert.equal(stringViolation(schema, "active_space_id"), null);
 });
 
@@ -141,7 +138,7 @@ test("space identifiers are blocked inside Workspace code; herdr fields elsewher
       identifierViolation("contexts/terminals/src/infrastructure/core-inbox.ts", name),
       null,
     );
-    assert.equal(identifierViolation("contexts/bots/src/application/bot-service.ts", name), null);
+    assert.equal(identifierViolation("contexts/bots/src/contract/schemas.ts", name), null);
   }
 });
 
