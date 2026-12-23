@@ -1,5 +1,6 @@
 export { CommandPaletteOverlay } from "./CommandPaletteOverlay.tsx";
 export type { CommandPaletteOverlayProps } from "./CommandPaletteOverlay.tsx";
+export { PaletteVisitRecorder } from "./PaletteVisitRecorder.tsx";
 export { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 export type { PaletteActionsOverlayProps } from "./PaletteActionsOverlay.tsx";
 export { buildFallbackPaletteProjection } from "./palette-fallback.ts";

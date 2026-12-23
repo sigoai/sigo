@@ -136,7 +136,7 @@ pub struct PaletteTextSpan {
 pub struct PaletteResultRow {
     pub id: String,
     /// Canonical item kind: `"space"`, `"tab"`, `"terminal"`, `"computer"`, `"inbox"`, `"bot"`,
-    /// `"workspace"`, `"task"`, `"document"`, `"explainer"`, `"label"`, `"command"`,
+    /// `"bot-conversation"`, `"workspace"`, `"task"`, `"project"`, `"document"`, `"explainer"`, `"label"`, `"command"`,
     /// `"settings-page"`.
     pub item_kind: String,
     /// Right-aligned kind label (empty in single-kind scopes such as `spaces` or `commands`).
@@ -757,6 +757,27 @@ fn bot_candidate(bot: &PaletteBotItem) -> Candidate {
     }
 }
 
+/// The one conversation of a Bot, found by its latest message. It opens the page of the Bot. The
+/// Bot row already says that the Bot needs an answer, so this one does not say it again.
+fn bot_conversation_candidate(bot: &PaletteBotItem) -> Option<Candidate> {
+    let latest = bot.last_message_preview.trim();
+    if latest.is_empty() {
+        return None;
+    }
+    let mut candidate = bot_candidate(bot);
+    let bot_name = std::mem::replace(&mut candidate.row.full_title, latest.to_owned());
+    candidate.row.id = format!("bot-conversation:{}", bot.bot_id);
+    candidate.row.item_kind = String::from("bot-conversation");
+    candidate.row.kind_label = String::from("Conversation");
+    candidate.row.title = plain_span(latest);
+    candidate.row.meta.clone_from(&bot_name);
+    candidate.row.status_dot = None;
+    candidate.search_fields = vec![bot_name];
+    candidate.kind_rank = 3;
+    candidate.is_needs_you = false;
+    Some(candidate)
+}
+
 fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
     let name = if ws.name.trim().is_empty() {
         String::from("Workspace")
@@ -810,6 +831,16 @@ fn workspace_candidate(ws: &PaletteWorkspaceItem) -> Candidate {
 
 fn web_result_candidate(item: &PaletteWebResultItem) -> Candidate {
     let (item_kind, kind_label, lead, section_label) = match item.kind.as_str() {
+        "project" => (
+            "project",
+            "Project",
+            PaletteRowLead {
+                kind: String::from("icon"),
+                value: String::from("target"),
+                tone: 0,
+            },
+            "Projects",
+        ),
         "document" => (
             "document",
             "Document",
@@ -1556,6 +1587,7 @@ fn project_root_scope(
     }
     for bot in &index.bots {
         all_candidates.push(bot_candidate(bot));
+        all_candidates.extend(bot_conversation_candidate(bot));
     }
     for ws in &index.workspaces {
         all_candidates.push(workspace_candidate(ws));
@@ -1627,7 +1659,7 @@ fn project_root_scope(
     }
 
     // Append Web surface sections in canonical order (absent when Web SPA is not ready).
-    for section in ["Tasks", "Documents", "Explainers", "Labels"] {
+    for section in ["Tasks", "Projects", "Documents", "Explainers", "Labels"] {
         if let Some(mut items) = web_sections.remove(section) {
             items.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
             groups.push(PaletteResultGroup {
@@ -1828,7 +1860,8 @@ mod tests {
                 name: String::from("Reviewer"),
                 status: String::from("In progress"),
                 unread: true,
-                route: String::from("/bots/bot-rev"),
+                route: String::from("/?bot=bot-rev&env=env-mac"),
+                last_message_preview: String::from("Two tests still fail in checkout"),
             }],
             workspaces: vec![PaletteWorkspaceItem {
                 workspace_id: String::from("ws-sigo"),
@@ -1987,6 +2020,73 @@ mod tests {
             .collect();
         assert_eq!(labels, vec!["Results", "Tasks", "Explainers"]);
         assert_eq!(res_with_web.hints_right, vec!["esc Clear"]);
+    }
+
+    fn search(index: &PaletteIndexSlice, query: &str) -> PaletteQueryResult {
+        query_palette(
+            index,
+            &PaletteQueryRequest {
+                query: query.to_owned(),
+                ..Default::default()
+            },
+        )
+    }
+
+    #[test]
+    fn a_bot_conversation_is_found_by_its_latest_message_and_opens_the_bot() {
+        let mut index = sample_index();
+        let found = search(&index, "checkout");
+        let row = &found.groups[0].rows[0];
+        assert_eq!(row.id, "bot-conversation:bot-rev");
+        assert_eq!(row.item_kind, "bot-conversation");
+        assert_eq!(row.kind_label, "Conversation");
+        assert_eq!(row.full_title, "Two tests still fail in checkout");
+        assert_eq!(row.title.hit, "checkout");
+        assert_eq!(row.meta, "Reviewer");
+        assert_eq!(row.target_id, "bot-rev");
+        assert_eq!(row.environment_id, "env-mac");
+        assert_eq!(row.target_route, "/?bot=bot-rev&env=env-mac");
+
+        // The name of the Bot finds both, the Bot first.
+        let by_name = search(&index, "reviewer");
+        let ids: Vec<&str> = by_name.groups[0]
+            .rows
+            .iter()
+            .map(|row| row.id.as_str())
+            .collect();
+        assert_eq!(ids, ["bot:bot-rev", "bot-conversation:bot-rev"]);
+
+        // A Bot nobody wrote to has no conversation to find.
+        index.bots[0].last_message_preview = String::from("  ");
+        assert_eq!(search(&index, "reviewer").groups[0].rows.len(), 1);
+    }
+
+    #[test]
+    fn a_project_is_found_in_its_own_section_and_opens_its_page() {
+        let mut index = sample_index();
+        index.web_results = vec![PaletteWebResultItem {
+            kind: String::from("project"),
+            id: String::from("pr-1"),
+            title: String::from("Signal routing"),
+            subtitle: String::from("Payments · In progress"),
+            route: String::from("/?workspaces=ws-1&project=signal-routing-0123456789ab"),
+            workspace_id: String::from("ws-1"),
+            workspace_name: String::from("Payments"),
+            unread: false,
+        }];
+        let found = search(&index, "signal");
+        assert_eq!(found.groups.len(), 1);
+        assert_eq!(found.groups[0].label, "Projects");
+        let row = &found.groups[0].rows[0];
+        assert_eq!(row.id, "project:pr-1");
+        assert_eq!(row.item_kind, "project");
+        assert_eq!(row.kind_label, "Project");
+        assert_eq!(row.meta, "Payments · In progress");
+        assert_eq!(row.target_id, "pr-1");
+        assert_eq!(
+            row.target_route,
+            "/?workspaces=ws-1&project=signal-routing-0123456789ab"
+        );
     }
 
     #[test]

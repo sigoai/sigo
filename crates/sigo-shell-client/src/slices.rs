@@ -636,6 +636,8 @@ pub struct PaletteBotItem {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    /// Latest message of its one conversation; empty before the first.
+    pub last_message_preview: String,
 }
 
 /// Workspace item indexed for the Command palette (`SIGO-1106`).
@@ -648,12 +650,12 @@ pub struct PaletteWorkspaceItem {
     pub route: String,
 }
 
-/// Web-owned entity (Task, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
+/// Web-owned entity (Task, Project, Document, Explainer) returned over `sigo.desktop_bridge.v1` for the
 /// Command palette (`SIGO-1106`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteWebResultItem {
-    /// `"task"` | `"document"` | `"explainer"`.
+    /// `"task"` | `"project"` | `"document"` | `"explainer"`.
     pub kind: String,
     pub id: String,
     pub title: String,
@@ -665,7 +667,7 @@ pub struct PaletteWebResultItem {
 }
 
 /// Command palette search index slice across Computers, Spaces, Terminals, Inbox, Bots,
-/// Workspaces, and bridge-sourced Web entities (Tasks, Documents, Explainers).
+/// Workspaces, and bridge-sourced Web entities (Tasks, Projects, Documents, Explainers).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteIndexSlice {

@@ -117,6 +117,7 @@ pub enum BridgePaletteSearchItemKind {
     Task,
     Document,
     Explainer,
+    Project,
 }
 
 impl BridgePaletteSearchItemKind {
@@ -126,6 +127,7 @@ impl BridgePaletteSearchItemKind {
             Self::Task => "task",
             Self::Document => "document",
             Self::Explainer => "explainer",
+            Self::Project => "project",
         }
     }
 }

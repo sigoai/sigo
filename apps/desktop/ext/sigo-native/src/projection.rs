@@ -836,6 +836,7 @@ pub struct PaletteBotItemVm {
     pub status: String,
     pub unread: bool,
     pub route: String,
+    pub last_message_preview: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -948,6 +949,7 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                     status: b.status,
                     unread: b.unread,
                     route: b.route,
+                    last_message_preview: b.last_message_preview,
                 })
                 .collect(),
             workspaces: s

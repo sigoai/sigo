@@ -25,9 +25,17 @@ import {
   serializeFavorites,
   togglePaletteFavorite,
   type Favorites,
-  type PaletteMemory,
 } from "./palette-model.ts";
 import type { PaletteActionId, PaletteActionRowVm, PaletteResultRowVm } from "./palette-types.ts";
+
+/** Only what the sidebar and the menus also hold can be a Favorite, not the pages of the Web. */
+const FAVORITE_KINDS: ReadonlySet<string> = new Set([
+  "space",
+  "terminal",
+  "inbox",
+  "command",
+  "settings-page",
+]);
 
 function spaceOfRow(row: PaletteResultRowVm, spaces: SidebarSpacesSliceVm | undefined) {
   const computer = spaces?.computers.find((group) => group.environmentId === row.environmentId);
@@ -106,9 +114,12 @@ export function actionsForPaletteRow(
   row: PaletteResultRowVm | undefined,
   favorites: Favorites,
   spaces?: SidebarSpacesSliceVm,
+  coreId?: string,
 ): readonly PaletteActionRowVm[] {
   if (!row) return [];
-  const ref = itemRefForPaletteRow(row);
+  const ref = FAVORITE_KINDS.has(row.itemKind)
+    ? itemRefForPaletteRow(row, coreId || LOCAL_CORE_ID)
+    : null;
   const favorite: readonly PaletteActionRowVm[] = ref
     ? [
         {
@@ -147,7 +158,6 @@ export interface PaletteItemActionParams {
   readonly row: PaletteResultRowVm;
   readonly layout: LayoutShellSnapshot | undefined;
   readonly spaces: SidebarSpacesSliceVm | undefined;
-  readonly memory: PaletteMemory;
   readonly favorites: Favorites;
   readonly onReset: () => void;
   readonly onCloseActions: () => void;
@@ -156,8 +166,8 @@ export interface PaletteItemActionParams {
 }
 
 function openRow(params: PaletteItemActionParams, alternate = false): void {
-  const { row, layout, memory, onReset } = params;
-  executePaletteRowActivation({ row, alternate, layout, memory, onReset });
+  const { row, layout, onReset } = params;
+  executePaletteRowActivation({ row, alternate, layout, onReset });
 }
 
 function closePalette({ onReset }: PaletteItemActionParams): void {

@@ -33,6 +33,9 @@ async function openOn(row: string, answer: Record<string, unknown> = {}) {
         "SigoShortcuts.savePaletteFavorites": record("favorites"),
         "SigoShortcuts.focusTerminalPane": record("focusPane"),
         "SigoComputers.retryComputer": record("retry"),
+        "SigoWebSurface.openTab": (...args: unknown[]) => {
+          calls.push(["tab", args]);
+        },
         "SigoFiles.openInFinder": record("finder"),
       },
     },
@@ -107,6 +110,8 @@ test("each kind of row lists only what can be done with it", () => {
   expect(idsFor("command:home")).toEqual(["command.run", "item.favorite"]);
   expect(idsFor("computer:env-mini")).toEqual(["item.open"]);
   expect(idsFor("tab:tb-2")).toEqual(["item.open"]);
+  expect(idsFor("project:pr-1")).toEqual(["item.open"]);
+  expect(idsFor("bot-conversation:iris")).toEqual(["item.open"]);
   expect(
     actionsForPaletteRow({ ...rowOf("command:home"), disabled: true }, none).map(({ id }) => id),
   ).toEqual(["item.favorite"]);
@@ -283,4 +288,21 @@ test("opening a computer unfolds its row in the sidebar", async () => {
   await app.waitFor(space);
   expect(named("close").length).toBe(1);
   expect(named("retry")).toEqual([]);
+});
+
+test("a Project opens its page, and a conversation opens the tab the sidebar has for its Bot", async () => {
+  const project = await openOn("project:pr-1");
+  await project.app.press("id:palette-row-project:pr-1");
+  expect(project.named("tab")).toEqual([
+    [
+      "palette-project-pr-1",
+      "/?workspaces=ws-1&project=signal-routing-0123456789ab",
+      "Signal routing",
+    ],
+  ]);
+  expect(project.named("close").length).toBe(1);
+
+  const conversation = await openOn("bot-conversation:iris");
+  await conversation.app.press("id:palette-row-bot-conversation:iris");
+  expect(conversation.named("tab")).toEqual([["bot:iris", "/?bot=iris&env=local", "Iris"]]);
 });
