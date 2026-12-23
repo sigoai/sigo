@@ -344,7 +344,7 @@ Each line maps one `@desktop` Playwright test case (`caseIndex/totalInFile`) to 
 - [x] **DP-114** | `tooling/tests/keyboard-binding.spec.ts` (1/3) | `S1 + real-key/IME` | `SIGO-1057` | `ported` -- Recording a new sidebar shortcut updates the native menu and returns the previous or unbound combination to the enhanced terminal. Ported in `tooling/tests/desktop-native-shortcuts.spec.ts`.
 - [x] **DP-115** | `tooling/tests/keyboard-binding.spec.ts` (2/3) | `S1` | `SIGO-1057` | `ported` -- Handing a shortcut to the terminal prompts for confirmation when it affects a binding in another scope. Ported in `tooling/tests/desktop-native-shortcuts.spec.ts`.
 - [x] **DP-116** | `tooling/tests/keyboard-binding.spec.ts` (3/3) | `S1` | `SIGO-1057` | `ported` -- Rebinding a panel shortcut to `Ctrl+J` does not steal next-item navigation inside search inputs. Ported in `tooling/tests/desktop-native-palette.spec.ts`.
-- [x] **DP-117** | `tooling/tests/shortcut-diagnostic.spec.ts` (1/1) | `S1 + real-key/IME` | `SIGO-1057` | `ported` -- Pressing a zoom shortcut inside the shortcut diagnostic capture field records the chord without zooming; leaving focus executes zoom once. Ported in `tooling/tests/desktop-native-shortcuts.spec.ts`.
+- [x] **DP-117** | `tooling/tests/shortcut-diagnostic.spec.ts` (1/1) | `S1 + real-key/IME` | `SIGO-1057` | `ported` -- Pressing a zoom shortcut inside the shortcut diagnostic capture field records the chord without zooming; leaving focus zooms the visible Web content once. Ported in `tooling/tests/desktop-native-page-zoom.spec.ts` (real `NSEvent` keys and `WKWebView.pageZoom`) and `tooling/tests/desktop-native-shortcuts.spec.ts` (recorded chord).
 
 ### 5.6 Packaging, Updates, Built-In Origin, Windowing, and Appearance
 

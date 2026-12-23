@@ -76,6 +76,8 @@ const CAPABILITIES: &[&str] = &[
     #[cfg(target_os = "macos")]
     "test.window.keyDown",
     #[cfg(target_os = "macos")]
+    "test.applicationMenu.item",
+    #[cfg(target_os = "macos")]
     "test.window.clickTerminal",
     #[cfg(target_os = "macos")]
     "test.window.clickElement",
@@ -101,6 +103,7 @@ const CAPABILITIES: &[&str] = &[
     "webview.eval",
     "webview.state",
     "webview.processId",
+    "webview.pageZoom",
     "webview.tabs",
     "webview.focus",
     "webview.appearance",
@@ -846,6 +849,13 @@ async fn dispatch_method(
             let pid = None::<i32>;
             RpcResponse::ok(id, json!({ "pid": pid }))
         }
+        "webview.pageZoom" => {
+            #[cfg(target_os = "macos")]
+            let zoom = crate::appkit::webview::native_page_zoom().await;
+            #[cfg(not(target_os = "macos"))]
+            let zoom = None::<f64>;
+            RpcResponse::ok(id, json!({ "pageZoom": zoom }))
+        }
         "webview.carrierState" => RpcResponse::ok(id, json!(web_surface.carrier_snapshot())),
         "webview.openTab" => {
             let tab_id = params
@@ -1581,6 +1591,17 @@ async fn dispatch_method(
             RpcResponse::ok(id, json!({ "text": text }))
         }
         #[cfg(target_os = "macos")]
+        "test.applicationMenu.item" => {
+            let path: Vec<String> = params
+                .get("path")
+                .and_then(|path| serde_json::from_value(path.clone()).ok())
+                .unwrap_or_default();
+            let choose = params.get("choose").and_then(Value::as_bool) == Some(true);
+            let enabled =
+                crate::appkit::pane::automation::application_menu_item(path, choose).await;
+            RpcResponse::ok(id, json!({ "enabled": enabled }))
+        }
+        #[cfg(target_os = "macos")]
         "test.window.clickTerminal" => {
             let Some(pane_id) = params.get("paneId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected pane ID", None);
@@ -1632,6 +1653,7 @@ async fn dispatch_method(
                 key_code,
                 expected_pane.to_owned(),
                 crate::appkit::pane::automation::modifiers(&params),
+                params.get("repeat").and_then(Value::as_bool) == Some(true),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))

@@ -39,6 +39,7 @@ pub mod models;
 pub mod native_metrics;
 mod numeric;
 pub mod owner_devices;
+pub mod page_zoom;
 pub mod power;
 pub mod projection;
 pub mod runtime;
@@ -2505,6 +2506,18 @@ impl SigoWebSurface {
     /// Loads the Web surface host again after a slow or failed load.
     pub fn retry_load() -> Result<(), ShellError> {
         root()?.web_surface.retry_load();
+        Ok(())
+    }
+
+    /// Zooms the visible Web content; `action` is `"in"`, `"out"` or `"reset"`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn zoom_page(action: String) -> Result<(), ShellError> {
+        let zoom = page_zoom::PageZoom::from_action(&action)
+            .ok_or_else(|| ShellError::InvalidIntent(format!("unknown page zoom: {action}")))?;
+        root()?.web_surface.zoom_page(zoom);
         Ok(())
     }
 

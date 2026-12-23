@@ -271,7 +271,6 @@ export interface ShortcutsSnapshot {
   readonly scratchOpen: boolean;
   readonly newTerminalDialogOpen: boolean;
   readonly newTerminalTargetSpaceId: string;
-  readonly pageZoomSteps: number;
   readonly diagnosticOpen: boolean;
   readonly diagnosticFocused: boolean;
   readonly diagnosticContext: string;

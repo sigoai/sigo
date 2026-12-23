@@ -703,6 +703,22 @@ export class NativeDesktopClient {
     return result.pid;
   }
 
+  /** `WKWebView.pageZoom` of the live view; null while there is none. */
+  async webviewPageZoom(): Promise<number | null> {
+    const result = z
+      .object({ pageZoom: z.number().nullable() })
+      .parse(await this.call("webview.pageZoom"));
+    return result.pageZoom;
+  }
+
+  /** Whether an application menu item is enabled; `choose` also runs it. Null when it is absent. */
+  async applicationMenuItem(path: readonly string[], choose = false): Promise<boolean | null> {
+    const result = z
+      .object({ enabled: z.boolean().nullable() })
+      .parse(await this.call("test.applicationMenu.item", { path, choose }));
+    return result.enabled;
+  }
+
   async webviewState(): Promise<WebSurfaceSnapshot> {
     return webSurfaceSnapshotSchema.parse(await this.call("webview.state"));
   }

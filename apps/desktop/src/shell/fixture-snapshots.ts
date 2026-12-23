@@ -351,6 +351,7 @@ export function makeFixtureWebSurface(theme: "dark" | "light"): WebSurfaceSnapsh
     theme,
     resolvedTheme: theme,
     density: "comfortable",
+    pageZoomPercent: 100,
     reducedMotion: true,
     serviceOrigin: "https://api.sigo.sh",
     accountId: "acct-1",
