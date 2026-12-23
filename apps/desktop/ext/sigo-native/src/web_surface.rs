@@ -1323,7 +1323,7 @@ impl WebSurfaceController {
             .inner
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if guard.snapshot.presentation == WebSurfacePresentation::Workbench {
+        if !guard.snapshot.presentation.shows_web() {
             return false;
         }
         let next = guard.page_zoom.after(zoom);
@@ -2125,6 +2125,45 @@ mod tests {
                 "{zoom}"
             );
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_a_visible_page_or_peek_zooms() {
+        let runtime = crate::runtime::ShellRuntime::new().expect("runtime");
+        let store = crate::state::ShellStore::new();
+        let workbench = crate::workbench::WorkbenchManager::new(store.clone());
+        let layout = LayoutController::new(workbench.clone());
+        let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
+            .expect("account");
+        let computers = ComputersManager::new(&runtime, account.clone(), workbench);
+        let web = WebSurfaceController::from_env(
+            store,
+            layout,
+            account,
+            computers,
+            ShortcutsController::from_env(),
+        );
+        let dir =
+            std::env::temp_dir().join(format!("sigo-web-surface-zoom-{}", uuid::Uuid::new_v4()));
+        {
+            let mut guard = web.inner.lock().unwrap();
+            guard.data_dir.clone_from(&dir);
+            guard.page_zoom = PageZoomLevel::default();
+        }
+        let percent = || web.inner.lock().unwrap().page_zoom.percent();
+
+        // Home hides the Web surface, so its zoom must not change unseen.
+        let _ = web.show_home();
+        assert!(!web.zoom_page(PageZoom::In));
+        let _ = web.hide();
+        assert!(!web.zoom_page(PageZoom::In));
+        assert_eq!(percent(), 100);
+        assert!(!appearance_file(&dir).exists());
+
+        let _ = web.open_explainer_peek("/?explainers=exp-1", None);
+        assert!(web.zoom_page(PageZoom::In));
+        assert_eq!(percent(), 110);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
