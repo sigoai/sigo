@@ -3,7 +3,7 @@
 # Desktop · Install sigo command (DeskCliInstall)
 
 - Source: [DeskCliInstall.dc.html](../DeskCliInstall.dc.html)
-- Source hash: `sha256:02039ed9bf21429e`
+- Source hash: `sha256:40e468282db5cc88`
 - Page title: Desktop · Install the sigo command
 - Group: Desktop / Web
 - Preview size: 1440 × 900

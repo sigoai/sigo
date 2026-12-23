@@ -37,7 +37,7 @@
             <button type="button" role="{{m.role}}" aria-checked="{{m.checked}}" aria-disabled="{{m.off}}" style="{{m.style}}">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{m.icoStyle}}"><path d="{{m.icon}}"></path></svg>
               <span style="flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis">{{m.label}}</span>
-              <span style="flex: none; margin-left: 16px; font-size: 12px; color: var(--fg-subtle)">{{m.note}}</span>
+              <span style="flex: none; margin-left: 16px; font-size: 12px; color: {{m.noteColor}}">{{m.note}}</span>
               <sc-if value="{{m.isChecked}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M20 6 9 17l-5-5"></path></svg></sc-if>
             </button>
           </sc-if>
@@ -71,7 +71,7 @@ class Component extends DCLogic {
     const row = (name, o = {}) => ({ name, icon: o.icon ?? '', img: o.img ?? '', letter: o.letter ?? '', extra: o.extra ?? '', add: !!o.add,
       style: 'position: relative; height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 ' + (10 + (o.step ?? 0)) + 'px; border-radius: var(--radius-row); text-decoration: none; '
         + (o.head ? 'font-size: 12px; font-weight: 500; color: var(--fg-subtle);' : 'font-weight: ' + (o.computer ? 600 : 400) + '; color: ' + (o.off ? 'var(--fg-subtle)' : (o.step ?? 0) > 12 ? 'var(--fg-muted)' : 'var(--fg)') + ';') + (o.on ? ' background: var(--fill-hover);' : '') });
-    const item = (icon, label, o = {}) => ({ sep: false, icon: I[icon], label, note: o.note ?? '', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
+    const item = (icon, label, o = {}) => ({ sep: false, icon: I[icon], label, note: o.note ?? '', noteColor: o.on ? 'var(--fg-muted)' : 'var(--fg-subtle)', role: o.checked === undefined ? 'menuitem' : 'menuitemradio', checked: o.checked === undefined ? null : String(o.checked), isChecked: !!o.checked, off: o.off ? 'true' : 'false',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; white-space: nowrap; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + (o.on ? 'var(--fill-strong)' : 'transparent') + ';',
       icoStyle: 'flex: none; margin: 0 1px; color: ' + (o.off ? 'var(--fg-disabled)' : 'var(--fg-muted)') + ';' });
     const sep = { sep: true, label: '' };

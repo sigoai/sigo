@@ -3,7 +3,7 @@
 # Desktop · Computer service tray menu (DeskComputerTray)
 
 - Source: [DeskComputerTray.dc.html](../DeskComputerTray.dc.html)
-- Source hash: `sha256:60f70d447d19677b`
+- Source hash: `sha256:be809ef0791be416`
 - Page title: Desktop · Menu bar
 - Group: Desktop / Web
 - Preview size: 308 × 380
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render DeskComputerTray` into `docs/design/e
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-on-popover`, `--fg-subtle`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-card`, `--radius-inner`, `--surface-ground`, `--surface-popover`
+`--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-subtle`, `--fill-strong`, `--font-sans`, `--line-overlay`, `--line-overlay-divider`, `--radius-card`, `--radius-inner`, `--surface-ground`, `--surface-popover`
 
 ## Structure
 

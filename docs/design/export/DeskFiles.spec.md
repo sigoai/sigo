@@ -3,7 +3,7 @@
 # Desktop · Workbench · Files (DeskFiles)
 
 - Source: [DeskFiles.dc.html](../DeskFiles.dc.html)
-- Source hash: `sha256:5c996c5138a4ff2a`
+- Source hash: `sha256:249a8387ac6b5985`
 - Page title: Desktop · Files
 - Group: Desktop / Web
 - Preview size: 1440 × 900

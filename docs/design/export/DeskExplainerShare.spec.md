@@ -3,7 +3,7 @@
 # Desktop · Explainer share panel (DeskExplainerShare)
 
 - Source: [DeskExplainerShare.dc.html](../DeskExplainerShare.dc.html)
-- Source hash: `sha256:8e8d5da7ff2e5243`
+- Source hash: `sha256:18fc301cd07fc966`
 - Page title: Desktop · Share an Explainer
 - Group: Desktop / Web
 - Preview size: 1440 × 900

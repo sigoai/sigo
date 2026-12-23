@@ -3,7 +3,7 @@
 # Desktop · Explainer entry (DeskExplainerEntry)
 
 - Source: [DeskExplainerEntry.dc.html](../DeskExplainerEntry.dc.html)
-- Source hash: `sha256:e536c89b659d346e`
+- Source hash: `sha256:8ca63224bac2b047`
 - Page title: Desktop · Explainer requests
 - Group: Desktop / Web
 - Preview size: 1440 × 900

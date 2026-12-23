@@ -84,7 +84,7 @@ body{margin:0}
               <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
             </sc-if>
             <sc-if value="{{mi.diff}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{mi.diff.added}}</span> <span style="color: var(--fg-diff-removed)">&#8722;{{mi.diff.removed}}</span></span></sc-if>
-            <sc-if value="{{mi.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; color: var(--fg-subtle)">{{mi.kbd}}</kbd></sc-if>
+            <sc-if value="{{mi.kbd}}" hint-placeholder-val="{{ false }}"><kbd style="font-family: var(--font-sans); font-size: 11px; color: {{mi.kbdColor}}">{{mi.kbd}}</kbd></sc-if>
             <sc-if value="{{mi.end}}" hint-placeholder-val="{{ false }}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="{{mi.end}}"></path></svg></sc-if>
           </button>
         </sc-if>
@@ -370,7 +370,7 @@ class Component extends DCLogic {
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
+    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', kbdColor: menuKey === key ? 'var(--fg-muted)' : 'var(--fg-subtle)', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
       role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.on ? 'M20 6 9 17l-5-5' : o.sub ? 'm9 6 6 6-6 6' : '',
       hasId: !!o.id, idMachine: o.id && o.id.includes('/') ? o.id.slice(0, o.id.lastIndexOf('/')) : '', idTail: o.id ? o.id.slice(Math.max(o.id.lastIndexOf('/'), 0)) : '',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (menuKey === key ? 'var(--fill-strong)' : 'transparent') + ';' });

@@ -3,7 +3,7 @@
 # Component · Sidebar and title menus (DeskSidebarMenus)
 
 - Source: [DeskSidebarMenus.dc.html](../DeskSidebarMenus.dc.html)
-- Source hash: `sha256:8e6651c6ab43b353`
+- Source hash: `sha256:849707165c94a9fd`
 - Page title: Component · Sidebar context menus
 - Group: Shared components
 - Preview size: 1904 × 900
