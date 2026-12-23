@@ -74,8 +74,14 @@ export async function openMenuFrom(
   return rows;
 }
 
-/** Chooses an enabled row of the open native menu and waits until the menu is closed. */
-export async function chooseMenuItem(client: NativeDesktopClient, title: string) {
-  expect(await acted(client, "test.ui.chooseMenuItem", { title }), `choose ${title}`).toBe(true);
+/**
+ * Chooses an enabled row of the open native menu, named after the submenus on the way to it, and
+ * waits until the menu is closed.
+ */
+export async function chooseMenuItem(client: NativeDesktopClient, ...path: string[]) {
+  expect(
+    await acted(client, "test.ui.chooseMenuItem", { path }),
+    `choose ${path.join(" > ")}`,
+  ).toBe(true);
   await expect.poll(() => menuRows(client)).toEqual([]);
 }

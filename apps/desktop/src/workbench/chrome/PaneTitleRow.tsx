@@ -14,6 +14,7 @@ import type { PaneViewMode } from "../../chat/index.ts";
 import {
   AgentMark,
   AttentionDot,
+  Button,
   Icon,
   IconButton,
   type IconName,
@@ -57,6 +58,10 @@ export interface PaneTitleRowProps {
   readonly viewMode: Accessor<PaneViewMode>;
   readonly renaming: Accessor<boolean>;
   readonly renameDraft: Accessor<string>;
+  /** Keyboard Resize mode is on this pane (decision 0180). */
+  readonly resizing: Accessor<boolean>;
+  /** The pane is too narrow for the words of the mode; only the keys show. */
+  readonly resizeTight: Accessor<boolean>;
   /** Undefined while the pane cannot move (alone, zoomed or offline). */
   readonly dragPayload: Accessor<PaneDragPayload | undefined>;
   readonly onRenameDraftChange: (value: string) => void;
@@ -67,6 +72,8 @@ export interface PaneTitleRowProps {
   readonly onOpenMenu: (at?: Point) => void;
   readonly onOnlyThisOne: () => void;
   readonly onShowBeside: (paneId: string) => void;
+  readonly onCancelResize: () => void;
+  readonly onSaveResize: () => void;
 }
 
 function TitleTool(props: {
@@ -92,6 +99,41 @@ function TitleTool(props: {
   );
 }
 
+/** The two ways out of Resize mode, each with its key. They take the place of the tools. */
+function ResizeActions(props: {
+  readonly paneId: string;
+  readonly tight: Accessor<boolean>;
+  readonly onCancel: () => void;
+  readonly onSave: () => void;
+}): JSX.Element {
+  const size = () => (props.tight() ? "px-1.5" : "px-2.5");
+  return (
+    <>
+      <Button
+        testID={`pane-resize-cancel-${props.paneId}`}
+        size="sm"
+        variant="ghost"
+        class={`h-[26px] rounded-(--radius-capsule) ${size()}`}
+        accessibilityLabel="Cancel resize"
+        onPress={props.onCancel}
+      >
+        {() => (props.tight() ? null : <Text class="select-none text-fg-muted">Cancel</Text>)}
+        <Text class="select-none text-(--text-caption) text-fg-subtle">esc</Text>
+      </Button>
+      <Button
+        testID={`pane-resize-save-${props.paneId}`}
+        size="sm"
+        class={`h-[26px] rounded-(--radius-capsule) bg-fill-strong ${size()}`}
+        accessibilityLabel="Save size"
+        onPress={props.onSave}
+      >
+        {() => (props.tight() ? null : <Text class="select-none font-medium">Save</Text>)}
+        <Text class="select-none text-(--text-caption) text-fg-subtle">↵</Text>
+      </Button>
+    </>
+  );
+}
+
 /**
  * 44px title row of a pane card (`PaneCard.dc.html`, `DeskPaneName.dc.html`, decision 0168).
  *
@@ -103,6 +145,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   const focused = computed(() => props.pane().focused);
   const place = computed(() => {
     if (!focused()) return "";
+    if (props.resizing()) return props.resizeTight() ? "" : "Resizing";
     const { name, computer } = props.around.space();
     const pane = props.pane();
     const machine = pane.isRemoteMachine ? (pane.machineName?.trim() ?? "") : "";
@@ -111,11 +154,16 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
   const agent = computed(() => props.pane().programKey ?? props.pane().programName ?? null);
   const quiet = computed(() => props.pane().exited || props.offline());
   const needsYou = computed(() => !focused() && props.pane().agentState === "Needs you");
-  const note = computed(() => paneNote(props.pane()));
-  const viewer = computed(() => (focused() ? props.pane().viewerPresence.trim() : ""));
+  const note = computed(() => (props.resizing() ? "" : paneNote(props.pane())));
+  /** What belongs to the focused pane; Resize mode has only its two ways out there. */
+  const tools = computed(() => focused() && !props.resizing());
+  const viewer = computed(() => (tools() ? props.pane().viewerPresence.trim() : ""));
 
+  const openMenu = (at?: Point) => {
+    if (!props.resizing()) props.onOpenMenu(at);
+  };
   const pressName = () => {
-    if (focused()) props.onOpenMenu();
+    if (focused()) openMenu();
     else props.onFocus();
   };
 
@@ -125,13 +173,13 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
       class="h-11 shrink-0 flex-row items-center gap-1 pr-2 select-none"
       style={{ paddingLeft: props.around.leadInset() || 16 }}
       desktop={{ windowDrag: true }}
-      onContextMenu={(event: ContextMenuEvent) => props.onOpenMenu(event.pagePosition)}
+      onContextMenu={(event: ContextMenuEvent) => openMenu(event.pagePosition)}
     >
       <View class="relative min-w-0 shrink" desktop={{ windowDrag: false }}>
         <View
           testID={`pane-drag-handle-${props.paneId}`}
           class="min-w-0"
-          dragValue={props.renaming() ? undefined : props.dragPayload()}
+          dragValue={props.renaming() || props.resizing() ? undefined : props.dragPayload()}
           dragPreview={
             <PaneDragGhost
               title={props.title()}
@@ -159,12 +207,16 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
               fallback={props.pane().isAgent ? "agent" : "shell"}
               size="md"
             />
-            <Text
-              testID={`pane-title-${props.paneId}`}
-              class={`min-w-0 shrink truncate text-(--text-body) select-none ${focused() && !quiet() ? "text-fg" : "text-fg-muted"} ${focused() ? "font-medium" : ""} ${props.renaming() ? "opacity-0" : ""}`}
-            >
-              {props.title()}
-            </Text>
+            {() =>
+              props.resizing() && props.resizeTight() ? null : (
+                <Text
+                  testID={`pane-title-${props.paneId}`}
+                  class={`min-w-0 shrink truncate text-(--text-body) select-none ${focused() && !quiet() ? "text-fg" : "text-fg-muted"} ${focused() ? "font-medium" : ""} ${props.renaming() ? "opacity-0" : ""}`}
+                >
+                  {props.title()}
+                </Text>
+              )
+            }
             {() =>
               focused() && !props.renaming() ? (
                 <>
@@ -174,7 +226,11 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
                   >
                     {place()}
                   </Text>
-                  <Icon name="chevron-down" size="xs" tone="subtle" class="-ml-[3px]" />
+                  {() =>
+                    props.resizing() ? null : (
+                      <Icon name="chevron-down" size="xs" tone="subtle" class="-ml-[3px]" />
+                    )
+                  }
                 </>
               ) : null
             }
@@ -228,7 +284,17 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
       }
 
       <View class="shrink-0 flex-row items-center gap-1" desktop={{ windowDrag: false }}>
-        <Each of={focused() ? props.around.tucked() : []} key={(pane) => pane.paneId}>
+        {() =>
+          props.resizing() ? (
+            <ResizeActions
+              paneId={props.paneId}
+              tight={props.resizeTight}
+              onCancel={props.onCancelResize}
+              onSave={props.onSaveResize}
+            />
+          ) : null
+        }
+        <Each of={tools() ? props.around.tucked() : []} key={(pane) => pane.paneId}>
           {(pane) => (
             <NshButton
               testID={`pane-tucked-${pane().paneId}`}
@@ -258,7 +324,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
           ) : null
         }
         {() =>
-          focused() && props.around.split() ? (
+          tools() && props.around.split() ? (
             <TitleTool
               testID={`pane-only-this-${props.paneId}`}
               icon="maximize-2"
@@ -269,7 +335,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
           ) : null
         }
         {() => {
-          if (!focused() || !props.pane().chatAvailable) return null;
+          if (!tools() || !props.pane().chatAvailable) return null;
           const chat = props.viewMode() === "chat";
           return (
             <TitleTool
@@ -282,7 +348,7 @@ export function PaneTitleRow(props: PaneTitleRowProps) {
         }}
         {() => {
           const { files } = props.around;
-          return focused() && files ? (
+          return tools() && files ? (
             <TitleTool
               testID={`pane-files-${props.paneId}`}
               icon="panel-right"

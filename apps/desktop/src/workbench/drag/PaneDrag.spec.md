@@ -27,6 +27,7 @@ Moving a pane by its name: what follows the pointer, the wash over the source an
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
+- `resize`: none / on / tight (Decision 0180; the pane cannot be dragged in this mode)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 
@@ -55,6 +56,8 @@ Moving a pane by its name: what follows the pointer, the wash over the source an
 | `changes`       | Out of scope (SIGO-1101)                                            | Embedded diff view remains `not-started`                                        |
 | `changesState`  | Out of scope (SIGO-1101)                                            | Embedded diff view remains `not-started`                                        |
 | `menu`          | Delegated to `PaneTitleRow`                                         | Opens on a press that does not move                                             |
+| `more`          | Delegated to `PaneTitleRow`                                         | Non-draggable interactive control                                               |
+| `resize`        | Delegated to `PaneTitleRow`                                         | Resize mode is not a drag state                                                 |
 | `terminalId`    | `PaneDragPayload.terminalId`                                        | Identity of the moved terminal                                                  |
 | `renaming`      | `PaneTitleRowProps.renaming`                                        | The rename field does not start a drag                                          |
 | `drop`          | Delegated to `sigo.pane` file drop                                  | OS file drop stays separate from in-app pane rearrangement                      |

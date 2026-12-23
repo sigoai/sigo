@@ -291,6 +291,28 @@ mount(() => (
               onPress={() => sliceP1.set({ ...sliceP1(), solo: !sliceP1().solo })}
             />
             <Button
+              testID="btn-p1-resizing"
+              size="sm"
+              label="Advance Resize"
+              onPress={() => {
+                const current = layoutSnap();
+                const [rect] = current.stagePanes ?? [];
+                if (!rect) return;
+                const resizing = current.paneResize?.paneId === "p1";
+                const tight = resizing && rect.width === 140;
+                layoutSnap.set({
+                  ...current,
+                  stagePanes: [{ ...rect, width: resizing && !tight ? 140 : 960 }],
+                  paneResize: {
+                    paneId: tight ? "" : "p1",
+                    dividers: [],
+                    stoppedId: 0,
+                    stoppedPaneId: "",
+                  },
+                });
+              }}
+            />
+            <Button
               testID="btn-contrast-colors"
               size="sm"
               label="Contrast Colors"

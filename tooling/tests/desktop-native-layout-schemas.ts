@@ -135,6 +135,24 @@ export const layoutSnapshotSchema = z.object({
   stagePanes: z.array(stagePaneRectSchema).optional(),
   stageDividers: z.array(stageDividerRectSchema).optional(),
   stageGap: z.number().optional(),
+  paneResize: z
+    .object({
+      paneId: z.string(),
+      dividers: z.array(
+        z.object({
+          splitId: z.string(),
+          dividerIndex: z.number(),
+          firstPercent: z.number(),
+          secondPercent: z.number(),
+          active: z.boolean(),
+          firstSmallest: z.boolean(),
+          secondSmallest: z.boolean(),
+        }),
+      ),
+      stoppedId: z.number(),
+      stoppedPaneId: z.string(),
+    })
+    .optional(),
   peek: peekSnapshotSchema,
   undoToast: undoToastSchema,
   worktreePicker: worktreePickerSchema.optional(),

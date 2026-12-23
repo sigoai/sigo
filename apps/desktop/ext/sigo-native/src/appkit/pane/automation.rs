@@ -29,6 +29,29 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
 }
 
+fn key_event(
+    kind: NSEventType,
+    text: &str,
+    modifiers: NSEventModifierFlags,
+    window_number: isize,
+    key_code: u16,
+    repeat: bool,
+) -> Option<Retained<NSEvent>> {
+    let text = NSString::from_str(text);
+    NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+        kind,
+        NSPoint::new(0.0, 0.0),
+        modifiers,
+        NSProcessInfo::processInfo().systemUptime(),
+        window_number,
+        None,
+        &text,
+        &text,
+        repeat,
+        key_code,
+    )
+}
+
 /// Sends a test keystroke through AppKit to the window's current responder, which must be
 /// `expected_pane`: a pane ID, `"webview"`, or `"textInput"` for a field of the shell.
 pub(crate) async fn send_window_key(
@@ -38,45 +61,63 @@ pub(crate) async fn send_window_key(
     expected_pane: String,
     modifiers: NSEventModifierFlags,
     repeat: bool,
+    through_application: bool,
 ) -> Option<String> {
     let command = modifiers.contains(NSEventModifierFlags::Command);
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let result = (|| {
-            let window = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
+            let window =
+                LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&window_pane_id)?.window())?;
             let first_responder = window.firstResponder()?;
-            let focused = LIVE_PANE_RESPONDERS.with(|cell| {
-                cell.borrow().iter().find_map(|(pane_id, view)| {
-                    let responder: &NSResponder = view;
-                    std::ptr::eq(responder, &raw const *first_responder).then(|| pane_id.clone())
+            let focused = LIVE_PANE_RESPONDERS
+                .with(|cell| {
+                    cell.borrow().iter().find_map(|(pane_id, view)| {
+                        let responder: &NSResponder = view;
+                        std::ptr::eq(responder, &raw const *first_responder)
+                            .then(|| pane_id.clone())
+                    })
                 })
-            }).or_else(|| {
-                crate::appkit::webview::contains_responder(first_responder.clone()).then(|| String::from("webview"))
-            }).or_else(|| {
-                first_responder.downcast_ref::<NSTextView>().map(|_| String::from("textInput"))
-            }).unwrap_or_else(|| String::from("shell"));
+                .or_else(|| {
+                    crate::appkit::webview::contains_responder(first_responder.clone())
+                        .then(|| String::from("webview"))
+                })
+                .or_else(|| {
+                    first_responder
+                        .downcast_ref::<NSTextView>()
+                        .map(|_| String::from("textInput"))
+                })
+                .unwrap_or_else(|| String::from("shell"));
             if focused != expected_pane {
                 return None;
             }
-            let text = NSString::from_str(&text);
-            let event = NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            let window_number = window.windowNumber();
+            let event = key_event(
                 NSEventType::KeyDown,
-                NSPoint::new(0.0, 0.0),
+                &text,
                 modifiers,
-                NSProcessInfo::processInfo().systemUptime(),
-                window.windowNumber(),
-                None,
-                &text,
-                &text,
-                repeat,
+                window_number,
                 key_code,
+                repeat,
             )?;
+            let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
             // The application runs NSH's key monitor, which owns the shell's key bindings, before the
             // window sees a key.
-            if command || window.isKeyWindow() {
-                NSApplication::sharedApplication(crate::appkit::require_main_thread()).sendEvent(&event);
+            if command || through_application || window.isKeyWindow() {
+                app.sendEvent(&event);
             } else {
                 window.sendEvent(&event);
+            }
+            if through_application {
+                let release = key_event(
+                    NSEventType::KeyUp,
+                    &text,
+                    modifiers,
+                    window_number,
+                    key_code,
+                    false,
+                )?;
+                app.sendEvent(&release);
             }
             Some(focused)
         })();
@@ -117,6 +158,17 @@ pub(crate) fn send_click(
     at: NSPoint,
     modifiers: NSEventModifierFlags,
 ) -> Option<()> {
+    deliver_click(view, at, modifiers, false)
+}
+
+/// Like [`send_click`]. `through_application` sends the events through `NSApplication`, where event
+/// monitors see them as they see a user's.
+fn deliver_click(
+    view: &NSView,
+    at: NSPoint,
+    modifiers: NSEventModifierFlags,
+    through_application: bool,
+) -> Option<()> {
     let window = view.window()?;
     let point = view.convertPoint_toView(at, None);
     for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
@@ -131,7 +183,12 @@ pub(crate) fn send_click(
             1,
             1.0,
         )?;
-        window.sendEvent(&event);
+        if through_application {
+            NSApplication::sharedApplication(crate::appkit::require_main_thread())
+                .sendEvent(&event);
+        } else {
+            window.sendEvent(&event);
+        }
     }
     Some(())
 }
@@ -207,16 +264,22 @@ pub(crate) async fn element_label(test_id: String) -> Option<String> {
 
 /// Clicks the center of the shell element with this `testID`. The events go through the window, so
 /// AppKit hit-tests them as it does a user's click.
-pub(crate) async fn click_element(test_id: String) -> bool {
+pub(crate) async fn click_element(test_id: String, through_application: bool) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
+        crate::appkit::ui_automation::observe_menus();
         let clicked = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
             let view = app
                 .windows()
                 .iter()
                 .find_map(|window| find_element(window.contentView()?, &test_id))?;
-            send_click(&view, center(&view), NSEventModifierFlags::empty())
+            deliver_click(
+                &view,
+                center(&view),
+                NSEventModifierFlags::empty(),
+                through_application,
+            )
         })()
         .is_some();
         let _ = tx.send(clicked);

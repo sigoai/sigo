@@ -8,6 +8,7 @@ import {
   type ListRef,
   signal,
   View,
+  type Signal,
 } from "nsh";
 import { SigoChat, type SidebarInboxSliceVm } from "sigo-native";
 
@@ -49,6 +50,8 @@ export interface ChatPaneProps {
   readonly fixtureInbox?: Accessor<SidebarInboxSliceVm | undefined>;
   /** Gets the words that a fixture would send to the agent. */
   readonly fixtureSend?: (text: string) => void;
+  /** Normal or Detailed, when the pane that holds this Chat also changes it from its menu. */
+  readonly detailMode?: Signal<ChatDetailMode>;
   /** Optional initial detail mode override (`"normal"` default). */
   readonly initialDetailMode?: ChatDetailMode;
   /** Optional initial jumpToLatest pill override for deterministic fixtures. */
@@ -76,7 +79,8 @@ export function ChatPane(props: ChatPaneProps) {
   const copiedRowId = signal<string | null>(null);
   const copyTimerId = signal<ReturnType<typeof setTimeout> | undefined>(undefined);
   const expandedRowIds = signal<ReadonlySet<string>>(new Set());
-  const detailMode = signal<ChatDetailMode>(props.initialDetailMode ?? "normal");
+  const detailMode =
+    props.detailMode ?? signal<ChatDetailMode>(props.initialDetailMode ?? "normal");
   const liveExpanded = signal(props.initialLiveExpanded ?? false);
   const awayFromBottom = signal(props.initialJumpToLatest ?? false);
   const unreadWhileAway = signal(props.initialJumpToLatest ? 3 : 0);

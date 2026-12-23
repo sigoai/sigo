@@ -2,9 +2,14 @@ import type { ImageAsset } from "nsh";
 
 import alertCircleSvg from "./assets/icons/alert-circle.svg";
 import alertTriangleSvg from "./assets/icons/alert-triangle.svg";
+import arrowDownToLineSvg from "./assets/icons/arrow-down-to-line.svg";
 import arrowDownSvg from "./assets/icons/arrow-down.svg";
 import arrowLeftRightSvg from "./assets/icons/arrow-left-right.svg";
+import arrowLeftToLineSvg from "./assets/icons/arrow-left-to-line.svg";
+import arrowLeftSvg from "./assets/icons/arrow-left.svg";
+import arrowRightToLineSvg from "./assets/icons/arrow-right-to-line.svg";
 import arrowRightSvg from "./assets/icons/arrow-right.svg";
+import arrowUpToLineSvg from "./assets/icons/arrow-up-to-line.svg";
 import arrowUpSvg from "./assets/icons/arrow-up.svg";
 import bellOffSvg from "./assets/icons/bell-off.svg";
 import bellSvg from "./assets/icons/bell.svg";
@@ -92,6 +97,11 @@ export const ICON_ASSETS = {
   "alert-circle": alertCircleSvg,
   "alert-triangle": alertTriangleSvg,
   "arrow-down": arrowDownSvg,
+  "arrow-down-to-line": arrowDownToLineSvg,
+  "arrow-left": arrowLeftSvg,
+  "arrow-left-to-line": arrowLeftToLineSvg,
+  "arrow-right-to-line": arrowRightToLineSvg,
+  "arrow-up-to-line": arrowUpToLineSvg,
   "arrow-left-right": arrowLeftRightSvg,
   "arrow-right": arrowRightSvg,
   "arrow-up": arrowUpSvg,

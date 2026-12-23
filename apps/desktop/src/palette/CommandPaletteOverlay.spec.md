@@ -13,6 +13,7 @@ Native 680px Command palette (`⌘K`) and bottom-right 300px Actions overlay bui
 - Full-window scrim (`fill-scrim`, `testID="command-palette-backdrop"`) holding a centered `top-[120px]` modal panel (`w-[680px] max-w-[92%]`, `surface-popover`, `radius-panel`, `line-hair`).
 - 60px search bar (`PaletteHeader`): 20px vector search icon, dynamic Scope pills (`radius-capsule`, `fill-selected`, `Backspace` on empty query pops one layer), and search `Input`.
 - Virtualized results list (`PaletteResultsList`): NSH `<List>` (`estimatedItemSize={40}`) rendering section headers and 40px `PaletteRow` rows (22x22 letter tile / vector icon / 8px label dot, matched-character `accent` highlights, open-task count, 6px status dot, right-aligned kind label, 20px shortcut capsule) plus centered `No results found` empty state.
+- A Command that cannot run now stays listed: title in `fg-disabled`, and what it needs (the condition of `SHORTCUT_COMMAND_COPY`) in place of its target. It is never the first selection and `Enter` does nothing on it. Commands the app does not implement are not listed.
 - 300px Actions overlay (`PaletteActionsOverlay`): anchored bottom-right (`right-3 bottom-[50px]`, `w-[300px]`, `surface-popover`, `radius-card`) with item header, 34px action rows + 20px kbd capsules, and 40px `Search actions` input.
 - 38px footer (`PaletteFooter`): dynamic left and right keyboard hints.
 

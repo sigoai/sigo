@@ -1,4 +1,5 @@
 import type { Accessor } from "../nsh/index.d.ts";
+import type { PaneResizeVm } from "./pane-resize.d.ts";
 
 /** Which coding agents this computer has (`SigoLayout.agentAvailability()`). */
 export type AgentPresetAvailability = "available" | "missing" | "unspecified";
@@ -217,6 +218,7 @@ export interface LayoutShellSnapshot {
   readonly stagePanes?: readonly StagePaneRectVm[];
   readonly stageDividers?: readonly StageDividerRectVm[];
   readonly stageGap?: number;
+  readonly paneResize?: PaneResizeVm;
   readonly peek: PeekSnapshotVm;
   readonly undoToast: UndoToastVm;
   readonly worktreePicker: WorktreePickerVm;

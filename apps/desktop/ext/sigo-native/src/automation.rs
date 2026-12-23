@@ -1621,7 +1621,11 @@ async fn dispatch_method(
             let Some(test_id) = params.get("testId").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "expected test ID", None);
             };
-            let clicked = crate::appkit::pane::automation::click_element(test_id.to_owned()).await;
+            let clicked = crate::appkit::pane::automation::click_element(
+                test_id.to_owned(),
+                through_application(&params),
+            )
+            .await;
             RpcResponse::ok(id, json!({ "clicked": clicked }))
         }
         #[cfg(target_os = "macos")]
@@ -1675,10 +1679,16 @@ async fn dispatch_method(
         ),
         #[cfg(target_os = "macos")]
         "test.ui.chooseMenuItem" => {
-            let Some(title) = params.get("title").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "expected title", None);
+            // `path` names the submenus on the way to the item, then the item; `title` alone is a path of one.
+            let path = params
+                .get("path")
+                .cloned()
+                .or_else(|| params.get("title").map(|title| json!([title])))
+                .and_then(|path| serde_json::from_value::<Vec<String>>(path).ok());
+            let Some(path) = path.filter(|path| !path.is_empty()) else {
+                return RpcResponse::err(id, -32602, "expected title or path", None);
             };
-            let chosen = crate::appkit::ui_automation::choose_menu_item(title.to_owned()).await;
+            let chosen = crate::appkit::ui_automation::choose_menu_item(path).await;
             RpcResponse::ok(id, json!({ "chosen": chosen }))
         }
         #[cfg(target_os = "macos")]
@@ -1747,6 +1757,7 @@ async fn dispatch_method(
                 expected_pane.to_owned(),
                 crate::appkit::pane::automation::modifiers(&params),
                 params.get("repeat").and_then(Value::as_bool) == Some(true),
+                through_application(&params),
             )
             .await;
             RpcResponse::ok(id, json!({ "firstResponderPaneId": focused }))
@@ -2762,6 +2773,13 @@ fn handle_set_reduced_motion(id: Value, params: &Value, store: &ShellStore) -> R
         Ok(snapshot) => RpcResponse::ok(id, json!({ "reducedMotion": snapshot.reduced_motion })),
         Err(err) => rpc_shell_error(id, &err),
     }
+}
+
+/// Whether a test event goes through `NSApplication`, where event monitors see it as they see a
+/// user's, instead of straight to the window.
+#[cfg(target_os = "macos")]
+fn through_application(params: &Value) -> bool {
+    params.get("throughApplication").and_then(Value::as_bool) == Some(true)
 }
 
 fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {

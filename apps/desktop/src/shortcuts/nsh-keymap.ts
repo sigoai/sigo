@@ -2,7 +2,6 @@
 // directly from `@sigo/commands` + `@sigo/keymap` with zero hand-copied shortcut tables (SIGO-1057).
 import { desktopMenuOf } from "@sigo/commands";
 import {
-  DESKTOP_COMMAND_IDS,
   desktopPageZoomAction,
   isFixedShortcut,
   isNavigationShortcut,
@@ -24,7 +23,7 @@ import type { DesktopPageZoom } from "@sigo/keymap/desktop-contract";
 import type { NativeMenuItemVm, RegisteredKeyBindingVm } from "sigo-native";
 
 import type { ScratchMenuState } from "../workbench/scratch/scratch-sheet-model.ts";
-import { desktopCommandTitle, isUnsupportedDesktopCommand } from "./desktop-command-routing.ts";
+import { desktopCommandTitle, NATIVE_DESKTOP_COMMAND_IDS } from "./desktop-command-routing.ts";
 
 export const MACOS_DESKTOP_ENVIRONMENT: ShortcutBindingEnvironment = {
   host: "desktop",
@@ -287,14 +286,14 @@ export function resolveDesktopBindings(
 ): EffectiveShortcutBindings {
   return resolveShortcutBindings(
     MACOS_DESKTOP_ENVIRONMENT,
-    [...DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS],
+    [...NATIVE_DESKTOP_COMMAND_IDS, ...TERMINAL_EDIT_SHORTCUTS],
     preferences.bindings,
   );
 }
 
 /**
  * Generates NSH `keymap.bind(...)` specs directly from `@sigo/keymap`'s resolved bindings
- * over `DESKTOP_COMMAND_IDS` (zero hand-copied shortcut tables).
+ * over `NATIVE_DESKTOP_COMMAND_IDS` (zero hand-copied shortcut tables).
  */
 export function buildNshKeymapSpecs(
   effective: EffectiveShortcutBindings,
@@ -303,8 +302,8 @@ export function buildNshKeymapSpecs(
   const specs: NshKeymapSpec[] = [];
   for (const binding of effective.bindings) {
     if (isFixedShortcut(binding.action, MACOS_DESKTOP_ENVIRONMENT)) continue;
-    const action = DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
-    if (!action || isUnsupportedDesktopCommand(action)) continue;
+    const action = NATIVE_DESKTOP_COMMAND_IDS.find((id) => id === binding.action);
+    if (!action) continue;
     const keystroke = shortcutTriggerToNshKeystroke(binding.trigger);
     if (!keystroke || seenKeystrokes.has(keystroke)) continue;
     seenKeystrokes.add(keystroke);
@@ -389,7 +388,7 @@ export interface DesktopMenuContext {
 }
 
 /**
- * Builds native macOS menu item view-models from `DESKTOP_COMMAND_IDS`, `desktopCommandTitle`,
+ * Builds native macOS menu item view-models from `NATIVE_DESKTOP_COMMAND_IDS`, `desktopCommandTitle`,
  * and `desktopMenuOf`.
  */
 export function buildDesktopMenuItems(
@@ -404,7 +403,7 @@ export function buildDesktopMenuItems(
     byAction.set(binding.action, list);
   }
 
-  return DESKTOP_COMMAND_IDS.map((action) => {
+  return NATIVE_DESKTOP_COMMAND_IDS.map((action) => {
     const scratch = context.scratch;
     const scratchToggle = action === "toggle-scratch" && scratch !== undefined;
     const title = scratchToggle
@@ -420,7 +419,6 @@ export function buildDesktopMenuItems(
       action === "search-spaces" ||
       action === "keyboard-settings";
     const enabled =
-      !isUnsupportedDesktopCommand(action) &&
       (!context.paletteOpen || paletteEntry) &&
       (action !== "new-terminal" || context.hasActiveSpace) &&
       (action !== "new-tab" || context.hasActiveSpace) &&

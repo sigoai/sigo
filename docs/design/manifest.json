@@ -758,6 +758,18 @@
       "status": "partial"
     },
     {
+      "board": "PaneCard",
+      "state": {
+        "resize": "none|on|tight"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/chrome/PaneChrome.tsx#PaneChrome"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial"
+    },
+    {
       "board": "RequestCard",
       "state": {
         "platform": "desk",
@@ -2264,6 +2276,28 @@
       },
       "fixture": "e2e:tooling/tests/desktop-native-workbench-layout.spec.ts#DP-049, DP-050, DP-059, DP-060, DP-061, DP-062, DP-063, DP-076, DP-077: layout spaces, tabs, splits, rename, zoom, navigation, rapid-close coalescing, create agent, copy ID, full-screen alignment, and restart reopen-closed",
       "status": "partial"
+    },
+    {
+      "board": "DeskPaneResize",
+      "state": {
+        "state": "menu|menuOff|ready|column|row|limit|changed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/workbench/split/PaneResizeOverlay.tsx#PaneResizeOverlay"
+      },
+      "fixture": "e2e:tooling/tests/desktop-native-pane-resize.spec.ts#resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device",
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "state": "menu|menuOff"
+          },
+          "what": "The More headings are disabled rows, and the reason follows the label of Resize pane. Insert file is not in the menu yet",
+          "reason": "An NSMenu item has no heading style or note on the right. Insert file belongs to SIGO-1196",
+          "ticket": "SIGO-1204"
+        }
+      ]
     },
     {
       "board": "DeskStateCoreLost",

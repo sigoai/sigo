@@ -58,7 +58,10 @@ fn current_input_binding<'a>(
     ))
 }
 
+mod pane_resize;
 mod shell_completion;
+
+pub use pane_resize::{PaneResizeDividerVm, PaneResizeVm};
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const CLOSED_HISTORY_VERSION: u32 = 2;
@@ -383,6 +386,9 @@ pub struct LayoutShellSnapshot {
     /// Inter-pane gap in points (`PANE_GAP`).
     #[serde(default)]
     pub stage_gap: f64,
+    /// Keyboard Resize mode (decision 0180).
+    #[serde(default)]
+    pub pane_resize: PaneResizeVm,
     pub peek: PeekSnapshotVm,
     pub undo_toast: UndoToastVm,
     pub worktree_picker: WorktreePickerVm,
@@ -423,6 +429,7 @@ impl Default for LayoutShellSnapshot {
             stage_panes: Vec::new(),
             stage_dividers: Vec::new(),
             stage_gap: sigo_layout_client::PANE_GAP,
+            pane_resize: PaneResizeVm::default(),
             peek: PeekSnapshotVm::default(),
             undo_toast: UndoToastVm::default(),
             worktree_picker: WorktreePickerVm::default(),
@@ -629,6 +636,18 @@ pub enum LayoutShellIntent {
         total_rows: Option<u16>,
     },
     FinishDividerDrag,
+    /// Starts keyboard Resize mode on `paneId`, or on the focused pane (decision 0180).
+    BeginPaneResize {
+        #[serde(rename = "paneId")]
+        pane_id: Option<String>,
+    },
+    StepPaneResize {
+        direction: SplitDirection,
+    },
+    /// Saves the sizes on screen.
+    FinishPaneResize,
+    /// Puts every divider back.
+    CancelPaneResize,
     SelectSpace {
         #[serde(rename = "spaceId")]
         space_id: String,
@@ -769,7 +788,7 @@ impl NativeDividerDrag {
             &self.root,
             self.stage_size,
             None,
-            Some((&self.preview.split_id, &self.preview.preview_weights)),
+            &[(&self.preview.split_id, &self.preview.preview_weights)],
         )
     }
 }
@@ -1444,15 +1463,11 @@ impl LayoutController {
         let Some(tab) = active_tab else {
             return SolvedLayoutGeometry::default();
         };
-        let preview_override: Option<(&str, &[(String, f64)])> = view
-            .divider_drag
-            .as_ref()
-            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
         solve_layout_geometry_with_overrides(
             &tab.root,
             self.current_stage_size(),
             view.zoomed_pane_id.as_deref(),
-            preview_override,
+            &live_weights(view),
         )
     }
 
@@ -1480,7 +1495,7 @@ impl LayoutController {
             &tab.root,
             stage_size,
             view.zoomed_pane_id.as_deref(),
-            None,
+            &[],
         );
         let extent = geometry.divider(split_id, divider_index)?.container_extent;
         if extent <= 0.0 {
@@ -2085,6 +2100,12 @@ impl LayoutController {
                 Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::FinishDividerDrag => self.finish_divider_drag_async().await,
+            LayoutShellIntent::BeginPaneResize { pane_id } => {
+                Ok(self.begin_pane_resize(pane_id.as_deref()))
+            }
+            LayoutShellIntent::StepPaneResize { direction } => Ok(self.step_pane_resize(direction)),
+            LayoutShellIntent::FinishPaneResize => Ok(self.finish_pane_resize_async().await),
+            LayoutShellIntent::CancelPaneResize => Ok(self.cancel_pane_resize()),
             LayoutShellIntent::SelectSpace { space_id } => {
                 client.select_space(&space_id);
                 Ok(self.reconcile_and_publish().await)
@@ -3252,10 +3273,7 @@ impl LayoutController {
             })
             .unwrap_or_default();
 
-        let preview_override: Option<(&str, &[(String, f64)])> = view
-            .divider_drag
-            .as_ref()
-            .map(|d| (d.split_id.as_str(), d.preview_weights.as_slice()));
+        let live_weights = live_weights(view);
 
         let solved = active_tab
             .map(|tab| {
@@ -3263,7 +3281,7 @@ impl LayoutController {
                     &tab.root,
                     self.current_stage_size(),
                     view.zoomed_pane_id.as_deref(),
-                    preview_override,
+                    &live_weights,
                 )
             })
             .unwrap_or_default();
@@ -3309,7 +3327,7 @@ impl LayoutController {
                         weight: 1.0,
                     }
                 } else {
-                    encode_active_tree(&tab.root, preview_override)
+                    encode_active_tree(&tab.root, &live_weights)
                 };
                 serde_json::to_string(&tree).ok()
             })
@@ -3422,6 +3440,7 @@ impl LayoutController {
             stage_panes,
             stage_dividers,
             stage_gap,
+            pane_resize: PaneResizeVm::from_view(view),
             peek,
             undo_toast,
             worktree_picker,
@@ -3435,6 +3454,8 @@ impl LayoutController {
     fn publish_from_view(&self, view: &LayoutSceneView) -> LayoutShellSnapshot {
         let rev = self.inner.revision.fetch_add(1, Ordering::AcqRel) + 1;
         let next = self.build_snapshot(view, rev);
+        #[cfg(target_os = "macos")]
+        crate::appkit::resize_keys::set_active(!next.pane_resize.pane_id.is_empty());
         let _ = self.inner.scene_tx.send_replace(Some(view.clone()));
         let _ = self.inner.snapshot_tx.send_replace(next.clone());
         next
@@ -3450,9 +3471,22 @@ impl LayoutController {
     }
 }
 
+/// Preview weights of the splits being resized by the mouse or the keyboard.
+fn live_weights(view: &LayoutSceneView) -> Vec<(&str, &[(String, f64)])> {
+    let mut live: Vec<_> = view
+        .divider_drag
+        .iter()
+        .map(|drag| (drag.split_id.as_str(), drag.preview_weights.as_slice()))
+        .collect();
+    if let Some(resize) = &view.pane_resize {
+        live.extend(resize.preview_weights());
+    }
+    live
+}
+
 fn encode_active_tree(
     node: &SplitNode,
-    preview_override: Option<(&str, &[(String, f64)])>,
+    live_weights: &[(&str, &[(String, f64)])],
 ) -> ActiveTreeNodeJson {
     match node {
         SplitNode::Pane(p) => ActiveTreeNodeJson::Pane {
@@ -3466,12 +3500,13 @@ fn encode_active_tree(
             children,
             ..
         } => {
-            let weights_for_this =
-                preview_override.and_then(|(sid, ws)| (sid == id.as_str()).then_some(ws));
+            let weights_for_this = live_weights
+                .iter()
+                .find_map(|(sid, ws)| (*sid == id.as_str()).then_some(*ws));
             let encoded_children = children
                 .iter()
                 .map(|c| {
-                    let mut child_node = encode_active_tree(c, preview_override);
+                    let mut child_node = encode_active_tree(c, live_weights);
                     if let Some(ws) = weights_for_this
                         && let Some((_, override_w)) = ws.iter().find(|(cid, _)| cid == c.id())
                     {

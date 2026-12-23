@@ -12,9 +12,9 @@ use sigo_environment_client::EnvironmentClient;
 use sigo_layout_machine::{
     AgentPreset, AgentState, CloseCoalescer, CloseDisposition, ClosedEntry,
     CreateTerminalPlacement, DividerDragSession, LayoutIntent, LayoutModel, MovePaneTarget,
-    PaneContent, PeekSession, PeekStackFrame, SplitChildSize, SplitDirection, TerminalLaunch,
-    ThemeMode, UndoToastState, VersionedLayoutDocument, WindowChromeMetrics, WorkbenchSceneMachine,
-    apply_topic_patch, capture_closed_entry,
+    PaneContent, PaneResizeSave, PaneResizeSession, PeekSession, PeekStackFrame, SplitChildSize,
+    SplitDirection, TerminalLaunch, ThemeMode, UndoToastState, VersionedLayoutDocument,
+    WindowChromeMetrics, WorkbenchSceneMachine, apply_topic_patch, capture_closed_entry,
 };
 use tokio::sync::{Mutex, watch};
 use tokio_util::sync::CancellationToken;
@@ -49,6 +49,9 @@ pub struct LayoutSceneView {
     pub visible_pane_ids: Vec<String>,
     pub peek: Option<PeekSession>,
     pub divider_drag: Option<DividerDragSession>,
+    pub pane_resize: Option<PaneResizeSession>,
+    /// How often a layout change from elsewhere ended Resize mode, and the pane it was on last.
+    pub pane_resize_stop: (u32, String),
     pub undo_toast: Option<UndoToastState>,
     pub closed_history_len: usize,
     pub chrome: WindowChromeMetrics,
@@ -1325,6 +1328,54 @@ impl LayoutClient {
         }
     }
 
+    /// Starts keyboard Resize mode on `pane_id`, or on the focused pane (decision 0180).
+    pub fn begin_pane_resize(&self, pane_id: Option<&str>, writer_mode: bool) -> bool {
+        let mut started = false;
+        self.mutate_scene(|m| started = m.begin_pane_resize(pane_id, writer_mode));
+        started
+    }
+
+    /// Moves the divider of `direction`'s axis one step. Issues no RPC.
+    pub fn step_pane_resize(&self, direction: SplitDirection) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.step_pane_resize(direction);
+        })
+    }
+
+    /// Leaves Resize mode with every divider back where it was.
+    pub fn cancel_pane_resize(&self) -> LayoutSceneView {
+        self.mutate_scene(|m| {
+            let _ = m.cancel_pane_resize();
+        })
+    }
+
+    /// Stops taking keys and returns what [`Self::save_pane_resize`] has to send, once.
+    #[must_use]
+    pub fn begin_pane_resize_save(&self) -> Option<PaneResizeSave> {
+        let mut save = None;
+        self.mutate_scene(|m| save = m.begin_pane_resize_save());
+        save
+    }
+
+    /// Saves the sizes against the version the mode started from, one edit per moved divider.
+    pub async fn save_pane_resize(&self, save: PaneResizeSave) -> Result<(), LayoutClientError> {
+        let mut version = save.version;
+        let mut result = Ok(());
+        for intent in save.intents {
+            match self.edit_at_version(version, intent).await {
+                Ok(LayoutEditResult::Settled { document, .. }) => version = document.version,
+                Ok(_) => {}
+                Err(error) => {
+                    result = Err(error);
+                    break;
+                }
+            }
+        }
+        let conflict = matches!(result, Err(LayoutClientError::ConflictExhausted { .. }));
+        self.mutate_scene(|m| m.settle_pane_resize(!conflict));
+        result
+    }
+
     /// Local scene selection / navigation mutations (synchronous, zero RPCs).
     pub fn select_space(&self, space_id: &str) -> LayoutSceneView {
         let mut state = self
@@ -2150,6 +2201,11 @@ fn build_view(core_id: &str, state: &ClientState, edit_write_count: u64) -> Layo
         visible_pane_ids: machine.visible_pane_ids(),
         peek: machine.peek().cloned(),
         divider_drag: machine.divider_drag().cloned(),
+        pane_resize: machine.pane_resize().cloned(),
+        pane_resize_stop: {
+            let (count, pane_id) = machine.pane_resize_stop();
+            (count, pane_id.to_owned())
+        },
         undo_toast: machine.undo_toast().cloned(),
         closed_history_len: machine.closed_history().len(),
         chrome: machine.chrome_metrics(),
@@ -3104,6 +3160,64 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(client.snapshot().edit_write_count, 1);
+        client.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn pane_resize_saves_once_and_never_over_another_device() {
+        let server = Arc::new(FakeLayoutServer::new(seed()));
+        let client = LayoutClient::connect_with_ports(
+            String::from("core-1"),
+            Arc::<FakeLayoutServer>::clone(&server),
+            Arc::new(MemoryClosedHistoryStore::default()),
+            LayoutClientConfig::default(),
+        )
+        .await
+        .unwrap();
+        let share = |client: &LayoutClient| {
+            let view = client.snapshot();
+            let tab = view.model.tab("sp-1", "tb-1").unwrap().clone();
+            let sigo_layout_machine::SplitNode::Split { children, .. } = tab.root else {
+                panic!("expected a split");
+            };
+            let total: f64 = children
+                .iter()
+                .map(sigo_layout_machine::SplitNode::weight)
+                .sum();
+            children[0].weight() / total
+        };
+        let before = share(&client);
+
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Right);
+        client.step_pane_resize(SplitDirection::Right);
+        assert_eq!(client.snapshot().edit_write_count, 0);
+        let save = client.begin_pane_resize_save().unwrap();
+        assert_eq!(client.begin_pane_resize_save(), None);
+        client.save_pane_resize(save).await.unwrap();
+        let view = client.snapshot();
+        assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
+        assert_eq!(view.pane_resize_stop.0, 0);
+        assert!((share(&client) - before - 0.1).abs() < 1e-6);
+
+        // Escape sends nothing.
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Left);
+        assert_eq!(client.cancel_pane_resize().pane_resize, None);
+        assert_eq!(client.begin_pane_resize_save(), None);
+
+        // Another device wrote first: its layout stays, and the mode reports why it ended.
+        assert!(client.begin_pane_resize(None, true));
+        client.step_pane_resize(SplitDirection::Left);
+        server.inject_conflict_once();
+        let save = client.begin_pane_resize_save().unwrap();
+        assert!(matches!(
+            client.save_pane_resize(save).await,
+            Err(LayoutClientError::ConflictExhausted { .. })
+        ));
+        let view = client.snapshot();
+        assert_eq!((view.edit_write_count, view.pane_resize), (1, None));
+        assert_eq!(view.pane_resize_stop.0, 1);
         client.shutdown().await;
     }
 

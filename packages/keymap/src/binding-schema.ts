@@ -111,10 +111,30 @@ function uniqueActions(entries: readonly { action: string }[]): boolean {
 export const shortcutOverrideSchema: z.ZodType<ShortcutOverride> = overrideSchema(
   z.custom<ShortcutId>(isShortcutId),
 );
-export const shortcutOverridesSchema: z.ZodType<ShortcutOverride[]> = z
-  .array(shortcutOverrideSchema)
-  .max(maximumBindings)
-  .refine(uniqueActions);
+
+/**
+ * Commands that no longer exist. A saved override for one is dropped when it is read, because one
+ * unknown action would otherwise reject the whole file and every other custom binding with it.
+ */
+const RETIRED_ACTIONS: ReadonlySet<unknown> = new Set(["move-tab"]);
+
+function dropRetiredActions(bindings: unknown): unknown {
+  if (!Array.isArray(bindings)) return bindings;
+  return bindings.filter(
+    (entry: unknown) =>
+      !(
+        typeof entry === "object" &&
+        entry !== null &&
+        "action" in entry &&
+        RETIRED_ACTIONS.has(entry.action)
+      ),
+  );
+}
+
+export const shortcutOverridesSchema: z.ZodType<ShortcutOverride[]> = z.preprocess(
+  dropRetiredActions,
+  z.array(shortcutOverrideSchema).max(maximumBindings).refine(uniqueActions),
+);
 
 const preferencesFields = {
   version: z.literal(3),

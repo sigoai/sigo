@@ -12,7 +12,8 @@ export {
 } from "./command-handlers.ts";
 export {
   desktopCommandTitle,
-  isUnsupportedDesktopCommand,
+  desktopCommandUnavailableReason,
+  NATIVE_DESKTOP_COMMAND_IDS,
   NEW_TERMINAL_DIALOG_COMMAND_TITLE,
   routeTerminalCreationCommand,
   type TerminalCreationRoute,
