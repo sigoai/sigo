@@ -25,8 +25,8 @@ use sigo_host_core::{
     restart_service, start_service,
 };
 use sigo_terminal_client::{
-    GridSize, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget, TakePolicy,
-    TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
+    GridSize, HistoryBoundary, KeyAction, KeyInput, KeyMods, KeyboardAccessMode, LinkTarget,
+    TakePolicy, TerminalAddress, TerminalPane, TerminalPaneConfig, TerminalSession, keys,
 };
 
 use crate::numeric::saturating_u16;
@@ -2372,7 +2372,8 @@ impl WorkbenchManager {
             .ok_or_else(|| ShellError::Workbench(String::from("local environment not connected")))
     }
 
-    /// Publishes stream-driven readiness changes even when the layout has not changed.
+    /// Publishes readiness and scroll-end changes that come from the stream or the wheel, even when
+    /// the layout has not changed. Row counts change with every line, so they do not publish.
     pub(crate) fn sync_visible_pane_input(&self, visible: &[String]) {
         let snapshots = self.inner.store.subscribe_snapshots();
         let changed = {
@@ -2387,6 +2388,9 @@ impl WorkbenchManager {
                             && published.control_state == live.control_state
                             && published.keyboard_access == live.keyboard_access
                             && published.input_gated == live.input_gated
+                            && published.at_bottom == live.at_bottom
+                            && published.history_boundary
+                                == history_boundary_label(live.history_boundary)
                     })
                 })
             })
@@ -2442,10 +2446,7 @@ impl WorkbenchManager {
                         viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
                         scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
                         at_bottom: vm.at_bottom,
-                        history_boundary: vm
-                            .history_boundary
-                            .map(|boundary| boundary.label().to_owned())
-                            .unwrap_or_default(),
+                        history_boundary: history_boundary_label(vm.history_boundary).to_owned(),
                         search_open: vm.search.open,
                         search_query: vm.search.query,
                         search_case_sensitive: vm.search.case_sensitive,
@@ -2522,6 +2523,11 @@ fn recover_registered_service(state_dir: &Path, refused: bool) -> Result<bool, S
             "Could not start the computer service. Try again.",
         ))
     })
+}
+
+/// Bridge label for the top of local history; empty while the view is anywhere else.
+fn history_boundary_label(boundary: Option<HistoryBoundary>) -> &'static str {
+    boundary.map_or("", HistoryBoundary::label)
 }
 
 #[cfg(test)]

@@ -20,7 +20,7 @@ import { compiledSigo } from "./host-daemon-fixture.ts";
 // The notice at the top of local history (`TerminalViewport`, states `earliest` and `trimmed`),
 // reached with the keyboard and the wheel in a real window over a real PTY (SIGO-1225).
 
-const PANE = "pane-0";
+const PANE = "probe-pane";
 const NOTICE = `terminal-history-boundary-${PANE}`;
 
 /** Prints whatever is appended to a file, and logs the PTY size at start and on every SIGWINCH. */
@@ -44,8 +44,8 @@ with open(source, "rb") as stream:
 `;
 
 // Shortcuts read these by key code; the automation call only accepts ASCII text.
-const SCROLL_TOP = { text: "a", keyCode: 115, shift: true } as const;
-const SCROLL_BOTTOM = { text: "a", keyCode: 119, shift: true } as const;
+const SCROLL_TOP = { text: "a", keyCode: 115, command: true } as const;
+const SCROLL_BOTTOM = { text: "a", keyCode: 119, command: true } as const;
 
 const lines = (label: string, count: number) =>
   Array.from({ length: count }, (_, i) => `${label}-${String(i).padStart(5, "0")}\r\n`).join("");
