@@ -1,4 +1,4 @@
-//! Connector authorization policy evaluation matching `contexts/connectors/src/domain/policy.ts`.
+//! Connector authorization policy evaluation.
 
 use serde_json::{Value, json};
 use sigo_protocol::connectors::v1::{ConnectionGrant, ConnectionView};

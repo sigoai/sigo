@@ -1,7 +1,7 @@
 import { readAddDeviceLink, type AddDeviceCode } from "@sigo/access/contract";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { CameraView, useCameraPermissions, type PermissionResponse } from "expo-camera";
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Alert, Linking, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { paletteFor } from "../platform/theme/palette.ts";
@@ -20,15 +20,30 @@ function Viewfinder() {
   );
 }
 
+/** Once denied, the system stops asking: only its own settings can allow the camera again. */
+async function openCameraSettings() {
+  try {
+    await Linking.openSettings();
+  } catch {
+    Alert.alert(
+      "Could not open Settings",
+      "Open the system settings and allow the camera for Sigo.",
+    );
+  }
+}
+
 /** Camera: requests permission and scans QR codes, accepting only "Add phone" links. */
 function Camera({
+  permission,
+  onRequestPermission,
   torch,
   onScanned,
 }: {
+  permission: PermissionResponse | null;
+  onRequestPermission: () => Promise<unknown>;
   torch: boolean;
   onScanned: (code: AddDeviceCode) => void;
 }) {
-  const [permission, requestPermission] = useCameraPermissions();
   if (!permission) return null;
   if (!permission.granted)
     return (
@@ -36,9 +51,15 @@ function Camera({
         <Text style={styles.onViewfinder} className="text-body">
           Camera access is required to scan QR codes.
         </Text>
-        <Button variant="secondary" onPress={() => void requestPermission()}>
-          Allow camera access
-        </Button>
+        {permission.canAskAgain ? (
+          <Button variant="secondary" onPress={() => void onRequestPermission()}>
+            Allow camera access
+          </Button>
+        ) : (
+          <Button variant="secondary" onPress={() => void openCameraSettings()}>
+            Open Settings
+          </Button>
+        )}
       </View>
     );
   return (
@@ -93,12 +114,20 @@ export function PairScreen({
   const insets = useSafeAreaInsets();
   const [scanned, setScanned] = useState(initialCode);
   const [torch, setTorch] = useState(false);
+  const [permission, requestPermission] = useCameraPermissions();
   const code = scanned;
   return (
     <View style={styles.root} testID="pair-screen">
       <View style={styles.camera}>
         {/* Stop the camera once a QR code is present to avoid duplicate scans. */}
-        {!code && <Camera torch={torch} onScanned={setScanned} />}
+        {!code && (
+          <Camera
+            permission={permission}
+            onRequestPermission={requestPermission}
+            torch={torch}
+            onScanned={setScanned}
+          />
+        )}
         <Viewfinder />
         <Text style={styles.hint} className="text-center text-body">
           Open &quot;Add phone&quot; in Sigo on your computer
@@ -113,7 +142,7 @@ export function PairScreen({
         >
           Scan to connect
         </Text>
-        {code ? (
+        {code || !permission?.granted ? (
           <View style={styles.button} />
         ) : (
           <ViewfinderButton

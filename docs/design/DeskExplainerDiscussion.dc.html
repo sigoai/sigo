@@ -2,155 +2,132 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop / Web - Explainer follow-ups and comments</title>
+<title>Desktop · Explainer discussion</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
 <helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
-body { margin: 0 }
-/* Shared Explainers kit: the same rules appear in every Explainers board. */
-.xs { position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
-.xs-shell { position: absolute; inset: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); isolation: isolate }
-.xs-ground { position: absolute; inset: 0 0 0 264px; background: var(--surface-ground) }
-.xs-btn { height: 30px; flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: 500 13px/20px var(--font-sans); white-space: nowrap; text-decoration: none }
-.xs-btn.sm { height: 26px; padding: 0 10px; font-size: 12px }
-.xs-btn.ghost { background: transparent; color: var(--fg-muted) }
-.xs-btn.on { background: var(--fill-selected); color: var(--fg) }
-.xs-btn.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-.xs-btn.danger { background: var(--danger); color: var(--fg-on-danger); font-weight: 600 }
-.xs-btn.link { height: auto; padding: 0; background: transparent; color: var(--accent) }
-.xs-btn[disabled] { background: var(--fill-regular); color: var(--fg-disabled); font-weight: 500 }
-.xs-btn kbd { font: 400 11px/16px var(--font-sans); color: var(--fg-subtle) }
-.xs-icon { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted) }
-.xs-icon.sm { width: 24px; height: 24px }
-.xs-icon.on { background: var(--fill-selected); color: var(--fg) }
-.xs-av { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: 600 10px/1 var(--font-sans) }
-.xs-av.lg { width: 24px; height: 24px; font-size: 11px }
-.xs-av.agent { background: var(--accent-dim); color: var(--accent) }
-.xs-tile { width: 24px; height: 24px; flex: none; display: grid; place-items: center; border-radius: var(--radius-tile); background: var(--tile-1); color: var(--fg-on-tile-1); font: 700 12px/1 var(--font-sans) }
-.xs-tile.plain { background: var(--fill-regular); color: var(--fg-muted) }
-.xs-muted { color: var(--fg-muted) } .xs-subtle { color: var(--fg-subtle) } .xs-small { font-size: 12px; line-height: 17px }
-.xs-cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
-.xs-grow { flex: 1; min-width: 0 }
-.xs-dot { width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--accent) }
-.xs-dot.attention { background: var(--status-attention) } .xs-dot.active { background: var(--status-active) } .xs-dot.done { background: var(--status-done) }
-.xs-state { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; font-weight: 500 }
-.xs-state.attention { color: var(--status-attention) } .xs-state.active { color: var(--status-active) } .xs-state.quiet { color: var(--fg-subtle); font-weight: 400 }
-.xs-spin { flex: none; display: block }
-.xs-pop { position: absolute; z-index: 30; box-sizing: border-box; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-/* Menu row (decision 0166): 4px panel, 28px rows in 13/18 regular, a 14px fg-muted icon in a 16px slot, the cursor row on fill-strong, edge-to-edge separators */
-.xs-menu { min-width: 200px; padding: 4px; border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay) }
-.xs-menu .xs-item { min-height: 28px; gap: 8px; padding: 0 8px; font: 400 13px/18px var(--font-sans) }
-.xs-menu .xs-item.on { background: var(--fill-strong) }
-.xs-menu .xs-item > svg { width: 14px; height: 14px; margin: 0 1px; color: var(--fg-muted) }
-.xs-menu .xs-item.danger > svg { color: inherit }
-.xs-menu .xs-small { line-height: 16px }
-.xs-menu .xs-tile { width: 16px; height: 16px; font-size: 9px }
-.xs-menu .xs-rule { margin: 4px -4px; background: var(--line-overlay-divider) }
-.xs-item { width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 10px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: 13px/20px var(--font-sans); text-align: left }
-.xs-item.on { background: var(--fill-selected) } .xs-item.danger { color: var(--danger) }
-.xs-item svg { flex: none; color: var(--fg-subtle) } .xs-item.danger svg { color: inherit }
-.xs-rule { height: 1px; margin: 6px 4px; background: var(--line-overlay) }
-.xs-switch { width: 32px; height: 20px; flex: none; box-sizing: border-box; display: flex; padding: 2px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-switch-off) }
-.xs-switch i { width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb) }
-.xs-switch[aria-checked="true"] { justify-content: flex-end; background: var(--fill-switch-on) }
-.xs-seg { height: 30px; flex: none; box-sizing: border-box; padding: 2px; display: inline-flex; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment) }
-.xs-seg button { display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: 500 13px/20px var(--font-sans) }
-.xs-seg button[aria-selected="true"] { background: var(--fill-segment-on); color: var(--fg) }
-.xs-seg small { font-size: 12px; color: var(--fg-subtle) }
-.xs-thumb { position: relative; display: block; overflow: hidden; border-radius: var(--radius-card); background: var(--surface-canvas); box-shadow: 0 0 0 1px var(--line) }
-.xs-thumb > div { position: absolute; top: 0; left: 0; width: 1040px; transform-origin: 0 0; pointer-events: none }
-.xs-scrim { position: absolute; z-index: 40; inset: 0; display: grid; place-items: center; background: var(--fill-scrim) }
-.xs-dialog { box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.xs-dialog h2 { margin: 0; font-size: 16px; line-height: 22px; font-weight: 600 }
-.xs-dialog p { margin: 6px 0 0; color: var(--fg-muted) }
-.xs-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px }
-.xs-toast { position: absolute; z-index: 30; left: calc(50% + 132px); bottom: 28px; transform: translateX(-50%); height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 6px 0 16px; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-weight: 500; white-space: nowrap }
-/* Discussion: everything floats over the page or sits in a rail the reader opens. Selecting never moves the page. */
-.ed-tools { z-index: 20; display: flex; gap: 2px; padding: 4px; border-radius: var(--radius-capsule) }
-.ed-tools .xs-btn { background: transparent } .ed-tools .xs-btn:first-child { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-.ed-at-passage { position-anchor: --xp-passage; left: anchor(left); top: calc(anchor(bottom) + 10px) }
-.ed-above { position-anchor: --xp-passage; right: anchor(right); bottom: calc(anchor(top) + 8px) }
-.ed-at-figure { position-anchor: --xp-figure; right: calc(anchor(right) + 12px); top: calc(anchor(top) + 88px) }
-.ed-compose { width: 420px; padding: 12px 12px 10px 14px; border-radius: var(--radius-panel) }
-.ed-field { min-height: 44px; font-size: 14px; line-height: 21px }
-.ed-caret { display: inline-block; width: 1.5px; height: 17px; margin-left: 1px; vertical-align: -3px; background: var(--accent) }
-.ed-foot { display: flex; align-items: center; gap: 8px; margin-top: 10px }
-.ed-send { width: 30px; height: 30px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary) }
-.ed-send[disabled] { background: var(--fill-regular); color: var(--fg-disabled) }
-.ed-to { margin-left: -8px }
-.ed-rail { position: absolute; z-index: 5; top: 52px; right: 8px; bottom: 8px; width: 348px; box-sizing: border-box; display: flex; flex-direction: column }
-.ed-head { flex: none; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 12px }
-.ed-hint { flex: none; margin: 0; padding: 0 16px 10px; color: var(--fg-subtle); font-size: 12px; line-height: 16px }
-.ed-list { flex: 1; min-height: 0; overflow: hidden; padding: 0 8px }
-.ed-thread { display: block; width: 100%; box-sizing: border-box; padding: 12px; border: 0; border-radius: var(--radius-card); background: transparent; color: var(--fg); font: 13px/20px var(--font-sans); text-align: left }
-.ed-thread + .ed-thread { margin-top: 2px }
-.ed-thread.open { background: var(--fill-faint) }
-.ed-quote { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: var(--fg-subtle); font-size: 12px; line-height: 16px } .ed-quote svg { flex: none }
-.ed-quote.lost span { text-decoration: line-through }
-.ed-msg { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 1px 10px } .ed-msg + .ed-msg { margin-top: 12px }
-.ed-who { display: flex; align-items: baseline; gap: 6px; font-weight: 600 } .ed-who small { font-size: 12px; font-weight: 400; color: var(--fg-subtle) }
-.ed-text { grid-column: 2; overflow-wrap: anywhere }
-.ed-meta { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 30px }
-.ed-choices { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0 30px }
-.ed-reply { display: flex; align-items: center; min-height: 34px; box-sizing: border-box; margin: 12px 0 0 30px; padding: 0 5px 0 12px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-input); color: var(--fg-subtle) }
-.ed-empty { display: grid; justify-items: center; gap: 4px; padding: 120px 32px 0; text-align: center }
+body{margin:0}
+/* Explainers kit, the same in every Explainers board. Around a page there is one 44px title row and nothing else (rule M2) */
+.xs{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.xs button{margin:0;border:0;font:inherit}
+.xs-shell{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate}
+.xs-ground{position:absolute;inset:0 0 0 264px;background:var(--surface-ground)}
+.xs-card{position:absolute;z-index:2;inset:8px 8px 8px 264px;box-sizing:border-box;display:flex;flex-direction:column;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.xs-bar{height:44px;flex:none;box-sizing:border-box;display:flex;align-items:center;gap:4px;padding:0 10px}
+.xs-bar h1{margin:0 6px 0 4px;font-size:14px;line-height:20px;font-weight:600;white-space:nowrap}
+.xs-place{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.xs .xs-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:0 11px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500;white-space:nowrap;text-decoration:none}
+.xs .xs-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.xs .xs-btn.on{background:var(--fill-selected);color:var(--fg)}
+.xs .xs-btn.main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.xs .xs-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.xs .xs-btn.big{height:32px;padding:0 14px;gap:8px}
+.xs .xs-btn[disabled]{background:var(--fill-regular);color:var(--fg-disabled)}
+.xs-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.xs .xs-icon{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted)}
+.xs .xs-icon.on{background:var(--fill-selected);color:var(--fg)}
+.xs-muted{color:var(--fg-muted)} .xs-subtle{color:var(--fg-subtle)} .xs-small{font-size:12px;line-height:16px}
+.xs-cut{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.xs-grow{flex:1;min-width:0}
+.xs-dot{width:7px;height:7px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)}
+.xs-state{flex:none;display:inline-flex;align-items:center;gap:7px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.xs-pop{position:absolute;z-index:30;box-sizing:border-box;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.xs-menu{padding:4px}
+.xs .xs-item{width:100%;min-height:28px;box-sizing:border-box;display:flex;align-items:center;gap:9px;padding:0 8px;border-radius:var(--radius-row);background:transparent;color:inherit;line-height:18px;text-align:left}
+.xs .xs-item.two{padding:6px 8px}
+.xs .xs-item.on{background:var(--fill-strong)} .xs .xs-item.on .xs-subtle{color:var(--fg-muted)}
+.xs-item svg{flex:none;color:var(--fg-muted)}
+.xs-rule{height:1px;margin:4px;background:var(--line-overlay-divider)}
+.xs .xs-switch{width:32px;height:18px;flex:none;box-sizing:border-box;display:flex;padding:2px;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.xs-switch i{width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.xs .xs-switch[aria-checked=true]{justify-content:flex-end;background:var(--fill-switch-on)}
+.xs-tabs{display:flex;gap:2px}
+.xs .xs-tabs button{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font-weight:500}
+.xs .xs-tabs button[aria-selected=true]{background:var(--fill-selected);color:var(--fg)}
+.xs-tabs small{font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.xs-thumb{position:relative;display:block;flex:none;overflow:hidden;border-radius:var(--radius-row);background:var(--surface-canvas);box-shadow:0 0 0 .5px var(--line)}
+.xs-thumb>div{position:absolute;top:0;left:0;width:1040px;transform-origin:0 0;pointer-events:none}
+.xs-scrim{position:absolute;z-index:40;inset:0;display:grid;place-items:center;background:var(--fill-scrim)}
+/* The one dialog (rules D1 to D4) */
+.xs-dialog{width:400px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.xs-dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.xs-dialog p{margin:6px 0 0;color:var(--fg-muted)}
+.xs-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+/* One notice at the bottom center: a sentence and at most one button (rule M8) */
+.xs-toast{position:absolute;z-index:30;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;min-height:44px;box-sizing:border-box;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+.xs-toast small{display:block;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+/* An agent asks or has something to show: a card at the bottom of its own pane, in the look of the cards on Home (rule M7) */
+.xs-ask{position:absolute;z-index:6;left:276px;bottom:20px;width:653px;box-sizing:border-box;display:flex;gap:18px;padding:18px 18px 16px 20px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-composer)}
+.xs-ask h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+.xs-ask p{margin:3px 0 0;color:var(--fg-muted)}
+.xs-ask .xs-thumb{width:152px;height:96px}
+/* Selecting never moves the page: what follows floats at the selection. Threads are in a card of their own beside the page */
+.ed-tools{z-index:20;display:flex;gap:2px;padding:3px;border-radius:var(--radius-capsule)}
+.xs .ed-tools .xs-btn{color:var(--fg)}
+.ed-at-passage{position-anchor:--xp-passage;left:anchor(left);top:calc(anchor(bottom) + 10px)}
+.ed-above{position-anchor:--xp-passage;right:anchor(right);bottom:calc(anchor(top) + 8px)}
+.ed-at-figure{position-anchor:--xp-figure;right:calc(anchor(right) + 12px);top:calc(anchor(top) + 88px)}
+.ed-compose{width:440px;padding:14px 12px 10px 16px;border-radius:var(--radius-panel);box-shadow:var(--elevation-overlay),0 0 0 .5px var(--line)}
+.ed-field{min-height:48px;font-size:15px;line-height:24px}
+.ed-caret{display:inline-block;width:1.5px;height:17px;margin-left:1px;vertical-align:-3px;background:var(--accent)}
+.ed-foot{display:flex;align-items:center;gap:8px;margin-top:8px}
+.xs .ed-send{width:28px;height:28px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:var(--fill-primary);color:var(--fg-on-primary)}
+.xs .ed-send[disabled]{background:var(--fill-regular);color:var(--fg-disabled)}
+.xs-card.ed-rail{inset:8px 8px 8px auto;width:356px}
+.ed-list{flex:1;min-height:0;overflow:hidden;padding:2px 8px 0}
+.ed-thread{padding:12px 10px 14px;border-radius:var(--radius-card)}
+.ed-thread+.ed-thread{margin-top:4px}
+.ed-thread.open{background:var(--fill-faint)}
+.ed-quote{display:flex;align-items:center;gap:8px;min-height:20px;margin-bottom:8px;color:var(--fg-subtle);font-size:12px;line-height:16px}
+.ed-quote.lost .xs-cut{text-decoration:line-through}
+.ed-msg{display:grid;grid-template-columns:20px minmax(0,1fr);gap:0 10px}
+.ed-msg+.ed-msg{margin-top:12px}
+.ed-who{display:flex;align-items:baseline;gap:7px;font-weight:600}
+.ed-who small{font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.ed-text{grid-column:2;overflow-wrap:anywhere}
+.ed-meta{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin:8px 0 0 30px}
+.ed-reply{height:36px;display:flex;align-items:center;margin:12px 0 0 30px;padding:0 12px;border-radius:var(--radius-row);background:var(--surface-pane);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg-subtle)}
+.ed-empty{padding:150px 32px 0;text-align:center}
 </style>
 </helmet>
 <div class="{{themeClass}}">
 <div class="xs">
-  <dc-import name="DeskExplainerReader" theme="{{theme}}" view="{{readerView}}" mark="{{mark}}" scroll="{{scroll}}" rail="{{rail}}" count="{{count}}" audience="{{audience}}" hint-size="100%,900px"></dc-import>
+  <dc-import name="DeskExplainerReader" theme="{{theme}}" view="{{readerView}}" mark="{{mark}}" scroll="{{scroll}}" rail="{{rail}}" count="{{count}}" audience="{{audience}}" asking="{{asking}}" away="{{away}}" hint-size="100%,900px"></dc-import>
 
-  <!-- Selection toolbar: just below the selection, over the page -->
-  <sc-if value="{{tools}}" hint-placeholder-val="{{ true }}">
-    <div class="{{toolsClass}}" role="toolbar" aria-label="Selection">
-      <sc-if value="{{canAsk}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn">Ask</button></sc-if>
-      <sc-if value="{{canComment}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn">Comment</button></sc-if>
-      <button type="button" class="xs-btn">Copy</button>
+  <!-- What can be done with a selection. None stands out -->
+  <sc-if value="{{tools}}" hint-placeholder-val="{{ true }}"><div class="{{toolsClass}}" role="toolbar" aria-label="Selection"><sc-if value="{{canAsk}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn">Ask</button></sc-if><button type="button" class="xs-btn">Comment</button><button type="button" class="xs-btn">Copy</button></div></sc-if>
+
+  <!-- The field takes the place of the buttons. Its last row always says who will read it -->
+  <sc-if value="{{composer}}" hint-placeholder-val="{{ false }}"><section class="xs-pop ed-compose ed-at-passage" role="dialog" aria-label="{{composer.label}}">
+    <div class="ed-field" role="textbox" aria-multiline="true" aria-label="{{composer.label}}">{{composer.text}}<span class="ed-caret" aria-hidden="true"></span></div>
+    <sc-if value="{{composer.note}}" hint-placeholder-val="{{ false }}"><p class="xs-small xs-muted" style="margin: 6px 0 0">{{composer.note}}</p></sc-if>
+    <div class="ed-foot"><sc-if value="{{composer.to}}" hint-placeholder-val="{{ true }}"><button type="button" class="xs-btn" style="margin-left: -11px" aria-haspopup="menu">{{composer.to}}<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button></sc-if><span class="xs-small xs-subtle">{{composer.audience}}</span><span class="xs-grow"></span><button type="button" class="ed-send" aria-label="Send" disabled="{{composer.blocked}}"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"></path></svg></button></div>
+  </section></sc-if>
+
+  <sc-if value="{{rail}}" hint-placeholder-val="{{ false }}"><aside class="xs-card ed-rail" aria-label="Discussion">
+    <header class="xs-bar"><div class="xs-tabs" role="tablist" aria-label="Discussion"><button type="button" role="tab" aria-selected="{{followUpsOn}}">Your questions <small>{{followUpCount}}</small></button><sc-if value="{{shared}}" hint-placeholder-val="{{ true }}"><button type="button" role="tab" aria-selected="{{commentsOn}}">Comments <small>{{commentCount}}</small></button></sc-if></div><span class="xs-grow"></span><button type="button" class="xs-icon" aria-label="Close discussion" title="Close discussion"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></header>
+    <p class="xs-small xs-subtle" style="flex: none; margin: 0; padding: 2px 18px 10px">{{railHint}}</p>
+    <div class="ed-list" data-content>
+      <sc-for list="{{threads}}" as="t" hint-placeholder-count="3"><section class="{{t.cls}}" aria-label="{{t.label}}">
+        <div class="{{t.quoteClass}}"><sc-if value="{{t.choices}}" hint-placeholder-val="{{ false }}"><span class="xs-dot" role="img" aria-label="Needs you"></span></sc-if><span class="xs-cut xs-grow">{{t.quote}}</span><sc-if value="{{t.from}}" hint-placeholder-val="{{ false }}"><span>{{t.from}}</span></sc-if><sc-if value="{{t.canResolve}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon" style="margin: -4px -4px -4px 0" aria-label="Resolve" title="Resolve"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button></sc-if></div>
+        <sc-for list="{{t.messages}}" as="m" hint-placeholder-count="2"><div class="ed-msg"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="{{m.who}}" letter="{{m.letter}}" size="20" hint-size="20px,20px"></dc-import><div class="ed-who">{{m.name}}<small>{{m.time}}</small></div><div class="ed-text">{{m.text}}</div></div></sc-for>
+        <sc-if value="{{t.working}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><svg viewBox="0 0 5 8" width="6" height="9.6" fill="currentColor" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><circle cx="1" cy="1" r="1"></circle><circle cx="4" cy="1" r="1"></circle><circle cx="4" cy="4" r="1"></circle><circle cx="4" cy="7" r="1"></circle></svg><span class="xs-small xs-subtle xs-cut xs-grow">{{t.working}}</span><button type="button" class="xs-btn" style="margin-right: -8px">Open</button></div></sc-if>
+        <sc-if value="{{t.waiting}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-small xs-subtle xs-grow">{{t.waiting}}</span><button type="button" class="xs-btn">Take back</button></div></sc-if>
+        <sc-if value="{{t.error}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-small xs-grow" style="color: var(--danger)">{{t.error}}</span><button type="button" class="xs-btn soft">Try again</button></div></sc-if>
+        <sc-if value="{{t.choices}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><sc-for list="{{t.choices}}" as="c" hint-placeholder-count="2"><button type="button" class="xs-btn soft">{{c}}</button></sc-for></div></sc-if>
+        <sc-if value="{{t.actions}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><sc-for list="{{t.actions}}" as="a" hint-placeholder-count="1"><button type="button" class="xs-btn soft">{{a}}</button></sc-for></div></sc-if>
+        <sc-if value="{{t.reply}}" hint-placeholder-val="{{ false }}"><div class="ed-reply">{{t.reply}}</div></sc-if>
+      </section></sc-for>
+      <sc-if value="{{railEmpty}}" hint-placeholder-val="{{ false }}"><div class="ed-empty"><b style="font-size: 15px; line-height: 22px; font-weight: 600">Ask about any part</b><p class="xs-muted" style="margin: 4px 0 0">Select text or a part of a diagram. The agent that wrote the page answers.</p></div></sc-if>
     </div>
-  </sc-if>
-
-  <!-- Composer: takes the toolbar's place, same anchor. The bottom row always says who will read it. -->
-  <sc-if value="{{composer}}" hint-placeholder-val="{{ false }}">
-    <section class="{{composerClass}}" role="dialog" aria-label="{{composer.label}}">
-      <div class="ed-field" role="textbox" aria-multiline="true" aria-label="{{composer.label}}">{{composer.text}}<span class="ed-caret" aria-hidden="true"></span></div>
-      <sc-if value="{{composer.note}}" hint-placeholder-val="{{ false }}"><p class="xs-small xs-muted" style="margin: 6px 0 0">{{composer.note}}</p></sc-if>
-      <div class="ed-foot"><button type="button" class="xs-btn sm ghost ed-to" aria-haspopup="menu">{{composer.to}}<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"></path></svg></button><span class="xs-grow"></span><span class="xs-small xs-subtle">{{composer.audience}}</span><button type="button" class="ed-send" aria-label="Send" disabled="{{composer.blocked}}"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3.5M4 7.2 8 3.2l4 4"></path></svg></button></div>
-    </section>
-  </sc-if>
-
-  <sc-if value="{{rail}}" hint-placeholder-val="{{ false }}">
-    <aside class="ed-rail" aria-label="Discussion">
-      <header class="ed-head">
-        <sc-if value="{{showTabs}}" hint-placeholder-val="{{ true }}"><div class="xs-seg" role="tablist" aria-label="Discussion"><button type="button" role="tab" aria-selected="{{followUpsOn}}">Follow-ups <small>{{followUpCount}}</small></button><button type="button" role="tab" aria-selected="{{commentsOn}}">Comments <small>{{commentCount}}</small></button></div></sc-if>
-        <sc-if value="{{onlyFollowUps}}" hint-placeholder-val="{{ false }}"><h2 style="margin: 0 0 0 4px; font-size: 14px; font-weight: 600">Follow-ups</h2></sc-if>
-        <span class="xs-grow"></span><button type="button" class="xs-icon" aria-label="Close discussion"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-      </header>
-      <p class="ed-hint">{{railHint}}</p>
-      <div class="ed-list">
-        <sc-for list="{{threads}}" as="t" hint-placeholder-count="3">
-          <section class="{{t.cls}}" aria-label="{{t.label}}">
-            <div class="{{t.quoteClass}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6.5 4.5C4.5 5.2 3.5 6.6 3.5 9v2.5h3V8.5h-1.5M12.5 4.5c-2 .7-3 2.1-3 4.5v2.5h3V8.5H11"></path></svg><span class="xs-cut xs-grow">{{t.quote}}</span><sc-if value="{{t.from}}" hint-placeholder-val="{{ false }}"><span>{{t.from}}</span></sc-if><sc-if value="{{t.canResolve}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-icon sm" aria-label="Resolve" style="margin: -4px -6px -4px 0"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg></button></sc-if></div>
-            <sc-for list="{{t.messages}}" as="m" hint-placeholder-count="2">
-              <div class="ed-msg"><sc-if value="{{m.agent}}" hint-placeholder-val="{{ false }}"><img src="data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" alt="" width="18" height="18" style="margin: 1px"></sc-if><sc-if value="{{m.letter}}" hint-placeholder-val="{{ true }}"><span class="xs-av" aria-hidden="true">{{m.letter}}</span></sc-if><div class="ed-who">{{m.name}}<small>{{m.time}}</small></div><div class="ed-text">{{m.text}}</div></div>
-            </sc-for>
-            <sc-if value="{{t.working}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-state active"><svg class="xs-spin" viewBox="0 0 5 8" width="7" height="11" fill="currentColor" aria-hidden="true"><circle cx="1" cy="1" r="1"></circle><circle cx="4" cy="1" r="1"></circle><circle cx="4" cy="4" r="1"></circle><circle cx="4" cy="7" r="1"></circle></svg>In progress</span><span class="xs-small xs-subtle xs-cut xs-grow">{{t.working}}</span><button type="button" class="xs-btn sm ghost" style="margin-right: -8px"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="12" height="10" rx="2"></rect><path d="M4.8 6.3 6.8 8l-2 1.7M8.5 10h2.5"></path></svg>Open</button></div></sc-if>
-            <sc-if value="{{t.waiting}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-state quiet xs-grow"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="5.8"></circle><path d="M8 4.8V8l2.2 1.4"></path></svg>{{t.waiting}}</span><button type="button" class="xs-btn sm ghost">Withdraw</button><button type="button" class="xs-icon sm" aria-label="Send from another computer" style="margin-left: -6px"><svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg></button></div></sc-if>
-            <sc-if value="{{t.error}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-state attention xs-grow"><span class="xs-dot attention"></span>{{t.error}}</span><button type="button" class="xs-btn sm">Try again</button></div></sc-if>
-            <sc-if value="{{t.choices}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><span class="xs-state attention"><span class="xs-dot attention"></span>Needs you</span></div><div class="ed-choices" style="margin-top: 8px"><sc-for list="{{t.choices}}" as="c" hint-placeholder-count="2"><button type="button" class="xs-btn sm">{{c}}</button></sc-for></div></sc-if>
-            <sc-if value="{{t.result}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><button type="button" class="xs-btn sm">{{t.result}}</button><sc-if value="{{t.post}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-btn sm">{{t.post}}</button></sc-if></div></sc-if>
-            <sc-if value="{{t.askAgent}}" hint-placeholder-val="{{ false }}"><div class="ed-meta"><button type="button" class="xs-btn sm">Ask agent</button><span class="xs-small xs-subtle">You can edit it before sending</span></div></sc-if>
-            <sc-if value="{{t.reply}}" hint-placeholder-val="{{ false }}"><div class="ed-reply"><span class="xs-grow">{{t.reply}}</span></div></sc-if>
-          </section>
-        </sc-for>
-        <sc-if value="{{railEmpty}}" hint-placeholder-val="{{ false }}"><div class="ed-empty"><strong style="font-size: 14px; font-weight: 600">Ask about any part</strong><span class="xs-muted">Select text or a part of a diagram. The agent that wrote this page answers.</span></div></sc-if>
-      </div>
-      <sc-if value="{{resolved}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-item" style="flex: none; height: 44px; padding: 0 20px; color: var(--fg-muted)"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"></path></svg>{{resolved}}<span class="xs-grow"></span><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4l4 4-4 4"></path></svg></button></sc-if>
-    </aside>
-  </sc-if>
+    <sc-if value="{{resolved}}" hint-placeholder-val="{{ false }}"><button type="button" class="xs-item" style="flex: none; height: 44px; padding: 0 18px; border-radius: 0; color: var(--fg-muted)"><span class="xs-grow">{{resolved}}</span><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></button></sc-if>
+  </aside></sc-if>
 </div>
 </div>
 </x-dc>
@@ -160,56 +137,47 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'select-text';
     const is = (...names) => names.includes(view);
-    const guest = is('select-guest');
-    const diagram = is('select-diagram');
-    const tools = is('select-text', 'select-diagram', 'select-guest');
-    const shared = !is('empty');
-    const me = (time, text) => ({ name: 'You', letter: 'L', time, text });
-    const person = (name, time, text) => ({ name, letter: name.charAt(0), time, text });
-    const agent = (time, text, who) => ({ name: 'Claude', agent: true, letter: '', time: time + ', ' + (who ?? 'Original conversation').toLowerCase(), text });
-    const composers = {
-      ask: { text: 'What happens if I type on both at once?', to: 'Claude, original conversation', audience: 'Only you' },
-      'peek-ask': { text: 'What happens if I type on both at once?', to: 'Claude, original conversation', audience: 'Only you' },
-      'ask-new-agent': { text: 'What happens if I type on both at once?', to: 'New agent on MacBook Pro', audience: 'Only you', note: 'The original conversation is gone. A new Claude starts with this page, its source note, and your question.' },
-      'ask-waiting': { text: 'What happens if I type on both at once?', to: 'Claude on Mac mini', audience: 'Only you', note: 'Mac mini is offline. It gets your question when it is back, or you can pick another computer.' },
-      'ask-untrusted': { text: 'What happens if I type on both at once?', to: 'Claude, original conversation', audience: 'Only you', note: 'This browser is not trusted by MacBook Pro yet. Approve it there to send questions.', blocked: true },
-      comment: { text: 'Does this resize my window too when you pick up your phone?', to: 'Comment', audience: 'Payments can read this' },
-      'ask-about-comment': { text: 'Mei asks: “Does this resize my window too when you pick up your phone?” Answer it, and add it to the page if the page does not say.', to: 'Claude, original conversation', audience: 'Only you' }
-    };
-    const raw = composers[view];
-    const composer = raw ? { note: '', blocked: false, ...raw, label: view === 'comment' ? 'Comment to Payments' : 'Ask about the selection' } : null;
-    const thread = (o) => ({ from: '', canResolve: false, working: '', waiting: '', error: '', choices: null, result: '', post: '', askAgent: false, reply: '', ...o, cls: 'ed-thread' + (o.open ? ' open' : ''), quoteClass: 'ed-quote' + (o.lost ? ' lost' : ''), label: 'Thread on ' + o.quote });
-    const passage = 'Only one device controls the terminal at a time';
-    const question = me('9:08 AM', 'What happens if I type on both at once?');
-    const answer = agent('9:10 AM', 'The last key wins. Each key takes control, so the width flips between your Mac and your phone until one of you stops. Nothing you typed is lost.');
-    const sleep = thread({ quote: 'Mac goes to sleep', messages: [me('9:31 AM', 'Can it wake the Mac?'), agent('9:33 AM', 'Only over the same network, and only if Wake for network access is on. Should the page explain how to turn it on?')], choices: ['Add a short section', 'Just a sentence'], reply: '' });
-    const relay = thread({ quote: 'Relay: Cannot read it', messages: [me('Just now', 'How do you know it cannot?')], working: 'Reading relay/src/frame.rs' });
-    const sets = {
-      'follow-ups': [thread({ open: true, quote: passage, messages: [question, answer], result: 'See it in v5', reply: 'Reply…' }), sleep, relay],
-      answered: [thread({ open: true, quote: passage, messages: [question, agent('9:10 AM', answer.text, 'New agent'), me('9:11 AM', 'So my Mac stays narrow until I touch it?'), agent('9:12 AM', 'Yes. It takes its width back on the first key you press there. I added that to the page.', 'New agent')], result: 'See it in v5', reply: 'Reply…' }), relay],
-      waiting: [thread({ open: true, quote: passage, messages: [question], waiting: 'Waiting for Mac mini' }), sleep],
-      failed: [thread({ open: true, quote: passage, messages: [question], error: 'Claude stopped before answering' }), sleep],
-      'answer-for-comment': [thread({ open: true, quote: 'Taking control from a phone resizes the terminal', messages: [me('9:40 AM', 'Mei asks whether this resizes their window too.'), agent('9:41 AM', 'Only if they are looking at the same terminal. Their other windows keep their size.')], result: 'Post to Mei’s comment', reply: 'Reply…' }), relay],
-      'original-removed': [thread({ open: true, lost: true, quote: 'Taking control always resizes the terminal.', from: 'From v3', messages: [me('Dec 12', 'Always? Even from an iPad?'), agent('Dec 12', 'No. An iPad in landscape is wide enough to keep the size. I rewrote this part.')], result: 'Open v3', reply: 'Reply…' }), relay],
+    const guest = is('select-guest'), diagram = is('select-diagram'), shared = !is('empty');
+    const me = (time, text, name) => ({ name: name ?? 'You', who: 'person', letter: 'Z', time, text });
+    const person = (name, time, text) => ({ name, who: 'person', letter: name[0], time, text });
+    const agent = (time, text, name) => ({ name: name ?? 'Claude Code', who: 'claude', letter: '', time, text });
+    const both = 'What happens if I type on both at once?', mei = 'Does this resize my window too when you pick up your phone?';
+    const raw = {
+      ask: { text: both }, 'peek-ask': { text: both },
+      'ask-new-agent': { text: both, to: 'New agent on MacBook Pro', note: 'The conversation that made this page is gone. A new agent starts with the page, its notes and your question.' },
+      'ask-waiting': { text: both, to: 'Claude Code on vps-tokyo', note: 'vps-tokyo is offline. It gets your question when it is back, or you choose another computer.' },
+      'ask-untrusted': { text: both, note: 'MacBook Pro does not know this browser yet. Approve it there, then send.', blocked: true },
+      comment: { text: mei, to: '', audience: 'Everyone in Payments can read this' },
+      'ask-about-comment': { text: 'Mei asks: “' + mei + '” Answer it, and add it to the page if the page does not say.' }
+    }[view];
+    const composer = raw ? { note: '', blocked: false, to: 'Claude Code', audience: 'Only you see this', ...raw, label: is('comment') ? 'Comment' : 'Ask about the selection' } : null;
+    const thread = (o) => ({ from: '', canResolve: false, working: '', waiting: '', error: '', choices: null, actions: null, reply: '', ...o, cls: 'ed-thread' + (o.open ? ' open' : ''), quoteClass: 'ed-quote' + (o.lost ? ' lost' : ''), label: 'About ' + o.quote });
+    const passage = 'Only one device controls the terminal at a time', resize = 'Taking control from a phone resizes the terminal';
+    const question = me('41m', both), text = 'The last key wins. Each key takes control, so the width flips between your Mac and your phone until one of you stops. Nothing you typed is lost.';
+    // A question from the agent: its options are equal, in its own words (rule A5)
+    const sleep = thread({ quote: 'Mac goes to sleep', messages: [me('12m', 'Can it wake the Mac?'), agent('9m', 'Only over the same network, and only if Wake for network access is on. Should the page explain how to turn it on?')], choices: ['Add a short section', 'Just a sentence'] });
+    const relay = thread({ quote: 'Relay: Cannot read it', messages: [me('now', 'How do you know it cannot?')], working: 'Reading relay/src/frame.rs' });
+    const threads = {
+      'follow-ups': [thread({ open: true, quote: passage, messages: [question, agent('39m', text)], actions: ['Show on the page'], reply: 'Reply' }), sleep, relay],
+      answered: [thread({ open: true, quote: passage, messages: [question, agent('39m', text), me('38m', 'So my Mac stays narrow until I touch it?'), agent('37m', 'Yes. It takes its width back on the first key you press there. I added that to the page.')], actions: ['Show on the page'], reply: 'Reply' }), relay],
+      waiting: [thread({ open: true, quote: passage, messages: [question], waiting: 'Waits until vps-tokyo is back' }), sleep],
+      failed: [thread({ open: true, quote: passage, messages: [question], error: 'The agent stopped before it answered' }), sleep],
+      'answer-for-comment': [thread({ open: true, quote: resize, messages: [me('4m', 'Mei asks whether this resizes their window too.'), agent('3m', 'Only if they are looking at the same terminal. Their other windows keep their size.')], actions: ['Post as your reply'], reply: 'Reply' }), relay],
+      'original-removed': [thread({ open: true, lost: true, quote: 'Taking control always resizes the terminal.', from: 'Only in v3', messages: [me('3d', 'Always? Even from an iPad?'), agent('3d', 'No. An iPad in landscape is wide enough to keep the size. I rewrote this part.')], actions: ['Open v3'], reply: 'Reply' }), relay],
       comments: [
-        thread({ open: true, canResolve: true, quote: 'Taking control from a phone resizes the terminal', messages: [person('Mei', '20m', 'Does this resize my window too when you pick up your phone?')], askAgent: true, reply: 'Reply to Mei…' }),
-        thread({ canResolve: true, quote: 'About 40 ms round trip', from: 'From v3', messages: [person('Ken', 'Dec 13', 'Is this on hotel Wi-Fi or in the office?'), me('Dec 13', 'Office. I will add a range.')] })
+        thread({ open: true, canResolve: true, quote: resize, messages: [person('Mei', '20m', mei)], actions: ['Ask the agent…'], reply: 'Reply to Mei' }),
+        thread({ canResolve: true, quote: 'About 40 ms round trip', messages: [person('Ken', '2d', 'Is this on hotel Wi-Fi or in the office?'), me('2d', 'Office. I will add a range.')] })
       ],
-      'comment-thread': [thread({ open: true, canResolve: true, quote: 'Taking control from a phone resizes the terminal', from: 'Addressed in v5', messages: [person('Mei', '20m', 'Does this resize my window too when you pick up your phone?'), { ...me('2m', 'Only if you are looking at the same terminal. Your other windows keep their size.'), name: 'You, with Claude’s answer' }, person('Sam', '1m', 'Good to know, I saw this yesterday.')], reply: 'Reply…' })]
-    };
-    const threads = sets[view] ?? [];
-    const rail = threads.length > 0 || is('empty');
-    const onComments = is('comments', 'comment-thread');
+      'comment-thread': [thread({ open: true, canResolve: true, quote: resize, from: 'Changed in v5', messages: [person('Mei', '20m', mei), me('2m', 'Only if you are looking at the same terminal. Your other windows keep their size.', 'You and Claude Code'), person('Sam', '1m', 'Good to know, I saw this yesterday.')], reply: 'Reply' })]
+    }[view] ?? [];
+    const rail = threads.length > 0 || is('empty'), onComments = is('comments', 'comment-thread');
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      readerView: guest ? 'member' : is('peek-ask') ? 'peek' : 'private',
-      mark: diagram ? 'diagram' : is('comments', 'comment-thread', 'answer-for-comment') ? 'comment' : is('empty', 'original-removed') ? (is('empty') ? '' : 'all') : 'sentence',
-      scroll: diagram || is('empty') ? 0 : is('peek-ask') ? 500 : 620, rail, count: is('empty') ? 0 : guest ? 2 : 5, audience: shared ? 'Payments, public v3' : 'Only you',
-      tools, canAsk: !guest, canComment: true, toolsClass: 'xs-pop ed-tools ' + (diagram ? 'ed-at-figure' : 'ed-above'),
-      composer, composerClass: 'xs-pop ed-compose ed-at-passage',
-      showTabs: shared, onlyFollowUps: !shared, followUpsOn: String(!onComments), commentsOn: String(onComments), followUpCount: 3, commentCount: 2,
-      railHint: onComments ? 'Everyone in Payments can read and reply.' : 'Only you can see these.',
-      threads, railEmpty: is('empty'), resolved: is('follow-ups', 'comments') ? (onComments ? '4 resolved' : '2 earlier') : ''
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', readerView: guest ? 'member' : is('peek-ask') ? 'peek' : 'private', shared,
+      mark: diagram ? 'diagram' : is('comments', 'comment-thread', 'answer-for-comment') ? 'comment' : is('empty') ? '' : is('original-removed') ? 'all' : 'sentence',
+      scroll: diagram || is('empty') ? 0 : is('peek-ask') ? 500 : 620, rail, away: is('ask-waiting', 'waiting') ? 'vps-tokyo' : '', asking: threads.some((t) => t.choices), count: is('empty') ? 0 : guest ? 2 : 5, audience: shared ? 'Payments, public' : 'Only you',
+      tools: is('select-text', 'select-diagram', 'select-guest'), canAsk: !guest, toolsClass: 'xs-pop ed-tools ' + (diagram ? 'ed-at-figure' : 'ed-above'), composer,
+      followUpsOn: String(!onComments), commentsOn: String(onComments), followUpCount: is('empty') ? '' : 3, commentCount: 2, railHint: onComments ? 'Everyone in Payments can read and reply' : 'Only you see these',
+      threads, railEmpty: is('empty'), resolved: is('comments') ? '4 resolved' : ''
     };
   }
 }

@@ -139,10 +139,7 @@
         "contexts/*/src/**",
         "packages/relay-tunnel/src/**",
         "packages/sqlite-store/src/**",
-        "packages/decision-protocol/src/**",
-        "packages/bot-tooling/src/**",
-        "packages/code-view/src/**",
-        "packages/pi-brain-adapter/src/**"
+        "packages/code-view/src/**"
       ],
       "rules": { "typescript/no-unsafe-type-assertion": "error" }
     },

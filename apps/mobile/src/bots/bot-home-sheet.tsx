@@ -36,6 +36,7 @@ export interface BotHomePanelProps {
   readonly tasks: readonly BotTask[];
   readonly documents: readonly BotDocument[];
   readonly proofs: readonly BotDeliveryProof[];
+  readonly openableTaskIds: ReadonlySet<string>;
   readonly onSelectTask: (task: BotTask) => void;
   readonly onOpenProof: (proof: BotDeliveryProof) => void;
   readonly onSaveDocument: (kind: BotDocumentKind, content: string) => Promise<void>;
@@ -55,6 +56,7 @@ export interface BotHomePanelProps {
 export function BotHomeContent({
   bot,
   tasks,
+  openableTaskIds,
   documents,
   proofs,
   onSelectTask,
@@ -137,7 +139,11 @@ export function BotHomeContent({
           />
 
           {activeTab === "tasks" ? (
-            <BotHomeTasksTab tasks={tasks} onSelectTask={onSelectTask} />
+            <BotHomeTasksTab
+              tasks={tasks}
+              openableTaskIds={openableTaskIds}
+              onSelectTask={onSelectTask}
+            />
           ) : (
             <BotHomeMaterialsTab
               documents={documents}

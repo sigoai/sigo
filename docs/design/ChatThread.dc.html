@@ -13,480 +13,217 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.ct-quiet:hover{background:var(--fill-hover)!important;color:var(--fg)!important}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="{{rootStyle}}">
-  <div style="flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column">
-  <sc-if value="{{isOpen}}" hint-placeholder-val="{{ true }}">
-  <!-- Reading column (decision 0096): at most 720 wide with its gutters, centred, so body text stops at 680 (0055) in wide panes; the list still scrolls edge to edge -->
-  <div style="{{s.list}}">
-  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 20px 20px 16px; display: flex; flex-direction: column; gap: 16px; font-size: 15px; line-height: 24px">
-    <!-- Scrolled to the top: older entries page in by cursor (ADR-0012); the row holds its place so the list does not jump -->
-    <sc-if value="{{loadingOlder}}" hint-placeholder-val="{{ false }}">
-      <div role="status" style="height: 24px; display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-muted)" stroke-width="1.6" stroke-linecap="round"></path></svg>
-        Loading earlier messages
-      </div>
-    </sc-if>
-    <div role="separator" aria-label="New conversation" style="display: flex; align-items: center; gap: 10px; color: var(--fg-subtle); font-size: 11px; line-height: 16px">
-      <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-      <span>New conversation · 10:12</span>
-      <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-    </div>
-    <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Wrap up SIGO-13: merge the remaining sub-tickets, run check, then tick acceptance in the issue tracker.</div>
-    <p style="margin: 0">SIGO-22 merged into the integration branch <code style="font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent)">5a993123</code>. Standards and Spec reviews are running in parallel.</p>
-    <!-- A run of calls folds into one quiet line in its place, worded as a group line even for one call (decisions 0101, 0119). A run that has ended (the agent wrote again, or the turn ended) stays in its place as this line, working or finished, with the agent's text around it, as in the Claude app's Normal view (decision 0150) -->
-    <button type="button" aria-expanded="false" style="{{toolRow}}">
-      <span style="flex: none">Ran 2 commands, read 3 files, edited 2 files</span>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-    </button>
-    <!-- The agent's own Markdown, as the Chat reader draws it (decision 0148): a paragraph, then a plain list, 18px indent and 2px between items -->
-    <div style="display: flex; flex-direction: column; gap: 12px">
-      <p style="margin: 0">All four sub-tickets are done:</p>
-      <ul style="margin: 0; padding-left: 18px; list-style: disc">
-        <sc-for list="{{tickets}}" as="k" hint-placeholder-count="4">
-          <li style="{{k.style}}">{{k.id}}: {{k.name}}</li>
-        </sc-for>
-      </ul>
-    </div>
-    <!-- The finished plan leaves one row where its last update was; it opens to the task list (decision 0117) -->
-    <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
-    <button type="button" aria-expanded="false" style="{{toolRow}}">
-            <span style="flex: none">Completed 4 tasks</span>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-    </button>
-    </sc-if>
-    <p style="margin: 0">Ready to tick SIGO-13 acceptance in the issue tracker. Android verified only up to the pairing page; observing, take control and input not yet tested on a real device.</p>
-    <!-- End of a finished turn (decision 0150, after the Claude app's turn summary card): the files the turn edited, its own and its subagents', with their counts. A file row opens its diff in the file peek, View changes opens the Changes view (decision 0038); Undo is on the latest turn only and asks the agent to restore those files -->
-    <sc-if value="{{planDone}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Files changed in this turn" style="{{s.changes}}">
-      <div style="{{s.changesHead}}">
-        <span style="flex: none; color: var(--fg)">Edited 2 files</span>
-        <span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
-        <span style="flex: 1"></span>
-        <button type="button" style="{{s.undo}}">Undo</button>
-        <button type="button" style="{{s.viewChanges}}">View changes</button>
-      </div>
-      <div style="{{s.changesList}}">
-        <sc-for list="{{changedFiles}}" as="c" hint-placeholder-count="2">
-          <button type="button" aria-label="{{c.label}}" style="{{s.changesRow}}">
-            <span style="flex: none; color: var(--fg)">{{c.name}}</span>
-            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{c.dir}}</span>
-            <span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+{{c.add}}</span><span style="color: var(--fg-diff-removed)">−{{c.del}}</span></span>
-          </button>
-        </sc-for>
-      </div>
-    </section>
-    </sc-if>
-    <!-- Sent while the agent works: shown at once, dimmed, until the agent's transcript records it (decision 0117) -->
-    <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
-    <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); opacity: 0.55"><span style="display: block; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Queued</span>Also add a CHANGELOG entry when you're done.</div>
-    </sc-if>
-      <!-- Live row (decisions 0117, 0119, 0120, 0150): the run in progress, the stream's last row while the agent or its subagents work. The small Sigo mark (0042) traces its S (boards draw the still frame); the text says what runs now: the latest call in flight, else Thinking; the time counts from the user's last message; running subagents are counted. It opens to this run's calls so far, one row each. When the run ends it settles in place as a group line, and the next run starts a new live row -->
-    <sc-if value="{{hasLive}}" hint-placeholder-val="{{ false }}">
-      <section aria-label="Running" style="margin: 0 -8px; font-size: 12px; line-height: 16px">
-        <button type="button" aria-expanded="{{activityOpenAttr}}" style="{{s.actRow}}">
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{mark.lo}}" fill="var(--accent)" opacity="0.35"></path><path d="{{mark.mid}}" fill="var(--accent)" opacity="0.7"></path><path d="{{mark.hi}}" fill="var(--accent)"></path></svg>
-          <span style="{{s.shimmer}}">{{step}}</span>
-          <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{liveFacts}}</span>
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{s.actChevron}}"><path d="M6 4l4 4-4 4"></path></svg>
-        </button>
-        <!-- Open: this run's calls so far, in order, one row each: a call's verb and its object; a background subagent's start is one of them, its live progress sits in the background strip -->
-        <sc-if value="{{activityOpen}}" hint-placeholder-val="{{ true }}">
-          <div style="display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 0; font-size: 14px; line-height: 22px">
-            <sc-for list="{{runCalls}}" as="c" hint-placeholder-count="2">
-              <button type="button" aria-expanded="false" style="{{toolRow}}">
-                <span style="flex: none">{{c.verb}}</span>
-                <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{c.what}}</span>
-                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-              </button>
-            </sc-for>
-            <sc-for list="{{bgStarted}}" as="a" hint-placeholder-count="2">
-              <button type="button" aria-expanded="false" aria-label="{{a.label}}" style="{{toolRow}}">
-                <span style="flex: none">Started in background</span>
-                <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{a.type}} · {{a.task}}</span>
-                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-              </button>
-            </sc-for>
+<!-- An agent's work as a conversation. One column, 680px of text at most: what was asked, what the agent says, one quiet line for the work in between. What to do next always has one place, right above the message field -->
+<div class="{{themeClass}}" style="{{s.root}}">
+  <div style="position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column">
+    <sc-if value="{{talk}}" hint-placeholder-val="{{ true }}">
+    <div style="{{s.list}}">
+      <div style="{{s.stream}}">
+        <sc-if value="{{older}}" hint-placeholder-val="{{ false }}">
+          <!-- Earlier messages load at the top while the text on the screen stays where it is -->
+          <div role="status" style="{{s.center}}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span>Loading earlier messages</div>
+        </sc-if>
+        <time style="{{s.center}}">{{talk.when}}</time>
+        <div style="{{s.mine}}">{{talk.ask}}</div>
+        <p style="{{s.p}}"><sc-for list="{{talk.first}}" as="g" hint-placeholder-count="1"><span style="{{g.style}}">{{g.t}}</span></sc-for></p>
+        <!-- The work between two pieces of text folds into one line (board ChatToolRow) -->
+        <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="{{talk.work}}" text-size="{{textSize}}" hint-size="100%,20px"></dc-import>
+        <p style="{{s.p}}">{{talk.says}}</p>
+        <sc-if value="{{talk.list}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; flex-direction: column; gap: 6px">
+            <p style="{{s.p}}">{{talk.listTitle}}</p>
+            <ul style="margin: 0; padding-left: 20px"><sc-for list="{{talk.list}}" as="t" hint-placeholder-count="3"><li style="margin-top: 2px">{{t}}</li></sc-for></ul>
           </div>
         </sc-if>
-      </section>
-    </sc-if>
-  </div>
-  </div>
-  <!-- Scrolled up while new entries arrive: the list stays put and this pill returns to the bottom (decision 0091) -->
-  <sc-if value="{{jumpToLatest}}" hint-placeholder-val="{{ false }}">
-    <button type="button" style="position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-float); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line-hair); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap">
-      <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v10M3.5 8.5L8 13l4.5-4.5"></path></svg>
-      3 new messages
-    </button>
-  </sc-if>
-  </sc-if>
 
-  <!-- Loading: a skeleton in the shape of a conversation, bottom-aligned like the list -->
-  <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
-    <div role="status" aria-busy="true" aria-label="Loading conversation" style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 14px">
-      <div style="align-self: flex-end; width: 46%; height: 36px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></div>
-      <div style="display: flex; flex-direction: column; gap: 8px"><div style="{{s.bar}} width: 92%"></div><div style="{{s.bar}} width: 84%"></div><div style="{{s.bar}} width: 58%"></div></div>
-      <div style="display: flex; flex-direction: column; gap: 6px"><div style="{{s.toolBar}} width: 44%"></div><div style="{{s.toolBar}} width: 36%"></div></div>
-      <div style="align-self: flex-end; width: 30%; height: 36px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></div>
-      <div style="display: flex; flex-direction: column; gap: 8px"><div style="{{s.bar}} width: 88%"></div><div style="{{s.bar}} width: 40%"></div></div>
-    </div>
-  </sc-if>
+        <!-- Answered here: the question and the answer stay as part of the conversation, and the agent goes on -->
+        <sc-if value="{{answered}}" hint-placeholder-val="{{ false }}">
+          <p style="{{s.p}} font-weight: 500">Mark the Android items as unverified and move on to done?</p>
+          <div style="{{s.mine}}">Mark as unverified</div>
+        </sc-if>
 
-  <!-- The first message of a new conversation, just sent (decision 0119): it shows at once as a plain bubble with the live row under it, before the agent's transcript records it; no notice to leave and nothing animates in -->
-  <sc-if value="{{isSent}}" hint-placeholder-val="{{ false }}">
-    <div style="flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: flex-end; gap: 16px; font-size: 14px; line-height: 22px">
-      <div style="align-self: flex-end; max-width: 78%; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Why does a message I send here take a few seconds to show up?</div>
-      <section aria-label="Running" style="margin: 0 -8px; font-size: 12px; line-height: 16px">
-        <div style="{{s.actRow}}">
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{mark.lo}}" fill="var(--accent)" opacity="0.35"></path><path d="{{mark.mid}}" fill="var(--accent)" opacity="0.7"></path><path d="{{mark.hi}}" fill="var(--accent)"></path></svg>
-          <span style="{{s.shimmer}}">Thinking</span>
-          <span style="flex: none; color: var(--fg-subtle); font-variant-numeric: tabular-nums">0s</span>
-        </div>
-      </section>
-    </div>
-  </sc-if>
+        <!-- The end of a turn that changed files: how much, which ones, and a way back. A file opens its changes -->
+        <sc-if value="{{changes}}" hint-placeholder-val="{{ false }}">
+        <section aria-label="Files changed" style="{{s.changes}}">
+          <div style="{{s.changesHead}}"><span style="font-weight: 500">{{changes.title}}</span><span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+{{changes.add}}</span> <span style="color: var(--fg-diff-removed)">−{{changes.del}}</span></span><span style="flex: 1"></span><button type="button" class="ct-quiet" style="{{s.quiet}}">Undo</button><button type="button" class="ct-quiet" style="{{s.quiet}}">View changes</button></div>
+          <sc-for list="{{changes.files}}" as="f" hint-placeholder-count="2"><button type="button" class="ct-quiet" style="{{s.file}}"><span style="flex: none; color: var(--fg)">{{f.name}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.dir}}</span><span style="{{s.counts}}"><span style="color: var(--fg-diff-added)">+{{f.add}}</span> <span style="color: var(--fg-diff-removed)">−{{f.del}}</span></span></button></sc-for>
+        </section>
+        </sc-if>
 
-  <!-- No conversation yet, Chat unavailable, or the transcript failed to load (decision 0119): one flat block at the bottom of the reading column, left-aligned like the stream it stands for; no conversation yet sits centred instead (decision 0148) -->
-  <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
-    <div style="{{s.noticeWrap}}">
-      <section role="status" aria-label="{{notice.title}}" style="{{s.notice}}">
-        <!-- No conversation yet: no frame and no generic icon, centred (decision 0148). The agent's own mark (brand mark, decision 0042), one friendly line, the agent, folder and branch by name with their icons (the folder's path in its tooltip), and the two menus as quiet pills that put / or @ into the composer -->
-        <sc-if value="{{isNotStarted}}" hint-placeholder-val="{{ false }}">
-          <img src="{{agentMark}}" alt="" width="32" height="32" style="display: block; width: 32px; height: 32px">
-          <div style="display: flex; flex-direction: column; align-items: center; gap: 6px">
-            <span style="font-size: 22px; line-height: 28px; font-weight: 500">What should we work on?</span>
-            <span style="display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 4px 14px; font-size: 13px; line-height: 20px; color: var(--fg-subtle)">
-              <span>Claude Code</span>
-              <span title="~/Documents/GitHub/sigo" style="display: inline-flex; align-items: center; gap: 5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M2 4.5A1.5 1.5 0 0 1 3.5 3h2.6l1.4 1.5h5A1.5 1.5 0 0 1 14 6v5.5a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.5z"></path></svg>sigo</span>
-              <span style="display: inline-flex; align-items: center; gap: 5px"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="5" cy="3.5" r="1.5"></circle><circle cx="5" cy="12.5" r="1.5"></circle><circle cx="11" cy="5" r="1.5"></circle><path d="M5 5v6M11 6.5c0 2.5-6 2-6 4.5"></path></svg>feat/sigo-13</span>
-            </span>
-          </div>
-          <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 4px">
-            <button type="button" style="{{s.hintPill}}"><span style="{{s.hintKey}}">/</span>Commands and skills</button>
-            <button type="button" style="{{s.hintPill}}"><span style="{{s.hintKey}}">@</span>Files and folders</button>
+        <!-- What the agent does right now is the last line: the same gray spinner as everywhere, the step, and how long this turn takes -->
+        <sc-if value="{{now}}" hint-placeholder-val="{{ false }}">
+          <button type="button" class="ct-line" aria-expanded="false" aria-label="Working: {{now.step}}, {{now.time}}" style="{{s.now}}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{now.step}}</span><span style="flex: none; font-variant-numeric: tabular-nums; color: var(--fg-subtle)">{{now.time}}</span></button>
+        </sc-if>
+        <sc-if value="{{queued}}" hint-placeholder-val="{{ false }}">
+          <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+            <div style="{{s.bubble}}">Also add it to the changelog when you are done.</div>
+            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Waits for this turn to end · <button type="button" style="padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit">Take back</button></span>
           </div>
         </sc-if>
-        <!-- Unavailable or failed: the title with a small mark, what is wrong, the reason when there is one, then the actions -->
-        <sc-if value="{{isProblem}}" hint-placeholder-val="{{ false }}">
-          <div style="display: flex; align-items: center; gap: 8px">
-            <sc-if value="{{isUnavailable}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><rect x="1.5" y="2.5" width="13" height="11" rx="2"></rect><path d="M4.5 6l2 2-2 2M8.5 10h3"></path></svg></sc-if>
-            <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3M8 11.6v.1"></path></svg></sc-if>
-            <span style="font-size: 14px; line-height: 22px; font-weight: 500">{{notice.title}}</span>
-          </div>
-          <span style="font-size: 13px; line-height: 20px; color: var(--fg-muted)">{{notice.body}}</span>
-          <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}">
-            <code style="{{s.reason}}">ENOENT: no such file or directory, open '~/.claude/projects/-Users-me-sigo/4f1c9e2a.jsonl'</code>
-          </sc-if>
-          <div style="display: flex; align-items: center; gap: 8px; margin-top: 2px">
-            <sc-if value="{{isError}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.primary}}">Try again</button></sc-if>
-            <button type="button" onClick="{{toTerminal}}" style="{{s.terminalAction}}">Open in terminal</button>
-          </div>
-        </sc-if>
-      </section>
+      </div>
     </div>
-  </sc-if>
+    <sc-if value="{{newMessages}}" hint-placeholder-val="{{ false }}">
+      <button type="button" style="{{s.jump}}"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12l7 7 7-7"></path></svg>3 new messages</button>
+    </sc-if>
+    </sc-if>
+
+    <!-- The first message shows at once, before the agent has said anything -->
+    <sc-if value="{{sent}}" hint-placeholder-val="{{ false }}">
+      <div style="{{s.stream}} flex: 1; justify-content: flex-end">
+        <div style="{{s.mine}}">Check every terminal shortcut against the keymap and fix what is wrong.</div>
+        <div role="status" style="{{s.now}}"><span aria-hidden="true" style="{{s.spin}}">&#x2839;</span><span>Starting</span></div>
+      </div>
+    </sc-if>
+
+    <!-- Loading has the shape of a conversation; after ten seconds it says what it waits for and offers a way out (rule M10) -->
+    <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+      <div aria-busy="true" aria-label="Loading the conversation" style="{{s.stream}} flex: 1; justify-content: flex-end; gap: 22px">
+        <span style="align-self: flex-end; width: 46%; height: 42px; border-radius: var(--radius-bubble); background: var(--fill-faint)"></span>
+        <span style="display: flex; flex-direction: column; gap: 12px"><span style="{{s.bar}} width: 92%"></span><span style="{{s.bar}} width: 84%"></span><span style="{{s.bar}} width: 38%"></span></span>
+        <span style="{{s.bar}} width: 44%"></span>
+        <span style="display: flex; flex-direction: column; gap: 12px"><span style="{{s.bar}} width: 88%"></span><span style="{{s.bar}} width: 61%"></span></span>
+      </div>
+    </sc-if>
+
+    <!-- Nothing was said yet: the same question and the same ideas as on Home, and what is already chosen, in one line -->
+    <sc-if value="{{fresh}}" hint-placeholder-val="{{ false }}">
+      <div style="flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 20px 40px; text-align: center">
+        <dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="claude" size="32" hint-size="32px,32px"></dc-import>
+        <h2 style="margin: 16px 0 4px; font-size: 20px; line-height: 28px; font-weight: 600">What should we work on?</h2>
+        <p style="margin: 0; font-size: 14px; line-height: 21px; color: var(--fg-muted)">Claude Code is ready in sigo, on the branch feat/sigo-13.</p>
+        <div style="display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; margin-top: 14px"><sc-for list="{{ideas}}" as="i" hint-placeholder-count="3"><button type="button" class="ct-quiet" style="{{s.idea}}">{{i}}</button></sc-for></div>
+      </div>
+    </sc-if>
   </div>
 
-  <!-- The strip, request card and composer share the reading column (decision 0096) -->
-  <div style="width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; display: flex; flex-direction: column">
-  <!-- Task board (decision 0117): the turn's latest plan (TodoWrite / update_plan), pinned above the working line; flat, not floating. Its header folds it to one row, and it folds by itself while a question is open -->
-  <sc-if value="{{planOpen}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Tasks" style="{{s.board}}">
-      <button type="button" aria-expanded="true" style="{{s.boardHead}}">
-        <span style="flex: 1; min-width: 0; font-weight: 500">Tasks</span>
-        <span style="flex: none; color: var(--fg-subtle); font-size: 12px; font-variant-numeric: tabular-nums">{{planCount}}</span>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-      </button>
-      <ul style="margin: 2px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column">
-        <sc-for list="{{tasks}}" as="t" hint-placeholder-count="4">
-          <li aria-label="{{t.label}}" style="{{t.row}}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.done}}"><path d="M3.5 8.4l3 3 6-6.6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.active}}"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle><path d="M8 1.75a6.25 6.25 0 0 1 6.25 6.25" stroke="var(--accent)" stroke-width="1.5" stroke-linecap="round"></path></svg><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{t.pending}}"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle></svg><span>{{t.text}}</span></li>
+  <div style="{{s.dock}}">
+    <!-- What goes on besides the text: the steps of this turn, and agents in the background. One line each; the one that is open shows its list -->
+    <sc-if value="{{side}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="In progress" style="{{s.side}}">
+        <sc-for list="{{side}}" as="b" hint-placeholder-count="2">
+          <button type="button" class="ct-quiet" aria-expanded="{{b.open}}" style="{{s.sideRow}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{b.name}}</span><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{b.now}}</span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+          <sc-for list="{{b.items}}" as="i" hint-placeholder-count="0">
+            <div style="{{i.style}}"><span style="width: 16px; flex: none; display: grid; place-items: center"><sc-if value="{{i.done}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="Done"><path d="M20 6 9 17l-5-5"></path></svg></sc-if><sc-if value="{{i.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="{{s.spin}}">&#x2839;</span></sc-if><sc-if value="{{i.waits}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="width: 5px; height: 5px; border-radius: var(--radius-capsule); background: var(--line-control)"></span></sc-if></span><span style="flex: 1; min-width: 0">{{i.text}}</span><span style="{{i.noteStyle}}">{{i.note}}</span></div>
+          </sc-for>
         </sc-for>
-      </ul>
-    </section>
-  </sc-if>
-  <sc-if value="{{planFolded}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Tasks" style="{{s.boardFolded}}">
-      <button type="button" aria-expanded="false" style="{{s.boardHeadFolded}}">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" stroke="var(--line)" stroke-width="1.5"></circle></svg>
-        <span style="flex: none; font-weight: 500">Tasks {{planCount}}</span>
-        <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">· {{curTask}}</span>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(-90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-      </button>
-    </section>
-  </sc-if>
-  <!-- Background strip: background subagents, commands and monitors live here, apart from the turn's calls, under the task board and above the composer, flat like the board (decision 0117). One row per item: its name, then its task in a lighter color, tools and time, a small spinner while it runs (decision 0148); its latest action under it in mono. A row opens the item's transcript. It stays across turns until each item ends: a finished item shows a check and its time briefly, then leaves; a failed one keeps Failed in danger until dismissed (decision 0121). Three or more running fold to one summary line; open, at most three rows show and the rest scroll -->
-  <sc-if value="{{bgOpen}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Background work" style="{{s.strip}}">
-      <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column">
-        <sc-for list="{{bgItems}}" as="b" hint-placeholder-count="2">
-          <li style="padding: 0 12px"><div style="{{b.inner}}">
-            <button type="button" aria-label="{{b.label}}" style="{{s.bgRow}}">
-              <span style="height: 22px; display: flex; align-items: center; gap: 8px">
-                <span style="flex: none; color: var(--fg); font-weight: 500">{{b.name}}</span>
-                <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{b.desc}}</span>
-                <span style="{{b.metaStyle}}">{{b.meta}}</span>
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{b.spin}}"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg>
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="{{b.check}}"><path d="M3.5 8.4l3 3 6-6.6" stroke="var(--status-done)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-                <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{b.chevron}}"><path d="M6 4l4 4-4 4"></path></svg>
-              </span>
-              <span style="display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{b.latest}}</span>
-            </button>
-            <button type="button" aria-label="Dismiss {{b.name}}" title="Dismiss" style="{{b.dismiss}}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-          </div></li>
-        </sc-for>
-      </ul>
-    </section>
-  </sc-if>
-  <sc-if value="{{bgFolded}}" hint-placeholder-val="{{ false }}">
-    <section aria-label="Background work" style="{{s.boardFolded}}">
-      <button type="button" aria-expanded="false" style="{{s.boardHeadFolded}}">
-        <span style="flex: 1; min-width: 0; font-weight: 500">{{bgSummary}}</span>
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6" stroke="var(--line)" stroke-width="1.6"></circle><path d="M8 2a6 6 0 0 1 6 6" stroke="var(--fg-subtle)" stroke-width="1.6" stroke-linecap="round"></path></svg>
-        <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(-90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-      </button>
-    </section>
-  </sc-if>
-  <!-- The next step (decision 0169) has one place, right above the message field: short answers to a question, what to do with a finished turn, or the next thing that waits. Longer options stay rows inside the box -->
-  <sc-if value="{{hasNext}}" hint-placeholder-val="{{ true }}">
-  <div role="group" aria-label="Next step" style="padding: 4px 16px 0">
-    <sc-if value="{{askShort}}" hint-placeholder-val="{{ true }}">
-      <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="options" on-terminal="{{toTerminal}}" hint-size="100%,62px"></dc-import>
+      </section>
     </sc-if>
-    <div style="{{nextRow}}">
-      <sc-for list="{{nextSteps}}" as="n" hint-placeholder-count="0"><button type="button" style="{{n.style}}"><sc-if value="{{n.dot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>{{n.label}}<span aria-hidden="true" style="font-size: 12px; opacity: .6">{{n.key}}</span></button></sc-for>
-    </div>
-  </div>
-  </sc-if>
-  <!-- Action notice (decision 0168, SIGO-1219): a Chat action that did not happen says why here, as a quiet block in the pane; it stays until it is closed or a later action works -->
-  <sc-if value="{{hasActionNotice}}" hint-placeholder-val="{{ false }}">
-  <div role="alert" style="{{s.actionNotice}}">
-    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-top: 2px; color: var(--danger)"><path d="M8 2l6.5 11.5h-13z"></path><path d="M8 6.5v3.2M8 11.6v.1"></path></svg>
-    <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 8px">
-      <span style="font-size: 13px; line-height: 18px">{{actionNotice}}</span>
-      <button type="button" style="{{s.noticeAction}}">Open in terminal</button>
-    </div>
-    <button type="button" aria-label="Dismiss" style="width: 24px; height: 24px; flex: none; margin: -3px -4px 0 0; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-inner); background: transparent; color: var(--fg-muted)"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg></button>
-  </div>
-  </sc-if>
-  <!-- Message input (decisions 0055, 0097, 0119): a one-row floating box (+, text, Send) with the agent's settings and usage in an unframed row under it. A question with long options sits inside the box, above the row (decision 0117) -->
-  <sc-if value="{{hasComposer}}" hint-placeholder-val="{{ true }}">
-  <div style="margin: 10px 12px 6px; display: flex; flex-direction: column; gap: 6px">
-    <div style="box-sizing: border-box; display: flex; flex-direction: column; gap: 8px; padding: 8px; border-radius: var(--radius-panel); background: var(--surface-float); box-shadow: var(--elevation-composer)">
-      <sc-if value="{{showRequest}}" hint-placeholder-val="{{ true }}">
-      <div style="padding: 4px 2px 6px">
-        <dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{requestMode}}" on-terminal="{{toTerminal}}" hint-size="100%,140px"></dc-import>
-      </div>
-      </sc-if>
-      <div style="display: flex; align-items: flex-end; gap: 4px">
-        <button type="button" aria-label="Add image or file" aria-haspopup="menu" style="width: 28px; height: 28px; margin: 2px 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted)">
-          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-        </button>
-        <label style="flex: 1; min-width: 0; display: flex; padding: 4px 4px">
-          <span style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Message Claude Code</span>
-          <textarea rows="1" placeholder="{{placeholder}}" style="flex: 1; height: 24px; resize: none; border: 0; outline: none; background: transparent; color: var(--fg); font: inherit; font-size: 15px; line-height: 24px"></textarea>
-        </label>
-        <button type="button" aria-label="Send" title="Send (⏎) · New line (⇧⏎)" style="width: 32px; height: 32px; flex: none; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 13V3M3.5 7.5L8 3l4.5 4.5"></path></svg>
-        </button>
-      </div>
-    </div>
-    <div style="height: 28px; display: flex; align-items: center; gap: 2px">
-      <div role="group" aria-label="Claude Code settings" style="display: flex; align-items: center; gap: 2px; min-width: 0">
-        <sc-for list="{{controls}}" as="c" hint-placeholder-count="2">
-          <button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{{c.aria}}" title="{{c.title}}" style="{{c.style}}">
-            <span style="overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{c.label}}</span>
-            <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 6l4 4 4-4"></path></svg>
-          </button>
-        </sc-for>
-      </div>
-      <span style="flex: 1"></span>
-      <button type="button" aria-label="Usage: 5-hour 34%, weekly 12%" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="5.5" stroke="var(--line)" stroke-width="2"></circle><circle cx="7" cy="7" r="5.5" stroke="var(--fg-muted)" stroke-width="2" stroke-dasharray="11.75 34.56" transform="rotate(-90 7 7)"></circle></svg></button>
-    </div>
-  </div>
-  </sc-if>
+
+    <!-- A message that belongs to the pane: one bold sentence, one line, its buttons (rule M7). It also says why Stop, a message, an answer or a setting did not go through, and then stays until it is dismissed or a later action works -->
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}">
+      <section role="{{problem.role}}" style="{{s.problem}}">
+        <p style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">{{problem.title}}</p>
+        <p style="margin: 2px 0 12px; color: var(--fg-muted)">{{problem.body}}</p>
+        <div style="display: flex; gap: 8px"><sc-for list="{{problem.buttons}}" as="b" hint-placeholder-count="2"><button type="button" onClick="{{b.press}}" style="{{b.style}}">{{b.text}}</button></sc-for></div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
+      <div style="padding: 0 4px 12px"><dc-import name="RequestCard" platform="desk" theme="{{theme}}" request-mode="{{request.mode}}" settled="{{request.settled}}" waited="{{request.waited}}" on-terminal="{{toTerminal}}" hint-size="100%,62px"></dc-import></div>
+    </sc-if>
+    <sc-if value="{{steps}}" hint-placeholder-val="{{ false }}">
+      <div role="group" aria-label="Next step" style="display: flex; flex-wrap: wrap; gap: 8px; padding: 0 8px 12px"><sc-for list="{{steps}}" as="n" hint-placeholder-count="2"><button type="button" style="{{n.style}}"><sc-if value="{{n.dot}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>{{n.text}}<span aria-hidden="true" style="font-size: 12px; opacity: .65">{{n.key}}</span></button></sc-for></div>
+    </sc-if>
+    <sc-if value="{{field}}" hint-placeholder-val="{{ true }}">
+      <dc-import name="ChatComposer" theme="{{theme}}" bare="{{ true }}" state="{{field.state}}" who="{{field.who}}" placeholder="{{field.placeholder}}" text-size="{{textSize}}" hint-size="100%,82px"></dc-import>
+    </sc-if>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"next":{"editor":"enum","options":["none","next","home"],"default":"none"},"status":{"editor":"enum","options":["open","sent","loading","notStarted","unavailable","error"],"default":"open"},"loadingOlder":{"editor":"boolean","default":false},"jumpToLatest":{"editor":"boolean","default":false},"activity":{"editor":"enum","options":["none","agents","collapsed"],"default":"none"},"plan":{"editor":"enum","options":["none","open","folded","done"],"default":"none"},"notice":{"editor":"enum","options":["none","stop","send","answer","setting"],"default":"none"},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":640,"height":620}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["question","described","longOptions","terminalOnly","notSent","answeredElsewhere","next","home","working","plan","agents","queued","result","older","newMessages","sent","loading","loadingLong","notStarted","unavailable","error","stopFailed","sendFailed","answerFailed","settingFailed"],"default":"question"},"textSize":{"editor":"enum","options":["12","14","18"],"default":"14"},"requestMode":{"editor":null},"plan":{"editor":null},"next":{"editor":null},"onTerminal":{"editor":null},"bare":{"editor":null},"$preview":{"width":720,"height":720}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const mono = 'var(--font-mono)';
-    // Transparent when embedded in PaneCard, following the card surface; uses the card background and the viewport height when previewed alone
-    const bare = this.props.bare ?? false;
-    // open: the conversation; loading: first page; notStarted: no conversation in this terminal yet (Codex before its first message);
-    // sent: the first message of a new conversation, shown the moment it is sent (decision 0119);
-    // unavailable: unsupported agent version or repeated parse failures; error: the transcript could not be read (ADR-0012, decision 0091)
-    const status = this.props.status ?? 'open';
-    const activity = this.props.activity ?? 'none';
-    // Task board (decision 0117): none / open (working, 1 of 4 done, a queued message) / folded (a question is open, 3 of 4 done) / done (the turn ended)
-    const plan = this.props.plan ?? 'none';
-    const planTasks = [
-      { text: 'Merge SIGO-19 to SIGO-22 into the integration branch' },
-      { text: 'Run the Standards and Spec reviews', active: 'Running the Standards and Spec reviews' },
-      { text: 'Run pnpm check' },
-      { text: 'Tick SIGO-13 acceptance in the issue tracker' }
-    ];
-    const doneCount = plan === 'folded' ? 3 : plan === 'done' ? 4 : 1;
-    // Done recedes (a bare check, fg-subtle); the task in progress leads (accent spinner, fg 500 on a fill-faint row); pending stays open (a line ring)
-    const rowBase = 'min-height: 28px; display: flex; align-items: center; gap: 10px; margin: 0 -6px; padding: 0 6px; border-radius: var(--radius-row);';
-    const rowState = { done: 'color: var(--fg-subtle);', active: 'color: var(--fg); font-weight: 500; background: var(--fill-faint);', pending: 'color: var(--fg-muted);' };
-    const shown = (on) => 'flex: none;' + (on ? '' : ' display: none;');
-    const tasks = planTasks.map((t, i) => {
-      const st = i < doneCount ? 'done' : i === doneCount ? 'active' : 'pending';
-      return { text: t.text, label: t.text + (st === 'done' ? ', done' : st === 'active' ? ', in progress' : ''), row: rowBase + rowState[st], done: shown(st === 'done'), active: shown(st === 'active'), pending: shown(st === 'pending') };
-    });
-    // Small-size Sigo mark (decision 0042) as packages/brand smallMarkDots() draws it: [x, y, r, t]; t orders the S dots along the stroke, -1 is the ring
-    const DOTS = [[8.1,5.245,1.05,0.266],[10.7,5.245,1.05,0.212],[13.3,5.245,1.05,0.121],[15.9,5.245,1.05,0.067],[6.8,7.497,1.05,0.321],[9.4,7.497,1.05,0.309],[14.6,7.497,1.05,0.024],[17.2,7.497,1.05,0.012],[8.1,9.748,1.05,0.376],[9.4,12,1.05,1],[12,12,1.05,0.5],[14.6,12,1.05,0.562],[15.9,14.252,1.05,0.624],[6.8,16.503,1.05,0.988],[9.4,16.503,1.05,0.976],[14.6,16.503,1.05,0.691],[17.2,16.503,1.05,0.679],[8.1,18.755,1.05,0.933],[10.7,18.755,1.05,0.879],[13.3,18.755,1.05,0.788],[15.9,18.755,1.05,0.734],[22.5,12,0.75,-1],[21.986,15.245,0.75,-1],[20.495,18.172,0.75,-1],[18.172,20.495,0.75,-1],[15.245,21.986,0.75,-1],[12,22.5,0.75,-1],[8.755,21.986,0.75,-1],[5.828,20.495,0.75,-1],[3.505,18.172,0.75,-1],[2.014,15.245,0.75,-1],[1.5,12,0.75,-1],[2.014,8.755,0.75,-1],[3.505,5.828,0.75,-1],[5.828,3.505,0.75,-1],[8.755,2.014,0.75,-1],[12,1.5,0.75,-1],[15.245,2.014,0.75,-1],[18.172,3.505,0.75,-1],[20.495,5.828,0.75,-1],[21.986,8.755,0.75,-1]];
-    // Still frame of the trace (decision 0117): the bright stretch ends just past the middle of the stroke, the dots behind it fade, the ring stays dim
-    const head = 0.63;
-    const mark = { hi: '', mid: '', lo: '' };
-    for (const [x, y, r, t] of DOTS) {
-      const behind = head - t;
-      const tone = t < 0 || behind < 0 ? 'lo' : behind < 0.15 ? 'hi' : behind < 0.4 ? 'mid' : 'lo';
-      mark[tone] += 'M' + (x - r).toFixed(3) + ' ' + y + 'a' + r + ' ' + r + ' 0 1 0 ' + 2 * r + ' 0a' + r + ' ' + r + ' 0 1 0 ' + -2 * r + ' 0';
-    }
-    const notices = {
-      notStarted: { title: 'No conversation yet' },
-      unavailable: { title: 'Chat isn\'t available for this terminal', body: 'Claude Code 2.3.0 is newer than this Sigo supports. The terminal still works.' },
-      error: { title: 'Couldn\'t load this conversation', body: 'Reading the transcript failed. The terminal is unaffected.' }
+    // Mounted in a pane, which draws the ground and says who and where; it passes what the agent asks (requestMode), whether the turn is done (plan) and where the answer led (next)
+    const bare = !!this.props.bare;
+    const { requestMode = 'options', plan = 'none', next = 'none' } = this.props;
+    const passed = next !== 'none' ? next : plan === 'done' ? 'result' : plan === 'open' ? 'plan' : { terminal: 'terminalOnly', question: 'described', longOptions: 'longOptions', notSent: 'notSent' }[requestMode] ?? 'question';
+    // question, described (options with explanations), longOptions, terminalOnly, notSent, answeredElsewhere: the agent waits. next, home: answered here, and something else waits or nothing does.
+    // working, plan (its steps are open), agents (others work in the background), queued (a message waits): the agent works. result: a finished turn with changes.
+    // stopFailed, sendFailed, answerFailed, settingFailed: the last action did not go through. After a failed Stop the agent still works; after a failed answer the question is still open. The rest has no conversation on the screen, or only a part of it
+    const state = this.props.state ?? passed;
+    const size = Number(this.props.textSize ?? 14) + 1, line = Math.round(size * 1.6);
+
+    const g = (t, code) => ({ t, style: code ? 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: ' + (size - 2) + 'px;' : '' });
+    const sigo = {
+      when: 'Today, 8:52', ask: 'Wrap up SIGO-13: merge what is left, run check, then tick acceptance.',
+      first: [g('SIGO-22 is merged into '), g('feat/sigo-13', true), g(' as '), g('5a993123', true), g('. Now the reviews and the full check.')],
+      work: 'Read 7 files, ran 6 commands', says: 'All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.', listTitle: 'Not tested on Android yet:', list: ['Watching a terminal', 'Taking control of it', 'Typing with the keyboard on the screen']
     };
-    // The agent works: subagents run, or a plan is in progress (decision 0119 draws the live row then)
-    // A finished turn (plan done) has no live row; its background work stays in the strip (decision 0121)
-    // next: the question was just answered here. next = something else waits, home = nothing does; the agent works again
-    const next = this.props.next ?? 'none';
-    // notice: the last Chat action failed. The agent still works after a failed Stop; a failed answer leaves the question open
-    const notice = status === 'open' ? this.props.notice ?? 'none' : 'none';
-    const actionNotices = {
-      stop: 'Stop didn\'t take effect: the agent is still working.',
-      send: 'Could not confirm the message reached the terminal. Check it before sending again.',
-      answer: 'Could not confirm the answer reached the terminal. Check the terminal first.',
-      setting: 'The agent didn\'t take that setting.'
+    const audit = {
+      when: 'Today, 8:29', ask: 'Check every terminal shortcut against the keymap and fix what is wrong.',
+      first: [g('I am comparing the menu, the settings page and the docs with '), g('keymap.ts', true), g('.')], work: 'Read 9 files, ran 3 commands'
     };
-    const working = status === 'open' && plan !== 'done' && (notice === 'stop' || activity !== 'none' || plan === 'open' || next !== 'none');
-    // Waiting on a question: no live row then; the question sits in the composer (decision 0117)
-    const asking = status === 'open' && (notice === 'none' || notice === 'answer') && activity === 'none' && next === 'none' && (plan === 'none' || plan === 'folded');
-    const askShort = asking && (this.props.requestMode ?? 'options') === 'options';
-    // Background work (decision 0121): bare 16px marks for a subagent, a command and a monitor
-    const icons = {
-      agent: 'M2 4a2 2 0 1 0 4 0a2 2 0 1 0-4 0M2 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 12a2 2 0 1 0 4 0a2 2 0 1 0-4 0M4 6v4M6 12h4M5.4 5.4L10.6 10.6',
-      command: 'M3.5 2.5h9a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-9a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM4.5 6l2 2-2 2M8.5 10h3',
-      monitor: 'M1.5 8h3l2-4.5 3 9 2-4.5h3'
-    };
-    const hasBg = status === 'open' && activity !== 'none';
-    const bgRunning = [
-      { kind: 'agent', name: 'general-purpose', desc: 'Redesign Bot settings board', meta: '41 tools · 6m 34s', spoken: 'running 6 minutes 34 seconds, 41 tools', latest: 'Bash sed -n 20,30p docs/design/DeskBotChat.dc.html' },
-      { kind: 'agent', name: 'Explore', desc: 'Find every record kind Claude Code writes to transcripts', meta: '9 tools · 2m 14s', spoken: 'running 2 minutes 14 seconds, 9 tools', latest: 'Read contexts/conversations/src/claude-transcript.ts' }
+    const auditAsks = { ...audit, says: '44 of 46 shortcuts match. Split left and reopen closed tab do not: the app does one thing, the keymap says another.' };
+    const auditDone = { ...audit, work: 'Read 9 files, edited 2 files, ran 4 commands', says: 'Two wrong shortcuts are fixed: split left, and reopen closed tab. The other 44 already matched the keymap. Check passes.' };
+    const slow = { when: 'Today, 9:31', ask: 'Why is this Mac so slow today?', first: [g('The processor is busy, but no app says why. I am looking one level deeper.')], work: 'Ran 5 commands', says: 'The next command measures power per process. macOS asks for your password before it runs.' };
+    const talks = { longOptions: auditAsks, terminalOnly: slow, result: auditDone };
+    const alone = ['sent', 'loading', 'loadingLong', 'notStarted', 'unavailable', 'error'].includes(state);
+    const answered = state === 'next' || state === 'home';
+    const busy = ['working', 'plan', 'agents', 'queued', 'stopFailed'].includes(state);
+    const talk = alone ? null : { list: null, listTitle: '', ...(talks[state] ?? sigo), ...(busy ? { says: 'Both reviews found nothing that blocks the merge. I am running the full check now.', list: null } : {}) };
+
+    const capsule = (filled, h) => 'height: ' + h + 'px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 ' + (h - 18) + 'px; border: 0; border-radius: var(--radius-capsule); background: ' + (filled ? 'var(--fill-primary); color: var(--fg-on-primary)' : 'var(--fill-regular); color: var(--fg)') + '; font: inherit; font-size: ' + (h > 28 ? 13 : 12) + 'px; line-height: 18px; font-weight: 500; white-space: nowrap;';
+    const step = (text, key, o = {}) => ({ text, key, dot: !!o.dot, style: capsule(o.first, 32) });
+    // Buttons after a finished turn send their words to the agent, nothing more
+    const steps = { next: [step('Next: Iris', '⇧⌘J', { dot: true })], home: [step('Back to Home', '⌘N')], result: [step('Open a pull request', '1', { first: true }), step('Explain it to me', '2')] }[state] ?? null;
+    const problems = {
+      loadingLong: ['Still waiting for MacBook Pro', 'The conversation is read from there. The terminal shows the same work.', 'Open terminal'],
+      unavailable: ['Chat cannot show this agent yet', 'This version of Claude Code is newer than Sigo knows. In the terminal everything works.', 'Open terminal'],
+      error: ['This conversation did not load', 'Claude Code goes on with its work. You can follow it in the terminal.', 'Try again', 'Open terminal'],
+      stopFailed: ['Stop did not take effect', 'The agent is still working.', 'Open terminal', 'Dismiss'],
+      sendFailed: ['Your message may not have arrived', 'Check the terminal before you send it again.', 'Open terminal', 'Dismiss'],
+      answerFailed: ['Your answer may not have arrived', 'Check the terminal before you answer again.', 'Open terminal', 'Dismiss'],
+      settingFailed: ['The agent did not take that setting', 'You can change it in the terminal.', 'Open terminal', 'Dismiss']
+    }[state];
+    const toTerminal = this.props.onTerminal ?? (() => {});
+    const item = (text, mode, note, bad) => ({ text, note: note ?? '', done: mode === 'done', runs: mode === 'runs', waits: mode === 'waits', noteStyle: 'flex: none; font-variant-numeric: tabular-nums; color: ' + (bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
+      style: 'min-height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; color: ' + (mode === 'runs' ? 'var(--fg)' : 'var(--fg-muted)') + ';' });
+    const group = (name, now, items) => ({ name, now: items ? '' : now, items: items ?? [], open: String(!!items), chevron: 'flex: none; color: var(--fg-subtle); transform: rotate(' + (items ? 90 : 0) + 'deg);' });
+    const side = !busy ? null : [
+      group('2 of 4 done', 'Running the full check', state === 'plan' ? [item('Merge SIGO-19 to SIGO-22', 'done'), item('Review the code and the spec', 'done'), item('Run the full check', 'runs', '1m'), item('Tick acceptance in SIGO-13', 'waits')] : null),
+      ...(state === 'agents' ? [group('2 agents in the background', '', [item('Explore: which screens have no Android test', 'runs', '2m'), item('Review: read the pairing page again', '', 'Failed', true)])] : [])
     ];
-    // After the turn ended: one still running, one that just finished (it leaves shortly), one that failed (it stays until dismissed)
-    const bgEnded = [
-      bgRunning[0],
-      { kind: 'command', state: 'finished', name: 'Command', desc: 'Run the full check', meta: 'Finished · 8m 12s', spoken: 'finished after 8 minutes 12 seconds', latest: 'pnpm check' },
-      { kind: 'monitor', state: 'failed', name: 'Monitor', desc: 'Watch the gallery build for errors', meta: 'Failed', spoken: 'failed', latest: "error TS2322: Type 'string' is not assignable to type 'ChatToolStatus'." }
-    ];
-    const bgItems = (plan === 'done' ? bgEnded : bgRunning).map((b, i) => {
-      const st = b.state ?? 'running';
-      return {
-        name: b.name, desc: b.desc, meta: b.meta, latest: b.latest,
-        label: b.name + ', ' + b.desc + ', ' + b.spoken + '. Open transcript',
-        inner: 'display: flex; align-items: flex-start; gap: 4px;' + (i ? ' box-shadow: inset 0 1px 0 var(--line-hair);' : ''),
-        metaStyle: 'flex: none; font-size: 12px; font-variant-numeric: tabular-nums; color: ' + (st === 'failed' ? 'var(--danger)' : 'var(--fg-subtle)') + ';',
-        spin: st === 'running' ? 'flex: none; display: block;' : 'display: none;',
-        check: shown(st === 'finished'),
-        chevron: st === 'failed' ? 'display: none;' : 'flex: none; color: var(--fg-subtle);',
-        dismiss: st === 'failed' ? 'width: 24px; height: 24px; margin: 7px -7px 0 0; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);' : 'display: none;'
-      };
-    });
-    // Selector look from decisions 0109 and 0114; it takes a choice while the agent works too, switching once it is idle (decision 0120)
-    const control = (setting, label) => ({
-      label, title: setting, aria: setting + ': ' + label,
-      style: 'height: 28px; max-width: 160px; min-width: 0; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: ' + 'var(--fg-muted)' + '; font: inherit; font-size: 12px; line-height: 16px;'
-    });
+    const waiting = { question: 'options', described: 'question', longOptions: 'longOptions', terminalOnly: 'terminal', notSent: 'notSent', answeredElsewhere: 'options', answerFailed: 'options', older: 'options', newMessages: '' }[state];
     return {
-      isOpen: status === 'open', isSent: status === 'sent', isLoading: status === 'loading', isNotStarted: status === 'notStarted', isUnavailable: status === 'unavailable', isError: status === 'error',
-      agentMark: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==",
-      hasNotice: status in notices, notice: notices[status] ?? notices.notStarted,
-      isProblem: status === 'unavailable' || status === 'error',
-      controls: [control('Model', 'Opus 5.5'), control('Effort', 'High')],
-      hasComposer: status === 'open' || status === 'sent' || status === 'loading' || status === 'notStarted',
-      // Working line: none / agents (subagent rows open) / collapsed (the line alone, the default)
-      hasLive: working,
-      activityOpen: activity === 'agents', activityOpenAttr: activity === 'agents' ? 'true' : 'false',
-      runCalls: [{ verb: 'Read', what: 'contexts/conversations/src/headless/chat-entries.ts' }, { verb: 'Searched', what: 'workedFor' }],
-      liveFacts: activity === 'none' ? '1m 02s' : activity === 'collapsed' ? '1m 02s · 4 agents' : '8m 40s · 2 agents',
-      // Background work: none / agents (two background subagents; the live row open shows where they started, the strip shows each one) / collapsed (four running: the strip folds to its summary line)
-      bgStarted: bgRunning.map((b) => ({ type: b.name, task: b.desc, label: 'Started ' + b.name + ' in background: ' + b.desc + ', running' })),
-      agentIcon: icons.agent, bgItems, bgOpen: hasBg && activity === 'agents', bgFolded: hasBg && activity === 'collapsed', bgSummary: '4 running in the background',
-      changedFiles: [
-        { name: 'chat-thread.tsx', dir: 'apps/web/src/ui', add: 4, del: 2 },
-        { name: 'chat-entries.ts', dir: 'contexts/conversations/src/headless', add: 14, del: 2 }
-      ].map((c) => ({ ...c, label: c.dir + '/' + c.name + ', ' + c.add + ' added, ' + c.del + ' removed' })),
-      // The board draws the working line without a question; a question sits inside the composer (decision 0117)
-      showRequest: asking && !askShort, askShort,
-      // A finished turn that changed files offers what to do with it; the buttons send those words to the agent and nothing more
-      hasNext: askShort || (status === 'open' && (plan === 'done' || next !== 'none')), nextRow: askShort ? 'display: none;' : 'display: flex; flex-wrap: wrap; gap: 8px;',
-      nextSteps: (askShort ? [] : next === 'next' ? [{ label: 'Next: Computer slowdown check', key: '⇧⌘J', dot: true }] : next === 'home' ? [{ label: 'Back to Home', key: '⌘N' }]
-        : [{ label: 'Open a pull request', key: '1', first: true }, { label: 'Explain it to me', key: '2' }]).map((n) => ({ ...n, dot: !!n.dot,
-        style: 'height: 32px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; line-height: 18px; font-weight: 500; white-space: nowrap; ' + (n.first ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'background: var(--fill-regular); color: var(--fg);') })),
-      // Core refuses messages while the agent waits on a request, so the placeholder says how to go on (decision 0117)
-      placeholder: asking ? ((this.props.requestMode ?? 'options') === 'terminal' ? 'Answer in the terminal to continue' : 'Pick an option to continue') : 'Message Claude Code',
-      hasActionNotice: notice !== 'none', actionNotice: actionNotices[notice] ?? '',
-      planOpen: status === 'open' && plan === 'open', planFolded: status === 'open' && plan === 'folded', planDone: status === 'open' && plan === 'done',
-      planCount: doneCount + '/' + planTasks.length, tasks, mark,
-      // Asking: the agent waits, so the folded row shows the task's ring and its plain text, not the spinner and activeForm
-      curTask: planTasks[Math.min(doneCount, 3)].text,
-      // The latest call in flight (decision 0120): the Review subagent started last; with none, Thinking
-      step: activity === 'none' ? 'Reading chat-thread.tsx' : plan === 'none' || activity === 'agents' ? 'Thinking' : 'Check ChatThread against its board',
-      loadingOlder: this.props.loadingOlder ?? false,
-      jumpToLatest: this.props.jumpToLatest ?? false,
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', textSize: String(size - 1),
+      talk, answered, queued: state === 'queued', older: state === 'older', newMessages: state === 'newMessages',
+      sent: state === 'sent', loading: state === 'loading' || state === 'loadingLong', fresh: state === 'notStarted', ideas: ['Fix the failing check', 'Explain this repo to me', 'Write a test for my last change'],
+      now: busy ? { step: 'Running pnpm check', time: '1m' } : answered ? { step: 'Updating the ticket', time: '4s' } : null,
+      changes: state !== 'result' ? null : { title: '2 files', add: 38, del: 12, files: [{ name: 'keymap.ts', dir: 'packages/keymap/src', add: 4, del: 2 }, { name: 'keymap.test.ts', dir: 'packages/keymap/src', add: 34, del: 10 }] },
+      side, steps, request: waiting ? { mode: waiting, settled: state === 'answeredElsewhere' ? 'true' : 'false', waited: state === 'longOptions' ? 'Waiting for reply · 14 min' : undefined } : null,
+      problem: problems ? { role: state.endsWith('Failed') ? 'alert' : 'status', title: problems[0], body: problems[1], buttons: problems.slice(2).map((text, i) => ({ text, press: text === 'Open terminal' ? toTerminal : () => {}, style: capsule(!i, 32) })) } : null,
+      // The field answers in the person's own words, like Other reply…. When only the terminal can take the answer, it says so
+      field: state === 'unavailable' || state === 'error' ? null : { state: busy || answered || state === 'sent' || state === 'newMessages' ? 'working' : 'idle', who: state === 'terminalOnly' ? 'Antigravity' : undefined,
+        placeholder: state === 'terminalOnly' ? 'Answer in the terminal first' : waiting && state !== 'answeredElsewhere' ? 'Or answer in your own words' : undefined },
+      toTerminal,
       s: {
-        actRow: 'height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        strip: 'margin: 0 12px 8px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
-        bgRow: 'flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; padding: 8px 0; border: 0; background: transparent; font: inherit; text-align: left; color: var(--fg-muted);',
-        actionNotice: 'margin: ' + (askShort ? '8px' : '0') + ' 12px 0; padding: 10px 12px; display: flex; align-items: flex-start; gap: 8px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
-        noticeAction: 'height: 26px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500;',
-        board: 'margin: 0 12px 8px; padding: 6px 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
-        boardHead: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
-        boardFolded: 'margin: 0 12px 8px; padding: 0 12px; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-hair); font-size: 14px; line-height: 22px;',
-        boardHeadFolded: 'width: 100%; height: 36px; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
-        // Plan and working states show the list scrolled to the latest entry, as a live turn would; the other states keep the top of the list
-        list: 'flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: ' + (plan === 'none' && !working ? 'column' : 'column-reverse') + ';',
-        actChevron: 'flex: none; color: var(--fg-subtle);' + (activity === 'agents' ? ' transform: rotate(90deg);' : ''),
-        // The turn's changes card: the header names the count and the total, the rows list the files, quieter than the reply
-        changes: 'border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line-hair); overflow: hidden;',
-        changesHead: 'height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; font-size: 14px; line-height: 20px;',
-        changesList: 'display: flex; flex-direction: column; padding: 4px 0; box-shadow: inset 0 1px 0 var(--line-hair);',
-        changesRow: 'height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border: 0; background: transparent; font: inherit; font-size: 13px; line-height: 18px; text-align: left;',
-        counts: 'flex: none; display: flex; gap: 6px; font-size: 13px; font-variant-numeric: tabular-nums;',
-        undo: 'height: 28px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 12px; font-weight: 500;',
-        viewChanges: 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500;',
-        bar: 'height: 12px; border-radius: var(--radius-inner); background: var(--fill-faint);',
-        toolBar: 'height: 20px; border-radius: var(--radius-row); background: var(--fill-faint);',
-        // Still frame of the running row's shimmer (decision 0119): fg-muted with the lighter band on the middle of the text
-        shimmer: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: linear-gradient(90deg, var(--fg-muted) 30%, var(--fg) 50%, var(--fg-muted) 70%); -webkit-background-clip: text; background-clip: text; color: transparent;',
-        // Decision 0148: no conversation yet sits centred in the pane, a little above the middle; problems stay at the bottom, left-aligned
-        noticeWrap: 'flex: 1; min-height: 0; width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 20px 20px 16px; display: flex; flex-direction: column; justify-content: ' + (status === 'notStarted' ? 'center' : 'flex-end') + ';',
-        notice: status === 'notStarted' ? 'display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 0 0 48px; text-align: center;' : 'display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: var(--radius-card); box-shadow: inset 0 0 0 1px var(--line-hair);',
-        hintPill: 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-faint); font: inherit; font-size: 13px; color: var(--fg-muted);',
-        hintKey: 'font-family: ' + mono + '; font-size: 12px; line-height: 1; color: var(--fg-subtle);',
-        key: 'min-width: 20px; height: 20px; box-sizing: border-box; display: inline-grid; place-items: center; padding: 0 5px; border-radius: var(--radius-inner); background: var(--fill-faint); color: var(--fg-subtle); font-family: ' + mono + '; font-size: 12px; line-height: 1; color: var(--fg);',
-        reason: 'display: block; padding: 6px 10px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: ' + mono + '; font-size: 11px; line-height: 16px; color: var(--fg-muted); white-space: pre-wrap; word-break: break-all; user-select: text;',
-        primary: 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 500;',
-        terminalAction: 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; ' + (status === 'error' ? 'background: transparent; color: var(--fg-muted);' : 'background: var(--fill-primary); color: var(--fg-on-primary);')
-      },
-      theme,
-      rootStyle: 'height: ' + (bare ? '100%' : '100vh') + '; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-card)') + '; color: var(--fg); font-family: var(--font-sans);',
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      requestMode: this.props.requestMode ?? 'options',
-      toTerminal: this.props.onTerminal ?? (() => {}),
-      tickets: [
-        { id: 'SIGO-19', name: 'mobile forms' }, { id: 'SIGO-20', name: 'mobile overlays' },
-        { id: 'SIGO-21', name: 'mobile display' }, { id: 'SIGO-22', name: 'completeness' }
-      ].map((k, i) => ({ ...k, style: i ? 'margin-top: 2px;' : '' })),
-      // Decision 0148: a summary row reads as a quiet line of the reply, aligned with its text, 14/20 in fg-subtle, its chevron after the words
-      toolRow: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: var(--fg-subtle);'
+        root: 'height: ' + (bare ? '100%' : '100vh') + '; min-height: 0; display: flex; flex-direction: column; background: ' + (bare ? 'transparent' : 'var(--surface-pane)') + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 20px; -webkit-font-smoothing: antialiased;',
+        // The list stands at its end, where a conversation is read; loading earlier messages is the one state at the top
+        list: 'flex: 1; min-height: 0; overflow: hidden; display: flex; flex-direction: ' + (state === 'older' ? 'column' : 'column-reverse') + ';',
+        stream: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: auto auto 0; padding: 20px 20px ' + (state === 'newMessages' ? 56 : 24) + 'px; display: flex; flex-direction: column; gap: 16px; font-size: ' + size + 'px; line-height: ' + line + 'px;',
+        center: 'align-self: center; display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--fg-subtle);',
+        bubble: 'padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
+        mine: 'align-self: flex-end; max-width: 78%; box-sizing: border-box; padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;',
+        p: 'margin: 0; text-wrap: pretty;',
+        spin: 'flex: none; color: var(--fg-subtle); font-family: var(--font-mono); font-size: 13px; line-height: 16px;',
+        now: 'align-self: flex-start; max-width: 100%; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: ' + (size - 1) + 'px; line-height: ' + (line - 4) + 'px; text-align: left;',
+        changes: 'padding: 8px 6px 6px; border-radius: var(--radius-card); background: var(--fill-faint);',
+        changesHead: 'display: flex; align-items: center; gap: 10px; min-height: 28px; padding: 0 4px 2px 10px; font-size: ' + (size - 1) + 'px; line-height: ' + (line - 4) + 'px;',
+        counts: 'flex: none; font-variant-numeric: tabular-nums;',
+        quiet: 'height: 28px; flex: none; margin-left: -8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; font-size: 13px;',
+        file: 'width: 100%; min-height: 30px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit; font-size: ' + (size - 2) + 'px; line-height: ' + (line - 6) + 'px; text-align: left;',
+        jump: 'position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); height: 28px; display: flex; align-items: center; gap: 6px; padding: 0 12px 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 .5px var(--line); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; white-space: nowrap;',
+        bar: 'height: 10px; border-radius: var(--radius-capsule); background: var(--fill-faint);',
+        idea: 'height: 30px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle); font: inherit;',
+        dock: 'width: 100%; max-width: 720px; box-sizing: border-box; margin: 0 auto; padding: 0 12px 6px;',
+        side: 'display: flex; flex-direction: column; margin-bottom: 10px; padding: 4px; border-radius: var(--radius-card); background: var(--fill-faint);',
+        sideRow: 'width: 100%; min-height: 32px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 10px; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-muted); font: inherit; text-align: left;',
+        problem: 'padding: 14px 16px 16px; margin-bottom: 10px; border-radius: var(--radius-card); background: var(--fill-faint);'
+      }
     };
   }
 }

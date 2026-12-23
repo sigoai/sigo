@@ -222,7 +222,7 @@ export function NewBotSheetView({
                     {cloud.title}
                   </Text>
                 </Pressable>
-                {cloud.upgradeLabel !== undefined && (
+                {cloud.upgradeLabel !== undefined && onUpgrade && (
                   <Pressable
                     testID="new-bot-upgrade-link"
                     accessibilityRole="button"
@@ -230,10 +230,12 @@ export function NewBotSheetView({
                     hitSlop={8}
                     onPress={() => {
                       onClose();
-                      onUpgrade?.();
+                      onUpgrade();
                     }}
                   >
-                    <Text className="text-label font-medium text-accent">{cloud.upgradeLabel}</Text>
+                    <Text className="text-label font-medium text-accent underline">
+                      {cloud.upgradeLabel}
+                    </Text>
                   </Pressable>
                 )}
               </View>

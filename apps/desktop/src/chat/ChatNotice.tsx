@@ -14,7 +14,8 @@ export interface ChatNoticeProps {
 }
 
 /**
- * Persistent in-pane notice above the message field (`ChatThread.dc.html` `notice`, decision 0168).
+ * Persistent in-pane notice above the message field (`ChatThread.dc.html` `state=stopFailed`
+ * and the other failed actions).
  * It never leaves by itself, unlike a toast: the owner clears it when the user dismisses it or a
  * later action works.
  */

@@ -216,7 +216,7 @@ export function ExplainerSearchResults({
         const excerpt = (
           <>
             {hit.before}
-            <mark className="rounded-inner bg-accent-dim text-fg">{hit.match}</mark>
+            <mark className="rounded-inner bg-accent-dim font-semibold text-fg">{hit.match}</mark>
             {hit.after}
           </>
         );

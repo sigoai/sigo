@@ -1,5 +1,6 @@
 import { SyncMutationRejectedError } from "./sync-outbox.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
+import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
 import type { TabSyncMessage } from "./tab-coordinator.ts";
 
 // Applies BroadcastChannel messages from the leader tab to follower tabs.
@@ -27,6 +28,10 @@ export function handleTabMessage(runtime: SyncSessionRuntime, message: TabSyncMe
       if (message.scopeKey) runtime.scopeKey = message.scopeKey;
       if (message.role !== null) runtime.role = message.role;
       runtime.setPendingCount(message.pendingCount);
+      if (message.status === "upgrade-required") {
+        runtime.requireUpgrade(new SyncUpgradeRequiredError());
+        return;
+      }
       runtime.setStatus(message.status);
       if (message.status === "synced") {
         void runtime.hydrateFromStorage().then(() => {

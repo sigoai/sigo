@@ -68,7 +68,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Full history keeps origin/main available for `pnpm proto:breaking`.
+          # Full history keeps origin/main available for `pnpm proto:breaking` and
+          # `pnpm check:sync-contract`.
           fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/actions/setup
@@ -89,6 +90,7 @@ jobs:
           pnpm design:check
           pnpm email:check
           pnpm db:check
+          pnpm check:sync-contract
   types:
     needs: plan
     if: contains(fromJSON(needs.plan.outputs.jobs), 'types')

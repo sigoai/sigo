@@ -67,6 +67,9 @@ export const startupTrialSchema = z.object({
   processSpawnToHealthMs: z.number(),
   processSpawnToConnectedMs: z.number(),
   processSpawnToFirstRenderMs: z.number(),
+  /** Prompt text reached the in-memory VT grid; the window may not exist yet. */
+  processSpawnToPromptTextMs: z.number(),
+  /** Prompt is composited on a display and the pane holds terminal control. */
   processSpawnToPromptMs: z.number(),
 });
 export type StartupTrial = z.infer<typeof startupTrialSchema>;
@@ -77,6 +80,7 @@ export const gate2StartupResultSchema = z.object({
   reasons: z.array(z.string()),
   coldMedianPromptMs: z.number(),
   warmMedianPromptMs: z.number(),
+  warmP95PromptMs: z.number(),
   trials: z.array(startupTrialSchema),
   quiet: quietMetadataSchema,
 });

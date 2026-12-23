@@ -50,7 +50,7 @@ body{margin:0}
 .set-kit .bad{color:var(--danger)}
 .set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
 .set-kit .set-btn[aria-disabled=true]{opacity:.45}
@@ -97,7 +97,7 @@ body{margin:0}
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["native","leftAlt","rightAlt","bothAlt","limited","limitedWithSavedSide"],"default":"native"},"$preview":{"width":560,"height":220}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["native","leftAlt","limited","limitedWithSavedSide"],"default":"native"},"$preview":{"width":560,"height":220}}'>
 class Component extends DCLogic {
   renderVals() {
     const { theme, state = 'native' } = this.props;

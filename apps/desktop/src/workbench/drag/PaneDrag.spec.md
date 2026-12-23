@@ -56,6 +56,7 @@ Native macOS cross-pane and cross-TabBar drag-to-rearrange overlay, ghost capsul
 | `diffStat`      | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `changes`       | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
 | `changesState`  | Out of scope (SIGO-1101)                                                   | Embedded diff view remains `not-started`                                                     |
+| `rowFocus`      | Out of scope (SIGO-1101)                                                   | Focus ring in the list of changed files                                                      |
 | `menu`          | Delegated to `PaneChromeHeader` (`...` button)                             | Non-draggable interactive control                                                            |
 | `terminalId`    | `PaneDragPayload.terminalId`                                               | Carried across `movePaneToTab` and `detachPaneToNewTab`                                      |
 | `renaming`      | `PaneChromeHeader` (`!renaming`)                                           | Inline rename input disables header drag initiation while active                             |

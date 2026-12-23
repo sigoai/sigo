@@ -16,36 +16,41 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="{{stageStyle}}">
-  <!-- Label picker (decision 0147): the one drawing behind every place that picks labels. A host board places it and passes what the Task has (labels) and what was toggled since it opened (toggled). One row = mark, color dot, name, optional matched text, trailing text -->
+  <!-- Label picker (decision 0147): the one drawing behind every place that picks labels. A host board places it and passes what the Task has (labels) and what was toggled since it opened (toggled). One menu row (rule M11) = mark, color dot, name, trailing text. What the Task has comes first, then what is suggested, then every label by name; a group is named at the end of the row, not with a heading of its own -->
   <div role="dialog" aria-label="{{dialogLabel}}" style="{{panelStyle}}">
-    <div style="position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
-      <div role="combobox" aria-expanded="{{expanded}}" aria-controls="{{listId}}" aria-activedescendant="{{activeId}}" aria-autocomplete="list" aria-label="{{placeholder}}" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
+    <div style="height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
+      <div role="combobox" aria-expanded="{{expanded}}" aria-controls="{{listId}}" aria-activedescendant="{{activeId}}" aria-autocomplete="list" aria-label="{{placeholder}}" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 13px; line-height: 20px">
         <span style="white-space: nowrap">{{query}}</span>
-        <span aria-hidden="true" style="width: 1.5px; height: 18px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
+        <span aria-hidden="true" style="width: 1.5px; height: 16px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
         <sc-if value="{{noQuery}}" hint-placeholder-val="{{ true }}"><span style="white-space: nowrap; color: var(--fg-subtle)">{{placeholder}}</span></sc-if>
       </div>
-      <sc-if value="{{hasKeycap}}" hint-placeholder-val="{{ true }}"><kbd style="{{keycap}}">L</kbd></sc-if>
       <sc-if value="{{hasQuery}}" hint-placeholder-val="{{ false }}">
         <button type="button" aria-label="Clear search" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
       </sc-if>
     </div>
 
+    <!-- Filter: which labels the rows below are for. Each of the three keeps its own labels and all apply together; a label that another one holds says so in its row -->
+    <sc-if value="{{matches}}" hint-placeholder-val="{{ false }}">
+      <div role="radiogroup" aria-label="Match" style="height: 28px; flex: none; box-sizing: border-box; display: grid; grid-template-columns: repeat(3, 1fr); gap: 2px; margin: 8px 8px 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-regular)">
+        <sc-for list="{{matches}}" as="m" hint-placeholder-count="3"><button type="button" role="radio" aria-checked="{{m.on}}" style="{{m.style}}">{{m.name}}<span style="margin-left: 5px; font-weight: 400; color: var(--fg-subtle)">{{m.count}}</span></button></sc-for>
+      </div>
+    </sc-if>
     <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
     <div style="position: relative; overflow: hidden; {{viewportStyle}}">
       <div id="label-options" role="listbox" aria-multiselectable="{{hasMarks}}" aria-label="Labels" style="{{listStyle}}">
         <sc-for list="{{sections}}" as="g" hint-placeholder-count="5">
           <div role="group" aria-label="{{g.label}}">
             <sc-if value="{{g.hasTitle}}" hint-placeholder-val="{{ true }}">
-              <div style="display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span><sc-if value="{{g.single}}" hint-placeholder-val="{{ false }}"><span style="flex: none">One per Task</span></sc-if></div>
+              <div style="display: flex; align-items: baseline; gap: 8px; padding: 6px 8px 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{g.title}}</span></div>
             </sc-if>
             <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="3">
-              <div id="{{r.id}}" role="option" aria-checked="{{r.checked}}" aria-describedby="{{r.describedBy}}" aria-label="{{r.aria}}" style="{{r.style}}">
+              <div id="{{r.id}}" role="option" aria-checked="{{r.checked}}" aria-describedby="{{r.describedBy}}" aria-label="{{r.aria}}" title="{{r.about}}" style="{{r.style}}">
                 <sc-if value="{{hasMarks}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.hasIcon}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="{{r.icon}}"></path></svg></sc-if></span></sc-if>
                 <span aria-hidden="true" style="{{r.dot}}"></span>
-                <span style="{{r.nameStyle}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
-                <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="color: var(--accent)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
+                <span style="{{r.nameStyle}}">{{r.pre}}<span style="font-weight: 600">{{r.hit}}</span>{{r.post}}</span>
+                <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: {{r.noteColor}}">{{r.matchPre}}<span style="font-weight: 600; color: var(--fg-muted)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
                 <sc-if value="{{r.hasTrail}}" hint-placeholder-val="{{ true }}"><span style="{{r.trailStyle}}">{{r.trail}}</span></sc-if>
-                <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; min-width: 22px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
+                <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; min-width: 22px; text-align: right; font-size: 12px; color: {{r.noteColor}}; font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
               </div>
             </sc-for>
           </div>
@@ -57,37 +62,37 @@ body{margin:0}
           <div id="{{action.id}}" role="option" aria-describedby="{{action.describedBy}}" aria-disabled="{{action.disabled}}" style="{{action.style}}">
             <span aria-hidden="true" style="width: 16px; height: 16px; flex: none; display: grid; place-items: center; color: {{action.icoColor}}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="{{action.icon}}"></path></svg></span>
             <sc-if value="{{action.hasDot}}" hint-placeholder-val="{{ true }}"><span aria-hidden="true" style="{{action.dot}}"></span></sc-if>
-            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{action.verb}} "{{query}}"</span>
-            <sc-if value="{{action.hasTrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{action.trail}}</span></sc-if>
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{action.verb}} “{{query}}”</span>
+            <sc-if value="{{action.hasTrail}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-size: 12px; color: {{action.noteColor}}">{{action.trail}}</span></sc-if>
           </div>
           <sc-if value="{{isFull}}" hint-placeholder-val="{{ false }}">
-            <p style="margin: 0; padding: 0 8px 6px 32px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">This Workspace has 500 labels, the most it can have. Merge or delete some first.</p>
+            <p style="margin: 0; padding: 0 8px 6px 32px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">500 labels is the most a Workspace can have. Delete or merge some first.</p>
           </sc-if>
         </sc-if>
       </div>
       <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-        <span aria-hidden="true" style="position: absolute; right: 3px; bottom: 6px; width: 5px; height: 236px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover)"></span>
+        <span aria-hidden="true" style="position: absolute; right: 3px; bottom: 6px; width: 5px; height: 150px; border-radius: var(--radius-capsule); background: var(--fill-scrollbar-hover)"></span>
       </sc-if>
     </div>
     </sc-if>
 
-    <!-- No labels in the Workspace: nothing is created unasked; the three chips show exactly what the button adds -->
+    <!-- No labels in the Workspace: nothing is created unasked; the button names what it adds -->
     <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}">
-      <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px 14px">
-        <div style="display: flex; flex-direction: column; gap: 4px">
+      <div style="display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 14px 12px">
+        <div style="display: flex; flex-direction: column; gap: 2px">
           <span style="font-size: 13px; line-height: 18px; font-weight: 600">No labels yet</span>
-          <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">Type a name to create one, or start with a Type group. A Task can have one of these.</span>
+          <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">Type a name to create one, or start with these three.</span>
         </div>
-        <span style="display: flex; flex-wrap: wrap; gap: 6px">
-          <sc-for list="{{starters}}" as="l" hint-placeholder-count="3"><span style="{{l.chip}}"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span></sc-for>
+        <span style="display: flex; flex-wrap: wrap; gap: 14px; font-size: 13px; line-height: 18px">
+          <sc-for list="{{starters}}" as="l" hint-placeholder-count="3"><span style="display: inline-flex; align-items: center; gap: 7px"><span aria-hidden="true" style="{{l.dot}}"></span>{{l.name}}</span></sc-for>
         </span>
-        <button type="button" style="height: 30px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 600">Add starter labels</button>
+        <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: 12px; font-weight: 500">Add these labels</button>
       </div>
     </sc-if>
 
-    <!-- What the highlighted label is for. Two lines are always reserved, so moving through the list never moves the list. The highlighted option is described by it -->
-    <sc-if value="{{hasAbout}}" hint-placeholder-val="{{ true }}">
-      <div id="label-about" style="height: 48px; flex: none; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; box-shadow: inset 0 1px 0 var(--line-overlay-divider); font-size: 12px; line-height: 16px; color: {{aboutColor}}"><span style="display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden"><span style="color: var(--fg-on-popover)">{{outcome}}</span>{{about}}</span></div>
+    <!-- Merging only: what the press does, before it. Two lines are reserved, so moving through the list never moves the list -->
+    <sc-if value="{{hasAbout}}" hint-placeholder-val="{{ false }}">
+      <p id="label-about" style="margin: 0; min-height: 48px; box-sizing: border-box; padding: 8px 12px; box-shadow: inset 0 1px 0 var(--line-overlay-divider); font-size: 12px; line-height: 16px; color: var(--fg-on-popover)">{{outcome}}</p>
     </sc-if>
     <sc-if value="{{hasFooter}}" hint-placeholder-val="{{ true }}">
     <div style="flex: none; padding: 4px; box-shadow: inset 0 1px 0 var(--line-overlay-divider)">
@@ -100,7 +105,7 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["open","groups","search","search-group","create","create-new","restore","empty","full","selection","merge"],"default":"open"},"labels":{"editor":null},"toggled":{"editor":null},"suggested":{"editor":null},"counts":{"editor":null},"placed":{"editor":null},"$preview":{"width":400,"height":560}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"state":{"editor":"enum","options":["open","groups","search","search-group","create","create-new","restore","empty","full","selection","filter","merge"],"default":"open"},"labels":{"editor":null},"toggled":{"editor":null},"suggested":{"editor":null},"counts":{"editor":null},"placed":{"editor":null},"$preview":{"width":400,"height":560}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
@@ -126,17 +131,21 @@ class Component extends DCLogic {
       Bugs: ['var(--label-yellow)', '', '']
     };
     const SINGLE = ['Type'];
-    const RECENT = ['Safari', 'Bug', 'Payouts', 'Copy', 'Tech debt'];
-    const isSingle = (name) => SINGLE.includes(LABELS[name][1]);
 
     // The order is fixed when the picker opens, from what the Task had then; toggling only changes marks
     // A selection of Tasks: how many of them have each label. Labels on the most Tasks come first, then the usual order
     const selecting = state === 'selection', merging = state === 'merge';
+    // The Labels filter of DeskTaskList: the same rows with how many open Tasks each label keeps; nothing is created or managed from a filter
+    const filtering = state === 'filter';
+    // One per Task has a round mark. A filter can hold several of them, so all of its marks are square
+    const isSingle = (name) => !filtering && SINGLE.includes(LABELS[name][1]);
     const TOTAL = 8, SOURCE = 'Bugs', SOURCE_TASKS = 4;
-    const counts = Object.fromEntries(list(this.props.counts, selecting ? 'Bug:4,Checkout:3,Safari:3,Feature:2,Payouts:2,Needs reproduction on a physical iPhone or iPad:1,Refund:1' : '').map((c) => [c.slice(0, c.lastIndexOf(':')), Number(c.slice(c.lastIndexOf(':') + 1))]));
-    const had = selecting ? Object.keys(counts) : merging ? [] : list(this.props.labels, 'Bug,Safari');
-    const toggled = list(this.props.toggled, selecting ? 'Tech debt' : '');
-    const suggested = merging ? ['Bug'] : selecting ? [] : list(this.props.suggested, 'Checkout,Accessibility');
+    const counts = Object.fromEntries(list(this.props.counts, selecting ? 'Bug:4,Checkout:3,Safari:3,Feature:2,Payouts:2,Needs reproduction on a physical iPhone or iPad:1,Refund:1' : filtering ? 'Bug:4,Checkout:3,Copy:1,Feature:2,Improvement:1,Infra:2,Needs reproduction on a physical iPhone or iPad:1,Payouts:3,Refund:1,Safari:3' : '').map((c) => [c.slice(0, c.lastIndexOf(':')), Number(c.slice(c.lastIndexOf(':') + 1))]));
+    const had = selecting ? Object.keys(counts) : merging || filtering ? [] : list(this.props.labels, 'Bug,Safari');
+    const toggled = list(this.props.toggled, selecting ? 'Tech debt' : filtering ? 'Bug,Checkout' : '');
+    // Labels that `none of` holds in the filter
+    const NONE = filtering ? ['Safari'] : [];
+    const suggested = merging ? ['Bug'] : selecting || filtering ? [] : list(this.props.suggested, 'Checkout,Accessibility');
     const added = toggled.filter((n) => !had.includes(n) || (selecting && counts[n] < TOTAL));
     const on = [...had.filter((n) => !toggled.includes(n) && !(isSingle(n) && added.some((a) => LABELS[a][1] === LABELS[n][1]))), ...added];
     const countOf = (name) => !selecting ? 0 : added.includes(name) ? TOTAL : on.includes(name) ? counts[name] ?? 0 : 0;
@@ -146,11 +155,12 @@ class Component extends DCLogic {
     const rowBase = 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;';
     const lit = ' background: var(--fill-strong);';
     // Round marks: one per Task. Square marks: any number
+    // Some of the selected Tasks have it: a gray dash, so only what is on every Task is black
     const markOf = (single, isOn, partial) => 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: ' + (single ? 'var(--radius-capsule); ' : 'var(--radius-inner); ')
-      + (!isOn ? 'box-shadow: inset 0 0 0 1.5px var(--line-control);' : single && !partial ? 'box-shadow: inset 0 0 0 5px var(--fill-primary);' : 'background: var(--fill-primary); color: var(--fg-on-primary);');
+      + (!isOn ? 'box-shadow: inset 0 0 0 1.5px var(--line-control);' : partial ? 'background: var(--fill-strong); color: var(--fg-muted);' : single ? 'box-shadow: inset 0 0 0 5px var(--fill-primary);' : 'background: var(--fill-primary); color: var(--fg-on-primary);');
     const split = (text, hit) => { const i = hit ? text.toLowerCase().indexOf(hit.toLowerCase()) : -1; return i < 0 ? [text, '', ''] : [text.slice(0, i), text.slice(i, i + hit.length), text.slice(i + hit.length)]; };
-    // The highlighted option: the field points at it, and it points at the line under the list
-    const ACTIVE = { id: 'label-active', describedBy: 'label-about' };
+    // The highlighted option: the field points at it
+    const ACTIVE = { id: 'label-active', describedBy: merging ? 'label-about' : undefined };
     const row = (name, o) => {
       o = o || {};
       const [color, group] = LABELS[name];
@@ -158,31 +168,32 @@ class Component extends DCLogic {
       const rival = single && !isOn ? on.find((n) => LABELS[n][1] === group) : undefined;
       // On a selection a label is on for all, for some (a dash and 3/8), or for none; the highlighted row says what Enter does to the rest
       const n = countOf(name), partial = n > 0 && n < TOTAL;
-      const effect = !active || merging ? '' : !selecting ? (rival ? 'Replaces ' + rival : '') : partial ? 'Adds to ' + (TOTAL - n) : n ? 'Removes from ' + n : '';
-      const trail = effect || (o.similar ? 'Similar name' : o.match || o.section === group ? '' : selecting && n ? '' : group);
-      const [pre, hit, post] = split(name, o.hit);
+      const effect = !active || merging || filtering ? '' : !selecting ? (rival ? 'Replaces ' + rival : '') : partial ? 'Adds to ' + (TOTAL - n) : n ? 'Removes from ' + n : '';
+      const trail = filtering ? (NONE.includes(name) ? 'None of' : '') : effect || (o.similar ? 'Similar name' : o.match ? '' : selecting && n ? '' : group);
+      const [pre, hit, post] = split(name, o.hit), noteColor = active ? 'var(--fg-muted)' : 'var(--fg-subtle)';
       const [matchPre, matchHit, matchPost] = split(o.match || '', o.hit);
-      return { ...(active ? ACTIVE : {}), checked: merging ? undefined : partial ? 'mixed' : String(isOn), hasIcon: partial || (isOn && !single), icon: partial ? 'M4 8h8' : 'M3.5 8.5 6.5 11.5 12.5 4.5', hasCount: n > 0, count: n + '/' + TOTAL, pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, trail, hasTrail: !!trail,
+      return { ...(active ? ACTIVE : {}), checked: merging ? undefined : partial ? 'mixed' : String(isOn), hasIcon: partial || (isOn && !single), icon: partial ? 'M4 8h8' : 'M3.5 8.5 6.5 11.5 12.5 4.5', hasCount: filtering || n > 0, count: filtering ? counts[name] ?? 0 : n + '/' + TOTAL, pre, hit, post, hasMatch: !!o.match, matchPre, matchHit, matchPost, trail, hasTrail: !!trail, about: LABELS[name][2],
         aria: name + (n ? ', on ' + n + ' of ' + TOTAL + ' Tasks' : '') + (group ? ', ' + group : '') + (single ? ', one per Task' : ''),
         mark: markOf(single, isOn, partial), dot: dot(color), style: rowBase + (active ? lit : ''),
         nameStyle: (o.match ? 'flex: none; max-width: 160px;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        trailStyle: 'flex: none; font-size: 12px; color: var(' + (o.groupHit ? '--accent' : '--fg-subtle') + ');' };
+        trailStyle: 'flex: none; font-size: 12px; color: ' + noteColor + ';', noteColor };
     };
 
     const QUERY = { search: 'pay', 'search-group': 'type', create: 'Refunds', 'create-new': 'Subscriptions', restore: 'Refunds', full: 'Refunds' };
     const query = QUERY[state] ?? '';
     const firstNew = suggested.find((n) => !had.includes(n)) ?? Object.keys(LABELS).find((n) => !had.includes(n));
     // The first label in the results is highlighted, also when it is only similar. Create is highlighted only when nothing is listed above it
-    const active = { open: toggled[toggled.length - 1] ?? firstNew, groups: 'Feature', search: 'Payouts', 'search-group': 'Improvement', create: 'Refund', restore: 'Refund', full: 'Refund', selection: 'Checkout', merge: 'Bug' }[state] ?? '';
+    const active = { open: toggled[toggled.length - 1] ?? firstNew, groups: 'Feature', search: 'Payouts', 'search-group': 'Improvement', create: 'Refund', restore: 'Refund', full: 'Refund', selection: 'Checkout', merge: 'Bug', filter: 'Checkout' }[state] ?? '';
 
-    const section = (title, names, o) => ({ title, label: title || (selecting ? 'On these Tasks' : 'On this Task'), hasTitle: !!title, single: SINGLE.includes(title), rows: names.map((n) => row(n, { active, section: title, ...(o || {}) })) });
+    const section = (title, names, o) => ({ title, label: title || (filtering ? 'Labels' : selecting ? 'On these Tasks' : 'On this Task'), hasTitle: !!title, rows: names.map((n) => row(n, { active, section: title, ...(o || {}) })) });
     const seen = new Set(merging ? [SOURCE] : []);
     const take = (names) => names.filter((n) => LABELS[n] && !seen.has(n) && seen.add(n));
     const byName = (names) => [...names].sort((a, b) => a.localeCompare(b));
     const browse = () => {
-      const top = [section('', take(had)), section('Suggested', take(suggested)), section('Recent', take(merging ? [] : RECENT))];
-      const groups = ['Area', 'Type'].map((g) => section(g, take(byName(Object.keys(LABELS).filter((n) => LABELS[n][1] === g)))));
-      return [...top, ...groups, section('Other labels', take(byName(Object.keys(LABELS))))].filter((g) => g.rows.length);
+      // A filter can also ask for Tasks without a label, or with any label of a group
+      if (filtering) { const plain = (name, count) => ({ ...row('Bug', {}), id: undefined, describedBy: undefined, checked: 'false', hasIcon: false, hasCount: true, count, pre: name, hit: '', post: '', trail: '', hasTrail: false, aria: name + ', ' + count + ' open Tasks', mark: markOf(false, false), dot: 'display: none;' });
+        return [{ ...section('', []), rows: [plain('No labels', 5), plain('Any Area', 7), plain('Any Type', 7)] }, section('', take(byName(Object.keys(LABELS))))]; }
+      return [section('', take(had)), section('Suggested', take(suggested)), section('All labels', take(byName(Object.keys(LABELS))))].filter((g) => g.rows.length);
     };
     const similar = row('Refund', { active, hit: 'Refund', similar: true });
     const results = {
@@ -192,29 +203,28 @@ class Component extends DCLogic {
     }[state];
     const isNew = state === 'create-new';
     const isEmpty = state === 'empty', isFull = state === 'full', isRestore = state === 'restore';
-    const sections = isEmpty || isNew ? [] : results ? [{ title: '', label: 'Matching labels', hasTitle: false, single: false, rows: results() }] : browse();
+    const sections = isEmpty || isNew ? [] : results ? [{ title: '', label: 'Matching labels', hasTitle: false, rows: results() }] : browse();
 
     // A new label takes the least used color, shown before it is made
     const actionOn = isNew;
-    const action = { verb: isRestore ? 'Restore' : 'Create', ...(actionOn ? ACTIVE : {}), disabled: String(isFull), hasDot: !isFull, hasTrail: isRestore, trail: 'Archived Nov 12',
+    const action = { verb: isRestore ? 'Restore' : 'Create', ...(actionOn ? ACTIVE : {}), disabled: String(isFull), hasDot: !isFull, hasTrail: isRestore, trail: 'Archived Nov 12', noteColor: actionOn ? 'var(--fg-muted)' : 'var(--fg-subtle)',
       icon: isRestore ? 'M2.500 8a5.500 5.500 0 1 0 1.700-4M2.500 2.500v3h3' : 'M8 3v10M3 8h10',
       dot: isRestore ? 'width: 8px; height: 8px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); border: 1.5px solid var(--label-yellow);' : dot('var(--label-yellow)'),
       icoColor: isFull ? 'var(--fg-disabled)' : 'var(--fg-muted)', style: rowBase + (actionOn ? lit : '') + (isFull ? ' color: var(--fg-disabled);' : '') };
 
     // Merge into… has no marks: choosing a label is the action, and the line under the list says how many Tasks it changes
-    const outcome = merging ? SOURCE_TASKS + ' Tasks with ' + SOURCE + ' will show ' + active + '. ' : '';
-    const about = isNew ? 'Adds a new label to this Workspace and puts it on the Task.' : active ? LABELS[active][2] || 'No description' : '';
+    const outcome = merging ? SOURCE_TASKS + ' Tasks with ' + SOURCE + ' will show ' + active + '. ' + SOURCE + ' is deleted.' : '';
     const placed = !!this.props.placed, scrolled = state === 'groups';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', state, query, noQuery: !query, hasQuery: !!query, sections, hasList: !isEmpty, expanded: String(!isEmpty), listId: isEmpty ? undefined : 'label-options', activeId: isEmpty ? undefined : 'label-active', hasMarks: !merging, hasFooter: !merging, hasKeycap: !query && !merging, outcome,
-      placeholder: merging ? 'Merge ' + SOURCE + ' into…' : 'Search or create a label', dialogLabel: merging ? 'Merge ' + SOURCE + ' into' : selecting ? 'Labels on ' + TOTAL + ' Tasks' : 'Labels', isEmpty, isFull, hasAction: !!results, hasSimilar: !isNew, action, scrolled,
-      about, hasAbout: !isEmpty, aboutColor: 'var(--fg-muted)',
-      starters: ['Bug', 'Feature', 'Improvement'].map((name) => ({ name, dot: dot(LABELS[name][0]), chip: 'height: 24px; display: inline-flex; align-items: center; gap: 6px; padding: 0 9px 0 8px; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 .5px var(--line-control); font-size: 12px;' })),
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', state, query, noQuery: !query, hasQuery: !!query, sections, hasList: !isEmpty, expanded: String(!isEmpty), listId: isEmpty ? undefined : 'label-options', activeId: isEmpty ? undefined : 'label-active', hasMarks: !merging, hasFooter: !merging && !filtering, outcome,
+      placeholder: filtering ? 'Filter by label' : merging ? 'Merge ' + SOURCE + ' into…' : 'Search or create a label', dialogLabel: filtering ? 'Filter by label' : merging ? 'Merge ' + SOURCE + ' into' : selecting ? 'Labels on ' + TOTAL + ' Tasks' : 'Labels', isEmpty, isFull, hasAction: !!results, hasSimilar: !isNew, action, scrolled,
+      hasAbout: merging,
+      matches: filtering ? [['Any of', 2], ['All of', ''], ['None of', 1]].map(([name, count], i) => ({ name, count, on: String(!i), style: 'height: 24px; padding: 0; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (i ? 'background: transparent; color: var(--fg-muted);' : 'background: var(--fill-segment-on); color: var(--fg); font-weight: 600;') })) : null,
+      starters: ['Bug', 'Feature', 'Improvement'].map((name) => ({ name, dot: dot(LABELS[name][0]) })),
       stageStyle: (placed ? '' : 'min-height: 560px; box-sizing: border-box; padding: 40px; background: var(--surface-card); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased',
-      panelStyle: 'width: 320px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);',
-      viewportStyle: results ? '' : 'height: 338px;',
-      listStyle: 'box-sizing: border-box; padding: 4px;' + (scrolled ? ' position: absolute; left: 0; right: 0; bottom: 0;' : ''),
-      keycap: 'min-width: 20px; height: 20px; flex: none; box-sizing: border-box; padding: 0 6px; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-muted);'
+      panelStyle: 'width: 288px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);',
+      viewportStyle: results ? '' : 'height: ' + (selecting ? 326 : 314) + 'px;',
+      listStyle: 'box-sizing: border-box; padding: 4px;' + (scrolled ? ' position: absolute; left: 0; right: 0; bottom: 0;' : '')
     };
   }
 }

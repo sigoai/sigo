@@ -8,6 +8,8 @@ import { DEFAULT_GITHUB_USER, fakeGitHub } from "../../apps/server/test/fake-git
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import { encodeWebToNativeBase64 } from "../../packages/desktop-bridge/src/index.ts";
@@ -60,7 +62,10 @@ async function seedWorkspaceWithTask(
 
   const mutateRes = await site.service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/mutate`, {
     method: "POST",
-    headers,
+    headers: {
+      ...headers,
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
     body: JSON.stringify({
       json: {
         mutationId: crypto.randomUUID(),

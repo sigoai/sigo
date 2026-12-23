@@ -2,7 +2,7 @@ import { useStore } from "@sigo/state/react";
 import type { TerminalReference } from "@sigo/terminals/contract";
 import type { Workspace } from "@sigo/workspaces/contract";
 import { useEffect, useEffectEvent, useState } from "react";
-import { StyleSheet, View } from "react-native";
+import { Alert, StyleSheet, View } from "react-native";
 
 import type { SelectedBotRef } from "../bots/bots-list-screen.tsx";
 import { HomeTabs, type HomeTab } from "../home-tabs.tsx";
@@ -98,7 +98,8 @@ export function AccountHome({
   ) => void;
   /** Open a Bot conversation (full-screen on phone, right pane on iPad). */
   onOpenBot: (ref: SelectedBotRef, environmentName: string, online: boolean) => void;
-  onChangeService: (service: URL) => void;
+  /** Returns false when the choice could not be saved on the phone. */
+  onChangeService: (service: URL) => boolean;
   /** "Scan QR code on computer" action on the welcome screen. */
   onScan: () => void;
   /** Notifies the shell when sign-in state changes: while not signed in (welcome, loading, unreachable), iPad renders full-screen instead of split view. */
@@ -160,6 +161,14 @@ export function AccountHome({
     },
   );
 
+  async function signOut() {
+    try {
+      await account.signOut();
+    } catch {
+      Alert.alert("Could not sign out", "Check your connection and try again.");
+    }
+  }
+
   const indexedSpaces = Object.values(spacesByComputer).flat();
 
   if (state.kind === "loading") return <LoadingPanel label="Loading account" />;
@@ -170,7 +179,7 @@ export function AccountHome({
           tone="destructive"
           alert
           testID="service-unavailable"
-          action={{ label: "Retry", onPress: account.reload }}
+          action={{ label: "Retry", loading: account.checking, onPress: account.reload }}
         >
           {service.host}: {serviceProblemText(state.problem)}
         </Callout>
@@ -213,6 +222,8 @@ export function AccountHome({
       showInSpaces={(opened) => {
         setConfirmingDevice(false);
         setFocusedComputer(opened);
+        // The iPad sidebar has no tabs: a collapsed Spaces section has to open to show the computer.
+        if (split) onSpacesOpen(true);
         onTab("spaces");
       }}
       account={{ name: state.name, email: state.email }}
@@ -221,7 +232,7 @@ export function AccountHome({
         if (split) onSpacesOpen(true);
         else onTab("spaces");
       }}
-      onSignOut={() => void account.signOut()}
+      onSignOut={() => void signOut()}
       onDeleteAccount={account.deleteAccount}
       onExpired={account.reload}
       activeWorkspace={activeWorkspace}

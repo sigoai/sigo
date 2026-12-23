@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Pressable, Text, TextInput, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
-import { Button, Icon, SkeletonBlocks } from "../ui/index.ts";
+import { Button, Callout, Icon, SkeletonBlocks } from "../ui/index.ts";
 
 function formatActivityEntryLabel(entry: BotActivityEntry): string {
   if (entry.kind === "delegated_answer") {
@@ -68,15 +68,21 @@ export function ActivitySummaryBlock({
   const [correctingId, setCorrectingId] = useState<string | null>(null);
   const [correctionDraft, setCorrectionDraft] = useState("");
   const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Work in progress can gain steps while it is open; finished work without any has nothing to open.
+  const expandable = live || entries.length > 0;
 
   async function submitCorrection(delegatedAnswerId: string) {
     const trimmed = correctionDraft.trim();
     if (!trimmed || saving) return;
     setSaving(true);
+    setFailed(false);
     try {
       await onCorrectDelegated(delegatedAnswerId, trimmed);
       setCorrectingId(null);
       setCorrectionDraft("");
+    } catch {
+      setFailed(true);
     } finally {
       setSaving(false);
     }
@@ -86,9 +92,10 @@ export function ActivitySummaryBlock({
     <View testID={`bot-activity-${id}`} className="gap-2">
       <Pressable
         testID={`bot-activity-toggle-${id}`}
-        accessibilityRole="button"
+        accessibilityRole={expandable ? "button" : undefined}
         accessibilityLabel={label}
-        accessibilityState={{ expanded }}
+        accessibilityState={expandable ? { expanded } : {}}
+        disabled={!expandable}
         onPress={() => setExpanded((current) => !current)}
         className="min-h-[32px] flex-row items-center gap-1.5 self-start"
       >
@@ -100,14 +107,21 @@ export function ActivitySummaryBlock({
           <Icon accessible={false} name="time-outline" size={14} color={colors.fgSubtle} />
         )}
         <Text className="text-body text-fg-subtle">{label}</Text>
-        <Icon
-          accessible={false}
-          name={expanded ? "chevron-down" : "chevron-forward"}
-          size={12}
-          color={colors.fgSubtle}
-        />
+        {expandable && (
+          <Icon
+            accessible={false}
+            name={expanded ? "chevron-down" : "chevron-forward"}
+            size={12}
+            color={colors.fgSubtle}
+          />
+        )}
       </Pressable>
 
+      {expanded && entries.length === 0 && live && (
+        <Text testID={`bot-activity-empty-${id}`} className="text-label text-fg-subtle">
+          No steps to show yet.
+        </Text>
+      )}
       {expanded && entries.length > 0 && (
         <View
           testID={`bot-activity-entries-${id}`}
@@ -125,13 +139,14 @@ export function ActivitySummaryBlock({
                     <Pressable
                       testID={`bot-delegated-correct-${entry.delegatedAnswerId}`}
                       accessibilityRole="button"
-                      onPress={() =>
+                      onPress={() => {
+                        setFailed(false);
                         setCorrectingId((current) =>
                           current === entry.delegatedAnswerId ? null : entry.delegatedAnswerId,
-                        )
-                      }
+                        );
+                      }}
                     >
-                      <Text className="text-label font-medium text-accent">Correct</Text>
+                      <Text className="text-label font-medium text-accent underline">Correct</Text>
                     </Pressable>
                   )}
                 </View>
@@ -148,6 +163,16 @@ export function ActivitySummaryBlock({
                       placeholderTextColor={colors.fgSubtle}
                       className="min-h-[36px] rounded-lg bg-surface-card px-2.5 py-1.5 text-body text-fg"
                     />
+                    {failed && (
+                      <Callout
+                        tone="destructive"
+                        alert
+                        testID={`bot-delegated-error-${entry.delegatedAnswerId}`}
+                      >
+                        Could not send the correction. Check the connection to this Bot and try
+                        again.
+                      </Callout>
+                    )}
                     <View className="flex-row justify-end gap-2">
                       <Button size="small" variant="ghost" onPress={() => setCorrectingId(null)}>
                         Cancel

@@ -270,6 +270,9 @@ impl WorkspaceReplicaManager {
             }
         })?;
 
+        if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
+            return Err(mismatch.into());
+        }
         match store
             .enqueue(&credential.scope, &req.workspace_id, mutation)
             .map_err(|err| ReplicaError::failed(err.to_string()))?
@@ -359,6 +362,14 @@ impl WorkspaceReplicaManager {
                 }
                 if outbox_finished {
                     outbox_cancel = None;
+                    if let Some(mismatch) = self.contract_mismatch(&credential.scope.service) {
+                        // The Service refused it before applying anything. Reporting a failure while
+                        // keeping it queued would let it apply later without the caller knowing.
+                        store
+                            .discard_pending(&credential.scope, &req.workspace_id, &req.mutation_id)
+                            .map_err(|err| ReplicaError::failed(err.to_string()))?;
+                        return Err(mismatch.into());
+                    }
                 }
             }
         }

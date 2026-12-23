@@ -34,6 +34,7 @@ it("upgrades nested Tasks with deleted ancestors, preserving Project and sibling
     `);
 
     const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
       store,
       now: () => 10,
       modules: [createTasksWorkspaceModule()],
@@ -87,6 +88,7 @@ it("preserves persisted Sub-task order, deltas and undo receipts across the v25 
   try {
     const openKernel = () =>
       new WorkspaceStoreKernel({
+        verifyOutgoing: true,
         store,
         now: () => 10,
         modules: [createTasksWorkspaceModule()],

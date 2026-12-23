@@ -3,7 +3,7 @@
 # Component · RequestCard request card (RequestCard)
 
 - Source: [RequestCard.dc.html](../RequestCard.dc.html)
-- Source hash: `sha256:a94f069c351512c4`
+- Source hash: `sha256:9e343ec14dc0cf71`
 - Page title: Component · Request card
 - Group: Shared components
 - Preview size: 560 × 300
@@ -15,14 +15,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
-| `platform` | enum | desk / ios | "desk" |
+| `platform` | enum | desk / ios / android | "desk" |
 | `theme` | enum | dark / light | "dark" |
-| `requestMode` | enum | options / question / terminal / approval / approval-expired / approval-unavailable | "options" |
+| `requestMode` | enum | options / longOptions / question / terminal / notSent / approval / approval-expired / approval-unavailable | "options" |
 | `settled` | boolean | true / false | false |
 | `waited` | data | — | — |
 | `question` | data | — | — |
-| `more` | data | — | — |
 | `options` | data | — | — |
+| `textScale` | data | — | — |
 | `onTerminal` | data | — | — |
 
 Manifest records (`docs/design/manifest.json`):
@@ -38,8 +38,13 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desk, requestMode=approval, settled=true | desktop | partial | 1 |
 | platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | ios | partial | 1 |
 | platform=ios, requestMode=approval, settled=true | ios | partial | 1 |
-| platform=ios, requestMode=approval / approval-expired / approval-unavailable, settled=false | android | partial | 0 |
-| platform=ios, requestMode=approval, settled=true | android | partial | 0 |
+| platform=android, requestMode=approval / approval-expired / approval-unavailable, settled=false | android | partial | 0 |
+| platform=android, requestMode=approval, settled=true | android | partial | 0 |
+| platform=desk, requestMode=longOptions / notSent, settled=false | desktop | not-started | 0 |
+| platform=ios, requestMode=longOptions / notSent / question, settled=false | ios | not-started | 0 |
+| platform=android, requestMode=options / terminal, settled=false | android | not-started | 0 |
+| platform=android, requestMode=longOptions / question / notSent, settled=false | android | not-started | 0 |
+| platform=android, requestMode=options, settled=true | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render RequestCard` into `docs/design/export/RequestCard/`, 2×, not committed):
 
@@ -75,6 +80,36 @@ State screenshots (run `pnpm design:render RequestCard` into `docs/design/export
 | platform=ios, requestMode=approval-unavailable, settled=false | light | `RequestCard/platform-ios__requestMode-approval-unavailable__settled-false.light.png` |
 | platform=ios, requestMode=approval, settled=true | dark | `RequestCard/platform-ios__requestMode-approval__settled-true.dark.png` |
 | platform=ios, requestMode=approval, settled=true | light | `RequestCard/platform-ios__requestMode-approval__settled-true.light.png` |
+| platform=android, requestMode=approval, settled=false | dark | `RequestCard/platform-android__requestMode-approval__settled-false.dark.png` |
+| platform=android, requestMode=approval, settled=false | light | `RequestCard/platform-android__requestMode-approval__settled-false.light.png` |
+| platform=android, requestMode=approval-expired, settled=false | dark | `RequestCard/platform-android__requestMode-approval-expired__settled-false.dark.png` |
+| platform=android, requestMode=approval-expired, settled=false | light | `RequestCard/platform-android__requestMode-approval-expired__settled-false.light.png` |
+| platform=android, requestMode=approval-unavailable, settled=false | dark | `RequestCard/platform-android__requestMode-approval-unavailable__settled-false.dark.png` |
+| platform=android, requestMode=approval-unavailable, settled=false | light | `RequestCard/platform-android__requestMode-approval-unavailable__settled-false.light.png` |
+| platform=android, requestMode=approval, settled=true | dark | `RequestCard/platform-android__requestMode-approval__settled-true.dark.png` |
+| platform=android, requestMode=approval, settled=true | light | `RequestCard/platform-android__requestMode-approval__settled-true.light.png` |
+| platform=desk, requestMode=longOptions, settled=false | dark | `RequestCard/platform-desk__requestMode-longOptions__settled-false.dark.png` |
+| platform=desk, requestMode=longOptions, settled=false | light | `RequestCard/platform-desk__requestMode-longOptions__settled-false.light.png` |
+| platform=desk, requestMode=notSent, settled=false | dark | `RequestCard/platform-desk__requestMode-notSent__settled-false.dark.png` |
+| platform=desk, requestMode=notSent, settled=false | light | `RequestCard/platform-desk__requestMode-notSent__settled-false.light.png` |
+| platform=ios, requestMode=longOptions, settled=false | dark | `RequestCard/platform-ios__requestMode-longOptions__settled-false.dark.png` |
+| platform=ios, requestMode=longOptions, settled=false | light | `RequestCard/platform-ios__requestMode-longOptions__settled-false.light.png` |
+| platform=ios, requestMode=notSent, settled=false | dark | `RequestCard/platform-ios__requestMode-notSent__settled-false.dark.png` |
+| platform=ios, requestMode=notSent, settled=false | light | `RequestCard/platform-ios__requestMode-notSent__settled-false.light.png` |
+| platform=ios, requestMode=question, settled=false | dark | `RequestCard/platform-ios__requestMode-question__settled-false.dark.png` |
+| platform=ios, requestMode=question, settled=false | light | `RequestCard/platform-ios__requestMode-question__settled-false.light.png` |
+| platform=android, requestMode=options, settled=false | dark | `RequestCard/platform-android__requestMode-options__settled-false.dark.png` |
+| platform=android, requestMode=options, settled=false | light | `RequestCard/platform-android__requestMode-options__settled-false.light.png` |
+| platform=android, requestMode=terminal, settled=false | dark | `RequestCard/platform-android__requestMode-terminal__settled-false.dark.png` |
+| platform=android, requestMode=terminal, settled=false | light | `RequestCard/platform-android__requestMode-terminal__settled-false.light.png` |
+| platform=android, requestMode=longOptions, settled=false | dark | `RequestCard/platform-android__requestMode-longOptions__settled-false.dark.png` |
+| platform=android, requestMode=longOptions, settled=false | light | `RequestCard/platform-android__requestMode-longOptions__settled-false.light.png` |
+| platform=android, requestMode=question, settled=false | dark | `RequestCard/platform-android__requestMode-question__settled-false.dark.png` |
+| platform=android, requestMode=question, settled=false | light | `RequestCard/platform-android__requestMode-question__settled-false.light.png` |
+| platform=android, requestMode=notSent, settled=false | dark | `RequestCard/platform-android__requestMode-notSent__settled-false.dark.png` |
+| platform=android, requestMode=notSent, settled=false | light | `RequestCard/platform-android__requestMode-notSent__settled-false.light.png` |
+| platform=android, requestMode=options, settled=true | dark | `RequestCard/platform-android__requestMode-options__settled-true.dark.png` |
+| platform=android, requestMode=options, settled=true | light | `RequestCard/platform-android__requestMode-options__settled-true.light.png` |
 
 ## Shared components
 
@@ -82,7 +117,7 @@ Does not reference shared components.
 
 ## Token
 
-`--accent`, `--fg`, `--fg-muted`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--status-done`, `--surface-card`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-inner`, `--radius-row`, `--surface-card`
 
 ## Structure
 
@@ -90,36 +125,27 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - section aria-label=“{{label}}”
   - if `{{approval}}`
-    - div role=“status” “{{approvalHead}}”
-    - p “Restart Computer service”
-    - “Agent”
-    - “Claude Code”
-    - “From”
-    - “MacBook Pro”
-    - “Target”
-    - “Build Server”
+    - p “Restart Sigo on Mac mini?”
+    - p “Claude Code asks for this in SIGO-13 wrap-up on MacBook Pro.”
     - if `{{approvalOpen}}`
-      - div role=“group” aria-label=“Approval decision”
-        - button type=“button” “Decline”
+      - div role=“group” aria-label=“Approval”
         - button type=“button” “Approve”
-    - if `{{approvalUnavailable}}`
-      - p “Ask the agent to submit another Request.”
+        - button type=“button” “Decline”
+    - if `{{approvalNote}}`
+      - p role=“status” “{{approvalNote}}”
   - if `{{answered}}`
-    - div role=“status”
-      - svg
-      - “Answered on iPhone · just now”
     - p “{{question}}”
-    - p
-      - “{{answer.key}}”
-      - “{{answer.text}}”
+    - p role=“status”
+      - “{{answeredOn}}”
+      - “{{answer}}”
   - if `{{open}}`
     - if `{{hasWait}}`
-      - if `{{isIos}}`
-        - svg
-      - “{{waited}}”
-      - if `{{isIos}}`
-        - a → IOSInbox “{{more}}”
+      - p “{{waited}}”
     - p “{{question}}”
+    - if `{{about}}`
+      - p “{{about}}”
+    - if `{{problem}}`
+      - p role=“status” “{{problem}}”
     - if `{{isOptions}}`
       - div role=“group” aria-label=“Options”
         - each `{{pills}}` as `o`
@@ -128,57 +154,48 @@ Only semantic elements, control flow (if / each) and component references are ke
             - “{{o.key}}”
         - each `{{rows}}` as `o`
           - button aria-label=“{{o.label}}” type=“button”
-            - “{{o.pointer}}”
-            - “{{o.key}}”
+            - if `{{isDesk}}` “{{o.key}}”
             - “{{o.text}}”
-            - if `{{o.hasDescription}}` “{{o.description}}”
+            - if `{{o.description}}` “{{o.description}}”
     - if `{{isTerminal}}`
-      - p “{{terminalHint}}”
-    - if `{{deskTerminal}}`
-      - button type=“button” “Open in terminal”
-    - if `{{isIos}}`
-      - a → IOSTerminal “Handle in terminal”
+      - button type=“button” “{{terminalLabel}}”
+    - if `{{quietTerminal}}`
+      - a → IOSTerminal “Open terminal”
 
 ## Copy
 
 ### Template
 
-- “Restart Computer service”
-- “Agent”
-- “Claude Code”
-- “From”
-- “MacBook Pro”
-- “Target”
-- “Build Server”
-- “Approval decision”
-- “Decline”
+- “Restart Sigo on Mac mini?”
+- “Claude Code asks for this in SIGO-13 wrap-up on MacBook Pro.”
+- “Approval”
 - “Approve”
-- “Ask the agent to submit another Request.”
-- “Answered on iPhone · just now”
+- “Decline”
 - “Options”
-- “Open in terminal”
-- “Handle in terminal”
+- “Open terminal”
 
 ### Script (default data and state-switched copy)
 
-- “Expired”
-- “Unavailable”
-- “Approved on iPhone”
-- “Approval required”
-- “Mark as unverified, advance to done”
-- “Android checks stay open as unverified items; the ticket moves to done now.”
-- “Wait for Android testing”
-- “Keep the ticket in review until observing, take control and input are tested on a device.”
-- “Other reply…”
+- “Change the app to match the keymap, as the docs say”
+- “Change the keymap to match the app, because people already use it”
 - “Mark as unverified”
 - “Wait for Android”
-- “Wait for me to finish testing on Android”
-- “Pick”
-- “Operation approval”
+- “The Android checks stay open. The ticket moves to done now.”
+- “The ticket stays in review until Android is tested on a device.”
+- “Other reply…”
+- “, key”
+- “This request is too old now. Nothing was restarted. The agent can ask again.”
+- “Mac mini no longer has this request. Nothing was restarted. The agent can ask again.”
+- “Approved on”
+- “MacBook Pro”
+- “Waiting for reply · 12 min”
+- “Waiting for an answer in the terminal”
+- “Two shortcuts differ from the keymap. Which one is right?”
+- “Mark the Android items as unverified and move on to done?”
+- “Reading powermetrics needs sudo.”
+- “Not sent. MacBook Pro did not reply.”
+- “Open terminal”
+- “Answered on”
+- “Approval”
 - “Answered”
 - “Waiting for reply”
-- “The options are in the terminal; check them there, then come back”
-- “This one can only be answered in the terminal”
-- “Acceptance · Waiting for reply · 4 min”
-- “Waiting for reply · 4 min”
-- “Mark them as "unverified items" and advance to done?”

@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::sync::{Notify, mpsc, oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
@@ -69,7 +69,8 @@ impl ActiveTurnView {
 struct ActiveTurnState {
     view: ActiveTurnView,
     cancel_tx: watch::Sender<bool>,
-    done_notify: Arc<Notify>,
+    /// Cancelled once this run has settled, so a waiter that arrives late still sees it.
+    done: CancellationToken,
     finished: bool,
 }
 
@@ -83,7 +84,7 @@ impl ActiveTurnState {
 pub(crate) struct TurnFinishSnapshot {
     pub activities: Vec<Value>,
     pub reply_part_started: bool,
-    pub done_notify: Arc<Notify>,
+    pub done: CancellationToken,
 }
 
 enum TurnCommand {
@@ -111,23 +112,24 @@ enum TurnCommand {
     TakeParked {
         bot_id: String,
         turn_id: String,
-        reply: oneshot::Sender<Option<Arc<Notify>>>,
+        reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelMatching {
         bot_id: String,
         turn_id: String,
-        reply: oneshot::Sender<Option<Arc<Notify>>>,
+        reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelMigration {
         bot_id: String,
-        reply: oneshot::Sender<Option<Arc<Notify>>>,
+        reply: oneshot::Sender<Option<CancellationToken>>,
     },
     CancelBot {
         bot_id: String,
     },
     WaitIdle {
         bot_id: String,
-        reply: oneshot::Sender<Option<Arc<Notify>>>,
+        turn_id: Option<String>,
+        reply: oneshot::Sender<Option<CancellationToken>>,
     },
     Spawn {
         future: BoxTurnFuture,
@@ -225,7 +227,11 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) async fn take_parked(&self, bot_id: &str, turn_id: &str) -> Option<Arc<Notify>> {
+    pub(crate) async fn take_parked(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+    ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::TakeParked {
             bot_id: bot_id.to_owned(),
@@ -235,7 +241,11 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) async fn cancel_matching(&self, bot_id: &str, turn_id: &str) -> Option<Arc<Notify>> {
+    pub(crate) async fn cancel_matching(
+        &self,
+        bot_id: &str,
+        turn_id: &str,
+    ) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::CancelMatching {
             bot_id: bot_id.to_owned(),
@@ -245,7 +255,7 @@ impl TurnSupervisor {
         reply_rx.await.ok().flatten()
     }
 
-    pub(crate) async fn cancel_for_migration(&self, bot_id: &str) -> Option<Arc<Notify>> {
+    pub(crate) async fn cancel_for_migration(&self, bot_id: &str) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::CancelMigration {
             bot_id: bot_id.to_owned(),
@@ -260,10 +270,12 @@ impl TurnSupervisor {
         });
     }
 
-    pub(crate) async fn idle_notify(&self, bot_id: &str) -> Option<Arc<Notify>> {
+    /// Completion of the Bot's active run, or of `turn_id`'s active run when one is given.
+    async fn active_run(&self, bot_id: &str, turn_id: Option<&str>) -> Option<CancellationToken> {
         let (reply_tx, reply_rx) = oneshot::channel();
         let _ = self.tx.send(TurnCommand::WaitIdle {
             bot_id: bot_id.to_owned(),
+            turn_id: turn_id.map(ToOwned::to_owned),
             reply: reply_tx,
         });
         reply_rx.await.ok().flatten()
@@ -322,16 +334,23 @@ impl TurnSupervisor {
     }
 
     pub(crate) async fn wait_for_turn_idle(&self, bot_id: &str) {
-        let notify = self.idle_notify(bot_id).await;
-        if let Some(done) = notify {
-            let _ = tokio::time::timeout(Duration::from_secs(5), done.notified()).await;
+        if let Some(done) = self.active_run(bot_id, None).await {
+            let _ = tokio::time::timeout(Duration::from_secs(5), done.cancelled()).await;
+        }
+    }
+
+    /// Waits until the run that parked `turn_id` has let go of it. The provider deadlines bound
+    /// that run, so this needs no timeout of its own.
+    pub(crate) async fn wait_for_run_end(&self, bot_id: &str, turn_id: &str) {
+        if let Some(done) = self.active_run(bot_id, Some(turn_id)).await {
+            done.cancelled().await;
         }
     }
 
     pub(crate) async fn cancel_active_turn_for_migration(&self, bot_id: &str) {
-        let notify = self.cancel_for_migration(bot_id).await;
-        if let Some(done) = notify {
-            let _ = tokio::time::timeout(Duration::from_secs(3), done.notified()).await;
+        let done = self.cancel_for_migration(bot_id).await;
+        if let Some(done) = done {
+            let _ = tokio::time::timeout(Duration::from_secs(3), done.cancelled()).await;
         }
     }
 }
@@ -377,7 +396,7 @@ impl TurnSupervisorActor {
                             activities: Vec::new(),
                         },
                         cancel_tx: cancel_tx.clone(),
-                        done_notify: Arc::new(Notify::new()),
+                        done: CancellationToken::new(),
                         finished: false,
                     };
                     let rx = state.cancel_tx.subscribe();
@@ -409,7 +428,7 @@ impl TurnSupervisorActor {
                             TurnFinishSnapshot {
                                 activities: state.view.activities.clone(),
                                 reply_part_started: state.view.reply_part_started,
-                                done_notify: Arc::clone(&state.done_notify),
+                                done: state.done.clone(),
                             }
                         });
                     if snapshot.is_some() {
@@ -427,56 +446,62 @@ impl TurnSupervisorActor {
                         .sessions
                         .get(&bot_id)
                         .is_some_and(|state| state.view.turn_id == turn_id);
-                    let notify = if matches {
-                        self.sessions
-                            .remove(&bot_id)
-                            .map(|state| Arc::clone(&state.done_notify))
+                    let done = if matches {
+                        self.sessions.remove(&bot_id).map(|state| state.done)
                     } else {
                         None
                     };
                     if matches {
                         self.publish_view();
                     }
-                    let _ = reply.send(notify);
+                    let _ = reply.send(done);
                 }
                 TurnCommand::CancelMatching {
                     bot_id,
                     turn_id,
                     reply,
                 } => {
-                    let notify = self.sessions.get(&bot_id).and_then(|state| {
+                    let done = self.sessions.get(&bot_id).and_then(|state| {
                         if state.view.turn_id == turn_id && !state.finished {
                             state.cancel_tx.send_replace(true);
-                            Some(Arc::clone(&state.done_notify))
+                            Some(state.done.clone())
                         } else {
                             None
                         }
                     });
-                    let _ = reply.send(notify);
+                    let _ = reply.send(done);
                 }
                 TurnCommand::CancelMigration { bot_id, reply } => {
-                    let notify = self.sessions.get(&bot_id).and_then(|state| {
+                    let done = self.sessions.get(&bot_id).and_then(|state| {
                         if state.finished {
                             None
                         } else {
                             state.cancel_tx.send_replace(true);
-                            Some(Arc::clone(&state.done_notify))
+                            Some(state.done.clone())
                         }
                     });
-                    let _ = reply.send(notify);
+                    let _ = reply.send(done);
                 }
                 TurnCommand::CancelBot { bot_id } => {
                     if let Some(state) = self.sessions.remove(&bot_id) {
                         state.cancel_tx.send_replace(true);
-                        state.done_notify.notify_waiters();
+                        state.done.cancel();
                         self.publish_view();
                     }
                 }
-                TurnCommand::WaitIdle { bot_id, reply } => {
-                    let notify = self.sessions.get(&bot_id).and_then(|state| {
-                        (!state.finished).then(|| Arc::clone(&state.done_notify))
-                    });
-                    let _ = reply.send(notify);
+                TurnCommand::WaitIdle {
+                    bot_id,
+                    turn_id,
+                    reply,
+                } => {
+                    let done = self
+                        .sessions
+                        .get(&bot_id)
+                        .filter(|state| {
+                            !state.finished && turn_id.is_none_or(|id| id == state.view.turn_id)
+                        })
+                        .map(|state| state.done.clone());
+                    let _ = reply.send(done);
                 }
                 TurnCommand::Spawn { future, reply } => {
                     let handle = self.tracker.spawn(future);

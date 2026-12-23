@@ -3,7 +3,7 @@
 # Desktop · Explainer sample page (ExplainerPage)
 
 - Source: [ExplainerPage.dc.html](../ExplainerPage.dc.html)
-- Source hash: `sha256:20e711eb7c9372cd`
+- Source hash: `sha256:c6291c7591bc6a84`
 - Page title: Component - Explainer page content
 - Group: Desktop / Web
 - Preview size: 1152 × 900

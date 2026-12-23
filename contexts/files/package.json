@@ -18,11 +18,6 @@
       "@sigo/source": "./src/headless/index.ts",
       "types": "./src/headless/index.ts",
       "import": "./dist/headless/index.js"
-    },
-    "./server": {
-      "@sigo/source": "./src/server.ts",
-      "types": "./src/server.ts",
-      "import": "./dist/server.js"
     }
   },
   "scripts": {
@@ -31,13 +26,9 @@
     "types:check": "tsc --noEmit"
   },
   "dependencies": {
-    "@parcel/watcher": "2.6.0",
     "@sigo/daemon-protocol": "workspace:*",
-    "@sigo/environment": "workspace:*",
     "@sigo/state": "workspace:*",
     "@sigo/terminals": "workspace:*",
-    "file-type": "22.3.0",
-    "isbinaryfile": "6.0.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {

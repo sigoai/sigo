@@ -33,6 +33,8 @@ import {
 } from "./chat-fixtures.tsx";
 import { ChatGalleryFrame, chatComposerAndBackgroundStates } from "./chat-thread-states.tsx";
 
+const delivered = () => Promise.resolve(true);
+
 export const chatCompositeEntries: readonly GalleryEntry[] = [
   {
     component: "BotDecisionCard",
@@ -43,9 +45,9 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
           <BotDecisionCard
             card={GALLERY_BOT_GUARDRAIL}
             timeLabel="waiting 1 min"
-            onAnswer={noop}
+            onAnswer={delivered}
             onOpenTerminal={noop}
-            onReply={noop}
+            onReply={delivered}
           />
         ),
       },
@@ -55,11 +57,11 @@ export const chatCompositeEntries: readonly GalleryEntry[] = [
           <BotDecisionCard
             card={GALLERY_BOT_DELIVERY}
             timeLabel="6 min"
-            onAnswer={noop}
+            onAnswer={delivered}
             onOpenPreview={noop}
             onOpenFileDiff={noop}
             onOpenTerminal={noop}
-            onReply={noop}
+            onReply={delivered}
           />
         ),
       },

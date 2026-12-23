@@ -7,12 +7,12 @@ import {
   type SelectionPage,
   type SelectionRect,
 } from "@sigo/explainers/contract";
-import { setStringAsync } from "expo-clipboard";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
 import { z } from "zod";
 
 import { Button } from "../ui/index.ts";
+import { ExplainerCopyButton } from "./explainer-copy-button.tsx";
 import { NativeExplainerReader } from "./native-explainer-reader.tsx";
 
 const readerEventSchema = z.discriminatedUnion("kind", [
@@ -120,9 +120,9 @@ export function MobileExplainerReaderContent({
                 Comment
               </Button>
             )}
-            <Button variant="ghost" onPress={() => void setStringAsync(selection.anchor.quote)}>
+            <ExplainerCopyButton value={selection.anchor.quote} copied="Copied">
               Copy
-            </Button>
+            </ExplainerCopyButton>
           </View>
         </View>
       ) : (

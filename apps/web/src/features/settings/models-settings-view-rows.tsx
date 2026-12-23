@@ -52,7 +52,9 @@ function FixAction({
   onRowAction: ModelsSettingsPageViewProps["onRowAction"];
 }) {
   const className = cn(
-    quiet ? BOT_SETTINGS_FIX_ACTION_CLASS : buttonVariants({ variant: "secondary", size: "small" }),
+    quiet
+      ? BOT_SETTINGS_FIX_ACTION_CLASS
+      : cn(buttonVariants({ variant: "secondary", size: "small" }), "no-underline"),
     "relative",
   );
   if (action.kind === "add_credit" && action.url)

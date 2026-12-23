@@ -2,82 +2,118 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS Jump search</title>
+<title>Phone · Search</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
 <helmet>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.66);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--accent:#8B93FF;--fill-key:rgba(255,255,255,.1);--tile-1:rgba(48,209,88,.18);--fg-on-tile-1:#7EE29A;--tile-2:rgba(10,132,255,.2);--fg-on-tile-2:#8CC2FF}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.78);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--fill-key:rgba(0,0,0,.06);--tile-1:rgba(36,138,61,.12);--fg-on-tile-1:#1B6B2F;--tile-2:rgba(0,122,255,.12);--fg-on-tile-2:#0058B8}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <div style="height: 70px"></div>
-
-  <sc-for list="{{sections}}" as="sec" hint-placeholder-count="3">
-    <section style="padding: 0 16px 14px">
-      <div style="padding: 6px 4px 8px; font-size: 13px; font-weight: 600; color: var(--fg-muted)">{{sec.label}}</div>
-      <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
-        <sc-for list="{{sec.rows}}" as="r" hint-placeholder-count="2">
-          <a href="#" style="min-height: 56px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none; color: var(--fg)">
-            <span style="{{r.leadStyle}}">{{r.lead}}</span>
-            <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 9px 0; border-bottom: {{r.sep}}">
-              <span style="font-size: 17px; line-height: 22px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.pre}}<mark style="background: transparent; color: var(--accent); font-weight: 600">{{r.hit}}</mark>{{r.post}}</span>
-              <span style="font-size: 13px; line-height: 18px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.meta}}</span>
+<!-- Search (rule T1): one list, the best match first, whatever kind of thing it is. The line under a name says what it is and where. On iPad the same list opens in the sidebar -->
+<div class="{{themeClass}}" style="{{page}}">
+  <main aria-label="Search results" style="position: absolute; left: 0; right: 0; top: {{s.top}}">
+    <sc-if value="{{heading}}" hint-placeholder-val="{{ true }}"><h1 style="margin: 0; padding: 0 20px 8px; {{s.label}}">{{heading}}</h1></sc-if>
+    <sc-if value="{{rows}}" hint-placeholder-val="{{ true }}">
+      <div role="listbox" aria-label="{{listLabel}}" style="{{s.list}}">
+        <sc-for list="{{rows}}" as="r" hint-placeholder-count="6">
+          <button type="button" role="option" aria-selected="false" aria-label="{{r.label}}" style="{{r.style}}">
+            <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="" quiet="{{r.off}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
+            <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
+            <span style="{{r.body}}">
+              <span style="display: flex; align-items: center; gap: 8px"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: {{s.body}}; line-height: 22px"><sc-for list="{{r.parts}}" as="p" hint-placeholder-count="2"><span style="{{p.style}}">{{p.text}}</span></sc-for></span><sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if></span>
+              <span style="font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{r.line}}</span>
             </span>
-            <span style="{{r.dotStyle}}"></span>
-          </a>
+          </button>
         </sc-for>
       </div>
-    </section>
-  </sc-for>
-
-  <div style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 10px; align-items: center; padding: 0 16px">
-    <div style="flex: 1; height: 50px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); box-sizing: border-box">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-      <label for="q" style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Jump to terminal, Space or action</label>
-      <input id="q" type="search" value="herd" style="flex: 1; min-width: 0; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 17px; outline: none">
-      <button type="button" aria-label="Clear" style="width: 22px; height: 22px; border: 0; border-radius: 999px; background: var(--fg-subtle); color: var(--surface-canvas); display: grid; place-items: center">
-        <svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-      </button>
+    </sc-if>
+    <sc-if value="{{foot}}" hint-placeholder-val="{{ false }}"><p role="status" style="margin: 0; padding: 10px 20px 0; font-size: {{s.small}}; line-height: 20px; color: var(--fg-muted)">{{foot}}</p></sc-if>
+  </main>
+  <sc-if value="{{none}}" hint-placeholder-val="{{ false }}">
+    <!-- No match is often an idea: it can be handed off with the words that are already there -->
+    <div style="{{s.none}}">
+      <h1 style="margin: 0; font-size: 28px; line-height: 34px; font-weight: {{s.heavy}}">Nothing found</h1>
+      <p style="margin: 0; font-size: {{s.body}}; line-height: 24px; color: var(--fg-muted); text-wrap: pretty">No agent, Space, Bot, Task or setting has “{{query}}” in its name.</p>
+      <button type="button" style="{{s.filled}}">Hand it off</button>
     </div>
-    <button type="button" aria-label="Close search" style="width: 50px; height: 50px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); color: var(--fg); display: grid; place-items: center">
-      <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-    </button>
+  </sc-if>
+
+  <!-- The system's search tab: its field takes the place of the tabs and rises with the keyboard -->
+  <sc-if value="{{android}}" hint-placeholder-val="{{ false }}">
+    <!-- Android: the full-screen search view of Material 3. Back is the arrow or the system's gesture -->
+    <div role="search" style="position: absolute; left: 0; right: 0; top: 40px; height: 64px; box-sizing: border-box; display: flex; align-items: center; padding: 0 4px; box-shadow: inset 0 -1px 0 var(--line-hair)">
+      <button type="button" aria-label="Close search" style="{{s.plain}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12H4M11 5l-7 7 7 7"></path></svg></button>
+      <span style="flex: 1; min-width: 0; display: flex; align-items: center; padding-left: 4px; font-size: 18px; line-height: 24px"><span style="white-space: nowrap">{{query}}</span><span aria-hidden="true" style="width: 2px; height: 22px; flex: none; margin: 0 1px; background: var(--accent)"></span><span style="color: var(--fg-muted); white-space: nowrap">{{placeholder}}</span></span>
+      <sc-if value="{{query}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Clear" style="{{s.plain}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button></sc-if>
+    </div>
+  </sc-if>
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3; display: flex; flex-direction: column; background: linear-gradient(transparent, var(--surface-grouped) 44px)">
+    <sc-if value="{{ios}}" hint-placeholder-val="{{ true }}"><div role="search" style="display: flex; align-items: center; gap: 10px; padding: 24px 16px 10px">
+      <span style="flex: 1; min-width: 0; height: 50px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; padding: 0 3px 0 16px; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg); box-shadow: inset 0 1px 0 var(--line-glass-highlight), var(--elevation-floating); font-size: 17px; line-height: 22px"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg>
+        <span style="flex: 1; min-width: 0; display: flex; align-items: center"><span style="white-space: nowrap">{{query}}</span><span aria-hidden="true" style="width: 2px; height: 22px; flex: none; margin: 0 1px; background: var(--accent)"></span><span style="color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{placeholder}}</span></span>
+        <sc-if value="{{query}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Clear" style="width: 44px; height: 44px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-muted)"><span style="width: 22px; height: 22px; display: grid; place-items: center; border-radius: 999px; background: var(--fill-key-active)"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></span></button></sc-if>
+      </span>
+      <button type="button" aria-label="Close search" style="width: 50px; height: 50px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"></path></svg></button>
+    </div></sc-if>
+    <!-- System keyboard, drawn for scale only -->
+      <div aria-hidden="true" style="{{kb.box}}">
+        <sc-for list="{{kb.rows}}" as="r" hint-placeholder-count="4"><div style="{{r.style}}"><sc-for list="{{r.keys}}" as="k" hint-placeholder-count="10"><span style="{{k.style}}">{{k.label}}</span></sc-for></div></sc-for>
+      </div>
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["results","recent","noMatch","offline"],"default":"results"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const dot = (c) => c ? 'width: 8px; height: 8px; flex: none; border-radius: 999px; background: ' + c + ';' : 'display: none;';
-    const tile = (k) => 'width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');';
-    const icon = 'width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 15px; font-weight: 600; background: var(--fill-key); color: var(--accent);';
-    const withSep = (rows) => rows.map((r, i) => Object.assign(r, { sep: i === rows.length - 1 ? '0' : '0.5px solid var(--line-hair)' }));
-    const sections = [
-      { label: 'Terminals', rows: withSep([
-        { lead: 'H', leadStyle: tile('h'), pre: '', hit: 'SIGO', post: '-13 wrap-up', meta: 'waiting for reply · sigo / sigo-13 · MacBook Pro', dotStyle: dot('var(--status-attention)') },
-        { lead: 'H', leadStyle: tile('h'), pre: 'zsh — ', hit: 'herd', post: '-13', meta: 'idle · sigo / sigo-13', dotStyle: dot('') },
-        { lead: 'E', leadStyle: tile('e'), pre: 'pnpm dev — ', hit: 'herd', post: 'beat-web', meta: 'running · edgex-web / security hardening', dotStyle: dot('var(--status-active)') }
-      ])},
-      { label: 'Spaces and worktrees', rows: withSep([
-        { lead: 'H', leadStyle: tile('h'), pre: '', hit: 'herd', post: 'beat', meta: 'MacBook Pro · 2 worktrees', dotStyle: dot('') },
-        { lead: 'H', leadStyle: tile('h'), pre: '', hit: 'herd', post: '-13', meta: 'feat/sigo-13-component-library', dotStyle: dot('') }
-      ])},
-      { label: 'Actions', rows: withSep([
-        { lead: '+', leadStyle: icon, pre: 'New terminal in ', hit: 'herd', post: 'beat', meta: 'opens in sigo-13 worktree by default', dotStyle: dot('') },
-        { lead: '→', leadStyle: icon, pre: 'Next needs you', hit: '', post: '', meta: 'computer slowdown check · 12 min', dotStyle: dot('var(--status-attention)') }
-      ])}
-    ];
-    return { themeClass: theme === 'light' ? 't-light si-light' : 't-dark si-dark', sections };
+    // recent = before typing: what was opened last, on any device; results = one ranked list of every kind; noMatch = hand it off instead; offline = one computer could not be asked
+    // There is no loading state: names are on the phone already, so the list is there with the first letter
+    const state = this.props.state ?? 'results';
+    const platform = this.props.platform ?? 'ios';
+    const ios = platform === 'ios';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    // Material 3: Roboto with 500 where iOS has 600, corners of 24 instead of 26, targets of 48 instead of 44
+    const radius = ios ? 26 : 24, med = ios ? 600 : 500, tap = ios ? 44 : 48, big = ios ? 50 : 48, body = ios ? 17 : 16, small = ios ? 15 : 14;
+    const themeClass = (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark');
+    const page = 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;';
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    // Each system has its own keyboard: iOS with words on its keys, Android with a round Enter and a pill for symbols
+    const key = (label, w, alt, round) => ({ label, style: 'height: ' + (ios ? 42 : 46) + 'px; flex: ' + (w || 1) + '; min-width: 0; display: grid; place-items: center; border-radius: ' + (round ? 999 : 8) + 'px; background: ' + (round && w < 2 ? 'var(--accent-dim)' : alt ? (ios ? 'var(--fill-key-active)' : 'var(--fill-strong)') : ios ? 'var(--surface-card)' : 'var(--surface-canvas)') + ';' + (ios ? ' box-shadow: 0 1px 0 var(--line-hair);' : '') + ' color: ' + (round && w < 2 ? 'var(--fg-on-accent-dim)' : 'var(--fg)') + '; font-family: ' + (/^[\w?,.]*$/.test(label) ? 'inherit' : 'Inter, sans-serif') + '; font-size: ' + (label.length > 1 ? 15 : 22) + 'px;' });
+    const keys = (list, pad) => ({ keys: list, style: 'display: flex; gap: ' + (ios ? 6 : 5) + 'px; padding: 0 ' + (pad || 0) + 'px;' });
+    const last = ios ? [key('123', 2.4, true), key('space', 5.4), key('return', 2.4, true)] : [key('?123', 1.6, true, true), key(',', 1), key('', 5.4), key('.', 1), key('↵', 1.6, true, true)];
+    const kb = { box: 'flex: none; display: flex; flex-direction: column; gap: ' + (ios ? 11 : 9) + 'px; padding: ' + (ios ? '10px 6px 38px' : '10px 5px 30px') + '; background: ' + (ios ? 'var(--surface-grouped)' : 'var(--surface-card)') + ';' + (ios ? ' border-radius: 26px 26px 0 0;' : ''), rows: [keys([...'qwertyuiop'].map((c) => key(c))), keys([...'asdfghjkl'].map((c) => key(c)), 18), keys([key('⇧', 1.4, true), ...[...'zxcvbnm'].map((c) => key(c)), key('⌫', 1.4, true)]), keys(last)] };
+    const icons = { space: 'M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', page: 'M6 3h8l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM8.500 11h7M8.500 15h7', task: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 1 0 0-17z', setting: 'M12.220 2h-.440a2 2 0 0 0-2 2v.180a2 2 0 0 1-1 1.730l-.430.250a2 2 0 0 1-2 0l-.150-.080a2 2 0 0 0-2.730.730l-.220.380a2 2 0 0 0 .730 2.730l.150.100a2 2 0 0 1 1 1.720v.510a2 2 0 0 1-1 1.740l-.150.090a2 2 0 0 0-.730 2.730l.220.380a2 2 0 0 0 2.730.730l.150-.080a2 2 0 0 1 2 0l.430.250a2 2 0 0 1 1 1.730V20a2 2 0 0 0 2 2h.440a2 2 0 0 0 2-2v-.180a2 2 0 0 1 1-1.730l.430-.250a2 2 0 0 1 2 0l.150.080a2 2 0 0 0 2.730-.730l.220-.390a2 2 0 0 0-.730-2.730l-.150-.080a2 2 0 0 1-1-1.740v-.500a2 2 0 0 1 1-1.740l.150-.090a2 2 0 0 0 .730-2.730l-.220-.380a2 2 0 0 0-2.730-.730l-.150.080a2 2 0 0 1-2 0l-.430-.250a2 2 0 0 1-1-1.730V4a2 2 0 0 0-2-2zM12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6z' };
+    // The first letters that matched are 700; the rest is regular, so the reason for each row is seen at once
+    const row = ([name, line, look, mark], i, all) => {
+      const at = query ? (' ' + name.toLowerCase()).indexOf(' ' + query.toLowerCase()) : -1, n = query.length;
+      const parts = (at < 0 ? [[name]] : [[name.slice(0, at)], [name.slice(at, at + n), 1], [name.slice(at + n)]]).filter(([t]) => t).map(([text, hit]) => ({ text, style: 'white-space: pre; font-weight: ' + (hit ? 700 : 400) + ';' + (mark === 'off' ? ' color: var(--fg-muted);' : '') }));
+      return { parts, line, off: mark === 'off', who: icons[look] ? '' : look, icon: icons[look] ?? '', needs: mark === 'needs', runs: mark === 'runs', label: [name, line, mark === 'needs' ? 'Needs you' : mark === 'runs' ? 'In progress' : ''].filter(Boolean).join(', '),
+        style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 14px; padding: 0 16px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : '') };
+    };
+    const query = { results: 's', offline: 'me', noMatch: 'login redirect' }[state] ?? '';
+    const rows = {
+      recent: [['Audit terminal shortcuts', 'Agent · sigo', 'claude'], ['edgex-web', 'Space · MacBook Pro', 'space'], ['Iris', 'Bot · Cloud computer', 'iris', 'needs'], ['Fix Safari pay click', 'Task PAY-41 · Payments', 'task']],
+      // A name that starts with the letter comes before one that has it later, and what needs you comes before the rest
+      results: [['SIGO-13 wrap-up', 'Agent · sigo', 'claude', 'needs'], ['sigo', 'Space · MacBook Pro', 'space'], ['Sentry on-call', 'Bot · Mac mini', 'sentry', 'runs'], ['service-api', 'Space · vps-tokyo', 'space'], ['Fix Safari pay click', 'Task PAY-41 · Payments', 'task'], ['What happens when you sign in', 'Explainer · sigo', 'page'], ['Terminal size', 'Settings · Appearance', 'setting']],
+      offline: [['media', 'Space · Mac mini', 'space'], ['Metrics API', 'Agent · service-api', 'agy', 'off']]
+    }[state];
+    return {
+      theme, platform, ios, android: !ios, themeClass, page, kb,
+      s: { top: ios ? '62px' : '116px', body: body + 'px', small: small + 'px', heavy: ios ? 700 : 400, label: 'font-size: ' + small + 'px; line-height: 20px; font-weight: ' + med + '; color: var(--fg-muted);',
+        list: 'margin: 0 16px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);', none: 'position: absolute; left: 20px; right: 20px; bottom: ' + (ios ? 352 : 296) + 'px; display: flex; flex-direction: column; gap: 8px;',
+        filled: 'height: ' + big + 'px; margin-top: 14px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
+        plain: 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);' },
+      query, rows: rows ? rows.map(row) : null, none: state === 'noMatch', heading: state === 'recent' ? 'Recent' : '', listLabel: state === 'recent' ? 'Recent' : 'Results',
+      foot: state === 'offline' ? 'vps-tokyo is offline, so its newest work may be missing.' : '', placeholder: query ? '' : 'Agents, Tasks, settings'
+    };
   }
 }
 </script>

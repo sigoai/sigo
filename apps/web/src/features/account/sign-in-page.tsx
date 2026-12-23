@@ -253,7 +253,7 @@ export function SignInPage({
                         <span
                           className={
                             variant === "accent"
-                              ? "inline-flex h-5 items-center rounded-capsule bg-fill-primary-dim px-2 text-caption font-medium text-fg-on-accent"
+                              ? "inline-flex h-5 items-center rounded-capsule bg-fg-on-accent/15 px-2 text-caption font-medium text-fg-on-accent"
                               : "ring-hairline inline-flex h-5 items-center rounded-capsule bg-surface-card px-2 text-caption font-medium text-fg-muted ring-line"
                           }
                         >

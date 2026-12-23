@@ -120,7 +120,7 @@ function ChatSubagentDetail({ agent, className }: { agent: ChatSubagent; classNa
             <button
               type="button"
               onClick={() => setAll(true)}
-              className="h-6 cursor-pointer self-start border-0 bg-transparent p-0 text-caption font-medium text-accent focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
+              className="h-6 cursor-pointer self-start border-0 bg-transparent p-0 text-caption font-medium text-accent underline underline-offset-2 focus-visible:ring-2 focus-visible:ring-line-focus focus-visible:outline-none"
             >
               {`${hidden} more ${hidden === 1 ? "tool" : "tools"}`}
             </button>
