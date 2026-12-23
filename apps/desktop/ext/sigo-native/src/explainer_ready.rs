@@ -94,7 +94,7 @@ impl ExplainerReadyController {
         store: ShellStore,
         spawner: RuntimeSpawner,
         workbench: WorkbenchManager,
-        account: AccountController,
+        account: &AccountController,
         web_surface: WebSurfaceController,
     ) -> Self {
         let controller = Self::with_ports(

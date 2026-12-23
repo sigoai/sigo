@@ -14,6 +14,7 @@ use sigo_shell_client::{BoxFuture, ShellEnvironmentStreamPort, WorkbenchProjecti
 use tokio_util::sync::CancellationToken;
 
 use crate::computers::ComputersManager;
+use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::window::WindowWorkGate;
@@ -28,6 +29,7 @@ pub(crate) struct ComputerWatch {
     pub(crate) workbench: WorkbenchManager,
     pub(crate) layout: LayoutController,
     pub(crate) computers: ComputersManager,
+    pub(crate) explainers: ExplainerReadyController,
 }
 
 struct Watched {
@@ -217,13 +219,18 @@ impl ShellEnvironmentStreamPort for DirectoryEvents<'_> {
                 self.hub.set_cores(cores);
             }
             let next = self.stream.next_event().await;
-            // The daemon supervisor does both for this Computer.
+            // The daemon supervisor does all of this for this Computer.
             let own_computer = self
                 .watch
                 .workbench
                 .local_environment()
                 .is_some_and(|local| local.same_client(self.env));
             if !own_computer && let Ok(Some(event)) = &next {
+                if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
+                    self.watch
+                        .explainers
+                        .observe(self.environment_id, ready.clone());
+                }
                 self.watch
                     .layout
                     .observe_shell_completion(self.env, event, self.spawner);

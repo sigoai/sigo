@@ -276,7 +276,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             store.clone(),
             runtime.spawner(),
             workbench.clone(),
-            account.clone(),
+            &account,
             web_surface.clone(),
         );
         let power_events = PowerEvents::system();
@@ -304,7 +304,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         );
         web_surface.attach_projection(projection.clone());
         projection.follow_sidebar_chrome(&runtime, &sidebar_chrome);
-        projection.start(&runtime);
+        projection.start(&runtime, explainer_ready.clone());
         let inbox = InboxController::new(
             workbench.clone(),
             layout.clone(),

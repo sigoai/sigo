@@ -1158,13 +1158,7 @@ impl WorkbenchManager {
 
     /// The mounted pane that shows `address`, if one does.
     pub(crate) fn pane_showing(&self, address: &TerminalAddress) -> Option<Arc<TerminalPane>> {
-        let session = self
-            .inner
-            .session
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone()?;
-        session
+        self.terminal_session()?
             .panes()
             .into_iter()
             .find(|pane| pane.address() == address)
