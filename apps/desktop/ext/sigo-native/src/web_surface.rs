@@ -8,7 +8,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as BASE64_STD;
@@ -368,6 +368,8 @@ fn resolve_theme(theme: &str) -> &'static str {
 #[derive(Clone)]
 pub struct WebSurfaceController {
     inner: Arc<Mutex<WebSurfaceInner>>,
+    /// Held during a write of `appearance.json`, never together with `inner`.
+    appearance_write: Arc<Mutex<()>>,
     store: ShellStore,
     layout: LayoutController,
     account: AccountController,
@@ -448,6 +450,7 @@ impl WebSurfaceController {
                 launch_system_browser,
                 projection: None,
             })),
+            appearance_write: Arc::default(),
             store,
             layout,
             account,
@@ -1334,18 +1337,45 @@ impl WebSurfaceController {
         let next = guard.page_zoom.after(zoom);
         if next != guard.page_zoom {
             guard.page_zoom = next;
-            persist_appearance(
-                &guard.data_dir,
-                &guard.snapshot.theme,
-                &guard.snapshot.density,
-                next,
-            );
             self.publish_locked(&mut guard);
             // Queued under the lock, so the view receives the levels in order.
             #[cfg(target_os = "macos")]
             crate::appkit::webview::set_page_zoom(next);
+            self.save_appearance(guard);
         }
         true
+    }
+
+    /// Writes `appearance.json` off the calling thread, which can be AppKit's (ADR-0087 section 9).
+    /// Each write takes the values of its own time, so the last one on disk is the newest.
+    fn save_appearance(&self, guard: MutexGuard<'_, WebSurfaceInner>) {
+        let spawner = guard.spawner.clone();
+        drop(guard);
+        let controller = self.clone();
+        let write = move || {
+            let _writing = controller
+                .appearance_write
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let (data_dir, theme, density, page_zoom) = {
+                let inner = controller
+                    .inner
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                (
+                    inner.data_dir.clone(),
+                    inner.snapshot.theme.clone(),
+                    inner.snapshot.density.clone(),
+                    inner.page_zoom,
+                )
+            };
+            persist_appearance(&data_dir, &theme, &density, page_zoom);
+        };
+        match spawner {
+            Some(spawner) => spawner.spawn_blocking_tracked(write),
+            // Before `start_watchers`, when no window is open yet.
+            None => write(),
+        }
     }
 
     /// The current zoom, for a Web view that is being built.
@@ -1384,18 +1414,13 @@ impl WebSurfaceController {
             if let Some(rm) = reduced_motion {
                 guard.snapshot.reduced_motion = rm;
             }
-            persist_appearance(
-                &guard.data_dir,
-                &guard.snapshot.theme,
-                &guard.snapshot.density,
-                guard.page_zoom,
-            );
             let next_theme = BridgeThemePreference::parse(&guard.snapshot.theme);
             let next_density = BridgeDensityPreference::parse(&guard.snapshot.density);
             let next_reduced = guard.snapshot.reduced_motion;
             let resolved = guard.snapshot.resolved_theme.clone();
             let snap = self.publish_locked(&mut guard);
             let projection = guard.projection.clone();
+            self.save_appearance(guard);
             (
                 next_theme,
                 next_density,
@@ -2158,6 +2183,7 @@ mod tests {
             let mut guard = web.inner.lock().unwrap();
             guard.data_dir.clone_from(&dir);
             guard.page_zoom = PageZoomLevel::default();
+            guard.spawner = Some(runtime.spawner());
         }
         let percent = || web.inner.lock().unwrap().page_zoom.percent();
 
@@ -2170,8 +2196,21 @@ mod tests {
         assert!(!appearance_file(&dir).exists());
 
         let _ = web.open_explainer_peek("/?explainers=exp-1", None);
+        // A key press only changes the level: the disk may be slow, and the main thread cannot wait.
+        let slow_disk = web.appearance_write.lock().unwrap();
         assert!(web.zoom_page(PageZoom::In));
-        assert_eq!(percent(), 110);
+        assert!(web.zoom_page(PageZoom::In));
+        assert_eq!(percent(), 120);
+        assert!(!appearance_file(&dir).exists());
+        drop(slow_disk);
+        let started = std::time::Instant::now();
+        while load_persisted_appearance(&dir).page_zoom.percent() != 120 {
+            assert!(
+                started.elapsed() < std::time::Duration::from_secs(10),
+                "never saved"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
