@@ -4,6 +4,7 @@ import type { FilePeekSliceVm } from "sigo-native";
 
 import { Button, Scroll } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
+import { FileReadError } from "./FileReadError.tsx";
 
 const LOADING_BARS = [72, 58, 84, 46, 68, 90, 52, 64] as const;
 
@@ -22,6 +23,7 @@ export interface FilePeekBodyProps {
   readonly onSendSelection: () => void;
   readonly onRevealInFinder: () => void;
   readonly onCopyPath: () => void;
+  readonly onRetry: () => void;
 }
 
 export function FilePeekBody(props: FilePeekBodyProps) {
@@ -90,13 +92,24 @@ export function FilePeekBody(props: FilePeekBodyProps) {
           );
         }
 
+        // A deleted file cannot be read, but its diff can still be shown.
+        if (current.kind === "error" && !(props.activeMode === "diff" && current.hasDiff)) {
+          return (
+            <FileReadError
+              testID="file-peek-error"
+              detail={current.error ?? ""}
+              onRetry={props.onRetry}
+            />
+          );
+        }
+
         if (current.kind === "image") {
           return (
             <View
               testID="file-peek-image"
               class="flex-1 items-center justify-center p-8 bg-surface-pane"
             >
-              {current.resolvedPath.length > 0 ? (
+              {current.isLocal && current.resolvedPath.length > 0 ? (
                 <Image
                   src={`file://${current.resolvedPath}`}
                   accessibilityLabel={`Preview of ${current.name}`}

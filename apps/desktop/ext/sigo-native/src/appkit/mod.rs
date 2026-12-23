@@ -10,6 +10,8 @@ pub(crate) mod pane_edit;
 pub(crate) mod power;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
+#[cfg(feature = "automation")]
+pub(crate) mod view_probe;
 pub(crate) mod webview;
 #[cfg(any(feature = "automation", test))]
 pub(crate) mod window_placement;
