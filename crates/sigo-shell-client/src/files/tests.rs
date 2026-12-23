@@ -1287,7 +1287,7 @@ async fn a_diff_that_was_not_answered_keeps_the_last_one_and_is_read_again() {
     let (_, pane) = open_pane(&proj, "b.rs");
     settle().await;
     let patch = pane.borrow_clone().diff_patch;
-    assert!(!patch.is_empty());
+    assert_ne!(patch, "");
 
     *port.refuse_only.lock().unwrap() = Some(("read-diff", "timeout"));
     port.write("second\n");

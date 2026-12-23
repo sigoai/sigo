@@ -11,8 +11,7 @@ import type {
 import { inboxTargetKey, isPending, sameDestination } from "../inbox/index.ts";
 import { sameTerminal } from "../shell/terminal-ref.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
-import { formatApprovalCode } from "../sidebar/spaces-model.ts";
-import { toUnixMs } from "../sidebar/spaces-model.ts";
+import { formatApprovalCode, toUnixMs } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
 
 /** An answer that leaves the computer: keys for a terminal, or a decision for the Host. */

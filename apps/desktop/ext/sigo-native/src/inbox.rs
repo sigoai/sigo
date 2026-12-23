@@ -180,7 +180,7 @@ impl InboxController {
                     let inbox = controller.inner.projection.workbench();
                     let mut settled = controller.settled_turns();
                     settled.retain(|target, _| inbox.inbox_entry(target).is_some());
-                    seen_targets(&inbox, &settled, &layout, in_front)
+                    seen_targets(inbox, &settled, &layout, in_front)
                 };
                 for (target, entry) in targets {
                     // A failed mark stays unsettled, so the next change tries again.
@@ -706,7 +706,7 @@ mod tests {
         let mut entry = sample_entry("agent", "Done", "Done", 1, None);
         let settled = SettledTurns::from([(target("env-1", "agent"), 1)]);
         let inbox = inbox_of("env-1", vec![entry.clone()]);
-        assert!(seen_targets(&inbox, &settled, &layout, true).is_empty());
+        assert_eq!(seen_targets(&inbox, &settled, &layout, true), vec![]);
 
         entry.turn = 2;
         let inbox = inbox_of("env-1", vec![entry]);

@@ -13,9 +13,9 @@ use sigo_environment_client::{
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
 };
 use sigo_layout_client::{
-    CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, RepositoryCheckoutInfo,
-    SpaceModel, SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode, VersionedLayoutDocument,
-    WindowChromeMetrics,
+    CoreLayout, LayoutModel, LayoutSceneView, PaneContent, PaneNode, PaneResizeStop,
+    RepositoryCheckoutInfo, SpaceModel, SpaceRepositoryInfo, SplitNode, TabModel, ThemeMode,
+    VersionedLayoutDocument, WindowChromeMetrics,
 };
 use sigo_service_client::environments::AccountEnvironment;
 use sigo_shell_client::{
@@ -57,7 +57,7 @@ fn empty_layout_scene(core_id: &str, spaces: Vec<SpaceModel>) -> LayoutSceneView
         peek: None,
         divider_drag: None,
         pane_resize: None,
-        pane_resize_stop: Default::default(),
+        pane_resize_stop: PaneResizeStop::default(),
         focus_directions: Vec::new(),
         undo_toast: None,
         closed_history_len: 0,
