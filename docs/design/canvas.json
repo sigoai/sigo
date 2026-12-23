@@ -1095,7 +1095,7 @@
     },
     "WebHome.dc.html": {
       "expand": "fill",
-      "h": 4120,
+      "h": 4760,
       "title": "Web · Home page",
       "w": 1440,
       "x": 2456,
@@ -1103,11 +1103,18 @@
     },
     "WebHomePhone.dc.html": {
       "expand": "fill",
-      "h": 5420,
+      "h": 6340,
       "title": "Web · Home page on a phone",
       "w": 390,
       "x": 3976,
       "y": 14400
+    },
+    "BrandField.dc.html": {
+      "h": 640,
+      "title": "Brand · Star field",
+      "w": 1200,
+      "x": 6000,
+      "y": -2340
     }
   },
   "createdOnFiles": {
@@ -1330,7 +1337,8 @@
     "AndroidExplainers.dc.html",
     "BrandMark.dc.html",
     "WebHome.dc.html",
-    "WebHomePhone.dc.html"
+    "WebHomePhone.dc.html",
+    "BrandField.dc.html"
   ],
   "pages": [],
   "title": "Sigo design boards"

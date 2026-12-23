@@ -3,10 +3,10 @@
 # Web · Home page (WebHome)
 
 - Source: [WebHome.dc.html](../WebHome.dc.html)
-- Source hash: `sha256:7f278998249375b6`
+- Source hash: `sha256:d94a8eee7810a994`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
-- Preview size: 1440 × 4120
+- Preview size: 1440 × 4760
 - Theme: dark / light
 
 ## State table
@@ -37,40 +37,44 @@ State screenshots (run `pnpm design:render WebHome` into `docs/design/export/Web
 
 ## Shared components
 
+- **BrandField** (shape=galaxy, w={{fieldW}}, h={{fieldH}}, band={{band}}, frame=none)
 - **BrandMark** (paint=mono, size=24, frame=none)
-- **BrandMark** (paint={{heroPaint}}, size=72, frame=none)
-- **MainOverview** (theme={{theme}}, mode=auto)
+- **MainOverview** (theme=dark, mode=auto)
 - **IOSLockScreen** (scene=terminal)
+- **DeskHome** (theme=dark, state=needsYou)
 - **RequestCard** (platform=desk, theme={{theme}}, request-mode=options)
-- **BrandMark** (paint={{heroPaint}}, size=96, frame=none)
+- **BrandField** (shape=mark, w={{fieldW}}, h={{markH}}, cx={{markCx}}, frame=none)
 
 ## Token
 
-`--elevation-composer`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal-dim`, `--fill-primary`, `--fill-regular`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`
+`--elevation-composer`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--radius-bubble`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-active`, `--status-attention`, `--status-done`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--surface-terminal`, `--syntax-function`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- header
-  - a aria-label=“Sigo home”
-    - component **BrandMark**
-    - “SIGO”
-  - nav aria-label=“Site”
-    - if `{{isWide}}`
-      - a “How it works”
-      - a “Security”
-      - a “GitHub”
-    - a “Sign in”
-    - if `{{navDownload}}`
-      - a “Download”
 - main
   - section
-    - component **BrandMark**
+    - component **BrandField**
+    - header
+      - a aria-label=“Sigo home”
+        - component **BrandMark**
+        - “SIGO”
+      - nav aria-label=“Site”
+        - if `{{isWide}}`
+          - a “How it works”
+          - a “Add a computer”
+          - a “Security”
+          - a “GitHub”
+        - a “Sign in”
+        - if `{{navDownload}}`
+          - a “Download”
     - p “AI workbench for coding agents”
     - h1
-      - “Run agents on your computers.”
-      - “Answer them from anywhere.”
+      - “Run agents on”
+      - “your computers.”
+      - “Answer them”
+      - “from anywhere.”
     - p “Sigo runs Claude Code, Codex and any other coding agent in real terminals on computers you own. When one needs you, answer from your Mac or your phone.”
     - a
       - if `{{primaryDownload}}`
@@ -82,67 +86,108 @@ Only semantic elements, control flow (if / each) and component references are ke
       - if `{{isWide}}`
         - component **MainOverview**
       - component **IOSLockScreen**
-  - section aria-label=“Agents”
-    - p “The agents you already use, unmodified”
-    - ul
-      - li “Claude Code”
-      - li “Codex”
-      - li “Antigravity”
-      - li “anything that runs in a terminal”
+  - ul aria-label=“Agents”
+    - li “Unmodified, in real terminals”
+    - li “/”
+    - li “Claude Code”
+    - li “/”
+    - li “Codex”
+    - li “/”
+    - li “Antigravity”
+    - li “/”
+    - li “Anything that runs in a terminal”
   - section
+    - component **DeskHome**
     - p “How it works”
-    - h2 “Hand it off. Answer when called.”
+    - h2
+      - “Hand it off.”
+      - “Answer when called.”
     - p “Sigo turns around the one thing that waits for you. Everything else keeps running.”
-    - article
-      - p “01”
-      - h3 “Hand it off”
-      - p “Say what you want, where it runs and who does it. One message starts the agent.”
-      - div role=“img” aria-label=“The message field on Home, aimed at the Space sigo on MacBook Pro”
-        - p “Fix the failing check on main”
-        - svg
-        - “sigo”
-        - “MacBook Pro”
-        - “Claude Code”
-        - svg
-        - ul
-          - li “Fix the failing check”
-          - li “Explain this repo to me”
-          - li “Try it with three agents”
-    - article
-      - p “02”
-      - h3 “It runs on your computers”
-      - p “A laptop, a desktop, a remote machine. Agents keep working in real terminals while you do something else.”
-      - ul role=“img” aria-label=“Three computers, each with the agent that works on it now”
-        - each `{{trays}}` as `t`
-          - li
-            - svg
-            - “{{t.computer}}”
-            - “{{t.status}}”
-            - “{{t.title}}”
-            - code “{{t.line}}”
-    - article
-      - p “03”
-      - h3 “Answer when called”
-      - p “One question, one short answer. Press a key on your Mac or tap the notification on your phone.”
-      - div role=“img” aria-label=“An agent asks a question with three short answers”
-        - “SIGO-13 wrap-up”
-        - “sigo · MacBook Pro”
-        - “Needs you · 4 min”
-        - component **RequestCard**
-    - article
-      - p “04”
-      - h3 “Look at the result”
-      - p “Keep it, ask for more, or have it explained. Then on to the next one, until nothing waits.”
-      - div role=“img” aria-label=“A finished agent with its result and the two next steps”
-        - “Review MR 769”
-        - “edgex-web”
-        - “Done · 5 min”
-        - p “3 suggestions, 1 blocking: the session expiry is checked after the token refresh.”
-        - “Open a pull request”
-        - “Explain it to me”
+    - ul aria-label=“Across your computers right now”
+      - li
+        - “2”
+        - “Needs you”
+      - li
+        - “3”
+        - “In progress”
+      - li
+        - “4”
+        - “Done today”
+  - article
+    - p “01”
+    - h3 “Hand it off”
+    - p “Say what you want, where it runs and who does it. One message starts the agent.”
+    - div role=“img” aria-label=“The message field on Home, aimed at the Space sigo on MacBook Pro”
+      - p “Fix the failing check on main”
+      - svg
+      - “sigo”
+      - “MacBook Pro”
+      - “Claude Code”
+      - svg
+      - ul
+        - li “Fix the failing check”
+        - li “Explain this repo to me”
+        - li “Try it with three agents”
+  - article
+    - p “02”
+    - h3 “It runs on your computers”
+    - p “A laptop, a desktop, a remote machine. Agents keep working in real terminals while you do something else.”
+    - ul role=“img” aria-label=“Three computers, each with the agent that works on it now”
+      - each `{{trays}}` as `t`
+        - li
+          - svg
+          - “{{t.computer}}”
+          - “{{t.status}}”
+          - “{{t.title}}”
+          - code “{{t.line}}”
+  - article
+    - p “03”
+    - h3 “Answer when called”
+    - p “One question, one short answer. Press a key on your Mac or tap the notification on your phone.”
+    - div role=“img” aria-label=“An agent asks a question with three short answers”
+      - “SIGO-13 wrap-up”
+      - “sigo · MacBook Pro”
+      - “Needs you · 4 min”
+      - component **RequestCard**
+  - article
+    - p “04”
+    - h3 “Look at the result”
+    - p “Keep it, ask for more, or have it explained. Then on to the next one, until nothing waits.”
+    - div role=“img” aria-label=“A finished agent with its result and the two next steps”
+      - “Review MR 769”
+      - “edgex-web”
+      - “Done · 5 min”
+      - p “3 suggestions, 1 blocking: the session expiry is checked after the token refresh.”
+      - “Open a pull request”
+      - “Explain it to me”
+  - section
+    - p “Add a computer”
+    - h2
+      - “Any machine becomes”
+      - “one of yours.”
+    - p “Put the sigo command on a Mac or a Linux machine and link it to your account. It shows up on your phone, with every terminal that runs on it.”
+    - pre aria-label=“Four commands that add a computer”
+      - “# sign in to your account”
+      - “$”
+      - “sigo”
+      - “login”
+      - “# link this computer to it”
+      - “$”
+      - “sigo”
+      - “computer link”
+      - “# keep it reachable”
+      - “$”
+      - “sigo”
+      - “daemon run”
+      - “# check the link”
+      - “$”
+      - “sigo”
+      - “status”
   - section
     - p “Security”
-    - h2 “Your computers. Your code.”
+    - h2
+      - “Your computers.”
+      - “Your code.”
     - p “Sigo is the window, not the host. Agents and checkouts stay on your machines.”
     - each `{{facts}}` as `f`
       - article
@@ -150,8 +195,10 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h3 “{{f.title}}”
         - p “{{f.text}}”
   - section
-    - component **BrandMark**
-    - h2 “Hand off the first one.”
+    - component **BrandField**
+    - h2
+      - “Hand off”
+      - “the first one.”
     - a “{{primaryLabel}}”
     - ul
       - each `{{stores}}` as `s`
@@ -178,22 +225,34 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “SIGO”
 - “Site”
 - “How it works”
+- “Add a computer”
 - “Security”
 - “GitHub”
 - “Sign in”
 - “Download”
 - “AI workbench for coding agents”
-- “Run agents on your computers.”
-- “Answer them from anywhere.”
+- “Run agents on”
+- “your computers.”
+- “Answer them”
+- “from anywhere.”
 - “Sigo runs Claude Code, Codex and any other coding agent in real terminals on computers you own. When one needs you, answer from your Mac or your phone.”
 - “Agents”
-- “The agents you already use, unmodified”
+- “Unmodified, in real terminals”
+- “/”
 - “Claude Code”
 - “Codex”
 - “Antigravity”
-- “anything that runs in a terminal”
-- “Hand it off. Answer when called.”
+- “Anything that runs in a terminal”
+- “Hand it off.”
+- “Answer when called.”
 - “Sigo turns around the one thing that waits for you. Everything else keeps running.”
+- “Across your computers right now”
+- “2”
+- “Needs you”
+- “3”
+- “In progress”
+- “4”
+- “Done today”
 - “01”
 - “Hand it off”
 - “Say what you want, where it runs and who does it. One message starts the agent.”
@@ -225,9 +284,24 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “3 suggestions, 1 blocking: the session expiry is checked after the token refresh.”
 - “Open a pull request”
 - “Explain it to me”
-- “Your computers. Your code.”
+- “Any machine becomes”
+- “one of yours.”
+- “Put the sigo command on a Mac or a Linux machine and link it to your account. It shows up on your phone, with every terminal that runs on it.”
+- “Four commands that add a computer”
+- “# sign in to your account”
+- “$”
+- “login”
+- “# link this computer to it”
+- “computer link”
+- “# keep it reachable”
+- “daemon run”
+- “# check the link”
+- “status”
+- “Your computers.”
+- “Your code.”
 - “Sigo is the window, not the host. Agents and checkouts stay on your machines.”
-- “Hand off the first one.”
+- “Hand off”
+- “the first one.”
 - “Self-host”
 - “Apache-2.0”
 
@@ -246,7 +320,6 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Get the phone app”
 - “For Mac with Apple Silicon. Also on iPhone and Android.”
 - “Add a Linux computer”
-- “https://github.com/sigoai/sigo#installation”
 - “Sigo Desktop is for Mac with Apple Silicon. On Linux, the sigo command adds a computer you can open from your phone.”
 - “M3 4h10v6.5H3zM1.5 12.5h13”
 - “M2 6h12v4.5H2zM4.5 8.25h.01”

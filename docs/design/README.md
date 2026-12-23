@@ -30,7 +30,7 @@ The state column lists the switchable `data-props` attributes of the board, othe
 
 The implementation column is computed from the recorded conformance results (`conformance <passing>/<states>`, exceptions left out): implemented when every state passes, partial otherwise. Records without any compared state keep their hand-maintained status and legacy deviations until their first result.
 
-Coverage: 140 boards, 572 records, implemented 88, partial 393, not started 91; 85 computed from conformance, 487 hand-maintained.
+Coverage: 141 boards, 573 records, implemented 88, partial 393, not started 92; 85 computed from conformance, 488 hand-maintained.
 
 ### Foundations
 
@@ -638,6 +638,7 @@ Coverage: 140 boards, 572 records, implemented 88, partial 393, not started 91; 
 |                                                                | —                   | iOS      | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented                |
 |                                                                | —                   | Android  | [nebulaColor](../../packages/brand/src/mark.ts), fixture `manual:verify-mobile`                          | implemented                |
 | [Brand · Sigo mark component](./BrandMark.dc.html)             | paint=nebula / mono | Web      | [markSvg](../../packages/brand/src/svg.ts)                                                               | not started                |
+| [Brand · Star field](./BrandField.dc.html)                     | shape=galaxy / mark | Web      | —                                                                                                        | not started                |
 
 <!-- design:boards:end -->
 

@@ -3,10 +3,10 @@
 # Web · Home page on a phone (WebHomePhone)
 
 - Source: [WebHomePhone.dc.html](../WebHomePhone.dc.html)
-- Source hash: `sha256:3cb600c417d76531`
+- Source hash: `sha256:ef278254735bf666`
 - Page title: Sigo: AI workbench for coding agents
 - Group: Desktop / Web
-- Preview size: 390 × 5420
+- Preview size: 390 × 6340
 - Theme: dark / light
 
 ## State table
