@@ -1,16 +1,15 @@
 import {
   type AgentAvailabilityVm,
-  type InboxEntrySliceVm,
-  type SidebarBotsSliceVm,
+  type InboxTargetVm,
   SigoChat,
   SigoInbox,
   SigoLayout,
   SigoShell,
 } from "sigo-native";
 
-import { nativeSidebarActions, openInboxEntry } from "../sidebar/sidebar-actions.ts";
+import { nativeSidebarActions } from "../sidebar/sidebar-actions.ts";
 import type { AgentPreset } from "./agent-presets.ts";
-import type { HomeAnswer, HomeCard, HomeCardSource } from "./home-stack.ts";
+import { type HomeAnswer, type HomeCard, type HomeCardSource, targetOf } from "./home-stack.ts";
 import type { HomeSendResult } from "./home-store.ts";
 
 export interface HomeStartRequest {
@@ -24,8 +23,8 @@ export interface HomeStartRequest {
 export interface HomeActions {
   readonly send: (card: HomeCard, answer: HomeAnswer) => Promise<HomeSendResult>;
   readonly start: (request: HomeStartRequest) => Promise<void>;
-  readonly openEntry: (entry: InboxEntrySliceVm, bots: SidebarBotsSliceVm | undefined) => void;
-  readonly open: (source: HomeCardSource, bots: SidebarBotsSliceVm | undefined) => void;
+  readonly openTarget: (target: InboxTargetVm) => void;
+  readonly open: (source: HomeCardSource) => void;
   readonly availability: () => Promise<AgentAvailabilityVm>;
   readonly choosePaths: () => Promise<readonly string[]>;
 }
@@ -95,9 +94,6 @@ async function deliver({ source }: HomeCard, { send }: HomeAnswer): Promise<Home
     : problem("Could not approve. Check the device and match the latest code.");
 }
 
-const openEntry: HomeActions["openEntry"] = (entry, bots) =>
-  openInboxEntry(nativeSidebarActions, entry, bots);
-
 /** What Home does, through the native controllers. */
 export const nativeHomeActions: HomeActions = {
   send: (card, answer) =>
@@ -113,13 +109,11 @@ export const nativeHomeActions: HomeActions = {
       JSON.stringify({ type: "createAgentTab", spaceId, preset: agent.preset, prompt: text }),
     );
   },
-  openEntry,
-  open: (source, bots) => {
-    if (source.kind === "agent") openEntry(source.entry, bots);
-    if (source.kind === "operation") {
-      nativeSidebarActions.openAgent(source.approval.coreId, source.approval.terminalId);
-    }
-    if (source.kind === "device") nativeSidebarActions.openSettings("devices");
+  openTarget: nativeSidebarActions.openTarget,
+  open: (source) => {
+    const target = targetOf(source);
+    if (target) nativeSidebarActions.openTarget(target);
+    else nativeSidebarActions.openSettings("devices");
   },
   availability: () => SigoLayout.agentAvailability(),
   choosePaths: () => SigoShell.choosePaths(),

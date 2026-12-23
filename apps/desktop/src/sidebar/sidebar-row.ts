@@ -5,6 +5,7 @@ import type {
   SidebarBotItemSliceVm,
   SidebarInboxSliceVm,
   SidebarSpaceSliceVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
 import type { IconName } from "../ui/index.ts";
@@ -12,10 +13,7 @@ import type { IconName } from "../ui/index.ts";
 /** Red dot, gray spinner, clock, or nothing (decision 0168). */
 export type SidebarMark = "needs" | "work" | "snoozed" | null;
 
-export interface SidebarAgentTarget {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
+export interface SidebarAgentTarget extends TerminalTargetVm {
   readonly entry: InboxEntrySliceVm | null;
 }
 
@@ -66,9 +64,17 @@ export interface SidebarGroups {
   readonly computers: readonly SidebarRow[];
 }
 
-export const BOT_CORE_PREFIX = "bot:";
+/** An Inbox entry of a terminal, next to the terminal it is about. */
+export type AgentEntry = SidebarAgentTarget & { readonly entry: InboxEntrySliceVm };
 
-export function entryKey(item: Pick<InboxEntrySliceVm, "coreId" | "terminalId">): string {
+/** The entries that belong to a terminal. A Bot task belongs to its Bot. */
+export function agentEntries(entries: readonly InboxEntrySliceVm[]): readonly AgentEntry[] {
+  return entries.flatMap((entry) =>
+    entry.target.kind === "terminal" ? [{ ...entry.target, entry }] : [],
+  );
+}
+
+export function entryKey(item: Pick<TerminalTargetVm, "coreId" | "terminalId">): string {
   return `${item.coreId}:${item.terminalId}`;
 }
 

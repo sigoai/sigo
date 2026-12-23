@@ -2,26 +2,27 @@ import { type Accessor, Text, View } from "nsh";
 import type {
   ComputerGroupSliceVm,
   InboxEntrySliceVm,
-  SidebarBotsSliceVm,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
 } from "sigo-native";
 
+import { inboxTargetKey } from "../inbox/index.ts";
 import { computerIcon } from "../sidebar/sidebar-row.ts";
 import { resolveComputerStatusInfo } from "../sidebar/spaces-model.ts";
 import { AgentMark, BotMark, Icon, StatusIndicator } from "../ui/index.ts";
-import { botToneOf } from "./home-stack.ts";
 import { runningOn } from "./home-targets.ts";
 
 export interface HomeTraysProps {
   readonly spaces: Accessor<SidebarSpacesSliceVm | undefined>;
   readonly inbox: Accessor<SidebarInboxSliceVm | undefined>;
-  readonly bots: Accessor<SidebarBotsSliceVm | undefined>;
   readonly targetSpaceId: Accessor<string>;
   readonly onTarget: (spaceId: string) => void;
   readonly onOpen: (entry: InboxEntrySliceVm) => void;
   readonly nowMs: Accessor<number>;
 }
+
+const runId = ({ target }: InboxEntrySliceVm) =>
+  target.kind === "terminal" ? target.terminalId : target.taskId;
 
 /** More than this is the work of the sidebar, which lists every agent. */
 const SHOWN_RUNS = 3;
@@ -31,10 +32,10 @@ export function HomeTrays(props: HomeTraysProps) {
   const computers = () => props.spaces()?.computers ?? [];
 
   const run = (entry: Accessor<InboxEntrySliceVm>) => {
-    const tone = () => botToneOf(entry(), props.bots());
+    const tone = () => entry().botAvatar?.tone ?? null;
     return (
       <View
-        testID={`home-run-${entry().terminalId}`}
+        testID={`home-run-${runId(entry())}`}
         role="button"
         accessibilityLabel={`Open ${entry().title}`}
         class="flex-col gap-[3px] px-3 py-2.5 rounded-(--radius-card) corner-squircle bg-surface-popover border-[0.5px] border-line hover:opacity-90 cursor-default focus-visible:outline-2 focus-visible:outline-line-focus"
@@ -90,10 +91,7 @@ export function HomeTrays(props: HomeTraysProps) {
           </Text>
           <Text class="text-(--text-label) text-fg-subtle select-none">{status().label ?? ""}</Text>
         </View>
-        <Each
-          of={runs().slice(0, SHOWN_RUNS)}
-          key={(entry) => `${entry.coreId}:${entry.terminalId}`}
-        >
+        <Each of={runs().slice(0, SHOWN_RUNS)} key={(entry) => inboxTargetKey(entry.target)}>
           {run}
         </Each>
         {() =>

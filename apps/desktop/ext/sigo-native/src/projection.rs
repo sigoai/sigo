@@ -13,8 +13,9 @@ use sigo_environment_client::{
     InboxStreamPort,
 };
 use sigo_shell_client::{
-    BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, PaneRuntimeInput,
-    ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver, WorkbenchProjection,
+    BotTaskTarget, BoxFuture, ComputerMetadataInput, FRAME_COALESCE_INTERVAL_MS, InboxTarget,
+    PaneRuntimeInput, ShellEnvironmentStreamPort, ShellInboxStreamPort, SliceReceiver,
+    TerminalTarget, WorkbenchProjection,
 };
 
 use crate::account::AccountController;
@@ -359,19 +360,106 @@ pub struct InboxGroupSliceVm {
     pub collapsed: bool,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+/// What an Inbox item opens, as TSX sees [`InboxTarget`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+#[prop(tag = "kind")]
+pub enum InboxTargetVm {
+    Terminal {
+        environment_id: String,
+        core_id: String,
+        terminal_id: String,
+    },
+    BotTask {
+        environment_id: String,
+        bot_id: String,
+        task_id: String,
+    },
+}
+
+impl From<InboxTarget> for InboxTargetVm {
+    fn from(target: InboxTarget) -> Self {
+        match target {
+            InboxTarget::Terminal(target) => Self::Terminal {
+                environment_id: target.environment_id,
+                core_id: target.core_id,
+                terminal_id: target.terminal_id,
+            },
+            InboxTarget::BotTask(target) => Self::BotTask {
+                environment_id: target.environment_id,
+                bot_id: target.bot_id,
+                task_id: target.task_id,
+            },
+        }
+    }
+}
+
+impl From<InboxTargetVm> for InboxTarget {
+    fn from(target: InboxTargetVm) -> Self {
+        match target {
+            InboxTargetVm::Terminal {
+                environment_id,
+                core_id,
+                terminal_id,
+            } => Self::Terminal(TerminalTarget {
+                environment_id,
+                core_id,
+                terminal_id,
+            }),
+            InboxTargetVm::BotTask {
+                environment_id,
+                bot_id,
+                task_id,
+            } => Self::BotTask(BotTaskTarget {
+                environment_id,
+                bot_id,
+                task_id,
+            }),
+        }
+    }
+}
+
+/// Terminal named by a TSX call that accepts no Bot task.
+#[derive(Debug, Clone, PartialEq, Eq, JsObject)]
+pub struct TerminalTargetVm {
+    pub environment_id: String,
+    pub core_id: String,
+    pub terminal_id: String,
+}
+
+impl From<TerminalTargetVm> for TerminalTarget {
+    fn from(target: TerminalTargetVm) -> Self {
+        Self {
+            environment_id: target.environment_id,
+            core_id: target.core_id,
+            terminal_id: target.terminal_id,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[serde(rename_all = "camelCase")]
+pub struct BotAvatarSliceVm {
+    pub seed: u32,
+    pub tone: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "flat NSH TSX bridge snapshot: each flag is an independent display fact; reshaping it changes the TSX contract (SIGO-1176 follow-up)"
 )]
 pub struct InboxEntrySliceVm {
-    pub environment_id: String,
+    pub target: InboxTargetVm,
+    pub bot_avatar: Option<BotAvatarSliceVm>,
     pub computer_name: String,
     pub computer_offline: bool,
     pub space_name: String,
-    pub core_id: String,
-    pub terminal_id: String,
     pub group: String,
     pub state: String,
     pub title: String,
@@ -396,12 +484,14 @@ pub struct InboxEntrySliceVm {
 impl From<sigo_shell_client::InboxEntrySlice> for InboxEntrySliceVm {
     fn from(s: sigo_shell_client::InboxEntrySlice) -> Self {
         Self {
-            environment_id: s.environment_id,
+            target: s.target.into(),
+            bot_avatar: s.bot_avatar.map(|avatar| BotAvatarSliceVm {
+                seed: avatar.seed,
+                tone: avatar.tone,
+            }),
             computer_name: s.computer_name,
             computer_offline: s.computer_offline,
             space_name: s.space_name,
-            core_id: s.core_id,
-            terminal_id: s.terminal_id,
             group: s.group,
             state: s.state,
             title: s.title,
@@ -621,14 +711,12 @@ pub struct PaletteTerminalItemVm {
     pub machine_name: Option<String>,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsObject)]
 #[serde(rename_all = "camelCase")]
 pub struct PaletteInboxItemVm {
-    pub environment_id: String,
+    pub target: InboxTargetVm,
     pub computer_name: String,
     pub computer_offline: bool,
-    pub core_id: String,
-    pub terminal_id: String,
     pub group: String,
     pub state: String,
     pub title: String,
@@ -826,11 +914,9 @@ impl From<sigo_shell_client::PaletteIndexSlice> for PaletteIndexSliceVm {
                 .inbox
                 .into_iter()
                 .map(|i| PaletteInboxItemVm {
-                    environment_id: i.environment_id,
+                    target: i.target.into(),
                     computer_name: i.computer_name,
                     computer_offline: i.computer_offline,
-                    core_id: i.core_id,
-                    terminal_id: i.terminal_id,
                     group: i.group,
                     state: i.state,
                     title: i.title,
@@ -1004,6 +1090,12 @@ impl ShellProjectionController {
 
     pub fn reset_web_bridge_summaries(&self) {
         self.projection.reset_web_bridge_summaries();
+    }
+
+    /// Projection state for native controllers that act on it.
+    #[must_use]
+    pub(crate) const fn workbench(&self) -> &WorkbenchProjection {
+        &self.projection
     }
 
     #[must_use]

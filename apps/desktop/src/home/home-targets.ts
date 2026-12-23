@@ -31,7 +31,7 @@ export function runningOn(
 ): readonly InboxEntrySliceVm[] {
   return (inbox?.entries ?? []).filter(
     (entry) =>
-      entry.environmentId === environmentId &&
+      entry.target.environmentId === environmentId &&
       entry.state === "In progress" &&
       entry.depth === 0 &&
       !entry.snoozed &&

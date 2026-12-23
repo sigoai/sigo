@@ -1,7 +1,7 @@
 import { type Accessor, computed, signal } from "nsh";
 import { type SidebarInboxSliceVm, SigoProjection } from "sigo-native";
 
-import { buildHomeStack, nextAsk } from "../home/home-stack.ts";
+import { buildHomeStack, inFront, nextAsk } from "../home/home-stack.ts";
 import { mapOperationApprovalSlice } from "./formatters.ts";
 import type { OperationApprovalVm } from "./types.ts";
 
@@ -38,12 +38,11 @@ export function createChatInbox(
     nextName: computed(() => {
       const cards = buildHomeStack({
         inbox: inbox(),
-        bots: undefined,
         devices: [],
         selfEnvironmentId: "",
         activeEnvironmentId: "",
       });
-      return nextAsk(cards, terminalId())?.name ?? "";
+      return nextAsk(cards, inFront(terminalId(), ""))?.name ?? "";
     }),
   };
 }

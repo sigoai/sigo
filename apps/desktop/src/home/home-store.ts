@@ -1,10 +1,5 @@
 import { type Accessor, cleanup, computed, effect, signal, untracked } from "nsh";
-import type {
-  InboxDeviceApproval,
-  SidebarBotsSliceVm,
-  SidebarInboxSliceVm,
-  SidebarSpacesSliceVm,
-} from "sigo-native";
+import type { InboxDeviceApproval, SidebarInboxSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
 import { buildHomeStack, type HomeAnswer, type HomeCard } from "./home-stack.ts";
 
@@ -22,7 +17,6 @@ export interface HomeNotice {
 
 export interface HomeStoreInput {
   readonly inbox?: Accessor<SidebarInboxSliceVm> | undefined;
-  readonly bots?: Accessor<SidebarBotsSliceVm> | undefined;
   readonly spaces?: Accessor<SidebarSpacesSliceVm> | undefined;
   readonly devices: Accessor<readonly InboxDeviceApproval[]>;
   readonly send: (card: HomeCard, answer: HomeAnswer) => Promise<HomeSendResult>;
@@ -72,7 +66,6 @@ export function createHomeStore(input: HomeStoreInput): HomeStore {
     const spaces = input.spaces?.();
     return buildHomeStack({
       inbox: input.inbox?.(),
-      bots: input.bots?.(),
       devices: input.devices(),
       selfEnvironmentId: spaces?.computers.find((computer) => computer.isSelf)?.environmentId ?? "",
       activeEnvironmentId: spaces?.activeEnvironmentId ?? "",

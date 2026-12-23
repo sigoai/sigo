@@ -7,7 +7,8 @@ import {
   SigoProjection,
   SigoScratch,
   SigoWebSurface,
-  type SidebarBotsSliceVm,
+  type InboxTargetVm,
+  type TerminalTargetVm,
 } from "sigo-native";
 
 import { openInFinder } from "../files/local-file-actions.ts";
@@ -17,14 +18,14 @@ import {
   openWorktreePicker,
   type WorktreePickerMode,
 } from "../workbench/worktree/open-worktree-picker.ts";
-import { BOT_CORE_PREFIX } from "./sidebar-row.ts";
 
 export type InboxMark = "pin" | "unpin" | "unread" | "snooze" | "unsnooze" | "mute" | "unmute";
 
 export interface SidebarActions {
   readonly openHome: () => void;
-  readonly openAgent: (coreId: string, terminalId: string) => void;
-  readonly markAgent: (coreId: string, terminalId: string, mark: InboxMark) => void;
+  /** Goes to what an Inbox item is about: a terminal, or the page of the Bot that asks. */
+  readonly openTarget: (target: InboxTargetVm) => void;
+  readonly markAgent: (target: TerminalTargetVm, mark: InboxMark) => void;
   /** Goes to a Space, then runs `next` there. */
   readonly openSpace: (spaceId: string, next?: () => void) => void;
   readonly renameSpace: (spaceId: string, name: string) => void;
@@ -52,7 +53,10 @@ function failed(title: string) {
 }
 
 const spaceFailed = failed("Could not open this Space. Check its Computer and try again.");
-const agentFailed = failed("Could not open the terminal. Check its Computer and try again.");
+const targetFailed: Readonly<Record<InboxTargetVm["kind"], () => void>> = {
+  terminal: failed("Could not open the terminal. Check its Computer and try again."),
+  botTask: failed("Could not open the Bot. Check its Computer and try again."),
+};
 
 function layout(intent: Readonly<Record<string, unknown>>) {
   return SigoLayout.dispatch(JSON.stringify(intent));
@@ -61,10 +65,9 @@ function layout(intent: Readonly<Record<string, unknown>>) {
 /** What each row of the sidebar does, through the native controllers. */
 export const nativeSidebarActions: SidebarActions = {
   openHome: () => void SigoWebSurface.showHome().catch(failed("Could not open Home. Try again.")),
-  openAgent: (coreId, terminalId) =>
-    void SigoInbox.openEntry(coreId, terminalId).catch(agentFailed),
-  markAgent: (coreId, terminalId, mark) =>
-    void SigoInbox.markEntry(coreId, terminalId, mark).catch(
+  openTarget: (target) => void SigoInbox.openEntry(target).catch(targetFailed[target.kind]),
+  markAgent: (target, mark) =>
+    void SigoInbox.markTerminal(target, mark).catch(
       failed("Could not save this. Check the Computer and try again."),
     ),
   openSpace: (spaceId, next) =>
@@ -114,19 +117,3 @@ export const nativeSidebarActions: SidebarActions = {
   copyPath: (path) => void Clipboard.writeText(path).then(() => toast({ title: "Path copied" })),
   openInBrowser: (url) => void openUrl(url),
 };
-
-/** Goes to what an Inbox entry is about: its terminal, or the page of the Bot that asks. */
-export function openInboxEntry(
-  actions: Pick<SidebarActions, "openAgent" | "openPage">,
-  entry: { readonly coreId: string; readonly terminalId: string },
-  bots: SidebarBotsSliceVm | undefined,
-): void {
-  if (!entry.coreId.startsWith(BOT_CORE_PREFIX)) {
-    actions.openAgent(entry.coreId, entry.terminalId);
-    return;
-  }
-  const id = entry.coreId.slice(BOT_CORE_PREFIX.length);
-  const all = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])];
-  const bot = all.find((candidate) => candidate.botId === id);
-  if (bot) actions.openPage(entry.coreId, bot.route, bot.name);
-}

@@ -45,12 +45,11 @@ const inbox: SidebarInboxSliceVm = {
   ...makeFixtureSidebarInbox(),
   entries: [
     {
-      environmentId: "local",
+      target: { kind: "terminal", environmentId: "local", coreId: "c1", terminalId: "t3m" },
+      botAvatar: null,
       computerName: "MacBook Pro",
       computerOffline: false,
       spaceName: "sigo",
-      coreId: "c1",
-      terminalId: "t3m",
       group: "in-progress",
       state: "In progress",
       title: "Compare API docs",

@@ -1,6 +1,5 @@
 import type {
   ComputerSnapshot,
-  InboxEntrySliceVm,
   LayoutShellSnapshot,
   ScratchSnapshot,
   ShellSnapshot,
@@ -250,56 +249,7 @@ export function makeFixtureSidebarInbox(): SidebarInboxSliceVm {
   };
 }
 
-export function makeFixtureInboxEntry(over: Partial<InboxEntrySliceVm>): InboxEntrySliceVm {
-  return {
-    environmentId: "local",
-    computerName: "MacBook Pro",
-    computerOffline: false,
-    spaceName: "sigo",
-    coreId: "core",
-    terminalId: "t1",
-    group: "Needs you",
-    state: "Needs you",
-    title: "Fix the login test",
-    agent: "claude",
-    kind: "",
-    message: null,
-    progress: null,
-    cwd: "",
-    parentCoreId: null,
-    parentTerminalId: null,
-    depth: 0,
-    unread: true,
-    muted: false,
-    snoozed: false,
-    pinned: false,
-    since: 0,
-    turn: 1,
-    request: null,
-    permission: null,
-    ...over,
-  };
-}
-
-/** An agent that waits for one of `options`, numbered from 1. */
-export function makeFixtureQuestion(
-  question: string,
-  options: readonly string[],
-  over: Partial<InboxEntrySliceVm>,
-): InboxEntrySliceVm {
-  const base = makeFixtureInboxEntry(over);
-  const { environmentId, coreId, terminalId } = base;
-  return {
-    ...base,
-    request: { environmentId, coreId, terminalId, createdAt: 1, turn: 1, blockedAt: 2 },
-    permission: {
-      question,
-      command: null,
-      options: options.map((text, index) => ({ key: String(index + 1), text })),
-      escape: null,
-    },
-  };
-}
+export { makeFixtureInboxEntry, makeFixtureQuestion } from "./inbox-fixtures.ts";
 
 export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSnapshot {
   return {

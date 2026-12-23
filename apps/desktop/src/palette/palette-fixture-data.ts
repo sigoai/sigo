@@ -42,6 +42,7 @@ function row(
     enterable: opts?.enterable ?? itemKind === "space",
     targetId: opts?.targetId ?? id,
     targetRoute: opts?.targetRoute ?? "",
+    inboxTarget: opts?.inboxTarget ?? null,
     environmentId: opts?.environmentId ?? "local",
     spaceId: opts?.spaceId ?? null,
     spaceName: opts?.spaceName ?? null,
@@ -365,3 +366,48 @@ export function buildDeskPaletteFixtureScene(view: DeskPaletteViewId): DeskPalet
       return buildExtendedDeskPaletteFixtureScene(view, SPACE_ACTIONS);
   }
 }
+
+/** Palette with one waiting Bot task, as `query_palette` projects it from Inbox. */
+export const BOT_TASK_PROJECTION: PaletteQueryResultVm = {
+  placeholder: "Search or run a command",
+  listLabel: "Needs you",
+  chips: [],
+  groups: [
+    {
+      id: "needs-you",
+      label: "Needs you",
+      rows: [
+        {
+          id: "inbox:bot:iris:task-ask",
+          itemKind: "inbox",
+          kindLabel: "Bot",
+          lead: { kind: "tile", value: "I", tone: 1 },
+          title: { pre: "Guardrail approval", hit: "", post: "" },
+          fullTitle: "Guardrail approval",
+          metaMatch: null,
+          meta: "Waiting for reply · Iris",
+          openCountLabel: null,
+          statusDot: "attention",
+          kbd: null,
+          disabled: false,
+          current: false,
+          enterable: false,
+          targetId: "task-ask",
+          targetRoute: "",
+          inboxTarget: {
+            kind: "botTask",
+            environmentId: "env-local",
+            botId: "iris",
+            taskId: "task-ask",
+          },
+          environmentId: "env-local",
+          spaceId: null,
+          spaceName: "Iris",
+        },
+      ],
+    },
+  ],
+  defaultSelectedId: "inbox:bot:iris:task-ask",
+  hintsLeft: [],
+  hintsRight: [],
+};

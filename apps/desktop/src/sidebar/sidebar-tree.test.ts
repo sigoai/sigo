@@ -11,6 +11,7 @@ import {
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
+import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import type { SidebarRow } from "./sidebar-row.ts";
 import { buildSidebarTree, type SidebarTreeInput } from "./sidebar-tree.ts";
 
@@ -118,4 +119,22 @@ test("shows the helpers of the agent in front only, one level in", () => {
   const rows = build(terminals, entries, { current }).computers;
   expect(outline(rows).at(-1)).toBe("      Read the tests (work)");
   expect(rows.filter((row) => row.selected).map((row) => row.name)).toEqual(["Read the tests"]);
+});
+
+test("draws a waiting Bot task on its Bot, and never as an agent", () => {
+  const task = makeFixtureInboxEntry({
+    target: { kind: "botTask", environmentId: "env-local", botId: "bot-sentry", taskId: "task" },
+    botAvatar: { seed: 3, tone: 3 },
+    title: "Approve the hotfix",
+  });
+  const agent = makeFixtureInboxEntry({ terminalId: "t1", title: "Fix login" });
+  const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
+  const tree = build([terminal({ terminalId: "t1" })], [task, agent], { bots });
+  expect(tree.bots.find((row) => row.key === "bot:bot-sentry")?.mark).toBe("needs");
+  expect(outline(tree.computers)).toEqual([
+    "This computer (needs)",
+    "  sigo (needs)",
+    "    Fix login (needs)",
+  ]);
+  expect(tree.home.extra).toBe("2");
 });

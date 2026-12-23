@@ -8,12 +8,13 @@ import {
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
-import { buildHomeStack, type HomeCard, homeTitle, nextAsk } from "./home-stack.ts";
+import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
+import { buildHomeStack, type HomeCard, homeTitle, inFront, nextAsk } from "./home-stack.ts";
 import { createHomeStore, type HomeSendResult } from "./home-store.ts";
 
 const NOW = 1_800_000_000_000;
 
-const entry = (over: Partial<InboxEntrySliceVm>) =>
+const entry = (over: Parameters<typeof makeFixtureInboxEntry>[0]) =>
   makeFixtureQuestion("Run the tests?", ["Yes", "No"], { since: NOW, ...over });
 
 const inboxOf = (entries: InboxEntrySliceVm[]): SidebarInboxSliceVm => ({
@@ -24,14 +25,13 @@ const inboxOf = (entries: InboxEntrySliceVm[]): SidebarInboxSliceVm => ({
 function stackOf(inbox: SidebarInboxSliceVm): readonly HomeCard[] {
   return buildHomeStack({
     inbox,
-    bots: undefined,
     devices: [],
     selfEnvironmentId: "local",
     activeEnvironmentId: "local",
   });
 }
 
-const result = (over: Partial<InboxEntrySliceVm>) =>
+const result = (over: Parameters<typeof makeFixtureInboxEntry>[0]) =>
   makeFixtureInboxEntry({
     terminalId: "done",
     group: "Done",
@@ -50,7 +50,7 @@ test("puts the longest wait first and results after everything that needs you", 
       result({ terminalId: "read", unread: false }),
     ]),
   );
-  expect(cards.map((card) => card.key.split(":")[3])).toEqual(["old", "new", "done"]);
+  expect(cards.map((card) => card.key.split(":")[4])).toEqual(["old", "new", "done"]);
   expect(cards.at(-1)?.title).toBe("Two wrong shortcuts are fixed");
   expect(homeTitle(cards)).toBe("2 things need you");
   expect(homeTitle(cards.slice(2))).toBe("1 result to look at");
@@ -65,11 +65,36 @@ test("goes round the questions from the one in front, and not to a result", () =
       entry({ terminalId: "old", since: NOW - 60_000 }),
     ]),
   );
-  const after = (terminalId: string) => nextAsk(cards, terminalId)?.key.split(":")[3];
+  const after = (terminalId: string) => nextAsk(cards, inFront(terminalId, ""))?.key.split(":")[4];
   expect(after("")).toBe("old");
   expect(after("old")).toBe("new");
   expect(after("new")).toBe("old");
-  expect(nextAsk(cards.slice(0, 1), "old")).toBe(undefined);
+  expect(nextAsk(cards.slice(0, 1), inFront("old", ""))).toBe(undefined);
+});
+
+test("a Bot with several questions is one stop, so agents after it are reached", () => {
+  const ask = (taskId: string, since: number) =>
+    makeFixtureInboxEntry({
+      target: { kind: "botTask", environmentId: "env-local", botId: "bot-sentry", taskId },
+      botAvatar: { seed: 1, tone: 2 },
+      since: NOW - since,
+    });
+  const cards = stackOf(
+    inboxOf([
+      ask("first", 40_000),
+      entry({ terminalId: "t1", since: NOW - 30_000 }),
+      ask("second", 20_000),
+      entry({ terminalId: "t2", since: NOW - 10_000 }),
+    ]),
+  );
+  expect(cards[0]?.botTone).toBe(2);
+  const bots = makeFixtureBotsSlice("populated", "off", false, false, false);
+  const onItsPage = inFront("", "/?bot=bot-sentry&env=env-local", bots);
+  const last = (card: HomeCard | undefined) => card?.key.split(":")[4];
+  expect(last(nextAsk(cards, onItsPage))).toBe("t1");
+  expect(last(nextAsk(cards, inFront("t1", "")))).toBe("t2");
+  expect(last(nextAsk(cards, inFront("t2", "")))).toBe("first");
+  expect(nextAsk(cards.slice(0, 1), onItsPage)).toBe(undefined);
 });
 
 test("offers answers only for a question this computer can answer, and long ones as rows", () => {
@@ -127,7 +152,7 @@ function makeStore(entries: InboxEntrySliceVm[], result: HomeSendResult) {
     spaces,
     devices,
     send: (card, answer) => {
-      sent.push(`${card.key.split(":")[3]} ${answer.label}`);
+      sent.push(`${card.key.split(":")[4]} ${answer.label}`);
       return Promise.resolve(result);
     },
   });
@@ -136,7 +161,7 @@ function makeStore(entries: InboxEntrySliceVm[], result: HomeSendResult) {
     const answer = card?.answers[index];
     if (card && answer) store.answer(card, answer);
   };
-  const front = () => store.cards()[0]?.key.split(":")[3];
+  const front = () => store.cards()[0]?.key.split(":")[4];
   return { inbox, store, sent, give, front };
 }
 

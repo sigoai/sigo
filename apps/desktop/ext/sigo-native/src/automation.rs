@@ -35,6 +35,7 @@ use crate::web_surface::WebSurfaceController;
 use crate::workbench::WorkbenchManager;
 use sigo_account_client::{BridgeDensityPreference, BridgeThemePreference};
 use sigo_environment_client::{CoreDisconnectCause, CoreHealthEvent, CorePowerEvent};
+use sigo_shell_client::{InboxTarget, TerminalTarget};
 use sigo_terminal_client::HandoffTarget;
 
 /// Protocol identifier embedded only in automation-enabled builds.
@@ -537,6 +538,7 @@ async fn dispatch_method(
             }
         }
         "inbox.snapshot" => RpcResponse::ok(id, json!(inbox.snapshot())),
+        "inbox.sidebar" => RpcResponse::ok(id, json!(inbox.sidebar())),
         "inbox.refresh" => match inbox.refresh_async().await {
             Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
             Err(err) => rpc_shell_error(id, &err),
@@ -553,11 +555,12 @@ async fn dispatch_method(
             Err(err) => rpc_shell_error(id, &err),
         },
         "inbox.openEntry" => {
-            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
-            let Some(terminal_id) = params.get("terminalId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: terminalId", None);
+            let Ok(target) = serde_json::from_value::<InboxTarget>(
+                params.get("target").cloned().unwrap_or_default(),
+            ) else {
+                return RpcResponse::err(id, -32602, "expected an Inbox target", None);
             };
-            match inbox.open_entry_async(core_id, terminal_id).await {
+            match inbox.open_target_async(&target).await {
                 Ok(result) => RpcResponse::ok(
                     id,
                     json!({
@@ -569,15 +572,16 @@ async fn dispatch_method(
                 Err(err) => rpc_shell_error(id, &err),
             }
         }
-        "inbox.markEntry" => {
-            let core_id = params.get("coreId").and_then(Value::as_str).unwrap_or("");
-            let Some(terminal_id) = params.get("terminalId").and_then(Value::as_str) else {
-                return RpcResponse::err(id, -32602, "missing string param: terminalId", None);
+        "inbox.markTerminal" => {
+            let Ok(target) = serde_json::from_value::<TerminalTarget>(
+                params.get("target").cloned().unwrap_or_default(),
+            ) else {
+                return RpcResponse::err(id, -32602, "expected a terminal target", None);
             };
             let Some(action) = params.get("action").and_then(Value::as_str) else {
                 return RpcResponse::err(id, -32602, "missing string param: action", None);
             };
-            match inbox.mark_entry_async(core_id, terminal_id, action).await {
+            match inbox.mark_terminal_async(&target, action).await {
                 Ok(snapshot) => RpcResponse::ok(id, json!(snapshot)),
                 Err(err) => rpc_shell_error(id, &err),
             }
@@ -2793,6 +2797,7 @@ fn rpc_shell_error(id: Value, err: &ShellError) -> RpcResponse {
 mod tests {
     use super::*;
     use crate::keychain::DesktopKeychain;
+    use crate::projection::ShellProjectionController;
     use crate::state::PaneGridSnapshot;
     use sigo_account_client::HttpServiceAccountPort;
     use sigo_service_client::{ServiceClient, ServiceOrigin};
@@ -2867,7 +2872,20 @@ mod tests {
             runtime.spawner(),
         );
         let chat = ChatController::new(workbench.clone());
-        let inbox = InboxController::new(workbench.clone(), layout.clone());
+        let projection = ShellProjectionController::new(
+            store.clone(),
+            account.clone(),
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+        );
+        let inbox = InboxController::new(
+            workbench.clone(),
+            layout.clone(),
+            computers.clone(),
+            web_surface.clone(),
+            projection,
+        );
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         start_on_socket(
             &runtime,

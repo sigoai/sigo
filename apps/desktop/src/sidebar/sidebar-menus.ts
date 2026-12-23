@@ -215,12 +215,12 @@ export function createInSpaceMenu(
 
 /** An agent under a Space or in Pinned (decision 0166). No row of this menu affects another. */
 export function agentMenu(
-  { coreId, terminalId, entry }: SidebarAgentTarget,
+  { environmentId, coreId, terminalId, entry }: SidebarAgentTarget,
   actions: SidebarActions,
 ): readonly DesktopMenuEntry[] {
   if (!entry) return [];
-  const mark = (name: Parameters<SidebarActions["markAgent"]>[2]) => () =>
-    actions.markAgent(coreId, terminalId, name);
+  const mark = (name: Parameters<SidebarActions["markAgent"]>[1]) => () =>
+    actions.markAgent({ environmentId, coreId, terminalId }, name);
   return [
     entry.pinned
       ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }

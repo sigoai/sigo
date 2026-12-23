@@ -1,6 +1,6 @@
 import type { InboxEntrySliceVm, SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
 
-import { BOT_CORE_PREFIX, markOf, rollUp, type SidebarRow } from "./sidebar-row.ts";
+import { markOf, rollUp, type SidebarRow } from "./sidebar-row.ts";
 import type { SidebarCurrent } from "./sidebar-tree.ts";
 
 /** What every row of the Bots group has in common. */
@@ -47,7 +47,10 @@ function botRow(
   const paused = bot.quotaExhausted || bot.paused;
   const off = offline || paused;
   const tasks = entries.filter(
-    (entry) => entry.coreId === `${BOT_CORE_PREFIX}${bot.botId}` && !entry.pinned,
+    ({ target }) =>
+      target.kind === "botTask" &&
+      target.botId === bot.botId &&
+      target.environmentId === bot.environmentId,
   );
   return {
     ...BOT_ROW,

@@ -2,11 +2,13 @@ import type {
   InboxDeviceApproval,
   InboxEntrySliceVm,
   OperationApprovalSliceVm,
+  InboxTargetVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
 } from "sigo-native";
 
-import { BOT_CORE_PREFIX, entryNeedsYou } from "../sidebar/sidebar-row.ts";
+import { inboxTargetKey, sameDestination } from "../inbox/index.ts";
+import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { formatApprovalCode } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
 
@@ -54,7 +56,6 @@ export interface HomeCard {
 
 export interface HomeStackInput {
   readonly inbox: SidebarInboxSliceVm | undefined;
-  readonly bots: SidebarBotsSliceVm | undefined;
   readonly devices: readonly InboxDeviceApproval[];
   /** This computer. Only its Host takes an answer from here. */
   readonly selfEnvironmentId: string;
@@ -80,7 +81,8 @@ export function hasShortAnswers(labels: readonly string[]): boolean {
 }
 
 function agentAnswers(entry: InboxEntrySliceVm, selfEnvironmentId: string): readonly HomeAnswer[] {
-  if (!entry.request || !entry.permission || entry.environmentId !== selfEnvironmentId) return [];
+  if (!entry.request || !entry.permission || entry.target.environmentId !== selfEnvironmentId)
+    return [];
   const { options } = entry.permission;
   return options.map((option) => ({
     label: option.text,
@@ -95,17 +97,6 @@ function agentTitle(entry: InboxEntrySliceVm, isBot: boolean): string {
   return isBot ? "Waiting for your answer" : "Waiting for an answer in the terminal";
 }
 
-/** Color of the Bot behind an entry, or `null` when it is an agent in a terminal. */
-export function botToneOf(
-  entry: InboxEntrySliceVm,
-  bots: SidebarBotsSliceVm | undefined,
-): number | null {
-  if (!entry.coreId.startsWith(BOT_CORE_PREFIX)) return null;
-  const id = entry.coreId.slice(BOT_CORE_PREFIX.length);
-  const all = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])];
-  return all.find((bot) => bot.botId === id)?.avatarTone ?? 1;
-}
-
 class StackBuilder {
   readonly #input: HomeStackInput;
 
@@ -115,7 +106,7 @@ class StackBuilder {
 
   #agent(entry: InboxEntrySliceVm, kind: "ask" | "result"): HomeCard {
     const { request } = entry;
-    const botTone = botToneOf(entry, this.#input.bots);
+    const botTone = entry.botAvatar?.tone ?? null;
     const message = entry.message?.trim() ?? "";
     const headline = kind === "result" && message !== "" && message.length <= HEADLINE_LENGTH;
     const title =
@@ -125,7 +116,7 @@ class StackBuilder {
       ? `${request.createdAt}:${request.turn}:${request.blockedAt}`
       : `${entry.turn}:${entry.since}`;
     return {
-      key: `${kind}:${entry.environmentId}:${entry.coreId}:${entry.terminalId}:${mark}`,
+      key: `${kind}:${inboxTargetKey(entry.target)}:${mark}`,
       kind,
       source: { kind: "agent", entry },
       program: botTone === null ? entry.agent : "",
@@ -146,7 +137,10 @@ class StackBuilder {
   #operation(approval: OperationApprovalSliceVm): HomeCard {
     const { inbox, activeEnvironmentId } = this.#input;
     const asker = inbox?.entries.find(
-      (entry) => entry.coreId === approval.coreId && entry.terminalId === approval.terminalId,
+      ({ target }) =>
+        target.kind === "terminal" &&
+        target.coreId === approval.coreId &&
+        target.terminalId === approval.terminalId,
     );
     const answerable =
       approval.action.trim() !== "" &&
@@ -226,17 +220,47 @@ export function buildHomeStack(input: HomeStackInput): readonly HomeCard[] {
   return new StackBuilder(input).build();
 }
 
+/** What a card opens, or `null` for a device, which is let in on Home. */
+export function targetOf(source: HomeCardSource): InboxTargetVm | null {
+  if (source.kind === "agent") return source.entry.target;
+  if (source.kind === "device") return null;
+  const { environmentId, coreId, terminalId } = source.approval;
+  return { kind: "terminal", environmentId, coreId, terminalId };
+}
+
+/** Tells whether the main area shows a target: the terminal in it, or the Bot of its page. */
+export function inFront(
+  terminalId: string,
+  route: string,
+  bots?: SidebarBotsSliceVm,
+): (target: InboxTargetVm) => boolean {
+  const bot = [...(bots?.activeBots ?? []), ...(bots?.pausedBots ?? [])].find(
+    (one) => one.route === route,
+  );
+  return (target) =>
+    target.kind === "terminal"
+      ? target.terminalId === terminalId
+      : target.botId === bot?.botId && target.environmentId === bot.environmentId;
+}
+
 /**
- * The question after the one of `terminalId`, round and round, longest wait first. A device is let
- * in on Home, so it is not one of them.
+ * The question after the place in front, round and round, longest wait first. A terminal or a Bot
+ * with several questions is one stop, so it never holds the round in place. A device is let in on
+ * Home, so it is not one of them.
  */
-export function nextAsk(cards: readonly HomeCard[], terminalId: string): HomeCard | undefined {
-  const asks = cards.filter((card) => card.kind === "ask" && card.source.kind !== "device");
-  const isHere = ({ source }: HomeCard) =>
-    (source.kind === "agent" && source.entry.terminalId === terminalId) ||
-    (source.kind === "operation" && source.approval.terminalId === terminalId);
-  const after = asks.findLastIndex(isHere) + 1;
-  return [...asks.slice(after), ...asks.slice(0, after)].find((card) => !isHere(card));
+export function nextAsk(
+  cards: readonly HomeCard[],
+  isHere: (target: InboxTargetVm) => boolean,
+): HomeCard | undefined {
+  const stops: { readonly card: HomeCard; readonly target: InboxTargetVm }[] = [];
+  for (const card of cards) {
+    const target = card.kind === "ask" ? targetOf(card.source) : null;
+    if (!target || stops.some((stop) => sameDestination(stop.target, target))) continue;
+    stops.push({ card, target });
+  }
+  const here = stops.findIndex((stop) => isHere(stop.target));
+  const next = stops[(here + 1) % stops.length];
+  return next && !isHere(next.target) ? next.card : undefined;
 }
 
 /** The title says how things are (`DeskHome`). */
