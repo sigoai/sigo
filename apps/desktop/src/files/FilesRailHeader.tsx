@@ -2,7 +2,7 @@ import { type Accessor, Text, View } from "nsh";
 import { Input } from "nsh/base";
 import type { FilesRailSliceVm } from "sigo-native";
 
-import { Icon, IconButton } from "../ui/index.ts";
+import { Button, Icon, IconButton } from "../ui/index.ts";
 
 export interface FilesRailHeaderProps {
   readonly slice: Accessor<FilesRailSliceVm>;
@@ -15,6 +15,7 @@ export interface FilesRailHeaderProps {
   readonly onFilterChange: (query: string) => void;
   readonly onTogglePin: () => void;
   readonly onClose: () => void;
+  readonly onRetry: () => void;
 }
 
 export function FilesRailHeader(props: FilesRailHeaderProps) {
@@ -167,6 +168,33 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
               {props.slice().offlineDetail ||
                 "Showing last known files. Files open again when the computer is back."}
             </Text>
+          </View>
+        ) : null
+      }
+
+      {() =>
+        props.slice().error && !props.slice().offline ? (
+          <View
+            testID="files-error-notice"
+            role="alert"
+            accessibilityLabel={`Could not load files. ${props.slice().error}`}
+            class="mx-2 my-1 px-2.5 py-2 flex-col gap-0.5 rounded-(--radius-row) bg-fill-faint"
+          >
+            <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
+              Could not load files
+            </Text>
+            <Text class="text-(--text-label) text-fg-muted">{props.slice().error}</Text>
+            <View class="flex-row pt-1.5">
+              <Button
+                testID="files-error-retry"
+                size="sm"
+                variant="secondary"
+                accessibilityLabel="Try again"
+                onPress={props.onRetry}
+              >
+                Try again
+              </Button>
+            </View>
           </View>
         ) : null
       }

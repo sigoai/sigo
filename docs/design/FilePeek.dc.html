@@ -116,6 +116,14 @@ body{margin:0}
         </div>
       </sc-if>
 
+      <sc-if value="{{hasError}}" hint-placeholder-val="{{ false }}">
+        <div role="alert" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; box-sizing: border-box; text-align: center">
+          <span style="font-size: 13px; line-height: 18px; font-weight: 500">{{error.title}}</span>
+          <span style="max-width: 360px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{error.detail}}</span>
+          <button type="button" style="{{retryBtn}}">Try again</button>
+        </div>
+      </sc-if>
+
       <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
         <div role="status" aria-label="Reading file from the computer" style="padding: 16px 14px 0 58px; display: flex; flex-direction: column; gap: 12px">
           <sc-for list="{{bars}}" as="b" hint-placeholder-count="10">
@@ -151,16 +159,26 @@ body{margin:0}
         <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.25" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
         <h2 style="margin: 0; flex: none; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--fg); white-space: nowrap">workbench-layout.tsx</h2>
         <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">sigo-13 · feat/sigo-13</span>
+        <sc-if value="{{hasSeg}}" hint-placeholder-val="{{ true }}">
         <span aria-label="18 lines added, 4 removed" style="flex: none; display: flex; gap: 6px; font-family: var(--font-mono); font-size: 11.5px"><span style="color: var(--fg-diff-added)">+18</span><span style="color: var(--fg-diff-removed)">−4</span></span>
         <div role="tablist" aria-label="File view" style="flex: none; height: 26px; box-sizing: border-box; padding: 2px; display: flex; align-items: center; gap: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
           <sc-for list="{{seg}}" as="s" hint-placeholder-count="2">
             <button type="button" role="tab" aria-selected="{{s.selected}}" style="{{s.style}}">{{s.label}}</button>
           </sc-for>
         </div>
+        </sc-if>
         <button type="button" aria-label="Pane actions" style="{{iconBtnSm}}">
           <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.1"></circle><circle cx="8" cy="8" r="1.1"></circle><circle cx="12.5" cy="8" r="1.1"></circle></svg>
         </button>
       </header>
+      <sc-if value="{{hasError}}" hint-placeholder-val="{{ false }}">
+        <div role="alert" style="height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px; box-sizing: border-box; text-align: center">
+          <span style="font-size: 13px; line-height: 18px; font-weight: 500">{{error.title}}</span>
+          <span style="max-width: 360px; font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{error.detail}}</span>
+          <button type="button" style="{{retryBtn}}">Try again</button>
+        </div>
+      </sc-if>
+      <sc-if value="{{hasCode}}" hint-placeholder-val="{{ true }}">
       <div role="region" aria-label="File content" style="flex: 1; min-height: 0; overflow: hidden; padding: 8px 0; font-family: var(--font-mono); font-size: 12.5px; line-height: 20px">
         <sc-for list="{{lines}}" as="l" hint-placeholder-count="16">
           <div style="{{l.style}}">
@@ -170,22 +188,25 @@ body{margin:0}
           </div>
         </sc-for>
       </div>
+      </sc-if>
     </section>
   </div>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["file","diff","markdown","selection","loading","gone","image","binary","oversized","fromTerminal","pane"],"default":"file"},"wide":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"peek":{"editor":"enum","options":["file","diff","markdown","selection","loading","gone","image","binary","oversized","fromTerminal","pane","error","paneError"],"default":"file"},"wide":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // File peek and file pane (decision 0081). peek: file = code, an agent is writing / diff = changes against HEAD / markdown = rendered preview /
     // image = image preview / binary = no preview, actions only / oversized = first 2,000 lines of a large text file /
     // selection = selected lines can be sent to the last focused terminal / loading = shell first, content later / gone = the file was deleted while open /
-    // fromTerminal = opened by Cmd-click on a path with the Files rail closed / pane = the peek pinned as a pane beside terminals.
+    // fromTerminal = opened by Cmd-click on a path with the Files rail closed / pane = the peek pinned as a pane beside terminals /
+    // error = the file could not be read: what failed, the next step and Try again / paneError = the same in a file pane.
     const state = this.props.peek ?? 'file';
     const theme = this.props.theme ?? 'dark';
     const railOpen = state !== 'fromTerminal';
-    const isPane = state === 'pane';
+    const isPane = state === 'pane' || state === 'paneError';
+    const failed = state === 'error' || state === 'paneError';
 
     const code = [
       "import { useState } from 'react';",
@@ -292,7 +313,8 @@ class Component extends DCLogic {
       image: { name: 'default.dark.png', dir: 'docs/design/export/MainCards', info: 'PNG · 2880 × 1800 · 412 KB' },
       binary: { name: 'core-history.sqlite', dir: 'tooling/fixtures', info: 'Binary · 2.4 MB' },
       oversized: { name: 'core-history.log', dir: 'tooling/fixtures', info: 'Plain text · 6.1 MB' },
-      fromTerminal: { name: 'workbench-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' }
+      fromTerminal: { name: 'workbench-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX · 39 lines' },
+      error: { name: 'workbench-layout.tsx', dir: 'apps/web/src/features/workbench', info: 'TypeScript JSX' }
     };
     const file = files[state] ?? files.file;
     const strips = {
@@ -342,17 +364,20 @@ class Component extends DCLogic {
       peekStyle: 'position: absolute; z-index: 3; top: 7px; bottom: 7px; right: ' + (peekRight - 1) + 'px; ' + (wide ? 'width: 821px;' : 'left: 263px;') + ' box-sizing: border-box; display: flex; flex-direction: column; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-modal); box-shadow: var(--elevation-overlay); overflow: hidden;',
       hasTarget: wide && state === 'selection',
       file: { ...file, nameStyle: 'margin: 0; font-size: 13px; line-height: 17px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (gone ? 'var(--fg-muted)' : 'var(--fg)') + ';' + (gone ? ' text-decoration: line-through;' : '') },
-      hasSeg: !['loading', 'gone', 'fromTerminal', 'image', 'binary', 'oversized'].includes(state),
+      hasSeg: !['loading', 'gone', 'fromTerminal', 'image', 'binary', 'oversized', 'error', 'paneError'].includes(state),
       seg: segLabels.map((label) => ({ label, selected: label === segOn,
         style: 'height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 11.5px; line-height: 22px; ' + (label === segOn ? 'font-weight: 600; color: var(--fg); background: var(--fill-segment-on);' : 'color: var(--fg-muted); background: transparent;') })),
       hasStrip: !!strips[state], strip: strips[state] ?? { live: false, text: '', right: '' },
-      hasCode: !['markdown', 'loading', 'image', 'binary'].includes(state), isImage: state === 'image', isBinary: state === 'binary',
+      hasCode: !failed && !['markdown', 'loading', 'image', 'binary'].includes(state), hasError: failed,
+      error: { title: 'Could not open this file', detail: 'The file is outside the folders of your terminals. Open a terminal in its folder and try again.' },
+      retryBtn: 'margin-top: 12px; height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;',
+      isImage: state === 'image', isBinary: state === 'binary',
       quietBtn: 'height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;', isMarkdown: state === 'markdown', isLoading: state === 'loading',
       lines,
       bars: [220, 300, 180, 0, 260, 340, 120, 0, 280, 200, 320, 160].map((w) => ({ style: 'height: 8px; width: ' + w + 'px; border-radius: var(--radius-capsule); background: ' + (w ? 'var(--fill-regular)' : 'transparent') + ';' })),
       hasSend: state === 'selection',
-      canPin: !gone && state !== 'binary',
-      hints: [{ key: 'Esc', label: 'Close' }, ...(gone || state === 'binary' ? [] : [{ key: '↵', label: 'Open as pane' }]), { key: '↑ ↓', label: 'Browse files' }],
+      canPin: !gone && !failed && state !== 'binary',
+      hints: [{ key: 'Esc', label: 'Close' }, ...(gone || failed || state === 'binary' ? [] : [{ key: '↵', label: 'Open as pane' }]), { key: '↑ ↓', label: 'Browse files' }],
       codeChip: 'padding: 1px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 12.5px;',
       iconBtn, iconBtnSm: iconBtn.replace('width: 28px; height: 28px', 'width: 24px; height: 24px')
     };

@@ -13,6 +13,7 @@ export interface FilesRailProps {
   readonly width?: Accessor<number>;
   readonly onWidthChange?: (nextWidth: number) => void;
   readonly onClose: () => void;
+  readonly onRetry?: () => void;
   readonly onSelectTab?: (tab: "files" | "changes") => void;
   readonly onToggleDir?: (path: string) => void;
   readonly onOpenFile?: (path: string, mode?: "file" | "diff") => void;
@@ -96,6 +97,18 @@ export function FilesRail(props: FilesRailProps) {
     }
     try {
       SigoFiles.togglePin();
+    } catch {
+      // Non-fatal in standalone fixtures.
+    }
+  };
+
+  const retry = () => {
+    if (props.onRetry) {
+      props.onRetry();
+      return;
+    }
+    try {
+      SigoFiles.setRailOpen(true, props.slice().spaceId);
     } catch {
       // Non-fatal in standalone fixtures.
     }
@@ -238,6 +251,7 @@ export function FilesRail(props: FilesRailProps) {
           onFilterChange={(query) => setFilter(true, query)}
           onTogglePin={togglePin}
           onClose={props.onClose}
+          onRetry={retry}
         />
 
         {() =>

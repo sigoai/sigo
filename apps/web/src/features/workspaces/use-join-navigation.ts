@@ -37,13 +37,6 @@ export function useJoinNavigation({
   return { openWorkspace, openPlanUpgrade, leaveJoinPage };
 }
 
-export function joinAuthRevision(
-  browserUserId: string | undefined,
-  desktopAccountId?: string,
-): string {
-  return desktopAccountId ?? browserUserId ?? "signed-out";
-}
-
 export function isJoinTokenDead(
   isLink: boolean,
   linkStatus: string | undefined,
@@ -55,7 +48,6 @@ export function isJoinTokenDead(
 }
 
 export function joinProviders(
-  isDesktop: boolean,
   metadata:
     | {
         readonly ok: boolean;
@@ -63,7 +55,6 @@ export function joinProviders(
       }
     | undefined,
 ): readonly AccountProvider[] {
-  if (isDesktop) return ["github", "google"];
   return metadata?.ok ? (metadata.metadata?.providers ?? []) : [];
 }
 
