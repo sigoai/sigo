@@ -296,7 +296,7 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       .toBe(3);
 
     // DP-108 & DP-111: Capture `new-terminal` handle for `sp-old`, then trigger held/repeated
-    // `Shift+Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), bumps menu generation, and
+    // `Cmd+N` (New Space): creates ONLY ONE new Space (`sp-new`), bumps menu generation, and
     // rejects the stale `new-terminal` handle from `sp-old` while fresh handle targets new Space!
     const beforeSpaceSnap = await getShortcutsSnapshot(session);
     const oldSpaceId = (await session.client.layoutSnapshot()).activeSpaceId;
@@ -307,14 +307,12 @@ test.describe("native NSH desktop shortcuts, settings, backup, and diagnostic @d
       key: "n",
       code: "KeyN",
       meta: true,
-      shift: true,
       focus: "terminal",
     });
     const repeatNewSpace = await dispatchShortcutKey(session, {
       key: "n",
       code: "KeyN",
       meta: true,
-      shift: true,
       repeat: true,
       focus: "terminal",
     });

@@ -773,9 +773,9 @@ test.describe("native NSH desktop workbench layout, splits, focus, Peek, and pan
       },
     });
 
-    await expect
-      .poll(async () => (await session!.client.layoutSnapshot()).connected, { timeout: 20_000 })
-      .toBe(true);
+    // A pane has its real size only once it is measured and takes control (ADR-0095).
+    const control = async () => (await session!.client.layoutSnapshot()).panes[0]?.controlState;
+    await expect.poll(control, { timeout: 20_000 }).toBe("Controlled");
     await expect
       .poll(async () => (await session!.client.paneGridText("p-main")).text, { timeout: 20_000 })
       .toContain("KEYS[]");
