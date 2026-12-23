@@ -74,9 +74,7 @@ const sidebarBots = signal<SidebarBotsSliceVm>(
   makeFixtureBotsSlice(isOffline ? "localOffline" : "populated", "solo", true, false, false),
 );
 const sidebarInbox = signal<SidebarInboxSliceVm>(makeFixtureSidebarInbox());
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>(
   isOffline
     ? {

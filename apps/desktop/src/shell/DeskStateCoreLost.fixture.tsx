@@ -237,7 +237,6 @@ const layoutSnap = signal<LayoutShellSnapshot>({
   windowTitle: "Sigo",
   theme,
   fullScreen: false,
-  sidebarCollapsed: false,
   sidebarToggleX: 78,
   searchIconX: 18,
   sidebarToggleAlignedWithSearch: false,

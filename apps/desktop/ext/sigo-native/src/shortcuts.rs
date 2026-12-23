@@ -5,7 +5,7 @@
 //! terminal pane re-renders. Contains zero `unsafe` code and zero `sigo-protocol` types.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, RwLock};
+use std::sync::{Arc, OnceLock, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
@@ -17,6 +17,7 @@ use tokio::sync::watch;
 use crate::layout::{LayoutController, LayoutShellIntent};
 use crate::page_zoom::PageZoom;
 use crate::scratch::ScratchController;
+use crate::sidebar_chrome::SidebarChromeController;
 use crate::terminal_keys::{TERMINAL_ONLY_WHEN, TerminalKeyRoute, resolve_terminal_key};
 use crate::workbench::WorkbenchManager;
 
@@ -65,6 +66,12 @@ pub enum ShortcutError {
     /// Downstream layout or terminal dispatch failed.
     #[error("shortcut action dispatch failed: {0}")]
     Dispatch(String),
+}
+
+impl From<std::io::Error> for ShortcutError {
+    fn from(err: std::io::Error) -> Self {
+        Self::Persistence(err.to_string())
+    }
 }
 
 /// One live native macOS menu item synchronized from `@sigo/commands` + `@sigo/keymap`.
@@ -340,6 +347,7 @@ pub struct ShortcutsController {
     inner: Arc<RwLock<ShortcutsInner>>,
     tx: watch::Sender<ShortcutsSnapshot>,
     scratch: Arc<RwLock<Option<ScratchController>>>,
+    sidebar_chrome: Arc<OnceLock<SidebarChromeController>>,
     terminal_commands_tx: watch::Sender<TerminalCommandQueue>,
 }
 
@@ -374,6 +382,7 @@ impl ShortcutsController {
             })),
             tx,
             scratch: Arc::new(RwLock::new(None)),
+            sidebar_chrome: Arc::new(OnceLock::new()),
             terminal_commands_tx: watch::Sender::new(TerminalCommandQueue::default()),
         }
     }
@@ -384,6 +393,11 @@ impl ShortcutsController {
         if let Ok(mut guard) = self.scratch.write() {
             *guard = Some(scratch);
         }
+    }
+
+    /// Attaches the owner of the sidebar, which `toggle-sidebar` changes.
+    pub fn attach_sidebar_chrome(&self, sidebar_chrome: SidebarChromeController) {
+        let _ = self.sidebar_chrome.set(sidebar_chrome);
     }
 
     fn scratch_owns_focus(&self) -> Option<ScratchController> {
@@ -501,7 +515,7 @@ impl ShortcutsController {
 
     /// Writes the current keyboard preferences to a file the user chose.
     pub fn export_preferences(&self, path: &Path) -> Result<(), ShortcutError> {
-        write_private_file(path, &self.snapshot().preferences_json)
+        Ok(write_private_file(path, &self.snapshot().preferences_json)?)
     }
 
     /// Resets all keyboard preferences to macOS desktop defaults while preserving `Shift+Escape` exit.
@@ -1471,10 +1485,9 @@ impl ShortcutsController {
                 Ok(true)
             }
             "toggle-sidebar" => {
-                let _ = layout
-                    .dispatch_intent_async(LayoutShellIntent::ToggleSidebar)
-                    .await
-                    .map_err(|err| ShortcutError::Dispatch(err.to_string()))?;
+                if let Some(sidebar_chrome) = self.sidebar_chrome.get() {
+                    sidebar_chrome.toggle_sidebar();
+                }
                 Ok(true)
             }
             "toggle-scratch" => {
@@ -2074,27 +2087,19 @@ fn load_json_object(path: &Path) -> Option<String> {
     validate_json_object(&raw, "persisted palette data").ok()
 }
 
-fn write_private_file(path: &Path, content: &str) -> Result<(), ShortcutError> {
+/// Replaces a `0600` file in one step, so a reader never sees half of it.
+pub(crate) fn write_private_file(path: &Path, content: &str) -> std::io::Result<()> {
     if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+        std::fs::create_dir_all(parent)?;
     }
     let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, content).map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+    std::fs::write(&tmp, content)?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
+        std::fs::set_permissions(&tmp, std::fs::Permissions::from_mode(0o600))?;
     }
-    std::fs::rename(&tmp, path).map_err(|err| ShortcutError::Persistence(err.to_string()))?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-            .map_err(|err| ShortcutError::Persistence(err.to_string()))?;
-    }
-    Ok(())
+    std::fs::rename(&tmp, path)
 }
 
 #[cfg(test)]

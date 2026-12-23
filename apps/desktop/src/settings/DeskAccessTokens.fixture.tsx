@@ -41,7 +41,7 @@ async function readBoot() {
 const boot = await readBoot();
 const theme = signal<"dark" | "light">(boot.theme);
 const shellSnap = signal(makeFixtureShellSnapshot(true));
-const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, false, true));
+const layoutSnap = signal(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal(makeFixtureComputerSnapshot("connected"));
 const accountSnap = signal(makeSettingsAccountSnap(true));
 

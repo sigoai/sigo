@@ -6,7 +6,6 @@
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Duration;
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
@@ -413,9 +412,6 @@ impl FilesConnector for DesktopFilesConnector {
     }
 }
 
-/// How often a rail opened before any core was selected looks for one.
-const RAIL_TARGET_POLL: Duration = Duration::from_millis(500);
-
 /// Thin native controller that names the computer behind each Files entry point.
 #[derive(Clone)]
 pub struct FilesController {
@@ -493,6 +489,28 @@ impl FilesController {
     /// The rail shows the selected core's Space; `space_id` is used only when no focused pane
     /// names one. Without a selected core it opens offline and loads once there is one.
     pub fn set_rail_open(&self, open: bool, space_id: String) {
+        let wait = self.renew_rail_wait();
+        if !open {
+            self.projection.close_rail();
+            return;
+        }
+        if self.open_rail(&space_id) {
+            return;
+        }
+        self.projection.open_rail_offline();
+        self.open_rail_once_possible(space_id, wait);
+    }
+
+    /// Opens the rail that was open when the app quit. The core and its Spaces come later, so the
+    /// rail shows that it loads until there is a Space to show.
+    pub fn restore_rail(&self) {
+        let wait = self.renew_rail_wait();
+        self.projection.open_rail_loading();
+        self.open_rail_once_possible(String::new(), wait);
+    }
+
+    /// Ends the wait of an earlier call and returns the token of the next one.
+    fn renew_rail_wait(&self) -> CancellationToken {
         let wait = self.runtime.shutdown_token().child_token();
         std::mem::replace(
             &mut *self
@@ -502,33 +520,46 @@ impl FilesController {
             wait.clone(),
         )
         .cancel();
-        if !open {
-            self.projection.close_rail();
-            return;
-        }
-        if self.open_rail(&space_id) {
-            return;
-        }
-        self.projection.open_rail_offline();
+        wait
+    }
+
+    /// Tries again whenever the selected core or the layout changes, until the rail opens.
+    fn open_rail_once_possible(&self, space_id: String, wait: CancellationToken) {
         let this = self.clone();
+        let mut core = self.workbench.subscribe_connected_core();
+        let mut scene = self
+            .layout
+            .as_ref()
+            .map(crate::layout::LayoutController::subscribe_scene);
         self.runtime.spawn_tracked(async move {
-            let open = async {
-                loop {
-                    tokio::time::sleep(RAIL_TARGET_POLL).await;
-                    if this.open_rail(&space_id) {
-                        return;
-                    }
+            loop {
+                core.borrow_and_update();
+                if let Some(scene) = &mut scene {
+                    scene.borrow_and_update();
                 }
-            };
-            tokio::select! {
-                biased;
-                () = wait.cancelled() => {}
-                () = open => {}
+                if wait.is_cancelled() || this.open_rail(&space_id) {
+                    return;
+                }
+                let scene_changed = async {
+                    match &mut scene {
+                        Some(scene) => scene.changed().await,
+                        None => std::future::pending().await,
+                    }
+                };
+                let changed = tokio::select! {
+                    biased;
+                    () = wait.cancelled() => return,
+                    changed = core.changed() => changed,
+                    changed = scene_changed => changed,
+                };
+                if changed.is_err() {
+                    return;
+                }
             }
         });
     }
 
-    /// Opens the rail for the selected core; `false` when none is selected.
+    /// Opens the rail for the selected core; `false` when none is selected or no Space is known.
     fn open_rail(&self, space_id: &str) -> bool {
         let Ok(target) = self.workbench.files_target() else {
             return false;
@@ -542,7 +573,17 @@ impl FilesController {
                 _ => (!target.space_id.is_empty()).then_some(target.space_id),
             })
             .filter(|id| !id.is_empty())
-            .unwrap_or_else(|| space_id.to_owned());
+            .or_else(|| (!space_id.is_empty()).then(|| space_id.to_owned()))
+            .or_else(|| {
+                let scene = self.layout.as_ref()?.current_scene()?;
+                (scene.core_id == target.core_id())
+                    .then_some(scene.active_space_id)
+                    .flatten()
+            })
+            .unwrap_or_default();
+        if resolved_space_id.is_empty() {
+            return false;
+        }
         self.projection.open_rail(&target, &resolved_space_id);
         true
     }

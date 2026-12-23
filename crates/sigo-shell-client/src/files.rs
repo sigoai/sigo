@@ -743,14 +743,23 @@ impl FilesProjection {
 
     /// Opens the rail offline: no computer is selected, so only the last known tree can be shown.
     pub fn open_rail_offline(&self) {
+        self.open_rail_without_target(true);
+    }
+
+    /// Opens the rail before its Space is known: it shows that it loads.
+    pub fn open_rail_loading(&self) {
+        self.open_rail_without_target(false);
+    }
+
+    fn open_rail_without_target(&self, offline: bool) {
         let mut guard = self.lock_state();
         if let Some(token) = guard.rail_cancel.take() {
             token.cancel();
         }
         guard.leave_rail_root();
         guard.open = true;
-        guard.offline = true;
-        guard.loading = false;
+        guard.offline = offline;
+        guard.loading = !offline;
         self.publish_rail(&guard);
     }
 

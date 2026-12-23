@@ -265,9 +265,7 @@ const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.th
 const sidebarSpaces = signal<SidebarSpacesSliceVm>(makeFixtureSidebarSpaces());
 const sidebarInbox = signal<SidebarInboxSliceVm>(makePinnedInboxSlice());
 const shellSnap = signal<ShellSnapshot>(makeFixtureShellSnapshot(true));
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const computerSnap = signal<ComputerSnapshot>(makeFixtureComputerSnapshot("connected"));
 const webSurfaceSnap = signal<WebSurfaceSnapshot>(makeFixtureWebSurface(boot.theme));
 

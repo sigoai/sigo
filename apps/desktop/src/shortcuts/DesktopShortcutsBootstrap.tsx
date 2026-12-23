@@ -6,6 +6,7 @@ import {
   type LayoutShellSnapshot,
   type ScratchSnapshot,
   type ShortcutsSnapshot,
+  type SidebarChromeSnapshot,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
@@ -42,6 +43,7 @@ export interface DesktopShortcutsBootstrapProps {
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
   readonly webSurface?: Accessor<WebSurfaceSnapshot>;
+  readonly sidebarChrome?: Accessor<SidebarChromeSnapshot>;
   /** Workbench commands pressed while a native terminal owned the keyboard. */
   readonly terminalCommands?: Accessor<TerminalCommandQueue>;
 }
@@ -105,9 +107,6 @@ function runWorkbenchCommand(
       return;
     case "settings":
       openSettings();
-      return;
-    case "toggle-sidebar":
-      void SigoLayout.dispatch(JSON.stringify({ type: "toggleSidebar" }));
       return;
     case "toggle-scratch":
       void SigoScratch.toggle();
@@ -224,6 +223,7 @@ function runWorkbenchCommand(
       focusedWindow()?.close();
       return;
     case "next-attention":
+    case "toggle-sidebar":
     case "toggle-files":
     case "toggle-right-panel":
     case "rename-pane":
@@ -330,7 +330,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const layoutSnap = props.layout?.();
     const scratchSnap = props.scratch?.();
     const menuItems = buildDesktopMenuItems(effective(), {
-      sidebarCollapsed: layoutSnap?.sidebarCollapsed ?? false,
+      sidebarCollapsed: props.sidebarChrome?.().sidebarCollapsed ?? false,
       paletteOpen: snap.paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),

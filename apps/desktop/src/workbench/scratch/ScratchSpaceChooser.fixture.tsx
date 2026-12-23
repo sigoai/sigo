@@ -35,7 +35,7 @@ const scratch = signal<ScratchSnapshot>(
     heading: "Scratch",
   }),
 );
-const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(theme, false, false, true));
+const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(theme, false, true));
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
   signedIn: true,
   activeEnvironmentId: "local",

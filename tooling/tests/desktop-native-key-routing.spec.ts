@@ -169,13 +169,11 @@ test.describe("native Desktop key routing @desktop-native", () => {
     await press(KEY.fontReset);
     await expect.poll(fontSize).toBe(14);
 
-    const collapsed = (await client.layoutSnapshot()).sidebarCollapsed;
+    const collapsed = (await client.sidebarChrome()).sidebarCollapsed;
     await press(KEY.sidebar);
-    await expect
-      .poll(async () => (await client.layoutSnapshot()).sidebarCollapsed)
-      .toBe(!collapsed);
+    await expect.poll(async () => (await client.sidebarChrome()).sidebarCollapsed).toBe(!collapsed);
     await press(KEY.sidebar);
-    await expect.poll(async () => (await client.layoutSnapshot()).sidebarCollapsed).toBe(collapsed);
+    await expect.poll(async () => (await client.sidebarChrome()).sidebarCollapsed).toBe(collapsed);
 
     await press(KEY.copyId);
     await expect

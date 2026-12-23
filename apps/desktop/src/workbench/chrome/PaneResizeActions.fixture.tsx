@@ -10,7 +10,7 @@ import { NO_PANE_SPACE } from "./pane-space.ts";
 import { PaneChrome } from "./PaneChrome.tsx";
 
 // The first card with the sidebar hidden, in Resize mode, at each width where its keys move.
-const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot("dark", false, false, true));
+const layout = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot("dark", false, true));
 const slice = mapBootToFixtureSlice(DEFAULT_PANE_FIXTURE_BOOT);
 const width = signal(960);
 

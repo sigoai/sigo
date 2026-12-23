@@ -33,6 +33,12 @@
           "what": "New Space is off on every other computer, also when it is online.",
           "reason": "Desktop cannot create a Space on another computer until SIGO-1214, so the row stays and says why.",
           "ticket": "SIGO-1214"
+        },
+        {
+          "state": {},
+          "what": "The menu of the Bots label has New Bot, and Show hidden Bots while a Bot is hidden.",
+          "reason": "The board draws New Bot and Hide from sidebar. Hide from sidebar acts on one Bot, so it is on the row of each Bot, and the label is the only place left to bring Bots back once all of them are hidden.",
+          "ticket": "SIGO-1212"
         }
       ]
     },

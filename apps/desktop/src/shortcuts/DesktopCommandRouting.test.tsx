@@ -47,7 +47,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   const menuItems = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   });
@@ -61,14 +61,14 @@ test("native application menu and Command palette expose New terminal...", () =>
   const disabledMenu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, false, false),
+    layout: makeFixtureLayoutSnapshot("dark", false, false),
     activeSpaceId: "",
     menuGeneration: 2,
   });
   expect(disabledMenu.find((item) => item.id === "new-terminal")?.enabled).toBe(false);
   expect(disabledMenu.find((item) => item.id === "split-right")?.enabled).toBe(false);
 
-  const paletteCommands = buildRustCommandInputs(undefined, effective, false);
+  const paletteCommands = buildRustCommandInputs(undefined, effective, false, false);
   const paletteNewTerminal = paletteCommands.find((cmd) => cmd.targetId === "new-terminal");
   expect(paletteNewTerminal?.title).toBe("New terminal...");
   expect(paletteNewTerminal?.kind).toBe("command");
@@ -79,7 +79,7 @@ test("native View menu Scratch item follows open state, availability, and hidden
   const base = {
     sidebarCollapsed: false,
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   };
@@ -154,12 +154,12 @@ test("a Command without an implementation is not shown and does not hold its key
   const menu = buildDesktopMenuItems(effective, {
     sidebarCollapsed: false,
     paletteOpen: false,
-    layout: makeFixtureLayoutSnapshot("dark", false, false, true),
+    layout: makeFixtureLayoutSnapshot("dark", false, true),
     activeSpaceId: "sp-1",
     menuGeneration: 1,
   }).map(({ id }) => id);
   const palette = new Set(
-    buildRustCommandInputs(undefined, effective, false).map(({ targetId }) => targetId),
+    buildRustCommandInputs(undefined, effective, false, false).map(({ targetId }) => targetId),
   );
   for (const hidden of ["open-ready-explainer", "rename-tab", "move-tab"]) {
     expect(menu.some((id) => id === hidden)).toBe(false);
@@ -192,13 +192,13 @@ test("the palette says what an unavailable Command needs", () => {
   const effective = resolveDesktopBindings(DEFAULT_DESKTOP_KEYBOARD_PREFERENCES);
   const reasons = (layout: LayoutShellSnapshot) =>
     new Map(
-      buildRustCommandInputs(layout, effective, false).map((command) => [
+      buildRustCommandInputs(layout, effective, false, false).map((command) => [
         command.targetId,
         command.unavailableReason,
       ]),
     );
 
-  const single = makeFixtureLayoutSnapshot("dark", false, false, true);
+  const single = makeFixtureLayoutSnapshot("dark", false, true);
   const alone = reasons({ ...single, closedHistoryLen: 0 });
   expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
   expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
@@ -237,7 +237,7 @@ test("the palette says what an unavailable Command needs", () => {
   expect(beside.get("select-tab-2")).toBe(null);
   expect(beside.get("next-tab")).toBe("Requires another terminal to switch to");
 
-  const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false, false));
+  const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false));
   expect(empty.get("split-right")).toBe("Requires an editable terminal pane");
   expect(empty.get("new-tab")).toBe("Requires an available Space");
   expect(empty.get("copy-terminal-id")).toBe("No focused terminal pane or open Peek");
@@ -284,11 +284,11 @@ test("the menu bar and the palette agree on which Commands can run", () => {
       .filter((item) => item.enabled)
       .map((item) => item.id);
 
-  const single = makeFixtureLayoutSnapshot("dark", false, false, true);
-  const none = makeFixtureLayoutSnapshot("dark", false, false, false);
+  const single = makeFixtureLayoutSnapshot("dark", false, true);
+  const none = makeFixtureLayoutSnapshot("dark", false, false);
   for (const layout of [single, none]) {
     expect(enabled(layout)).toEqual(
-      buildRustCommandInputs(layout, effective, false)
+      buildRustCommandInputs(layout, effective, false, false)
         .filter((command) => command.unavailableReason === null)
         .map((command) => command.targetId)
         .filter((id) => NATIVE_DESKTOP_COMMAND_IDS.some((action) => action === id)),

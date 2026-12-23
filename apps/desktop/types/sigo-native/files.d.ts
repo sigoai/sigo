@@ -92,6 +92,7 @@ export interface FilePeekSliceVm {
 }
 
 export interface SigoFilesModule {
+  /** Opens or closes the rail and keeps the choice in `SidebarChromeSnapshot`. */
   setRailOpen(open: boolean, spaceId: string): void;
   setRailTab(tab: string): void;
   togglePin(): void;

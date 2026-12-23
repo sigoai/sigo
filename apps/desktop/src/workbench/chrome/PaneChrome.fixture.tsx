@@ -103,9 +103,7 @@ const around: PaneSurroundings = {
     changes: () => ({ added: 12, removed: 3 }),
   },
 };
-const layoutSnap = signal<LayoutShellSnapshot>(
-  makeFixtureLayoutSnapshot(boot.theme, false, false, true),
-);
+const layoutSnap = signal<LayoutShellSnapshot>(makeFixtureLayoutSnapshot(boot.theme, false, true));
 const sliceP1 = signal<PaneChromeSliceVm>(
   boot.interactive
     ? makeFixturePaneSlice({ paneId: "p1", title: "Claude refactor", agentState: "Idle" })

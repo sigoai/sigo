@@ -197,7 +197,6 @@ export interface LayoutShellSnapshot {
   readonly windowTitle: string;
   readonly theme: string;
   readonly fullScreen: boolean;
-  readonly sidebarCollapsed: boolean;
   readonly sidebarToggleX: number;
   readonly searchIconX: number;
   readonly sidebarToggleAlignedWithSearch: boolean;
