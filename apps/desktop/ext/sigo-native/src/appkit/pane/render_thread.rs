@@ -34,7 +34,7 @@ use crate::appkit::pane::submitter::{
     FrameAck, GpuContext, PaneRenderError, SURFACE_FORMAT, SubmitJob, set_current_thread_qos,
 };
 use crate::numeric::{f32_from_u32, f32_from_u64, saturating_u16, saturating_u32};
-use crate::workbench::PaneRenderMetrics;
+use crate::workbench::{CursorLine, PaneRenderMetrics};
 
 const UNFOCUSED_PERIOD_US: u32 = 33_333;
 const FRAME_LATENCY: u32 = 2;
@@ -949,6 +949,12 @@ fn render_loop(
             cell_width_pt: cell_metrics.cell_width,
             cell_height_pt: cell_metrics.cell_height,
             padding,
+        });
+        let line_top =
+            f32::from(padding.top) + f32::from(captured_cursor.1) * cell_metrics.cell_height;
+        metrics_sink.record_cursor_line(CursorLine {
+            top: saturating_u32(f64::from(line_top.floor())),
+            bottom: saturating_u32(f64::from((line_top + cell_metrics.cell_height).ceil())),
         });
 
         let preedit_gen = shared.preedit_generation();

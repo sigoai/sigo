@@ -17,6 +17,7 @@ use sigo_shell_client::{
 use crate::account::AccountController;
 use crate::computer_watch::ComputerWatch;
 use crate::computers::ComputersManager;
+use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
 use crate::runtime::ShellRuntime;
 use crate::sidebar_chrome::SidebarChromeController;
@@ -1034,7 +1035,7 @@ impl ShellProjectionController {
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.
-    pub fn start(&self, runtime: &ShellRuntime) {
+    pub fn start(&self, runtime: &ShellRuntime, explainers: ExplainerReadyController) {
         self.spawn_shell_and_account_watcher(runtime);
         self.spawn_computers_watcher(runtime);
         self.spawn_layout_scene_watcher(runtime);
@@ -1044,6 +1045,7 @@ impl ShellProjectionController {
             workbench: self.workbench.clone(),
             layout: self.layout.clone(),
             computers: self.computers.clone(),
+            explainers,
         }
         .start(runtime);
         self.spawn_coalesce_ticker(runtime);

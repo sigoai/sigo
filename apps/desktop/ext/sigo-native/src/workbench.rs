@@ -43,6 +43,13 @@ use crate::window::{WindowDemand, WindowDemandWatcher, WindowForeground, WindowW
 
 const MANAGED_DAEMON_BOOT_TIMEOUT: Duration = Duration::from_secs(15);
 
+/// Where the line with the cursor is, in points from the top of the pane.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CursorLine {
+    pub(crate) top: u32,
+    pub(crate) bottom: u32,
+}
+
 /// Per-pane GPU render & thread telemetry updated by `appkit::pane::render_thread`.
 #[derive(Debug, Default)]
 pub struct PaneRenderMetrics {
@@ -57,6 +64,8 @@ pub struct PaneRenderMetrics {
     pub mount_count: AtomicU64,
     /// Number of times a dedicated render thread spawned for this `pane_id`.
     pub render_thread_spawn_count: AtomicU64,
+    /// `None` until the first frame.
+    cursor_line: watch::Sender<Option<CursorLine>>,
 }
 
 #[cfg(target_os = "macos")]
@@ -65,6 +74,15 @@ impl PaneRenderMetrics {
     pub fn record_present(&self, elapsed_us: u32) {
         self.render_count.fetch_add(1, Ordering::Relaxed);
         self.last_present_us.store(elapsed_us, Ordering::Relaxed);
+    }
+
+    /// Records the line of the cursor in the frame that is drawn now.
+    pub(crate) fn record_cursor_line(&self, line: CursorLine) {
+        self.cursor_line.send_if_modified(|current| {
+            let changed = *current != Some(line);
+            *current = Some(line);
+            changed
+        });
     }
 
     /// Records one render thread that exited.
@@ -86,6 +104,10 @@ impl PaneRenderMetrics {
 }
 
 impl PaneRenderMetrics {
+    pub(crate) fn subscribe_cursor_line(&self) -> watch::Receiver<Option<CursorLine>> {
+        self.cursor_line.subscribe()
+    }
+
     /// Whether a render thread is running for this `pane_id`.
     #[must_use]
     pub fn render_thread_alive(&self) -> bool {
@@ -1140,6 +1162,14 @@ impl WorkbenchManager {
         let resolved = self.resolve_pane_id(pane_id);
         let session = self.terminal_session()?;
         session.pane(&resolved)
+    }
+
+    /// The mounted pane that shows `address`, if one does.
+    pub(crate) fn pane_showing(&self, address: &TerminalAddress) -> Option<Arc<TerminalPane>> {
+        self.terminal_session()?
+            .panes()
+            .into_iter()
+            .find(|pane| pane.address() == address)
     }
 
     /// Unmounts any synthetic fallback `pane-*` currently attached to `terminal_id` so

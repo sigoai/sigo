@@ -36,7 +36,7 @@ use crate::core_mgmt::{
     EnvironmentStreamEvent, HostDaemonStatusInfo, LinkedAccountSummary, LocalCoreStatusInfo,
     LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedTerminalInfo, ProjectedTerminalProgramInfo,
-    ProjectedTerminalScratchInfo,
+    ProjectedTerminalScratchInfo, ReadyExplainer,
 };
 use crate::types::{
     CatalogPaneInfo, CatalogSpaceInfo, CatalogTabInfo, CatalogTargetInfo, CatalogTerminalInfo,
@@ -848,6 +848,17 @@ pub(crate) fn map_stream_event(resp: StreamEnvironmentResponse) -> Option<Enviro
                     seq: c.seq,
                 }),
             })
+        }
+        stream_environment_response::Event::ExplainerReady(ready) => {
+            Some(EnvironmentStreamEvent::ExplainerReady(ReadyExplainer {
+                explainer_id: ready.explainer_id,
+                version: ready.version,
+                title: ready.title,
+                core_id: ready.core_id,
+                terminal_id: ready.terminal_id,
+                published_at_ms: ready.published_at_ms,
+                has_thumbnail: ready.has_thumbnail,
+            }))
         }
     }
 }

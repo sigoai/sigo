@@ -211,7 +211,9 @@ impl ReconnectTracker {
                 }
                 self.ingest_freshness(*freshness, now, generation);
             }
-            EnvironmentStreamEvent::Heartbeat { .. } | EnvironmentStreamEvent::CaughtUp { .. } => {}
+            EnvironmentStreamEvent::Heartbeat { .. }
+            | EnvironmentStreamEvent::CaughtUp { .. }
+            | EnvironmentStreamEvent::ExplainerReady(_) => {}
         }
     }
 

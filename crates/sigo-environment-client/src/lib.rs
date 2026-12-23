@@ -42,7 +42,7 @@ pub use core_mgmt::{
     EnvironmentStreamEvent, EnvironmentStreamPort, HostDaemonStatusInfo, LinkedAccountSummary,
     LocalCoreStatusInfo, LocalEnvironmentInfo, PrepareRestartInfo, ProjectedCoreDirectoryInfo,
     ProjectedMachineTargetInfo, ProjectedShellCompletionInfo, ProjectedTerminalInfo,
-    ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo,
+    ProjectedTerminalProgramInfo, ProjectedTerminalScratchInfo, ReadyExplainer,
 };
 pub use daemon_host::{
     DaemonHostCoordinator, DaemonHostPort, DaemonHostSnapshot, StartupHealthSummary,

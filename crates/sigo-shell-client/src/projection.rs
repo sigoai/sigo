@@ -380,7 +380,9 @@ impl ComputerRecord {
                     }
                 }
             }
-            EnvironmentStreamEvent::Heartbeat { .. } | EnvironmentStreamEvent::CaughtUp { .. } => {}
+            EnvironmentStreamEvent::Heartbeat { .. }
+            | EnvironmentStreamEvent::CaughtUp { .. }
+            | EnvironmentStreamEvent::ExplainerReady(_) => {}
         }
     }
 

@@ -109,6 +109,7 @@ function recentIds(memoryJson: string, webResults: Parameters<typeof rowIdsForIt
       webResults,
       signedIn: true,
       sidebarCollapsed: false,
+      explainerReady: false,
     }),
   ) as { recentIds: string[] };
   return request.recentIds;

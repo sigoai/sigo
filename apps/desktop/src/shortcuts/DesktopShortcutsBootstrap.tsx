@@ -8,6 +8,7 @@ import {
   type ShortcutsSnapshot,
   type SidebarChromeSnapshot,
   SigoComputer,
+  SigoExplainerReady,
   SigoLayout,
   SigoScratch,
   SigoShortcuts,
@@ -19,6 +20,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { openSettings, SETTINGS_WINDOW_ID } from "../settings/index.ts";
 import { copyTerminalId } from "../workbench/copy-terminal-id.ts";
 import {
@@ -200,6 +202,9 @@ function runWorkbenchCommand(
         // The native side already says why in the layout notice.
       });
       return;
+    case "open-ready-explainer":
+      SigoExplainerReady.open(focusedPaneId);
+      return;
     case "copy-terminal-id":
       copyTerminalId();
       return;
@@ -365,6 +370,7 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
       paletteOpen: snap.paletteOpen,
       layout: layoutSnap,
       scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
+      explainerReady: readyExplainerOn(layoutSnap?.focusedPaneId ?? "") !== undefined,
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),

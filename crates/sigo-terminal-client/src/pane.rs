@@ -141,6 +141,7 @@ pub struct TerminalPane {
     next_paste_id: AtomicU32,
     pending_pastes: Mutex<HashMap<u32, oneshot::Sender<PasteResult>>>,
     view_model_tx: watch::Sender<TerminalViewModel>,
+    typed_tx: watch::Sender<u64>,
 }
 
 impl TerminalPane {
@@ -271,6 +272,7 @@ impl TerminalPane {
             next_paste_id: AtomicU32::new(1),
             pending_pastes: Mutex::new(HashMap::new()),
             view_model_tx,
+            typed_tx: watch::Sender::new(0),
         };
         pane.sync_wheel_context_locked(&pane.lock_core());
         pane.dispatch_actions(actions);
@@ -358,6 +360,17 @@ impl TerminalPane {
     #[must_use]
     pub fn subscribe_view_model(&self) -> watch::Receiver<TerminalViewModel> {
         self.view_model_tx.subscribe()
+    }
+
+    /// Follows how often a person typed, pasted or committed text here. Mouse reports, terminal
+    /// replies and output do not count.
+    #[must_use]
+    pub fn subscribe_typed(&self) -> watch::Receiver<u64> {
+        self.typed_tx.subscribe()
+    }
+
+    fn record_typed(&self) {
+        self.typed_tx.send_modify(|count| *count += 1);
     }
 
     /// Attaches the render-thread wake callback (`sigo-native` owns the render thread).
@@ -592,6 +605,7 @@ impl TerminalPane {
             self.publish_view_model_locked(&core);
             (len, snapped, actions)
         };
+        self.record_typed();
         self.dispatch_actions(actions);
         if snapped {
             self.mark_dirty_and_wake();
@@ -623,6 +637,14 @@ impl TerminalPane {
 
     /// Sends raw encoded input bytes to the terminal (snapping scrollback to bottom).
     pub fn send_raw_bytes(&self, bytes: &[u8]) -> usize {
+        let sent = self.send_input_bytes(bytes);
+        if sent > 0 {
+            self.record_typed();
+        }
+        sent
+    }
+
+    fn send_input_bytes(&self, bytes: &[u8]) -> usize {
         if bytes.is_empty() || self.input_gated.load(Ordering::Acquire) {
             return 0;
         }
@@ -698,6 +720,7 @@ impl TerminalPane {
         self.publish_view_model_locked(&core);
         drop(tx);
         drop(core);
+        self.record_typed();
         if snapped {
             self.mark_dirty_and_wake();
         }
@@ -958,7 +981,7 @@ impl TerminalPane {
         };
         if let MouseRouteOutcome::ReportToPty(ref bytes) = outcome {
             if input.action == sigo_vt::MouseAction::Press {
-                let _ = self.send_raw_bytes(bytes);
+                let _ = self.send_input_bytes(bytes);
             } else {
                 self.send_pointer_bytes(bytes);
             }

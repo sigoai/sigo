@@ -22,6 +22,7 @@ use sigo_types::time::{Clock, SystemClock};
 use tokio::sync::{broadcast, oneshot};
 
 use crate::computer::{handle_mutate_environment, handle_refresh_link};
+use crate::explainer_outbox::sees_publications;
 use crate::relay_link::{RelayState, read_environment_snapshot};
 use crate::rpc_auth::{DaemonAuthorizer, LocalOwnerCtx, PublicCtx, WorkbenchCtx};
 use crate::rpc_server::RestartRequest;
@@ -329,7 +330,8 @@ fn response_revision_and_gen(resp: &StreamEnvironmentResponse) -> Option<(u64, u
         stream_environment_response::Event::Delta(d) => Some((d.revision, d.generation)),
         stream_environment_response::Event::Status(s) => Some((s.revision, s.generation)),
         stream_environment_response::Event::Heartbeat(h) => Some((h.revision, h.generation)),
-        stream_environment_response::Event::CaughtUp(_) => None,
+        stream_environment_response::Event::CaughtUp(_)
+        | stream_environment_response::Event::ExplainerReady(_) => None,
     }
 }
 
@@ -400,6 +402,13 @@ impl EnvironmentStreamService<DaemonAuthorizer> for EnvironmentStream {
                 received = event_rx.recv() => {
                     match received {
                         Ok(msg) => {
+                            if matches!(
+                                msg.event,
+                                Some(stream_environment_response::Event::ExplainerReady(_))
+                            ) && !sees_publications(&self.state.state_dir, caller.caller())
+                            {
+                                continue;
+                            }
                             if let Some((rev, generation)) = response_revision_and_gen(&msg) {
                                 if generation < last_generation
                                     || (generation == last_generation && rev <= last_revision)

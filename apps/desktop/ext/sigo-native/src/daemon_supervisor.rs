@@ -38,6 +38,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
 use crate::bundled_runtime::{BundledRuntimeError, RuntimeSource, VerifiedRuntime};
+use crate::explainer_ready::ExplainerReadyController;
 use crate::layout::LayoutController;
 use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -457,10 +458,11 @@ impl ComputerController {
         runtime: &ShellRuntime,
         layout: LayoutController,
         scratch: crate::scratch::ScratchController,
+        explainers: ExplainerReadyController,
         power: PowerEventStream,
     ) {
         self.spawn_account_watcher(runtime);
-        self.spawn_supervisor_loop(runtime, layout, scratch);
+        self.spawn_supervisor_loop(runtime, layout, scratch, explainers);
         self.spawn_power_observer(runtime, power);
         self.spawn_login_item_observer(runtime);
         self.spawn_window_demand_watcher(runtime);
@@ -1444,6 +1446,7 @@ impl ComputerController {
         runtime: &ShellRuntime,
         layout: LayoutController,
         scratch: crate::scratch::ScratchController,
+        explainers: ExplainerReadyController,
     ) {
         let controller = self.clone();
         let shutdown = runtime.shutdown_token();
@@ -1519,6 +1522,7 @@ impl ComputerController {
                     supervisor_cancel.clone(),
                     layout.clone(),
                     scratch.clone(),
+                    explainers.clone(),
                     spawner.clone(),
                 ));
                 if snap.connected {
@@ -1604,6 +1608,7 @@ impl ComputerController {
                                         supervisor_cancel.clone(),
                                         layout.clone(),
                                         scratch.clone(),
+                                        explainers.clone(),
                                         spawner.clone(),
                                     ));
                                 if snap.connected {
@@ -1814,6 +1819,7 @@ impl ComputerController {
         shutdown: CancellationToken,
         layout: LayoutController,
         scratch: crate::scratch::ScratchController,
+        explainers: ExplainerReadyController,
         spawner: RuntimeSpawner,
     ) -> CancellationToken {
         enum Wait {
@@ -1919,6 +1925,10 @@ impl ComputerController {
                                 if matches!(event, EnvironmentStreamEvent::Heartbeat { .. }) {
                                     let _ =
                                         controller.workbench.recover_terminal_session(&env).await;
+                                    continue;
+                                }
+                                if let EnvironmentStreamEvent::ExplainerReady(ready) = event {
+                                    explainers.observe(&env.snapshot().environment_id, ready);
                                     continue;
                                 }
                                 if let EnvironmentStreamEvent::CaughtUp {

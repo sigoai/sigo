@@ -20,9 +20,10 @@ use herdr_client::types::{
     EventsSubscribeParams, MachineState, MachineView, Terminal as CoreTerminal, TerminalListParams,
 };
 use sigo_protocol::environment::v1::{
-    EnvironmentCaughtUp, EnvironmentDelta, EnvironmentSnapshot, EnvironmentSnapshotReason,
-    EnvironmentStatusUpdate, EnvironmentTopicCursor, MachineTargetConnectionState,
-    MachineTargetStatus, StreamEnvironmentResponse, stream_environment_response,
+    EnvironmentCaughtUp, EnvironmentDelta, EnvironmentExplainerReady, EnvironmentSnapshot,
+    EnvironmentSnapshotReason, EnvironmentStatusUpdate, EnvironmentTopicCursor,
+    MachineTargetConnectionState, MachineTargetStatus, StreamEnvironmentResponse,
+    stream_environment_response,
 };
 use sigo_protocol::terminals::v1::{
     DirectoryFreshness, EnvironmentDirectory, ListDirectoryResponse, LocalCoreConnectionState,

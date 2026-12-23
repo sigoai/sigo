@@ -10,6 +10,7 @@ import {
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
+import { readyExplainerOn } from "../explainer-ready/ready-explainers.ts";
 import { parseDesktopKeyboardPreferences, resolveDesktopBindings } from "../shortcuts/index.ts";
 import { dispatchPaletteKeyDown, executePaletteRowActivation } from "./palette-actions.ts";
 import { buildFallbackPaletteProjection } from "./palette-fallback.ts";
@@ -85,6 +86,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const effective = computed(() =>
     resolveDesktopBindings(parseDesktopKeyboardPreferences(props.shortcuts().preferencesJson)),
   );
+  const explainerReady = computed(
+    () => readyExplainerOn(props.layout?.().focusedPaneId ?? "") !== undefined,
+  );
   const memory = computed(() => loadPaletteMemory(props.shortcuts().paletteMemoryJson));
   const favorites = computed(() => loadPaletteFavorites(props.shortcuts().paletteFavoritesJson));
 
@@ -124,6 +128,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       webResults: props.paletteIndex?.().webResults ?? [],
       signedIn: signedIn(),
       sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
     try {
       const raw = SigoProjection.queryPalette(requestJson);
@@ -163,6 +168,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       effective: effective(),
       signedIn: signedIn(),
       sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
+      explainerReady: explainerReady(),
     });
   });
 

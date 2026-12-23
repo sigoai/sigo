@@ -1,9 +1,16 @@
 //! Account-owned Explainer publication.
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
 
 use crate::signing::EnvironmentSigner;
 use crate::{ServiceClient, ServiceError, ServiceResult};
+
+const PNG_SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+
+/// Largest answer that carries a thumbnail: 512 KiB of PNG in Base64, and the JSON around it.
+const MAX_THUMBNAIL_RESPONSE_BYTES: usize = 700 * 1024;
 
 pub const MAX_EXPLAINER_HTML_BYTES: usize = 16 * 1024 * 1024;
 
@@ -63,6 +70,9 @@ pub struct ExplainerRepository {
 pub struct ExplainerPublication {
     pub id: String,
     pub version: u32,
+    /// `1` when the service holds a picture of the page, `0` when it holds none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail: Option<u8>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<ExplainerPublishWarning>,
 }
@@ -71,6 +81,11 @@ pub struct ExplainerPublication {
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ExplainerPublishWarning {
     PhoneHorizontalOverflow,
+}
+
+#[derive(Deserialize)]
+struct ThumbnailResponse {
+    png: String,
 }
 
 #[derive(Deserialize)]
@@ -142,6 +157,114 @@ impl ServiceClient {
                     message: None,
                 })
             }
+        }
+    }
+
+    /// Reads the desktop picture of one Explainer version as Base64 PNG.
+    pub async fn explainer_thumbnail(
+        &self,
+        bearer: &str,
+        explainer_id: uuid::Uuid,
+        version: u32,
+    ) -> ServiceResult<String> {
+        let path = format!("/v1/explainers/{explainer_id}/versions/{version}/thumbnail");
+        let mut response = self
+            .http()
+            .get(self.endpoint(&path)?)
+            .query(&[("width", "desktop")])
+            .bearer_auth(bearer)
+            .send()
+            .await?;
+        match response.status().as_u16() {
+            200 => {}
+            401 => return Err(ServiceError::Unauthorized),
+            429 => return Err(ServiceError::RateLimited),
+            status => {
+                return Err(ServiceError::Status {
+                    status,
+                    code: None,
+                    message: None,
+                });
+            }
+        }
+        let invalid = || ServiceError::InvalidResponse("Invalid Explainer thumbnail".into());
+        let mut body = Vec::new();
+        while let Some(chunk) = response.chunk().await? {
+            if body.len() + chunk.len() > MAX_THUMBNAIL_RESPONSE_BYTES {
+                return Err(invalid());
+            }
+            body.extend_from_slice(&chunk);
+        }
+        let picture: ThumbnailResponse = serde_json::from_slice(&body).map_err(|_| invalid())?;
+        let png = BASE64.decode(&picture.png).map_err(|_| invalid())?;
+        if !png.starts_with(PNG_SIGNATURE) {
+            return Err(invalid());
+        }
+        Ok(picture.png)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::net::TcpListener;
+
+    use super::*;
+    use crate::ServiceOrigin;
+
+    const ID: uuid::Uuid = uuid::Uuid::from_u128(0x0b9f_6c1e_3f0a_4a53_9d3c_6a4b_2f1d_7e10);
+
+    /// Asks a service that answers `status` and `body`, and gives the request it received.
+    async fn thumbnail(status: &str, body: String) -> (ServiceResult<String>, String) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        let head = format!(
+            "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        );
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = vec![0u8; 4096];
+            let read = socket.read(&mut request).await.unwrap();
+            // A client that refuses a large body closes the socket before the end.
+            let _ = socket.write_all(head.as_bytes()).await;
+            let _ = socket.write_all(body.as_bytes()).await;
+            String::from_utf8_lossy(&request[..read]).into_owned()
+        });
+        let client = ServiceClient::new(ServiceOrigin::parse(&origin).unwrap()).unwrap();
+        let picture = client.explainer_thumbnail("session-token", ID, 3).await;
+        (picture, server.await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn a_thumbnail_is_read_with_the_account_bearer() {
+        let (picture, request) =
+            thumbnail("200 OK", r#"{"png":"iVBORw0KGgoAAAAN"}"#.to_owned()).await;
+        assert_eq!(picture.unwrap(), "iVBORw0KGgoAAAAN");
+        assert!(request.starts_with(
+            "GET /v1/explainers/0b9f6c1e-3f0a-4a53-9d3c-6a4b2f1d7e10/versions/3/thumbnail?width=desktop "
+        ));
+        assert!(
+            request
+                .to_lowercase()
+                .contains("authorization: bearer session-token")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_missing_oversized_or_foreign_thumbnail_is_an_error() {
+        let (missing, _) = thumbnail("404 Not Found", "{}".to_owned()).await;
+        assert!(matches!(
+            missing,
+            Err(ServiceError::Status { status: 404, .. })
+        ));
+        for body in [
+            r#"{"png":"PHN2Zz48L3N2Zz4="}"#.to_owned(),
+            r#"{"png":"not base64"}"#.to_owned(),
+            format!(r#"{{"png":"iVBORw0KGgo{}"}}"#, "A".repeat(800 * 1024)),
+        ] {
+            let (picture, _) = thumbnail("200 OK", body).await;
+            assert!(picture.is_err());
         }
     }
 }
