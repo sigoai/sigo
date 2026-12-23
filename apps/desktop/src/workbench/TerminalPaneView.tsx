@@ -9,6 +9,7 @@ import {
 
 import { ChatPane, type PaneViewMode, PaneViewToggle, parseViewModeMap } from "../chat/index.ts";
 import {
+  TerminalHistoryBoundary,
   TerminalSearchBar,
   TerminalSurface,
   type PaneSurfaceHandle,
@@ -164,6 +165,7 @@ export function TerminalPaneView(props: TerminalPaneViewProps) {
             visible={showTerminal()}
             focused={focused() && showTerminal()}
           />
+          <TerminalHistoryBoundary pane={pane} />
           <TerminalSearchBar pane={pane} onFocusTerminal={focusSurface} />
           <ViewportScrollPill pane={pane} />
         </View>

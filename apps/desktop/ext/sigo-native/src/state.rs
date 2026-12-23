@@ -109,6 +109,9 @@ pub struct PaneSummarySnapshot {
     pub scrollback_rows_from_bottom: u64,
     /// True when the viewport is pinned to the live bottom.
     pub at_bottom: bool,
+    /// Notice for the top of local history: `"earliest"`, `"trimmed"` once older rows were dropped
+    /// at the retention limit, or empty away from the top and without scrollable history.
+    pub history_boundary: String,
     /// Whether the in-pane search bar is open.
     pub search_open: bool,
     /// Current search query string.

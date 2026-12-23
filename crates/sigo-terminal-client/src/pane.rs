@@ -208,6 +208,7 @@ impl TerminalPane {
             unmounted_reason: None,
             scrollback_rows_from_bottom: sb_snap.rows_from_bottom,
             at_bottom: sb_snap.at_bottom,
+            history_boundary: sb_snap.history_boundary,
             search: TerminalSearchSnapshot::default(),
             font_family: font.family.clone(),
             font_size_px: saturating_u16(font.size_px.round()),
@@ -1487,7 +1488,7 @@ impl TerminalPane {
         }
 
         // Capture final snapshot (if `kitty_image` ran, keep full flag so dirty rows are preserved).
-        let (result, sync_out, password_input, vt_modes) = {
+        let (result, sync_out, password_input, vt_modes, trimmed) = {
             let PaneCore {
                 vt,
                 selection,
@@ -1501,6 +1502,7 @@ impl TerminalPane {
             let password_input = state.cursor.password_input;
             let alt_screen = state.screen.is_alternate();
             let vt_modes = InputModes::from_state(&state);
+            let trimmed = state.scrollback_trimmed;
             let selection_span =
                 selection.viewport_span(sb_snap.viewport_offset, state.rows, state.cols);
             let (search_matches, active_search_match) =
@@ -1522,10 +1524,15 @@ impl TerminalPane {
                 alt_screen,
             };
             let result = f(&state, &extras);
-            (result, sync_out, password_input, vt_modes)
+            (result, sync_out, password_input, vt_modes, trimmed)
         };
 
         let mut vm_changed = false;
+        // Reflow after a resize can drop rows without any output.
+        core.scrollback.note_trimmed(trimmed);
+        if core.scrollback.snapshot().history_boundary != sb_snap.history_boundary {
+            vm_changed = true;
+        }
         if core.synchronized_output != sync_out {
             core.synchronized_output = sync_out;
             vm_changed = true;
@@ -1645,6 +1652,7 @@ impl TerminalPane {
         let reply_actions = {
             let mut core = self.lock_core();
             core.resume.on_output_bytes(bytes.len());
+            let scrollback_before = core.scrollback.snapshot();
             core.vt.feed(bytes);
             {
                 let PaneCore { vt, scrollback, .. } = &mut *core;
@@ -1682,9 +1690,11 @@ impl TerminalPane {
                     state.cursor.password_input,
                     state.placements.len(),
                     InputModes::from_state(&state),
+                    state.scrollback_trimmed,
                 )
             });
-            if let Some((pwd, kitty_count, vt_modes)) = captured_flags {
+            if let Some((pwd, kitty_count, vt_modes, trimmed)) = captured_flags {
+                core.scrollback.note_trimmed(trimmed);
                 self.note_vt_modes_locked(&mut core, vt_modes);
                 if core.password_input != pwd {
                     core.password_input = pwd;
@@ -1696,6 +1706,17 @@ impl TerminalPane {
                 }
             }
             core.next_capture = CaptureScope::Full;
+            // Output can move the viewport to or off either end without a scroll: a program
+            // enters the alternate screen, or old rows are dropped. The row count alone changes
+            // with every line, so it does not publish.
+            let scrollback_after = core.scrollback.snapshot();
+            vm_changed |= (
+                scrollback_before.at_bottom,
+                scrollback_before.history_boundary,
+            ) != (
+                scrollback_after.at_bottom,
+                scrollback_after.history_boundary,
+            );
             if vm_changed {
                 self.publish_view_model_locked(&core);
             }
@@ -1718,6 +1739,7 @@ impl TerminalPane {
             if let Ok(mut fresh_vt) = Terminal::new(grid.cols, grid.rows, core.scrollback_config) {
                 core.vt_modes = read_input_modes(&mut fresh_vt);
                 core.vt = fresh_vt;
+                core.scrollback.note_trimmed(false);
                 {
                     let PaneCore { vt, scrollback, .. } = &mut *core;
                     let _ = scrollback.sync(vt);
@@ -2059,6 +2081,7 @@ impl TerminalPane {
             unmounted_reason: core.unmounted_reason,
             scrollback_rows_from_bottom: sb.rows_from_bottom,
             at_bottom: sb.at_bottom,
+            history_boundary: sb.history_boundary,
             search: core.search.snapshot(),
             font_family: core.font.family.clone(),
             font_size_px: saturating_u16(core.font.size_px.round()),

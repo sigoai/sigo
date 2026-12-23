@@ -17,13 +17,17 @@ When new output appends to history, the viewport stays anchored on the history l
 
 The native differ test covering column reflow from 12 to 6 columns verifies that old physical line indices can point to different text. When following live output, the active controller anchors the live screen with a sticky element inside the native scroll container so original font size and hit targets move with the canvas.
 
+## Top of history
+
+`TerminalHistoryBoundary` shows a text capsule at the top center while the oldest retained row is at the top: `Earliest available output`, or `Earlier output exceeded retention limit` once this device has dropped older rows. `PaneSummarySnapshot.historyBoundary` drives it and is empty away from the top, without scrollable history, and on the alternate screen. The capsule is an overlay without pointer events, exposed with the `status` role, and sits below an open search bar or keyboard status capsule.
+
 ## Variants
 
 Desktop and Web share one implementation; native mobile terminals are outside this spec.
 
 ## States
 
-- `state`: latest / history / fit / original / fullscreen / alternate
+- `state`: latest / history / earliest / trimmed / fit / original / fullscreen / alternate
 
 ## Props mapping
 

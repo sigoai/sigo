@@ -15,6 +15,10 @@
     <div role="region" aria-label="Terminal screen" tabindex="0" style="height:100%; overflow:auto; scrollbar-width:thin; scrollbar-gutter:stable; scrollbar-color:var(--fg-subtle) transparent">
       <pre style="{{screenStyle}}">{{screen}}</pre>
     </div>
+    <!-- Top of local history: plain text, never takes the pointer or changes the terminal size -->
+    <sc-if value="{{boundary}}" hint-placeholder-val="{{ '' }}">
+      <div role="status" style="position:absolute; top:8px; left:50%; transform:translateX(-50%); padding:4px 10px; border-radius:var(--radius-capsule); background:var(--surface-float); box-shadow:var(--elevation-rest), 0 0 0 .5px var(--line-hair); color:var(--fg); font-size:12px; line-height:18px; white-space:nowrap; pointer-events:none">{{boundary}}</div>
+    </sc-if>
     <div style="position:absolute; right:16px; bottom:8px; display:flex; gap:8px">
       <sc-if value="{{reviewing}}" hint-placeholder-val="{{ true }}">
         <button type="button" style="{{buttonStyle}}">Back to latest</button>
@@ -26,21 +30,22 @@
   </div>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["latest","history","fit","original","fullscreen","alternate"],"default":"history"},"$preview":{"width":720,"height":360}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["latest","history","earliest","trimmed","fit","original","fullscreen","alternate"],"default":"history"},"$preview":{"width":720,"height":360}}'>
 class Component extends DCLogic {
   renderVals() {
     const state = this.props.state || 'history';
     const original = state === 'original';
     const fit = state === 'fit';
-    const reviewing = state === 'history';
+    const boundary = { earliest: 'Earliest available output', trimmed: 'Earlier output exceeded retention limit' }[state] || '';
+    const reviewing = state === 'history' || boundary !== '';
     const fullscreen = state === 'fullscreen';
     const alternate = state === 'alternate';
     const lines = Array.from({length: reviewing ? 30 : 16}, (_, i) =>
-      fullscreen || alternate ? '  ' + (i + 1) + '  const terminal = openTerminal();' : 'HISTORY-' + String(i + (reviewing ? 0 : 104)).padStart(3, '0')
+      fullscreen || alternate ? '  ' + (i + 1) + '  const terminal = openTerminal();' : 'HISTORY-' + String(i + (state === 'trimmed' ? 2048 : reviewing ? 0 : 104)).padStart(3, '0')
     );
     return {
       themeClass: this.props.theme === 'light' ? 'sd-light' : 'sd-dark',
-      original, reviewing, showMode: original || fit,
+      original, reviewing, boundary, showMode: original || fit,
       modeLabel: original ? 'Full view' : 'Original size',
       screen: lines.join('\n'),
       // The alternate screen sample shows its program background extending through the padding.

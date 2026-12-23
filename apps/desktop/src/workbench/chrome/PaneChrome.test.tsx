@@ -190,3 +190,49 @@ test("terminal keyboard status follows attachment and control while preserving t
   expect(app.shows(status)).toBe(false);
   expect(app.layout(surface)).toEqual(frame);
 });
+
+test("the top of terminal history says whether older output was dropped, clear of the other overlays", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+  const notice = "id:terminal-history-boundary-p1";
+  const bottomOf = (selector: string) => {
+    const box = app.layout(selector);
+    return box ? box.y + box.height : Number.NaN;
+  };
+  const surface = app.layout("id:pane-surface-p1");
+  expect(app.shows(notice)).toBe(false);
+
+  await app.press("id:btn-p1-history-earliest");
+  expect(app.shows("Earliest available output")).toBe(true);
+  expect(app.accessibility(notice)).toMatchObject({
+    role: "status",
+    name: "Earliest available output",
+  });
+  expect(app.layout("id:pane-surface-p1")).toEqual(surface);
+
+  await app.press("id:btn-p1-history-trimmed");
+  expect(app.shows("Earlier output exceeded retention limit")).toBe(true);
+  expect(app.shows("Earliest available output")).toBe(false);
+
+  // An open search bar and the keyboard status capsule stay readable above the notice.
+  await app.press("id:btn-p1-search");
+  expect(app.layout(notice)!.y).toBeGreaterThanOrEqual(bottomOf("id:terminal-search-p1"));
+  await app.press("id:btn-p1-search");
+  await app.press("id:btn-p1-keyboard-status");
+  expect(app.shows("id:terminal-pane-keyboard-status-p1")).toBe(true);
+  expect(app.layout(notice)!.y).toBeGreaterThanOrEqual(
+    bottomOf("id:terminal-pane-keyboard-status-p1"),
+  );
+
+  // Leaving the top hides it, and so does a program on the alternate screen.
+  await app.press("id:btn-p1-scrollback");
+  expect(app.shows(notice)).toBe(false);
+  await app.press("id:btn-p1-history-earliest");
+  expect(app.shows(notice)).toBe(true);
+  await app.press("id:btn-p1-alternate-screen");
+  expect(app.shows(notice)).toBe(false);
+  expect(app.shows("id:terminal-scroll-latest-p1")).toBe(false);
+});

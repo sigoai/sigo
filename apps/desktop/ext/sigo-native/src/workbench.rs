@@ -2442,6 +2442,10 @@ impl WorkbenchManager {
                         viewer_presence_label: vm.viewer_presence_label.unwrap_or_default(),
                         scrollback_rows_from_bottom: vm.scrollback_rows_from_bottom,
                         at_bottom: vm.at_bottom,
+                        history_boundary: vm
+                            .history_boundary
+                            .map(|boundary| boundary.label().to_owned())
+                            .unwrap_or_default(),
                         search_open: vm.search.open,
                         search_query: vm.search.query,
                         search_case_sensitive: vm.search.case_sensitive,

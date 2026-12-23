@@ -246,7 +246,31 @@ mount(() => (
               testID="btn-p1-scrollback"
               size="sm"
               label="Scroll Up"
-              onPress={() => patchLivePane("p1", { atBottom: false, scrollbackRowsFromBottom: 42 })}
+              onPress={() =>
+                patchLivePane("p1", {
+                  atBottom: false,
+                  scrollbackRowsFromBottom: 42,
+                  historyBoundary: "",
+                })
+              }
+            />
+            <Button
+              testID="btn-p1-history-earliest"
+              size="sm"
+              label="History Top"
+              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "earliest" })}
+            />
+            <Button
+              testID="btn-p1-history-trimmed"
+              size="sm"
+              label="History Trimmed"
+              onPress={() => patchLivePane("p1", { atBottom: false, historyBoundary: "trimmed" })}
+            />
+            <Button
+              testID="btn-p1-alternate-screen"
+              size="sm"
+              label="Alternate Screen"
+              onPress={() => patchLivePane("p1", { atBottom: true, historyBoundary: "" })}
             />
             <Button
               testID="btn-p1-solo"

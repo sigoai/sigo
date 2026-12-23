@@ -96,6 +96,7 @@ const shellSnap = signal<ShellSnapshot>({
       viewerPresenceLabel: "",
       scrollbackRowsFromBottom: 0,
       atBottom: true,
+      historyBoundary: "",
       searchOpen: false,
       searchQuery: "",
       searchCaseSensitive: false,
