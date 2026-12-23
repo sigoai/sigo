@@ -1,16 +1,12 @@
-//! Property tests for Task tree moves and legacy outbox mutation upgrades (ADR-0085).
+//! Property tests for Task tree moves (ADR-0085).
 
 use std::collections::{HashMap, HashSet};
 
 use proptest::prelude::*;
-use serde_json::{Value, json};
 use sigo_types::test_support::PropTier;
 use sigo_workspace_replica::{
-    MOVE_TASK_MUTATION, MoveTaskPositionInput, ReplicaMutation, TaskMovePatch, TaskPriority,
-    TaskRow, UPDATE_TASK_MUTATION, UpgradedOutboxMutation, preview_task_move,
-    upgrade_workspace_outbox_mutation,
+    MoveTaskPositionInput, TaskMovePatch, TaskPriority, TaskRow, preview_task_move,
 };
-use uuid::Uuid;
 
 #[derive(Debug, Clone)]
 struct TaskTree {
@@ -77,16 +73,6 @@ fn move_request(tree: &TaskTree) -> impl Strategy<Value = MoveTaskPositionInput>
                 keep_position_in_parent: keep.then_some(true),
             },
         )
-}
-
-fn json_value() -> impl Strategy<Value = Value> {
-    prop_oneof![
-        Just(Value::Null),
-        any::<bool>().prop_map(Value::Bool),
-        any::<i64>().prop_map(|value| json!(value)),
-        any::<String>().prop_map(Value::String),
-        prop::collection::vec(any::<String>(), 0..=3).prop_map(|values| json!(values)),
-    ]
 }
 
 fn apply_patches(tree: &TaskTree, patches: &HashMap<String, TaskMovePatch>) -> Vec<TaskRow> {
@@ -249,64 +235,5 @@ proptest! {
             prop_assert_eq!(patch.parent_task_id.clone(), None);
         }
         prop_assert!(patches.contains_key(&first.id));
-    }
-
-    #[test]
-    fn prop_outbox_upgrade_is_lossless_or_archives(
-        mutation_type in prop_oneof![Just(UPDATE_TASK_MUTATION.to_owned()), any::<String>()],
-        payload in prop_oneof![
-            json_value(),
-            (any::<String>(), any::<Option<String>>()).prop_map(|(id, parent)| {
-                json!({ "id": id, "parentTaskId": parent })
-            }),
-            (any::<String>(), any::<Option<String>>(), any::<String>()).prop_map(
-                |(id, parent, title)| json!({ "id": id, "parentTaskId": parent, "title": title })
-            ),
-        ],
-    ) {
-        let mutation = ReplicaMutation {
-            mutation_id: Uuid::new_v4().to_string(),
-            mutation_type: mutation_type.clone(),
-            payload: payload.clone(),
-        };
-        let upgraded = upgrade_workspace_outbox_mutation(&mutation);
-        let object = payload.as_object();
-        if mutation_type != UPDATE_TASK_MUTATION
-            || !object.is_some_and(|obj| obj.contains_key("parentTaskId"))
-        {
-            prop_assert_eq!(upgraded, UpgradedOutboxMutation::Keep);
-        } else {
-            let obj = object.expect("object");
-            let valid_id = obj
-                .get("id")
-                .and_then(Value::as_str)
-                .is_some_and(|id| !id.is_empty() && id.len() <= 64);
-            let parent_valid = match obj.get("parentTaskId") {
-                Some(Value::Null) => true,
-                Some(Value::String(parent)) => !parent.is_empty() && parent.len() <= 64,
-                _ => false,
-            };
-            if obj.len() == 2 && valid_id && parent_valid {
-                let UpgradedOutboxMutation::Replace(replacement) = upgraded else {
-                    panic!("expected lossless replacement");
-                };
-                prop_assert_eq!(replacement.mutation_id, mutation.mutation_id);
-                prop_assert_eq!(replacement.mutation_type, MOVE_TASK_MUTATION);
-                prop_assert_eq!(
-                    replacement.payload.get("ids").cloned(),
-                    obj.get("id").map(|id| json!([id])),
-                );
-                prop_assert_eq!(
-                    replacement.payload.get("parentTaskId").cloned(),
-                    obj.get("parentTaskId").cloned(),
-                );
-                prop_assert_eq!(
-                    replacement.payload.get("keepPositionInParent").cloned(),
-                    Some(json!(true)),
-                );
-            } else {
-                prop_assert_eq!(upgraded, UpgradedOutboxMutation::Archive);
-            }
-        }
     }
 }

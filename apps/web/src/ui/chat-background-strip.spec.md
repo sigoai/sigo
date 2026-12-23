@@ -5,7 +5,7 @@ component: apps/web/src/ui/chat-background-strip.tsx#ChatBackgroundStrip
 
 # ChatBackgroundStrip
 
-The conversation's background work above the composer: background subagents, background commands and monitors, one row each, apart from the turn's own steps. Board [ChatThread](../../../../docs/design/ChatThread.dc.html) `activity=agents`, `activity=collapsed` and `status=open, activity=agents, plan=done`; design decision [0136](../../../../docs/design/decisions/0136-chat-background-strip.md), with the data rules of [0121](../../../../docs/design/decisions/0121-chat-background-work-runs-until-its-notice.md). [ChatThread](./chat-thread.spec.md) mounts it in the bottom stack, under the task board and above the composer, and draws the stream's row for a background subagent with `ChatBackgroundStartRow` from the same file.
+The conversation's background work above the composer: background subagents, background commands and monitors, one row each, apart from the turn's own steps. Board [ChatThread](../../../../docs/design/ChatThread.dc.html) `state=agents`; design decision [0136](../../../../docs/design/decisions/0136-chat-background-strip.md), with the data rules of [0121](../../../../docs/design/decisions/0121-chat-background-work-runs-until-its-notice.md). [ChatThread](./chat-thread.spec.md) mounts it in the bottom stack, under the task board and above the composer, and draws the stream's row for a background subagent with `ChatBackgroundStartRow` from the same file.
 
 ## Structure
 
@@ -23,31 +23,24 @@ None.
 
 ## States
 
-- `requestMode`: options / question / terminal
-- `status`: open / sent / loading / notStarted / unavailable / error
-- `loadingOlder`: true / false
-- `jumpToLatest`: true / false
-- `activity`: none / agents / collapsed
-- `plan`: none / open / folded / done
-- `next`: none / next / home
-- `notice`: none / stop / send / answer / setting
+- `state`: question / described / longOptions / terminalOnly / notSent / answeredElsewhere / next / home / working / plan / agents / queued / result / older / newMessages / sent / loading / loadingLong / notStarted / unavailable / error / stopFailed / sendFailed / answerFailed / settingFailed
+- `textSize`: 12 / 14 / 18
+
+Only `agents` draws the strip; the other states belong to [ChatThread](./chat-thread.spec.md). On the board it is one block with the steps of the turn. What follows describes today's code.
 
 Only `status=open` with `activity` agents or collapsed draws the strip; the other axes belong to [ChatThread](./chat-thread.spec.md). `agents`: two running subagents, one row each. `collapsed`: four running, folded to the summary row. `plan=done`: after the turn ended, one subagent still running, a command that just finished (`Finished · 8m 12s` and a check; the row leaves a few seconds later) and a failed monitor (`Failed` in `danger`; it stays until dismissed). Finished and failed rows do not count toward folding.
 
 ## Props mapping
 
-| Board          | Code                                                        | Notes                                                                                                                                                                                   |
-| -------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `requestMode`  | —                                                           | ChatThread only                                                                                                                                                                         |
-| `status`       | —                                                           | ChatThread mounts the strip while the conversation is `open`                                                                                                                            |
-| `loadingOlder` | —                                                           | ChatThread only                                                                                                                                                                         |
-| `jumpToLatest` | —                                                           | ChatThread only                                                                                                                                                                         |
-| `activity`     | `items`                                                     | The conversation's background subagents (`subagent` entries with `background`) and background calls (`tools` with `background`), folded turns included; folded from three running items |
-| `plan`         | `items`                                                     | `done` draws ended items: ChatThread keeps an item it saw running until it leaves (finished or stopped, after 4s) or is dismissed (`onDismiss`, failed)                                 |
-| `onTerminal`   | —                                                           | ChatThread only                                                                                                                                                                         |
-| `bare`         | —                                                           | ChatThread only                                                                                                                                                                         |
-| `next`         | None yet (Decision 0169)                                    | What comes next, above the message field: `Next: <name>` or `Back to Home`                                                                                                              |
-| `notice`       | None (Desktop only: `apps/desktop/src/chat/ChatNotice.tsx`) | Why the last Chat action did not happen, above the message field                                                                                                                        |
+| Board         | Code    | Notes                                                                                                                                                                          |
+| ------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `state`       | `items` | `agents`: background subagents (`subagent` entries with `background`) and background calls (`tools` with `background`), folded turns included; folded from three running items |
+| `textSize`    | —       | ChatThread only                                                                                                                                                                |
+| `requestMode` | —       | ChatThread only                                                                                                                                                                |
+| `plan`        | `items` | `done`: ChatThread keeps an item it saw running until it leaves (finished or stopped, after 4s) or is dismissed (`onDismiss`, failed)                                          |
+| `next`        | —       | ChatThread only                                                                                                                                                                |
+| `onTerminal`  | —       | ChatThread only                                                                                                                                                                |
+| `bare`        | —       | ChatThread only                                                                                                                                                                |
 
 `items` come from `useChatBackground(entries)` in the same file: every running item, plus each item seen running here that has ended since. Work that had already ended when the thread first saw it is history and never shows, so loading a conversation does not flash old finishes. The facts read `N tools · 6m 34s` for a running subagent (`toolCount` and `durationMs`, the time as of its latest record), nothing for a running command or monitor (Chat has no clock of its own), `Finished · 8m 12s` (from the call to the notice), `Failed`, or `Stopped` (the agent's `TaskStop`).
 

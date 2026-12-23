@@ -129,7 +129,7 @@ export function TaskLabelPickerRows({
               <span
                 className={cn(
                   "truncate",
-                  (match === "name" || match === "similar") && "text-accent",
+                  (match === "name" || match === "similar") && "font-semibold",
                 )}
               >
                 {label.name}

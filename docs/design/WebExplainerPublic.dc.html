@@ -10,25 +10,40 @@
 <x-dc>
 <helmet>
 <style>
-body { margin: 0 }
-/* Public page: the page itself, and one fixed bar that belongs to Sigo. The content never covers the bar. */
-.wp { position: relative; height: 900px; display: flex; flex-direction: column; overflow: hidden; container-type: inline-size; background: var(--surface-canvas); color: var(--fg); font: 13px/20px var(--font-sans); -webkit-font-smoothing: antialiased }
-.wp.small { height: 844px }
-.wp-page { flex: 1; min-height: 0; overflow: hidden }
-.wp-bar { flex: none; min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 4px 16px; padding: 8px 20px; background: var(--surface-card); box-shadow: 0 -1px 0 var(--line-hair); color: var(--fg-muted); font-size: 12.5px; line-height: 18px }
-.wp-bar a { display: inline-flex; align-items: center; gap: 6px; color: var(--fg); font-weight: 600; text-decoration: none }
-.wp button { font: 500 13px/20px var(--font-sans); border: 0; border-radius: var(--radius-capsule); color: var(--fg) }
-.wp-report { margin-left: auto; padding: 4px 0; background: transparent; font-size: 12.5px }
-.wp-off { flex: 1; display: grid; place-content: center; justify-items: center; gap: 6px; padding: 32px; text-align: center } .wp-off h1 { margin: 0; font-size: 22px; line-height: 30px; font-weight: 620; letter-spacing: -.015em } .wp-off p { max-width: 42ch; margin: 0; color: var(--fg-muted); font-size: 15px; line-height: 23px }
-.wp-form { position: absolute; z-index: 4; right: 16px; bottom: 56px; width: 360px; box-sizing: border-box; padding: 18px; border-radius: var(--radius-panel); background: var(--surface-popover); box-shadow: var(--elevation-modal), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover) }
-.wp-form h2 { margin: 0 0 10px; font-size: 15px; line-height: 22px; font-weight: 600 } .wp-form p { margin: 0; color: var(--fg-muted) }
-.wp-form label { min-height: 36px; display: flex; align-items: center; gap: 10px; font-size: 14px }
-.wp-form label i { width: 16px; height: 16px; box-sizing: border-box; border: 1.5px solid var(--line-control); border-radius: var(--radius-capsule) } .wp-form label.on i { border: 5px solid var(--accent) }
-.wp-note { min-height: 64px; box-sizing: border-box; margin: 8px 0 14px; padding: 8px 12px; border-radius: var(--radius-row); box-shadow: inset 0 0 0 1px var(--line-input); color: var(--fg-subtle) }
-.wp-form .row { display: flex; justify-content: flex-end; gap: 8px } .wp-form button { height: 32px; padding: 0 14px; background: var(--fill-regular) } .wp-form button.primary { background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600 }
-@container (max-width: 520px) {
-  .wp-bar { flex-wrap: wrap; padding: 10px 20px 26px } .wp-bar .verify { order: 3; width: 100% }
-  .wp-form { right: 8px; left: 8px; bottom: 84px; width: auto } .wp-form button { height: 44px; flex: 1 } .wp-form label { min-height: 44px }
+body{margin:0}
+/* A public page: the page itself, and one line at the end that belongs to Sigo. What the page says never covers that line */
+.wp{position:relative;height:900px;display:flex;flex-direction:column;overflow:hidden;container-type:inline-size;background:var(--surface-canvas);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.wp.small{height:844px}
+.wp button{margin:0;border:0;border-radius:var(--radius-capsule);font:inherit;font-weight:500}
+.wp-page{flex:1;min-height:0;overflow:hidden}
+.wp-bar{flex:none;min-height:44px;box-sizing:border-box;display:flex;align-items:center;gap:4px 16px;padding:6px 10px 6px 20px;background:var(--surface-canvas);box-shadow:0 -.5px 0 var(--line);color:var(--fg-subtle);font-size:12px;line-height:16px}
+.wp-bar a{display:flex;align-items:center;gap:7px;color:var(--fg-muted);font-weight:600;text-decoration:none}
+.wp .wp-report{height:28px;margin-left:auto;padding:0 11px;background:transparent;color:var(--fg-muted)}
+.wp-off{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 24px 72px;text-align:center}
+.wp-off h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+.wp-off p{max-width:42ch;margin:6px 0 0;font-size:14px;line-height:21px;color:var(--fg-muted)}
+/* The one dialog (rules D1 to D7). On a phone it is a sheet at the bottom */
+.wp-scrim{position:absolute;z-index:4;inset:0;display:grid;place-items:center;background:var(--fill-scrim)}
+.wp-dialog{width:400px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.wp-dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.wp-dialog p{margin:6px 0 0;color:var(--fg-muted)}
+.wp-reasons{display:flex;flex-direction:column;gap:2px;margin:14px -10px 0}
+.wp .wp-reason{height:36px;display:flex;align-items:center;gap:10px;padding:0 10px;border-radius:var(--radius-row);background:transparent;color:var(--fg);font-weight:400;text-align:left}
+.wp .wp-reason[aria-checked=true]{background:var(--fill-selected)}
+.wp-reason span{flex:1}
+.wp-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:24px}
+.wp-actions button{height:32px;display:flex;align-items:center;gap:8px;padding:0 14px;background:transparent;color:var(--fg)}
+.wp-actions .main{background:var(--fill-primary);color:var(--fg-on-primary)}
+.wp-actions kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.wp-toast{position:absolute;z-index:4;left:50%;bottom:62px;transform:translateX(-50%);padding:11px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);font-weight:500;white-space:nowrap}
+@container (max-width: 520px){
+  .wp-bar{flex-wrap:wrap;padding:6px 8px 24px 20px;font-size:13px;line-height:18px}.wp-bar .meta{order:2;width:100%}.wp-bar .verify{order:3;width:100%}
+  .wp .wp-report{height:44px}
+  .wp-scrim{place-items:end stretch}
+  .wp-dialog{width:auto;margin-bottom:-16px;padding:24px 20px 48px}
+  .wp .wp-reason{height:44px;font-size:15px}
+  .wp-actions{flex-direction:column-reverse}.wp-actions button{height:44px;justify-content:center;font-size:15px}.wp-actions kbd{display:none}
+  .wp-toast{bottom:126px}
 }
 </style>
 </helmet>
@@ -36,11 +51,15 @@ body { margin: 0 }
   <div class="{{rootClass}}">
     <sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><main class="wp-page" aria-label="Page content"><dc-import name="ExplainerPage" theme="{{theme}}" revised="true" hint-size="100%,1400px"></dc-import></main></sc-if>
     <sc-if value="{{message}}" hint-placeholder-val="{{ false }}"><main class="wp-off"><h1>{{message.title}}</h1><p>{{message.text}}</p></main></sc-if>
-    <footer class="wp-bar" aria-label="Sigo"><a href="#"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="2" width="10" height="12" rx="2"></rect><path d="M5.5 6h5M5.5 9h5"></path></svg>Made with Sigo</a><sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><span>{{meta}}</span><span class="verify">Content is not verified by Sigo</span><button type="button" class="wp-report">Report</button></sc-if></footer>
-    <sc-if value="{{report}}" hint-placeholder-val="{{ false }}">
-      <section class="wp-form" role="dialog" aria-labelledby="wp-report"><h2 id="wp-report">What is wrong with this page?</h2><div role="radiogroup" aria-labelledby="wp-report"><label class="on"><i></i>It pretends to be someone else</label><label><i></i>It shows private information</label><label><i></i>It is harmful or illegal</label><label><i></i>Something else</label></div><div class="wp-note" role="textbox" aria-label="Details, optional">Details (optional)</div><div class="row"><button type="button">Cancel</button><button type="button" class="primary">Send report</button></div></section>
-    </sc-if>
-    <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}"><section class="wp-form" role="status"><h2 style="margin-bottom: 4px">Thank you. We will look at it.</h2><p>If the page breaks the rules, Sigo turns the link off.</p><div class="row" style="margin-top: 14px"><button type="button">Close</button></div></section></sc-if>
+    <footer class="wp-bar" aria-label="Sigo"><a href="#"><svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.05 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 9.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M10.95 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 14.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M21.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 22.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M0.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 1.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z"></path></svg>Made with Sigo</a><sc-if value="{{page}}" hint-placeholder-val="{{ true }}"><span class="meta">{{meta}}</span><span class="verify">Sigo does not check what pages say</span><button type="button" class="wp-report" aria-haspopup="dialog">Report</button></sc-if></footer>
+    <!-- Something else opens a field for the words -->
+    <sc-if value="{{report}}" hint-placeholder-val="{{ false }}"><div class="wp-scrim"><section class="wp-dialog" role="dialog" aria-modal="true" aria-labelledby="wp-report" aria-describedby="wp-report-body">
+      <h2 id="wp-report">What is wrong with this page?</h2>
+      <p id="wp-report-body">Someone at Sigo looks at it. If it breaks the rules, the link is turned off.</p>
+      <div class="wp-reasons" role="radiogroup" aria-labelledby="wp-report"><sc-for list="{{reasons}}" as="r" hint-placeholder-count="4"><button type="button" class="wp-reason" role="radio" aria-checked="{{r.on}}"><span>{{r.text}}</span><sc-if value="{{r.chosen}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></sc-if></button></sc-for></div>
+      <div class="wp-actions"><button type="button">Cancel</button><button type="button" class="main">Send report<kbd aria-hidden="true">⌘⏎</kbd></button></div>
+    </section></div></sc-if>
+    <sc-if value="{{reported}}" hint-placeholder-val="{{ false }}"><div class="wp-toast" role="status">Thank you. We will look at it.</div></sc-if>
   </div>
 </div>
 </x-dc>
@@ -49,10 +68,10 @@ class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
     const view = this.props.view ?? 'published';
-    const message = view === 'off' ? { title: 'This link is turned off', text: 'Ask the person who sent it to you for a new one.' } : view === 'removed' ? { title: 'This page was removed', text: 'It did not follow the rules for public pages on Sigo.' } : null;
+    const message = view === 'off' ? { title: 'This link is turned off', text: 'Ask whoever sent it to you.' } : view === 'removed' ? { title: 'This page was removed', text: 'It broke the rules for public pages on Sigo.' } : null;
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', rootClass: 'wp' + (this.props.small ? ' small' : ''), page: !message, message,
-      meta: (view === 'named' ? 'By Leen, ' : '') + 'Dec 15, 2026', report: view === 'report', reported: view === 'reported'
+      meta: (view === 'named' ? 'By zio-314, ' : '') + 'Dec 23, 2026', report: view === 'report', reasons: ['It pretends to be someone else', 'It shows something private', 'It is harmful or against the law', 'Something else'].map((text, i) => ({ text, chosen: i === 0, on: String(i === 0) })), reported: view === 'reported'
     };
   }
 }

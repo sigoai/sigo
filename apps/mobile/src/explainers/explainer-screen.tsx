@@ -215,6 +215,7 @@ function Reader({
     bearerHash,
     offline,
     loading: accountLoading,
+    checking: accountChecking,
     retry: retryAccount,
   } = useExplainerReaderAccount(service);
   const query = useExplainerBody(service, accountId, target, offline);
@@ -317,6 +318,7 @@ function Reader({
           />
           <Button
             variant="ghost"
+            loading={query.isFetching || accountChecking}
             onPress={() => {
               setUnavailable(false);
               if (accountId && !offline) void query.refetch();

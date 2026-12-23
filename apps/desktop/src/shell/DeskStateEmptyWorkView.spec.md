@@ -20,9 +20,9 @@ Empty workbench Main Stage surface inside persistent `DeskShell` ([DeskStateEmpt
 
 ## States
 
-- `kind`: loading / noTerminals / noCore
+- `kind`: loading / loadingLong / noCore
 
-Selects heading, guidance copy, and primary/secondary actions.
+Selects heading, guidance copy, and the action. `loadingLong` (after 10 seconds) is not in code yet. The code's `noTerminals` is board `DeskHome`, state `firstUse`.
 
 ## Props mapping
 

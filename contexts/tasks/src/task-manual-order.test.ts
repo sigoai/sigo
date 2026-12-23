@@ -22,7 +22,11 @@ import { TASKS_DO_MIGRATIONS } from "./server/migrations.ts";
 it("places every new Task before the Workspace's existing Tasks", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -84,7 +88,11 @@ it("places every new Task before the Workspace's existing Tasks", async () => {
 it("rejects stale Board Undo after ABA edits and Task restoration", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -122,7 +130,11 @@ it("rejects stale Board Undo after ABA edits and Task restoration", async () => 
 it("rejects creation Undo after a pure Manual move, and rejects property edits on the Manual command", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -168,7 +180,11 @@ it("migrates Manual order to the previous Priority ordering", async () => {
     store.run(`INSERT INTO tasks (id, number, title, created_by, created_at, updated_at, priority) VALUES
       ('one', 1, 'One', 'ada', 1, 30, 'low'), ('two', 2, 'Two', 'ada', 1, 10, 'high'),
       ('three', 3, 'Three', 'ada', 1, 20, 'high'), ('four', 4, 'Four', 'ada', 1, 20, 'high')`);
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -197,7 +213,11 @@ it("migrates Manual order to the previous Priority ordering", async () => {
 it("moves status and Manual order atomically, including undo after an unrelated edit", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -267,7 +287,11 @@ it("moves status and Manual order atomically, including undo after an unrelated 
 it("converges equal keys in Task id order and broadcasts all rebalanced keys", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -336,7 +360,11 @@ it("converges equal keys in Task id order and broadcasts all rebalanced keys", a
 it("replays a queued Manual move between its original neighbours after rebalance and undoes it", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -398,7 +426,11 @@ it("replays a queued Manual move between its original neighbours after rebalance
 it("preserves predecessor ownership across consecutive Board Undos", async () => {
   const store = openNodeSqliteStore(":memory:");
   try {
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",
@@ -438,7 +470,11 @@ it("normalizes legacy trailing-zero keys without changing Task order", async () 
     store.run(
       "INSERT INTO tasks (id, number, title, created_by, created_at, updated_at, manual_order_key) VALUES ('one', 1, 'One', 'ada', 1, 1, 'a'), ('two', 2, 'Two', 'ada', 1, 1, 'a0'), ('three', 3, 'Three', 'ada', 1, 1, 'a01')",
     );
-    const kernel = new WorkspaceStoreKernel({ store, modules: [createTasksWorkspaceModule()] });
+    const kernel = new WorkspaceStoreKernel({
+      verifyOutgoing: true,
+      store,
+      modules: [createTasksWorkspaceModule()],
+    });
     await kernel.applyRosterSnapshot({
       workspaceId: "workspace",
       workspaceKey: "PAY",

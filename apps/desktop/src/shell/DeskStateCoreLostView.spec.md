@@ -21,25 +21,22 @@ Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([Desk
 
 ## States
 
-- `platform`: desktop / web
-- `phase`: connected / grace / reconnecting / warning
+- `phase`: reconnecting / warning
 - `log`: closed / entries / loading / empty / failed
 
-`connected` and `grace` render nothing; `reconnecting` renders the compact status pill; `warning` renders the full recovery card with `Retry`, `Use another socket` and the footer. `log` is the connection log dialog behind `View connection log`; `failed` offers `Try again`.
+The board shows one notice at the bottom center in both phases: `reconnecting` has a spinner and no button, `warning` one sentence, one line and `Reconnect`. In code `connected` and `grace` render nothing, `reconnecting` renders a compact capsule, and `warning` still renders the older recovery card with `Retry`, `Use another socket` and the footer. `log` is the connection log dialog behind `View connection log`; `failed` offers `Try again`.
 
 ## Props mapping
 
-| Board      | Code                               | Notes                                                                                                     |
-| ---------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
-| `platform` | Native macOS NSH target            | Always `desktop` in `apps/desktop`                                                                        |
-| `phase`    | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible`                                  |
-| `log`      | `CoreLogDialog` state              | Follows `onLoadCoreLog`: pending, rejected, no entries or entries. `defaultLogOpen` opens it for fixtures |
+| Board   | Code                               | Notes                                                                                                     |
+| ------- | ---------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `phase` | `DeskStateCoreLostViewProps.phase` | Derived from `computerSnapshot().corePhase` and `transportBannerVisible`                                  |
+| `log`   | `CoreLogDialog` state              | Follows `onLoadCoreLog`: pending, rejected, no entries or entries. `defaultLogOpen` opens it for fixtures |
 
 ## Tokens
 
-- `surface-float`: warning recovery card surface
 - `surface-popover`: reconnecting capsule surface
-- `surface-modal`: connection log dialog surface
+- `surface-float`: warning recovery card and connection log dialog surface
 - `line-hair`: card and capsule hairline border, footer divider
 - `fg`: warning title, `hc ls` and log entries
 - `fg-muted`: status, guidance and log entry times

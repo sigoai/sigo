@@ -63,8 +63,28 @@ const rowSchema = z.object({
 function createCollabTestTaskModule(): WorkspaceContentModule {
   return {
     name: "collab-test-tasks",
+    syncContract: {
+      collections: {
+        collab_test_tasks: z.object({
+          id: z.string(),
+          title: z.string(),
+          descriptionMarkdown: z.string(),
+        }),
+      },
+      mutations: {},
+    },
     migrations: TEST_TASKS_MIGRATIONS,
     mutations: {
+      "collab_test.emit_unreadable": (ctx, raw) => {
+        const { id } = idInputSchema.parse(raw);
+        ctx.emitChange({
+          collection: "collab_test_tasks",
+          op: "upsert",
+          entityId: id,
+          payload: { id },
+        });
+        return null;
+      },
       "collab_test.create": (ctx, raw) => {
         const parsed = createInputSchema.safeParse(raw);
         if (!parsed.success) {

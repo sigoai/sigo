@@ -46,7 +46,7 @@ export function BotFirstMessagePrompts({
           type="button"
           data-slot="bot-guardrails-view-button"
           onClick={onViewGuardrails}
-          className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent transition-opacity outline-none hover:underline focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="flex-none cursor-pointer border-0 bg-transparent p-0 text-label font-medium text-accent underline underline-offset-2 transition-opacity outline-none focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           View
         </button>

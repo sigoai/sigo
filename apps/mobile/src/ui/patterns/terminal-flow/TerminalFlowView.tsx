@@ -4,7 +4,6 @@ import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, type
 import {
   Alert,
   FlatList,
-  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -13,6 +12,7 @@ import {
 } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
+import { openLink } from "../../../platform/open-link.ts";
 import { FONT_FAMILY } from "../../../platform/theme/fontFamily.ts";
 import { readingRow, restoreFlowAnchor, type FlowReadingPosition } from "./reading-position.ts";
 
@@ -55,22 +55,29 @@ function segments(row: FlowRow) {
   return result;
 }
 
-function openLink(link: string) {
-  if (Array.from(link).some((char) => char < " " || char === "\x7f")) return;
-  let url: URL;
+function parseTerminalLink(link: string): URL | undefined {
+  if (Array.from(link).some((char) => char < " " || char === "\x7f")) return undefined;
   try {
-    url = new URL(link);
+    return new URL(link);
   } catch {
+    return undefined;
+  }
+}
+
+function openTerminalLink(link: string) {
+  const url = parseTerminalLink(link);
+  if (!url) {
+    Alert.alert("Could not open the link", "The address in the terminal is not valid.");
     return;
   }
-  const activate = () => void Linking.openURL(url.href).catch(() => undefined);
-  if (url.protocol === "http:" || url.protocol === "https:") activate();
   if (url.protocol === "mailto:") {
     Alert.alert("Open mail link?", url.href, [
       { text: "Cancel", style: "cancel" },
-      { text: "Open Mail", onPress: activate },
+      { text: "Open Mail", onPress: () => void openLink(url.href) },
     ]);
+    return;
   }
+  void openLink(url.href);
 }
 
 const wave = [0, 1, 2, 1];
@@ -299,7 +306,7 @@ export function TerminalFlowView({
                 key={segment.column}
                 accessibilityRole="link"
                 accessibilityLabel={label}
-                onPress={() => openLink(link)}
+                onPress={() => openTerminalLink(link)}
                 onLongPress={() => onReadText(readText())}
                 style={styles.row}
               >

@@ -22,13 +22,14 @@ Centered 560px native NSH modal `Dialog` for creating a terminal in a chosen Com
 
 ## States
 
+- `state`: ready / where / options / notInstalled / starting / failed
 - Default open state (dark and light themes), submitting state, and inline `role="alert"` error state on creation failure.
 
 ## Props mapping
 
 | Board prop | Component prop                                    | Notes                                                         |
 | ---------- | ------------------------------------------------- | ------------------------------------------------------------- |
-| —          | `open`, `layout`, `sidebarSpaces`, `availability` | Dialog visibility, Where destinations, and agent availability |
+| `state`    | `open`, `layout`, `sidebarSpaces`, `availability` | Dialog visibility, Where destinations, and agent availability |
 
 ## Tokens
 

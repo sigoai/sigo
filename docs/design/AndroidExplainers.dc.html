@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Android - Explainers</title>
+<title>Android · Explainers</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
@@ -10,7 +10,7 @@
 <x-dc>
   <dc-import name="IOSExplainers" platform="android" theme="{{theme}}" view="{{view}}" hint-size="100%,915px"></dc-import>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["list","list-shared","list-empty","search","inbox-request","reader","reader-shared","menu","offline","offline-uncached","selected","ask","ask-waiting","follow-ups","comments","share","share-private","review","review-secret","review-suspicious","review-update"],"default":"reader"},"$preview":{"width":412,"height":915}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"view":{"editor":"enum","options":["list","shared","empty","loading","reader","reading","selected","ask","ask-waiting","questions","comments","menu","share","share-private","review","review-secret","review-suspicious","review-update","offline","offline-uncached"],"default":"reader"},"$preview":{"width":412,"height":915}}'>
 class Component extends DCLogic {
   renderVals() {
     return { theme: this.props.theme ?? 'light', view: this.props.view ?? 'reader' };

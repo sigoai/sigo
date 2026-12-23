@@ -13,112 +13,164 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* A page on the Web is the Desktop's: one raised card on the ground with a 44px title row (rules M1, M2) */
+.page{position:relative;width:100%;min-height:900px;box-sizing:border-box;display:flex;padding:8px;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.card{flex:1;min-width:0;display:flex;flex-direction:column;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:0 0 0 .5px var(--line)}
+.top{height:44px;flex:none;display:flex;align-items:center;gap:8px;padding:0 12px 0 14px;font-size:14px;font-weight:600}
+.page h1{margin:0;font-size:24px;line-height:32px;font-weight:600;letter-spacing:-.01em}
+
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+/* The one dialog (rules D1 to D8), the same as in DeskAddMachine */
+.scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:400px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.shut{position:absolute;top:22px;right:20px}
+
+.scrim,.dialog{position:fixed}
+.fill{flex:1;min-width:0}
+.me{height:28px;display:flex;align-items:center;gap:8px;padding:0 10px 0 6px;border:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-muted);font:inherit;font-size:13px;font-weight:400}
+.me:hover{background:var(--fill-hover)}
+.face{width:20px;height:20px;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);color:var(--fg);font-size:10px;font-weight:600}
+.list{box-sizing:border-box;width:100%;max-width:632px;margin:0 auto;padding:72px 16px 48px}
+.title{display:flex;align-items:center;margin-bottom:20px}
+.title h1{flex:1}
+.slow{margin:-8px 0 16px;display:flex;align-items:center;gap:12px;color:var(--fg-muted)}
+.rows{margin:0 -12px;padding:0;list-style:none}
+.row{position:relative;min-height:56px;box-sizing:border-box;display:flex;align-items:center;gap:14px;padding:8px 12px;border-radius:var(--radius-row);color:var(--fg);text-decoration:none}
+a.row:hover{background:var(--fill-hover)}
+.row>svg{flex:none;color:var(--fg-muted)}
+.row b{display:block;font-weight:500}
+.row .now{display:block;color:var(--fg-subtle)}
+.row.away,.row.away>svg{color:var(--fg-subtle)}
+.dot{width:7px;height:7px;flex:none;border-radius:var(--radius-capsule);background:var(--status-attention)}
+.go{display:flex;color:var(--fg-subtle)}
+.mono{font-family:var(--font-mono);font-size:12px}
+.now .mono{color:var(--fg)}
+.menu{position:absolute;z-index:1;top:44px;right:12px;min-width:180px;box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay)}
+.menu button{width:100%;height:28px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:var(--fill-strong);color:var(--fg-on-popover);font:inherit;text-align:left}
+.bar{height:8px;border-radius:var(--radius-capsule);background:var(--fill-regular)}
+.none{flex:1;box-sizing:border-box;max-width:440px;margin:0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:24px 16px 96px;text-align:center}
+.none h1,.none p{text-wrap:balance}
+.none p{margin:6px 0 24px;font-size:14px;line-height:21px;color:var(--fg-muted)}
+.none .btn + .btn{margin-top:8px}
+.steps{margin:20px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.steps li{display:flex;gap:10px}
+.steps li>span:first-child{width:12px;flex:none;color:var(--fg-subtle);font-variant-numeric:tabular-nums}
+.hint{margin:16px 0 0;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.wide{width:480px}
+.wide .actions .plain{margin:0 auto 0 -14px}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.field label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.input{height:36px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 4px 0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg)}
+.input .btn{height:28px;padding:0 10px}
+.cmd{margin-top:20px}
+.error{margin:16px 0 0;color:var(--danger)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="width: 100%; min-height: 900px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <header style="height: 56px; display: flex; align-items: center; gap: 16px; padding: 0 24px">
-    <span style="display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px">
-      <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true"><rect x="1" y="1" width="18" height="18" rx="5" fill="var(--fg)"></rect><path d="M5 11h2.5l1.5-4 2 7 1.5-3H15" fill="none" stroke="var(--surface-ground)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-      Sigo
-    </span>
-    <span style="flex: 1"></span>
-    <span style="display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted)">
-      <span style="width: 24px; height: 24px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); display: grid; place-items: center; font-size: 11px; font-weight: 600">A</span>
-      alex-chen
-    </span>
-    <button type="button" style="height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px">Sign out</button>
-  </header>
-
-  <main style="max-width: 880px; margin: 0 auto; padding: 48px 24px; display: flex; flex-direction: column; gap: 24px">
-    <div style="display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap">
-      <div style="flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 6px">
-        <h1 style="margin: 0; font-size: 22px; line-height: 28px; font-weight: 600">My computers</h1>
-        <p style="margin: 0; color: var(--fg-muted)">Connected through the Relay. Content is end-to-end encrypted; the Relay cannot see terminal text.</p>
-      </div>
-      <a href="#" style="height: 32px; display: flex; align-items: center; padding: 0 16px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); text-decoration: none; font-weight: 500">Add computer</a>
+<!-- My computers, where the Web opens. The same rows as everywhere else: the name, what it is doing now, and a red dot when something on it needs you (rules M4, D11). Nothing is said about a normal connection.
+     A server without a screen is the only place with a command, and it is behind a quiet button -->
+<div class="{{themeClass}} page"><main class="card">
+  <header class="top"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7.05 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 5.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 7.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 9.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M10.95 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 12 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 14.25 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M5.75 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M8.35 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M13.55 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M16.15 16.5 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M7.05 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M9.65 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M12.25 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M14.85 18.75 a1.05 1.05 0 1 0 2.1 0 a1.05 1.05 0 1 0 -2.1 0 Z M21.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 22.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 21.99 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 20.49 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 18.17 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 15.24 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M0.75 12 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M1.26 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M2.76 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M5.08 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M8.01 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M11.25 1.5 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M14.49 2.01 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M17.42 3.51 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M19.74 5.83 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z M21.24 8.76 a0.75 0.75 0 1 0 1.5 0 a0.75 0.75 0 1 0 -1.5 0 Z"></path></svg>Sigo<span class="fill"></span><button type="button" class="me" aria-haspopup="menu"><span class="face" aria-hidden="true">Z</span>zio-314</button></header>
+  <sc-if value="{{isList}}" hint-placeholder-val="{{ true }}">
+    <div class="list">
+      <div class="title"><h1>My computers</h1><button type="button" class="btn" aria-haspopup="dialog">Add computer</button></div>
+      <ul class="rows">
+        <sc-for list="{{computers}}" as="c" hint-placeholder-count="3">
+          <li>
+            <sc-if value="{{c.opens}}" hint-placeholder-val="{{ true }}"><a class="row" href="#"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg><span class="fill"><b>{{c.name}}</b><span class="now">{{c.now}}</span></span><sc-if value="{{c.needs}}" hint-placeholder-val="{{ false }}"><span class="dot" role="img" aria-label="Needs you"></span></sc-if><span class="go"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a></sc-if>
+            <sc-if value="{{c.away}}" hint-placeholder-val="{{ false }}"><div class="row away"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg><span class="fill"><b>{{c.name}}</b><span class="now">{{c.now}}</span></span><button type="button" class="btn icon" aria-label="More for {{c.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{c.menu}}" hint-placeholder-val="{{ false }}"><div class="menu" role="menu" aria-label="{{c.name}}"><button type="button" role="menuitem">Remove…</button></div></sc-if></div></sc-if>
+            <sc-if value="{{c.asks}}" hint-placeholder-val="{{ false }}"><div class="row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.icon}}"></path></svg><span class="fill"><b>{{c.name}}</b><span class="now">Go to it and approve this browser, if it shows <span class="mono">K7QM-2XFD</span></span></span></div></sc-if>
+          </li>
+        </sc-for>
+      </ul>
     </div>
-
-    <div style="display: flex; flex-direction: column; border-radius: var(--radius-card); background: var(--surface-card); box-shadow: var(--elevation-rest), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <sc-for list="{{envs}}" as="e" hint-placeholder-count="4">
-        <sc-if value="{{e.canOpen}}" hint-placeholder-val="{{ true }}">
-        <a href="{{e.href}}" style="{{e.rowStyle}}">
-          <span style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; background: var(--fill-regular); color: var(--fg-muted)">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-          </span>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-            <span style="display: flex; align-items: center; gap: 8px">
-              <span style="font-size: 14px; font-weight: 600">{{e.name}}</span>
-              <span style="{{e.dotStyle}}"></span>
-              <span style="font-size: 12px; color: var(--fg-subtle)">{{e.status}}</span>
-            </span>
-            <span style="font-size: 12px; color: var(--fg-subtle)">{{e.meta}}</span>
-          </span>
-          <sc-if value="{{e.hasNeeds}}" hint-placeholder-val="{{ false }}">
-            <span style="height: 24px; display: flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--status-attention-dim); color: var(--status-attention); font-size: 12px; font-weight: 500">{{e.needs}}</span>
-          </sc-if>
-          <span style="width: 90px; text-align: right; font-size: 12px; color: var(--fg-muted)">{{e.action}}</span>
-        </a>
-        </sc-if>
-        <!-- Offline: not a link; content dims, Remove stays full strength (decision 0103) -->
-        <sc-if value="{{e.canRemove}}" hint-placeholder-val="{{ false }}">
-        <div style="{{e.rowStyle}}">
-          <span style="flex: 1; min-width: 0; display: flex; align-items: center; gap: 14px; opacity: .6">
-          <span style="width: 36px; height: 36px; flex: none; border-radius: var(--radius-tile); display: grid; place-items: center; background: var(--fill-regular); color: var(--fg-muted)">
-            <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-          </span>
-          <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-            <span style="display: flex; align-items: center; gap: 8px">
-              <span style="font-size: 14px; font-weight: 600">{{e.name}}</span>
-              <span style="{{e.dotStyle}}"></span>
-              <span style="font-size: 12px; color: var(--fg-subtle)">{{e.status}}</span>
-            </span>
-            <span style="font-size: 12px; color: var(--fg-subtle)">{{e.meta}}</span>
-          </span>
-</span>
-          <button type="button" aria-label="Remove {{e.name}}" style="height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500; flex: none">Remove</button>
-        </div>
-        </sc-if>
-      </sc-for>
+  </sc-if>
+  <sc-if value="{{isLoading}}" hint-placeholder-val="{{ false }}">
+    <div class="list" aria-busy="true">
+      <div class="title"><h1>My computers</h1></div>
+      <sc-if value="{{isSlow}}" hint-placeholder-val="{{ false }}"><p class="slow" role="status">Still waiting for Sigo. Your agents keep running.<button type="button" class="btn">Try again</button></p></sc-if>
+      <ul class="rows" aria-hidden="true"><sc-for list="{{bars}}" as="b" hint-placeholder-count="3"><li class="row"><span class="bar" style="width: 18px"></span><span class="bar" style="width: {{b}}"></span></li></sc-for></ul>
     </div>
-
-    <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">Install Sigo on a computer and sign in as alex-chen; it will appear here automatically. On servers without a GUI, run <code style="font-family: var(--font-mono); color: var(--fg-muted)">sigo computer link --device-code</code>.</p>
+  </sc-if>
+  <sc-if value="{{none}}" hint-placeholder-val="{{ false }}">
+    <div class="none"><h1>{{none}}</h1><p>{{noneWhy}}</p><button type="button" class="btn primary">{{noneFix}}</button><sc-if value="{{isEmpty}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn plain">Server without a screen?</button></sc-if></div>
+  </sc-if>
   </main>
-
-  <!-- Remove computer: same alert dialog as DeskDevices (decision 0103) -->
-  <sc-if value="{{confirming}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: fixed; inset: 0; background: var(--fill-scrim)"></div>
-    <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body" style="position: fixed; left: 50%; top: 50%; width: 400px; transform: translate(-50%, -50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
-      <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove home-mini?</h2>
-      <p id="remove-body" style="margin: 0; color: var(--fg-muted); line-height: 20px">It leaves My computers and frees a slot. To add it back, sign in on that computer again.</p>
-      <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-        <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Cancel</button>
-        <button type="button" style="height: 28px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--danger); color: var(--fg-on-danger); font: inherit; font-size: 12px; font-weight: 600">Remove computer</button>
-      </div>
-    </div>
+  <sc-if value="{{dialog}}" hint-placeholder-val="{{ false }}"><div class="scrim" aria-hidden="true"></div></sc-if>
+  <sc-if value="{{isRemove}}" hint-placeholder-val="{{ false }}">
+    <!-- The same dialog as in DeskDevices (decision 0103) -->
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
+      <h2 id="remove-title">Remove vps-tokyo?</h2>
+      <p id="remove-body" class="lead">It leaves your account. Everything on it stays, and signing in there adds it again.</p>
+      <sc-if value="{{removeFailed}}" hint-placeholder-val="{{ false }}"><p class="error" role="alert">It was not removed. Check your network, then try again.</p></sc-if>
+      <div class="actions"><button type="button" class="btn plain">Cancel</button><button type="button" class="btn danger">Remove<span class="key" aria-hidden="true">⌘⏎</span></button></div>
+    </section>
+  </sc-if>
+  <sc-if value="{{isAdd}}" hint-placeholder-val="{{ false }}">
+    <section class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="add-title" aria-describedby="add-body">
+      <h2 id="add-title">Add a computer</h2>
+      <p id="add-body" class="lead">Do this on that computer. It shows up here by itself.</p>
+      <button type="button" class="btn icon shut" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button>
+      <ol class="steps"><li><span>1</span><span>Install Sigo</span></li><li><span>2</span><span>Sign in as zio-314</span></li></ol>
+      <p class="hint">What you see of it here is encrypted, so only your devices can read it.</p>
+      <div class="actions"><button type="button" class="btn plain">Server without a screen?</button><button type="button" class="btn primary">Download for Mac</button></div>
+    </section>
+  </sc-if>
+  <sc-if value="{{isServer}}" hint-placeholder-val="{{ false }}">
+    <!-- The same dialog as in DeskDevices -->
+    <section class="dialog" role="dialog" aria-modal="true" aria-labelledby="server-title" aria-describedby="server-body">
+      <h2 id="server-title">Add a server without a screen</h2>
+      <p id="server-body" class="lead">Run this on the server, then type the code it shows.</p>
+      <div class="input cmd"><code class="mono fill">sigo computer link --device-code</code><button type="button" class="btn plain">Copy</button></div>
+      <div class="field"><label for="server-code">Code</label><div class="input focus"><input id="server-code" class="mono" value="K7QM-2XFD"></div></div>
+      <div class="actions"><button type="button" class="btn plain">Cancel</button><button type="button" class="btn primary">Add server<span class="key" aria-hidden="true">⌘⏎</span></button></div>
+    </section>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"removal":{"editor":"enum","options":["none","confirm"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["list","offline","menu","remove","removeFailed","approval","add","addServer","empty","loading","slow","failed"],"default":"list"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const dot = (c, hollow) => 'width: 7px; height: 7px; border-radius: var(--radius-capsule); box-sizing: border-box;' + (hollow ? ' border: 1.5px solid ' + c + ';' : ' background: ' + c + ';');
-    const env = (name, status, meta, c, needs, action, o) => {
-      o = o || {};
-      return {
-        name, status, meta, needs: needs || '', hasNeeds: !!needs, action, href: o.href || '#',
-        canRemove: !!o.removable, canOpen: !o.removable,
-        dotStyle: dot(c, o.hollow),
-        rowStyle: 'display: flex; align-items: center; gap: 14px; padding: 14px 16px; text-decoration: none; color: var(--fg);' + (o.first ? '' : ' border-top: .5px solid var(--line-hair);') 
-      };
+
+    // approval: that computer asks before a new device connects, and this browser is new to it. slow: more than 10 seconds
+    const state = this.props.state ?? 'list';
+    const loading = state === 'loading' || state === 'slow';
+    const [none, noneWhy, noneFix] = {
+      empty: ['No computers yet', 'Install Sigo on your Mac and sign in there as zio-314. It shows up here by itself.', 'Download for Mac'],
+      failed: ['Your computers could not be loaded', 'Check your network. Your agents keep running.', 'Try again']
+    }[state] ?? ['', '', ''];
+    const icons = {
+      laptop: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20', mini: 'M4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 13.5v-3A1.5 1.5 0 0 1 4.5 9zM17.5 12h.01',
+      server: 'M5 4h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 7.5h.01M8 16.5h.01'
     };
-    const envs = [
-      env('MacBook Pro', 'Online · 42 ms', '2 cores · 14 terminals · last used just now', 'var(--status-done)', '2 needs you', 'Open →', { first: true, href: 'MainCards.dc.html' }),
-      env('vps-tokyo', 'Online · 118 ms', '1 core · 3 terminals · last used 2 hours ago', 'var(--status-done)', '', 'Open →'),
-      env('home-mini', 'Offline 3 days', 'Computer off or Sigo not running · last online Nov 21', 'var(--fg-subtle)', '', '', { hollow: true, removable: true }),
-      env('studio-linux', 'Awaiting approval', 'This computer has new-device approval on · check verification code K7QM-2XFD on the computer', 'var(--status-attention)', '', '', { hollow: true })
-    ];
-    return { themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', envs, confirming: (this.props.removal ?? 'none') === 'confirm' };
+    const away = ['offline', 'menu', 'remove', 'removeFailed'].includes(state), asks = state === 'approval';
+    const row = (icon, name, now, o) => ({ icon: icons[icon], name, now, needs: false, opens: true, away: false, asks: false, menu: false, ...o });
+    return {
+      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      isList: !loading && !none, isLoading: loading, isSlow: state === 'slow', bars: ['24%', '18%', '21%'], none, noneWhy, noneFix, isEmpty: state === 'empty',
+      computers: [
+        row('laptop', 'MacBook Pro', 'SIGO-13 wrap-up and Computer slowdown check need you', { needs: true }),
+        row('mini', 'Mac mini', asks ? '' : 'Sentry on-call is working', asks ? { opens: false, asks: true } : {}),
+        row('server', 'vps-tokyo', away ? 'Offline for 3 days' : 'Metrics API is working', away ? { opens: false, away: true, menu: state === 'menu' } : {})
+      ],
+      dialog: ['remove', 'removeFailed', 'add', 'addServer'].includes(state), isRemove: state === 'remove' || state === 'removeFailed', removeFailed: state === 'removeFailed', isAdd: state === 'add', isServer: state === 'addServer'
+    };
   }
 }
 </script>

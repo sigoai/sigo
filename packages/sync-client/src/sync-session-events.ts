@@ -33,20 +33,10 @@ export function applySyncEvent(runtime: SyncSessionRuntime, event: SyncEvent): v
         seen = new Set();
         runtime.snapshotSeenIds.set(event.collection, seen);
       }
-      const chunkRecords: Record<string, unknown>[] = [];
-      for (let i = 0; i < event.items.length; i += 1) {
-        const item = event.items[i];
-        if (isPlainRecord(item)) {
-          list.push(item);
-          chunkRecords.push(item);
-        }
-      }
       // Apply streamed chunks incrementally so open entities appear before closed entities finish!
-      const col = runtime.collectionsByName.get(event.collection);
-      if (col && chunkRecords.length > 0) {
-        const ids = col.upsertSyncedBatch(chunkRecords);
-        for (const id of ids) seen.add(id);
-      }
+      const ids = runtime.collectionsByName.get(event.collection)?.upsertSyncedBatch(event.items);
+      for (const id of ids ?? []) seen.add(id);
+      for (const item of event.items) if (isPlainRecord(item)) list.push(item);
       runtime.snapshotLoaded += event.items.length;
       runtime.options.onProgress?.({
         loaded: runtime.snapshotLoaded,

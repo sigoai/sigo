@@ -3,8 +3,8 @@
 # Desktop · Explainer public review (DeskExplainerPublicReview)
 
 - Source: [DeskExplainerPublicReview.dc.html](../DeskExplainerPublicReview.dc.html)
-- Source hash: `sha256:0183609e1d79c1b5`
-- Page title: Desktop / Web - Explainer public review
+- Source hash: `sha256:b77bc914bf117e88`
+- Page title: Desktop · Make an Explainer public
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -42,12 +42,12 @@ State screenshots (run `pnpm design:render DeskExplainerPublicReview` into `docs
 
 ## Shared components
 
-- **DeskExplainerReader** (theme={{theme}}, view=private, share=true, audience={{audience}})
+- **DeskExplainerReader** (theme={{theme}}, view=private, audience={{audience}})
 - **ExplainerPage** (theme={{theme}}, revised=true, diff={{diff}}, finding={{finding}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-tile`, `--status-active`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-card`, `--surface-ground`, `--surface-popover`, `--tile-1`
+`--danger`, `--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -55,94 +55,74 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskExplainerReader**
 - section role=“dialog” aria-modal=“true”
-  - “What readers will see”
-  - if `{{diff}}`
-    - button type=“button”
-      - svg
-      - “Changes since v3”
-  - div role=“tablist” aria-label=“Preview size”
-    - button role=“tab” aria-selected=“true” type=“button” “Desktop”
-    - button role=“tab” aria-selected=“false” type=“button” “Phone”
-  - div role=“document” aria-label=“Public preview”
+  - div role=“document” aria-label=“The page as readers get it”
     - component **ExplainerPage**
     - footer
       - “Made with Sigo”
-      - if `{{named}}` “· By Leen”
-      - “· Dec 15, 2026”
-      - “Content is not verified by Sigo”
-      - “· Report”
+      - “{{byline}}”
+      - “Sigo does not check what pages say”
+      - “Report”
   - h2 “{{title}}”
-  - p
-    - svg
-    - “Anyone with the link can read this page and forward it. They keep seeing v5 until you review a newer version.”
+  - p “{{body}}”
   - if `{{changes}}`
-    - “2 changes since v3”
+    - h3 “New since v3”
     - each `{{changes}}` as `c`
-      - “{{c.sign}}”
-      - “{{c.text}}”
-  - if `{{clean}}`
-    - svg
-    - “No secrets found by automatic check”
-    - “It cannot tell whether something is a business secret.”
+      - p “{{c}}”
   - if `{{found}}`
     - “1”
-    - “{{found.title}}”
-    - “{{found.text}}”
+    - h3 “{{found.title}}”
+    - p “{{found.text}}”
     - “{{found.value}}”
-    - button type=“button” “Ask agent to remove”
-    - button type=“button” “Show on page”
-  - “Show my name”
-  - “{{nameHint}}”
-  - button role=“switch” aria-label=“Show my name” aria-checked=“{{nameOn}}” type=“button”
-  - if `{{blocked}}`
-    - p “Remove the access token to continue.”
-  - button type=“button” “Not now”
-  - button type=“button” “Make v5 public”
+    - button type=“button” “Have it removed”
+    - button type=“button” “Show on the page”
+  - if `{{clean}}`
+    - h3 “Read it once more”
+    - p “Sigo found no passwords or keys. Only you can tell whether something is private to your team.”
+  - label “Show my name”
+  - button role=“switch” aria-checked=“{{nameOn}}” type=“button”
+  - button type=“button” “Cancel”
+  - button type=“button”
+    - “{{action}}”
+    - kbd “⌘⏎”
 - if `{{found}}` “1”
 
 ## Copy
 
 ### Template
 
-- “What readers will see”
-- “Changes since v3”
-- “Preview size”
-- “Desktop”
-- “Phone”
-- “Public preview”
+- “The page as readers get it”
 - “Made with Sigo”
-- “· By Leen”
-- “· Dec 15, 2026”
-- “Content is not verified by Sigo”
-- “· Report”
-- “Anyone with the link can read this page and forward it. They keep seeing v5 until you review a newer version.”
-- “2 changes since v3”
-- “No secrets found by automatic check”
-- “It cannot tell whether something is a business secret.”
+- “Sigo does not check what pages say”
+- “Report”
+- “New since v3”
 - “1”
-- “Ask agent to remove”
-- “Show on page”
+- “Have it removed”
+- “Show on the page”
+- “Read it once more”
+- “Sigo found no passwords or keys. Only you can tell whether something is private to your team.”
 - “Show my name”
-- “Remove the access token to continue.”
-- “Not now”
-- “Make v5 public”
+- “Cancel”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
-- “Access token”
-- “In the code sample under “In the code”. Anyone who reads it could use it.”
+- “ev-num bad”
+- “There is a key on this page”
+- “It is under “In the code”. Anyone who reads the page could use it, so it has to go first.”
 - “rly_live_••••••••4f2a”
-- “xs-btn primary”
-- “ev-num note”
-- “Internal host name”
-- “In the code sample under “In the code”. Keep it if readers may know it.”
-- “Payments, public v3”
+- “xs-btn main”
+- “The name of an internal computer”
+- “It is under “In the code”. Keep it if readers may know it.”
+- “xs-btn soft”
+- “Payments, public”
 - “Payments”
-- “Update the public page”
-- “Make this page public”
-- “Readers see “By Leen””
-- “Readers see no author”
-- “ev-num ev-pin”
-- “ev-num ok”
-- “What happens to your Mac when you take control from a phone”
-- ““Taking control always resizes the terminal.””
+- “Update the public page?”
+- “Make this page public?”
+- “Update page”
+- “Make public”
+- “xs-btn big main”
+- “Everyone with the link can read it and pass it on. New versions stay with you until you update it here.”
+- “By zio-314,”
+- “Dec 23, 2026”
+- “Added: what happens to your Mac when you take control from a phone”
+- “Removed: “Taking control always resizes the terminal.””

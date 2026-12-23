@@ -1,14 +1,7 @@
 import { signal, Text, View } from "nsh";
 import type { CoreLogEntryVm } from "sigo-native";
 
-import {
-  Button,
-  Dialog,
-  Scroll,
-  SettingsButton,
-  SettingsDialogBody,
-  SettingsLoading,
-} from "../ui/index.ts";
+import { Button, Dialog, IconButton, Scroll, SettingsLoading } from "../ui/index.ts";
 import { formatCoreLogEntry, formatCoreLogTime } from "./core-log-format.ts";
 
 /** Reads the connection log, oldest entry first. */
@@ -45,7 +38,7 @@ export function CoreLogDialog(props: {
   return (
     <Dialog
       open
-      size="md"
+      size="reading"
       animation="fade"
       closeOnEscape
       closeOnBackdropPress
@@ -55,11 +48,18 @@ export function CoreLogDialog(props: {
         if (!open) props.onClose();
       }}
     >
-      <SettingsDialogBody
-        title="Connection log"
-        description="Connection diagnostics for the local core, computer connection, and Terminal Host (newest first)."
-        actions={<SettingsButton inset label="Close" onPress={() => props.onClose()} />}
-      >
+      <View class="flex-col gap-4">
+        <View class="flex-row items-start gap-4">
+          <View class="flex-1 flex-col gap-1">
+            <Text role="header" class="text-[17px] leading-[24px] font-semibold text-fg">
+              Connection log
+            </Text>
+            <Text class="text-(--text-body) leading-[20px] text-fg-muted">
+              What the connections of this computer reported, newest first.
+            </Text>
+          </View>
+          <IconButton icon="x" accessibilityLabel="Close" onPress={() => props.onClose()} />
+        </View>
         {() => {
           const current = state();
           if (current.status === "loading") {
@@ -100,7 +100,7 @@ export function CoreLogDialog(props: {
             </Scroll>
           );
         }}
-      </SettingsDialogBody>
+      </View>
     </Dialog>
   );
 }

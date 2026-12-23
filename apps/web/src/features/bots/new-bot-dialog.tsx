@@ -226,7 +226,7 @@ export function NewBotDialogView({
                     ) : (
                       <span
                         data-slot="new-bot-upgrade-link"
-                        className="relative z-20 flex-none text-label font-medium whitespace-nowrap text-accent"
+                        className="relative z-20 flex-none text-label font-medium whitespace-nowrap text-accent underline underline-offset-2"
                       >
                         {cloud.upgradeLabel}
                       </span>
@@ -414,7 +414,7 @@ export function NewBotDialog({
           {...settingsLink("plan")}
           onClick={() => onOpenChange(false)}
           data-slot="new-bot-upgrade-link"
-          className="relative z-20 flex-none text-label font-medium whitespace-nowrap text-accent! no-underline hover:underline focus-visible:rounded-inner focus-visible:outline-2 focus-visible:outline-line-focus"
+          className="relative z-20 flex-none text-label font-medium whitespace-nowrap text-accent! underline underline-offset-2 focus-visible:rounded-inner focus-visible:outline-2 focus-visible:outline-line-focus"
         >
           {label}
         </Link>

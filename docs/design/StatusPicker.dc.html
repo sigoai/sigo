@@ -16,40 +16,28 @@ body{margin:0}
 </style>
 </helmet>
 <div class="{{themeClass}}" style="{{stageStyle}}">
-  <!-- Status picker (decision 0154): the one drawing behind every place that picks a status. The status menu of a Task (S, the property, the bulk bar), the Status filter, a role in Workspace settings, and the target of a deleted status. Statuses are listed by category under a quiet heading, in the order of Workspace settings -->
+  <!-- Status picker (decision 0154): the one drawing behind every place that picks a status. The status menu of a Task (S, the property, the bulk bar), the Status filter, a role in Workspace settings, and the target of a deleted status. One menu row each (rule M11) in the order of Workspace settings. The circle already says how far a status is, so there are no headings; a line parts work that is over. The filter starts with one row for each category that has several statuses, and it stands for all of them, also for one added later -->
   <div role="dialog" aria-label="{{dialogLabel}}" style="{{panelStyle}}">
-    <div style="position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 14px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
-      <div role="combobox" aria-expanded="true" aria-controls="status-options" aria-activedescendant="{{activeId}}" aria-autocomplete="list" aria-label="{{placeholder}}" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 14px; line-height: 20px">
+    <div style="height: 36px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 12px; box-shadow: inset 0 -1px 0 var(--line-overlay-divider)">
+      <div role="combobox" aria-expanded="true" aria-controls="status-options" aria-activedescendant="{{activeId}}" aria-autocomplete="list" aria-label="{{placeholder}}" style="flex: 1; min-width: 0; display: flex; align-items: center; font-size: 13px; line-height: 20px">
         <span style="white-space: nowrap">{{query}}</span>
-        <span aria-hidden="true" style="width: 1.5px; height: 18px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
+        <span aria-hidden="true" style="width: 1.5px; height: 16px; flex: none; margin: 0 1px 0 0; background: var(--accent)"></span>
         <sc-if value="{{noQuery}}" hint-placeholder-val="{{ true }}"><span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle)">{{placeholder}}</span></sc-if>
       </div>
-      <sc-if value="{{hasKeycap}}" hint-placeholder-val="{{ true }}"><kbd style="{{keycap}}">S</kbd></sc-if>
       <sc-if value="{{hasQuery}}" hint-placeholder-val="{{ false }}">
         <button type="button" aria-label="Clear search" style="width: 20px; height: 20px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted)"><svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3.5 3.5l9 9M12.5 3.5l-9 9"></path></svg></button>
       </sc-if>
     </div>
 
     <div id="status-options" role="listbox" aria-multiselectable="{{multi}}" aria-label="Statuses" style="box-sizing: border-box; padding: 4px">
-      <sc-for list="{{sections}}" as="g" hint-placeholder-count="5">
+      <sc-for list="{{sections}}" as="g" hint-placeholder-count="2">
         <div role="group" aria-label="{{g.name}}">
-          <!-- A category heading. In the filter it is an option of its own and stands for any status in the category -->
-          <sc-if value="{{g.isTitle}}" hint-placeholder-val="{{ true }}">
-            <div style="padding: 6px 8px 2px; font-size: 11px; line-height: 16px; font-weight: 500; color: var(--fg-subtle)">{{g.name}}</div>
-          </sc-if>
-          <sc-if value="{{g.isOption}}" hint-placeholder-val="{{ false }}">
-            <div role="option" aria-checked="{{g.checked}}" aria-label="Any {{g.name}} status, {{g.count}} Tasks" style="{{g.style}}">
-              <span aria-hidden="true" style="{{g.mark}}"><sc-if value="{{g.isOn}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span>
-              <span style="flex: 1; min-width: 0">{{g.name}}</span>
-              <span style="flex: none; min-width: 16px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{g.count}}</span>
-            </div>
-          </sc-if>
+          <sc-if value="{{g.hasLine}}" hint-placeholder-val="{{ false }}"><div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div></sc-if>
           <sc-for list="{{g.rows}}" as="r" hint-placeholder-count="2">
-            <div id="{{r.id}}" role="option" aria-selected="{{r.selected}}" aria-checked="{{r.checked}}" aria-describedby="{{r.describedBy}}" aria-label="{{r.aria}}" style="{{r.style}}">
+            <div id="{{r.id}}" role="option" aria-selected="{{r.selected}}" aria-checked="{{r.checked}}" aria-describedby="{{r.describedBy}}" aria-label="{{r.aria}}" title="{{r.about}}" style="{{r.style}}">
               <sc-if value="{{isMulti}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{r.mark}}"><sc-if value="{{r.isOn}}" hint-placeholder-val="{{ false }}"><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5 6.5 11.5 12.5 4.5"></path></svg></sc-if></span></sc-if>
-              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg>
-              <span style="{{r.nameStyle}}">{{r.pre}}<span style="color: var(--accent)">{{r.hit}}</span>{{r.post}}</span>
-              <sc-if value="{{r.hasMatch}}" hint-placeholder-val="{{ false }}"><span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--fg-subtle)">{{r.matchPre}}<span style="color: var(--accent)">{{r.matchHit}}</span>{{r.matchPost}}</span></sc-if>
+              <sc-if value="{{r.s}}" hint-placeholder-val="{{ true }}"><svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" style="flex: none"><circle cx="8" cy="8" r="6.25" fill="none" style="{{r.s.ring}}" stroke-width="1.5" stroke-dasharray="{{r.s.dash}}"></circle><path d="{{r.s.pie}}" style="{{r.s.pieStyle}}"></path><path d="{{r.s.mark}}" fill="none" style="{{r.s.markStyle}}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"></path></svg></sc-if>
+              <span style="{{r.nameStyle}}">{{r.pre}}<span style="font-weight: 600">{{r.hit}}</span>{{r.post}}</span>
               <sc-if value="{{r.hasCount}}" hint-placeholder-val="{{ false }}"><span style="flex: none; min-width: 16px; text-align: right; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{r.count}}</span></sc-if>
               <sc-if value="{{r.isCurrent}}" hint-placeholder-val="{{ false }}"><svg role="img" aria-label="Current" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" style="flex: none; color: var(--fg-muted)"><path d="M3.5 8.5l3 3 6-7"></path></svg></sc-if>
             </div>
@@ -58,13 +46,10 @@ body{margin:0}
       </sc-for>
     </div>
 
-    <!-- Why some statuses are not offered: only when a role or the category limits the choice. The others are left out of the list, never shown disabled -->
-    <sc-if value="{{hasWhy}}" hint-placeholder-val="{{ false }}">
-      <p style="margin: 0; padding: 4px 12px 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{why}}</p>
+    <!-- Only where a choice moves Tasks or is limited: what picking the highlighted status does, and why some are not offered. Two lines are reserved, so moving through the list never moves the list -->
+    <sc-if value="{{hasNote}}" hint-placeholder-val="{{ false }}">
+      <p id="status-about" style="margin: 0; min-height: 48px; box-sizing: border-box; padding: 8px 12px; box-shadow: inset 0 1px 0 var(--line-overlay-divider); font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span style="color: var(--fg-on-popover)">{{outcome}}</span>{{why}}</p>
     </sc-if>
-
-    <!-- What the highlighted status is for, or what picking it does. Two lines are always reserved, so moving through the list never moves the list -->
-    <div id="status-about" style="height: 48px; flex: none; box-sizing: border-box; display: flex; align-items: center; padding: 0 14px; box-shadow: inset 0 1px 0 var(--line-overlay-divider); font-size: 12px; line-height: 16px; color: var(--fg-muted)"><span style="display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden"><span style="color: var(--fg-on-popover)">{{outcome}}</span>{{about}}</span></div>
     <sc-if value="{{hasFooter}}" hint-placeholder-val="{{ true }}">
     <div style="flex: none; padding: 4px; box-shadow: inset 0 1px 0 var(--line-overlay-divider)">
       <button type="button" style="width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left">
@@ -82,21 +67,23 @@ class Component extends DCLogic {
     const theme = this.props.theme ?? 'light';
     const state = this.props.state ?? 'menu';
 
-    // Statuses of the Payments Workspace in the order of Workspace settings: [name, category, color, when to use it, Tasks, roles].
-    // DeskWorkspaceStatuses, DeskTaskList, and DeskTaskDetail use the same names, colors, counts, and roles
+    // Statuses of the Payments Workspace in the order of Workspace settings: [name, category, color, Tasks].
+    // DeskWorkspaceStatuses, DeskTaskList, and DeskTaskDetail use the same names, colors and counts
     const STATUSES = [
-      ['Backlog', 'Backlog', 'label-gray', 'Worth doing some day. Nobody has planned it yet.', 2, []],
-      ['Planned', 'Unstarted', 'label-gray', 'Agreed to do, but not picked for this week.', 2, ['New Tasks']],
-      ['Next up', 'Unstarted', 'label-teal', 'Picked for this week. Start these first.', 2, []],
-      ['In progress', 'Started', 'label-yellow', 'Someone or a Bot is working on it.', 2, ['Delegated work']],
-      ['In review', 'Started', 'label-blue', 'A delivery waits for its reviewer.', 2, ['Review requests']],
-      ['Changes requested', 'Started', 'label-red', 'The reviewer asked for changes. The owner picks it up again.', 1, ['Change requests']],
-      ['Staging', 'Started', 'label-violet', 'Merged after review and on staging. Check it there before the release.', 4, []],
-      ['Accepted', 'Completed', 'label-green', 'The work is done and accepted, by review or by hand.', 12, ['Accepted work']],
-      ['Canceled', 'Canceled', 'label-gray', '', 3, ['Canceled Tasks']],
-      ['Duplicate', 'Canceled', 'label-gray', 'The same work as another Task. Link to it.', 1, ['Duplicates']]
+      ['Backlog', 'Backlog', 'label-gray', 2],
+      ['Planned', 'Unstarted', 'label-gray', 2],
+      ['Next up', 'Unstarted', 'label-teal', 2],
+      ['In progress', 'Started', 'label-yellow', 2],
+      ['In review', 'Started', 'label-blue', 2],
+      ['Changes requested', 'Started', 'label-red', 1],
+      ['Staging', 'Started', 'label-violet', 4],
+      ['Accepted', 'Completed', 'label-green', 12],
+      ['Canceled', 'Canceled', 'label-gray', 3],
+      ['Duplicate', 'Canceled', 'label-gray', 1]
     ];
-    const CATEGORIES = ['Backlog', 'Unstarted', 'Started', 'Completed', 'Canceled'];
+    // What a status is for, written in Workspace settings: the tooltip of its row
+    const ABOUT = { Backlog: 'Worth doing some day. Nobody has planned it yet.', Planned: 'Agreed to do, but not picked for this week.', 'Next up': 'Picked for this week. Start these first.', 'In progress': 'Someone or a Bot is working on it.', 'In review': 'A delivery waits for its reviewer.', 'Changes requested': 'The reviewer asked for changes. The owner picks it up again.', Staging: 'Merged after review and on staging. Check it there before the release.', Accepted: 'The work is done and accepted, by review or by hand.', Duplicate: 'The same work as another Task. Link to it.' };
+    const GROUPS = [['Open', ['Backlog', 'Unstarted', 'Started']], ['Over', ['Completed', 'Canceled']]];
 
     // Glyph: the category sets the shape, the status sets the color. In Started the pie grows with the position, from a quarter to three quarters
     const pie = (frac, r) => {
@@ -118,16 +105,16 @@ class Component extends DCLogic {
     const open = (s) => ['Backlog', 'Unstarted', 'Started'].includes(s[1]);
     const SETUP = {
       // PAY-41 is In review; Down twice from it reaches Staging
-      menu: { placeholder: 'Change status…', keep: () => true, current: 'In review', active: 'Staging', footer: true, keycap: true },
+      menu: { placeholder: 'Change status…', keep: () => true, current: 'In review', active: 'Staging', footer: true },
       search: { placeholder: 'Change status…', query: 'rev', keep: () => true, current: 'In review', active: 'In review', footer: true },
-      // The Status filter of DeskTaskList: any Started status, and Next up
-      filter: { placeholder: 'Filter by status', keep: () => true, multi: true, picked: ['Started', 'Next up'], active: 'Next up' },
+      // The Status filter of DeskTaskList
+      filter: { placeholder: 'Filter by status', keep: () => true, multi: true, picked: ['Any started', 'Next up'], active: 'Next up' },
       // New Tasks start in: Backlog and Unstarted only
-      role: { placeholder: 'New Tasks start in…', keep: (s) => ['Backlog', 'Unstarted'].includes(s[1]), current: 'Planned', active: 'Next up', why: 'New Tasks can only start in a Backlog or Unstarted status.' },
+      role: { placeholder: 'New Tasks start in…', keep: (s) => ['Backlog', 'Unstarted'].includes(s[1]), current: 'Planned', active: 'Next up', why: 'Only a status for work that has not started.' },
       // Deleting Staging: 4 open Tasks may go to any other open status
       delete: { placeholder: 'Move 4 Tasks to…', keep: (s) => open(s) && s[0] !== 'Staging', active: 'In review', source: 'Staging' },
       // Deleting In review: it holds Review requests, so only another Started status can take it
-      'delete-role': { placeholder: 'Move 2 Tasks to…', keep: (s) => s[1] === 'Started' && s[0] !== 'In review', active: 'Staging', source: 'In review', why: 'It holds Review requests, so it can only go to a Started status.' }
+      'delete-role': { placeholder: 'Move 2 Tasks to…', keep: (s) => s[1] === 'Started' && s[0] !== 'In review', active: 'Staging', source: 'In review', why: 'Review requests go there too.' }
     }[state];
     const query = SETUP.query ?? '', multi = !!SETUP.multi, picked = SETUP.picked ?? [];
 
@@ -136,40 +123,36 @@ class Component extends DCLogic {
     const rowBase = 'height: 28px; box-sizing: border-box; display: flex; align-items: center; gap: 8px; padding: 0 8px; border-radius: var(--radius-inner); font-size: 13px; line-height: 18px; font-weight: 400;';
     const markOf = (isOn, faint) => 'width: 16px; height: 16px; flex: none; box-sizing: border-box; display: grid; place-items: center; border-radius: var(--radius-inner); '
       + (isOn ? 'background: var(--fill-primary); color: var(--fg-on-primary);' : 'box-shadow: inset 0 0 0 1.5px var(--line-control);') + (faint ? ' opacity: .45;' : '');
-    // A search keeps the headings and matches names and descriptions; a match outside the name is shown in the row
-    const matches = (s) => !query || (s[0] + ' ' + s[3]).toLowerCase().includes(query.toLowerCase());
+    const matches = (s) => !query || s[0].toLowerCase().includes(query.toLowerCase());
+    // One row for a whole category, only where it is more than one status
+    const ANY = { Unstarted: 'Any not started', Started: 'Any started', Canceled: 'Any canceled' };
     const row = (s) => {
-      const [name, cat, , about, count] = s, active = SETUP.active === name, current = SETUP.current === name;
-      const byCategory = picked.includes(cat), isOn = picked.includes(name) || byCategory;
-      const inName = !query || name.toLowerCase().includes(query.toLowerCase());
-      // A match deep in the description starts the excerpt at the word before it
-      const at = about.toLowerCase().indexOf(query.toLowerCase()), from = at > 16 ? about.lastIndexOf(' ', at - 2) + 1 : 0;
-      const [pre, hit, post] = split(name, inName ? query : ''), [matchPre, matchHit, matchPost] = inName ? ['', '', ''] : split((from ? '… ' : '') + about.slice(from), query);
-      return { s: glyph(name), id: active ? 'status-active' : undefined, describedBy: active ? 'status-about' : undefined, selected: multi ? undefined : String(current), checked: multi ? String(isOn) : undefined,
-        isOn, mark: markOf(isOn, byCategory), isCurrent: current, hasCount: multi, count: String(count), pre, hit, post, hasMatch: !inName, matchPre, matchHit, matchPost,
+      const [name, cat, , count] = s, active = SETUP.active === name, current = SETUP.current === name;
+      const byCategory = multi && picked.includes(ANY[cat]), isOn = picked.includes(name) || byCategory;
+      const [pre, hit, post] = split(name, query);
+      return { s: glyph(name), about: ABOUT[name] ?? '', id: active ? 'status-active' : undefined, describedBy: active && (SETUP.source || SETUP.why) ? 'status-about' : undefined, selected: multi ? undefined : String(current), checked: multi ? String(isOn) : undefined,
+        any: false, isOn, mark: markOf(isOn, byCategory), isCurrent: current, hasCount: multi, count: String(count), pre, hit, post,
         aria: name + (current ? ', current' : '') + (multi ? ', ' + count + ' Tasks' : ''),
-        nameStyle: (!inName ? 'flex: none;' : 'flex: 1; min-width: 0;') + ' white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
+        nameStyle: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
         style: rowBase + (active ? ' background: var(--fill-strong);' : '') };
     };
-    const sections = CATEGORIES.map((cat) => {
-      const rows = STATUSES.filter((s) => s[1] === cat && SETUP.keep(s) && matches(s)).map(row);
-      const isOn = picked.includes(cat), count = STATUSES.filter((s) => s[1] === cat).reduce((n, s) => n + s[4], 0);
-      return { name: cat, rows, isTitle: !multi, isOption: multi, isOn, checked: String(isOn), count: String(count), mark: markOf(isOn), style: rowBase };
-    }).filter((g) => g.rows.length);
+    const anyRows = !multi ? [] : Object.entries(ANY).map(([cat, name]) => { const all = STATUSES.filter((s) => s[1] === cat), count = String(all.reduce((n, s) => n + s[3], 0)), isOn = picked.includes(name);
+      return { any: true, about: '', s: null, id: undefined, describedBy: undefined, selected: undefined, checked: String(isOn), isOn, mark: markOf(isOn), isCurrent: false, hasCount: true, count, pre: name, hit: '', post: '', aria: name + ', ' + count + ' Tasks', nameStyle: 'flex: 1; min-width: 0;', style: rowBase }; });
+    const sections = [...(anyRows.length ? [{ name: 'Whole categories', rows: anyRows, hasLine: false }] : []), ...GROUPS.map(([name, cats]) => ({ name, rows: STATUSES.filter((s) => cats.includes(s[1]) && SETUP.keep(s) && matches(s)).map(row) }))
+      .filter((g) => g.rows.length)].map((g, i) => ({ ...g, hasLine: i > 0 }));
 
     const active = STATUSES.find((s) => s[0] === SETUP.active);
     const source = STATUSES.find((s) => s[0] === SETUP.source);
-    // Deleting says what picking does; everywhere else the line describes the highlighted status
-    const outcome = source ? source[4] + ' Tasks in ' + source[0] + ' will show ' + active[0] + '. ' : '';
-    const about = source ? (source[5].length ? source[5].join(', ') + ' go there too.' : source[0] + ' is deleted, and Undo brings it back.') : active[3];
+    // Deleting says what picking does
+    const outcome = source ? source[3] + ' Tasks move to ' + active[0] + '. ' : '';
+    const why = SETUP.why ?? (source ? 'You can undo it.' : '');
     const placed = !!this.props.placed;
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', placeholder: SETUP.placeholder, query, noQuery: !query, hasQuery: !!query, hasKeycap: !!SETUP.keycap, multi: String(multi), isMulti: multi,
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', placeholder: SETUP.placeholder, query, noQuery: !query, hasQuery: !!query, multi: String(multi), isMulti: multi,
       dialogLabel: source ? 'Move ' + source[0] + ' Tasks to' : multi ? 'Filter by status' : SETUP.placeholder.replace('…', ''), activeId: 'status-active', sections,
-      hasWhy: !!SETUP.why, why: SETUP.why ?? '', outcome, about, hasFooter: !!SETUP.footer,
+      hasNote: !!(outcome || why), why, outcome, hasFooter: !!SETUP.footer,
       stageStyle: (placed ? '' : 'min-height: 720px; box-sizing: border-box; padding: 40px; background: var(--surface-card); ') + 'width: 100%; font-family: var(--font-sans); font-size: 13px; line-height: 20px; color: var(--fg); -webkit-font-smoothing: antialiased',
-      panelStyle: 'width: 300px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);',
-      keycap: 'min-width: 20px; height: 20px; flex: none; box-sizing: border-box; padding: 0 6px; display: grid; place-items: center; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-sans); font-size: 11px; line-height: 16px; color: var(--fg-muted);'
+      panelStyle: 'width: 248px; box-sizing: border-box; display: flex; flex-direction: column; border-radius: var(--radius-card); overflow: hidden; background: var(--surface-popover); color: var(--fg-on-popover); border: 1px solid var(--line-overlay); box-shadow: var(--elevation-overlay);'
     };
   }
 }

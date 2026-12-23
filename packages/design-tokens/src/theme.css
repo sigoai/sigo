@@ -20,7 +20,7 @@
   --surface-sidebar: #F7F7F8;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
   --fg-muted: #55565E;
-  --fg-subtle: #696A73;
+  --fg-subtle: #66676F;
   --line-hair: rgba(0,0,0,0.06);
   --line: rgba(0,0,0,0.085);
   --line-input: var(--line);
@@ -29,9 +29,9 @@
   --fill-primary: #18181B;
   --fg-on-primary: #FFFFFF;
   --fill-primary-dim: color-mix(in oklch, transparent, var(--fill-primary) 12%);
-  --accent: #4F57D9;
+  --accent: #18181B;
   --fg-on-accent: #FFFFFF;
-  --accent-dim: rgba(79,87,217,0.1);
+  --accent-dim: rgba(0,0,0,0.07);
   --fg-on-accent-dim: var(--accent);
   --line-focus: var(--accent);
   --status-attention: #DC2626;
@@ -98,7 +98,7 @@
   --surface-group: #FFFFFF;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(0,0,0,0.14);
-  --fill-switch-on: var(--accent);
+  --fill-switch-on: var(--status-done);
   --fill-switch-thumb: #FFFFFF;
   --syntax-plain: var(--fg);
   --syntax-comment: #595966;
@@ -147,8 +147,8 @@
   --surface-modal: #1B1B20;
   --surface-sidebar: #0F0F12;
   --surface-vibrancy: color-mix(in oklch, transparent, var(--surface-sidebar) 78%);
-  --fg-muted: #A1A1AA;
-  --fg-subtle: #92929C;
+  --fg-muted: #A9A9B2;
+  --fg-subtle: #9E9EA8;
   --line-hair: rgba(255,255,255,0.07);
   --line: rgba(255,255,255,0.11);
   --line-input: var(--line);
@@ -157,9 +157,9 @@
   --fill-primary: #EDEDEF;
   --fg-on-primary: #0B0B0D;
   --fill-primary-dim: color-mix(in oklch, transparent, var(--fill-primary) 14%);
-  --accent: #8B93FF;
+  --accent: #EDEDEF;
   --fg-on-accent: #0B0B0D;
-  --accent-dim: rgba(139,147,255,0.14);
+  --accent-dim: rgba(255,255,255,0.1);
   --fg-on-accent-dim: var(--accent);
   --line-focus: var(--accent);
   --status-attention: #F87171;
@@ -226,7 +226,7 @@
   --surface-group: #2B2B31;
   --fg-disabled: var(--fg-muted);
   --fill-switch-off: rgba(255,255,255,0.16);
-  --fill-switch-on: var(--accent);
+  --fill-switch-on: var(--status-done);
   --fill-switch-thumb: #FFFFFF;
   --syntax-plain: var(--fg);
   --syntax-comment: #A1A3B0;

@@ -5,6 +5,7 @@ import type {
   SyncCollection,
   SyncCollectionDescriptor,
 } from "./sync-collections.ts";
+import { readRowId, SyncRowError } from "./sync-row-error.ts";
 
 const internalStateByFacade = new WeakMap<object, InternalCollectionState>();
 
@@ -23,7 +24,9 @@ export function isSyncCollectionReady(collection: object): boolean {
 export function createTypedFacade<T extends Record<string, unknown>>(
   state: InternalCollectionState,
   descriptor: SyncCollectionDescriptor<T>,
+  reportInvalidRow: (error: SyncRowError) => void,
 ): SyncCollection<T> {
+  const reportedRows = new WeakSet<Record<string, unknown>>();
   const localTypedItems = new WeakMap<Record<string, unknown>, T>();
   let cachedSource: readonly Record<string, unknown>[] | null = null;
   let cachedItems: readonly T[] = [];
@@ -32,7 +35,14 @@ export function createTypedFacade<T extends Record<string, unknown>>(
     const known = descriptor.readTyped?.(value) ?? localTypedItems.get(value);
     if (known !== undefined) return known;
     const parsed = descriptor.schema.safeParse(value);
-    if (!parsed.success) return undefined;
+    if (!parsed.success) {
+      // Reads repeat on every render, so report each stored row once.
+      if (!reportedRows.has(value)) {
+        reportedRows.add(value);
+        reportInvalidRow(new SyncRowError(descriptor.name, readRowId(value), parsed.error));
+      }
+      return undefined;
+    }
     localTypedItems.set(value, parsed.data);
     return parsed.data;
   };

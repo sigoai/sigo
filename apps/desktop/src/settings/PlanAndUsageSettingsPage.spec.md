@@ -10,9 +10,9 @@ Plan, a page inside Account (`DeskPlanUsage.dc.html`, Decisions 0143 and 0167).
 
 ## Structure
 
-- A tinted block comes first only when today's cloud computer time is used up.
+- A bold sentence with its button comes first only when the plan is about to change, a payment failed, or today's cloud computer time is used up. No tint.
 - The plan's name, what it includes, and one button: `Upgrade to Pro` or `Manage billing`. Then `Compare plans`.
-- `Usage`: plain numbers, no bars. A number turns to the attention color from 80%.
+- `Usage`: only what has a limit, as plain numbers, no bars. From 80% the number is `fg` and says what is left. Red is for what needs an answer.
 
 ## Variants
 
@@ -21,7 +21,7 @@ Plan, a page inside Account (`DeskPlanUsage.dc.html`, Decisions 0143 and 0167).
 ## States
 
 - `platform`: desktop / web
-- `plan`: free / pro / proYearly / max / canceling / pastDue / appStore
+- `plan`: free / pro / proYearly / max / canceling / pastDue / appStore / error
 
 ## Props mapping
 
@@ -32,7 +32,7 @@ Plan, a page inside Account (`DeskPlanUsage.dc.html`, Decisions 0143 and 0167).
 
 ## Tokens
 
-- `surface-pane`, `fill-faint`, `fill-hover`, `fill-primary`, `fg-on-primary`, `fg`, `fg-muted`, `fg-subtle`, `status-attention`, `radius-card`, `radius-inner`, `text-body`, `text-label`.
+- `surface-pane`, `fill-regular`, `fill-hover`, `fill-primary`, `fg-on-primary`, `fg`, `fg-muted`, `fg-subtle`, `radius-capsule`, `text-body`, `text-label`.
 
 ## Accessibility
 

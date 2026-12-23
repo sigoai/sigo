@@ -3,7 +3,7 @@
 > Criteria: consistent ubiquitous language, single authority per state, unidirectional dependencies, and clear aggregate transaction boundaries.
 > Changes from v1 to v2: `relay` returned to the context layer; `device` split into two models; `presence` demoted to a read model; `terminals` clarified as a projection rather than an aggregate; deployment mapping and consistency boundaries added.
 > Changes from v2 to v3: accounts and relay replace invite codes ([ADR-0002](./adr/0002-accounts-and-relay-replace-invites.md)). `accounts` is implemented with better-auth; `PairingInvite` is removed and replaced by `AccessPolicy`, `PendingApproval`, and `AddDeviceCode`; Host daemon proves its identity to the relay with its environment key instead of shared secrets.
-> Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with four React-free foundation packages (`sqlite-store`, `decision-protocol`, `bot-tooling`, `pi-brain-adapter`); `terminals` retains zero-orchestration purity while `bots` owns Bot brain orchestration over `bots.sqlite` and disposable `pi-engine.sqlite`.
+> Changes from v3 to v4: 24/7 Sigo Bots and zero-knowledge Cloud environments added ([ADR-0030](./adr/0030-container-unified-bot-runtime-and-zero-knowledge-cloud-environments.md), [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md), [ADR-0032](./adr/0032-stateful-subscription-cli-provider-adapter-and-quota-coalescing.md)). Six contexts added (`bots`, `skills`, `routines`, `connectors`, `model-access`, `cloud-environments`) with the React-free foundation package `sqlite-store`; `terminals` retains zero-orchestration purity while `bots` owns Bot orchestration over `bots.sqlite`. The TypeScript engine packages and context server code from that version were deleted after the Rust cutover ([ADR-0072](./adr/0072-rust-host-daemon-and-sigo-cli.md)).
 > Accepted architecture update ([ADR-0087](./adr/0087-native-desktop-workbench-on-nsh.md)): Desktop rebuilds as a native macOS Apple Silicon app on NSH with a Rust client core (`sigo-*-machine`, `sigo-*-client`, `apps/desktop/ext/sigo-native`), Web retires the workbench (retaining Workspaces, Tasks, Documents, Projects, Explainers, Bots, and Settings, and running inside Desktop as Web surfaces at `sigo-app://web/`), and the loopback HTTP workbench transport and Local owner cookie are removed at cutover.
 
 ---
@@ -130,10 +130,9 @@ Cloud:        relay ← accounts ; relay/contract + relay/schema + terminals/con
               collab/schema ← workspaces ← tasks ← documents (ADR-0069)
               accounts/contract + workspaces ← explainers (ADR-0075)
 Environment:  accounts/contract + relay/contract ← access ← environment (also accounts/contract, relay/contract)
-              environment/server ← bots ; cloud-environments/contract ← routines
+              terminals/contract ← bots ; cloud-environments/contract ← routines
               (skills, connectors, model-access have zero sibling context imports; Bot capability contexts are wired in the Rust Host daemon/runtime)
-Shared:       environment ← terminals ; terminals/contract + environment ← layout ; terminals/contract + environment/contract (+ environment/server in files/server) ← files ; terminals/contract ← conversations
-Bot packages: sqlite-store ← decision-protocol ← bot-tooling ← pi-brain-adapter (quarantines @earendil-works/pi-* & CLI SDKs)
+Shared:       environment ← terminals ; terminals/contract + environment ← layout ; terminals/contract ← files ; terminals/contract ← conversations
 Protocol:     hc-rpc ← environment ; relay-tunnel ← relay, environment
 ```
 
@@ -145,31 +144,30 @@ Acyclic. Only `/contract` may cross trust boundaries.
 
 [ADR-0036](./adr/0036-personal-workspace-entitlement-and-service-split.md) defines the target service boundary. `apps/server` owns Accounts, authentication, account-to-Environment links, and Workspace data. Relay owns encrypted transport, and Environments retain device trust and execution authority. The table below describes the existing runtime.
 
-| State                                                                                    | Authority                | Sigo's role                                                                                                |
-| ---------------------------------------------------------------------------------------- | ------------------------ | ---------------------------------------------------------------------------------------------------------- |
-| Account, plan, quota, `AccountSession`, device codes                                     | Cloud                    | Owns                                                                                                       |
-| `EnvironmentLink` / Tunnel / `BootstrapGrant`                                            | Cloud                    | Owns                                                                                                       |
-| `PushRegistration` / `Delivery`                                                          | Cloud                    | Owns                                                                                                       |
-| `Explainer` / `FollowUp` / `ExplainerReport` (ADR-0075)                                  | Cloud                    | Owns (`ExplainerStore`, D1 `explainer_reports`, content in R2, public serving via `sigo-explainer-public`) |
-| `SharedExplainer` / `ExplainerComment` (ADR-0075)                                        | Cloud                    | Owns (`WorkspaceStore`, D1 `workspace_explainer_departures`); `ExplainerStore` decides live sharing        |
-| `PresenceSnapshot`                                                                       | Published by env         | Encrypted cloud projection                                                                                 |
-| `TrustedDevice` / `AccessSession` / `AccessPolicy` / `PendingApproval` / `AddDeviceCode` | Environment              | Owns                                                                                                       |
-| Environment identity and routes                                                          | Environment              | Owns                                                                                                       |
-| `CoreSession` / `Machine` catalogs                                                       | `herdr-core`             | Read-only catalog                                                                                          |
-| `Terminal` / `Status` / `Turn` / `Parent`                                                | `herdr-core`             | Projection only                                                                                            |
-| Agent status, turn, seen progress, and request staleness                                 | `herdr-core`             | Source facts and labels                                                                                    |
-| `InboxMark` (read, snoozed, muted, pinned)                                               | Environment              | Owns                                                                                                       |
-| Takeover log (which trusted device took control/typed and when via Sigo)                 | Environment              | Owns (bounded)                                                                                             |
-| Desktop focus (for Handoff: last viewed terminal, away state)                            | Environment              | Owns (transient)                                                                                           |
-| Terminal bytes and screen                                                                | `herdr-core`             | Forwards only                                                                                              |
-| Spaces / tabs / panes                                                                    | Client-shared layout     | Owns (via CAS)                                                                                             |
-| `CloudEnvironmentHost` / `CloudRuntimeLedger`                                            | Cloud                    | Owns (zero plaintext conversation state)                                                                   |
-| `SealedWebhookMailbox`                                                                   | Cloud (transient)        | Stores X25519 sealed ciphertexts until ack                                                                 |
-| `BotPresenceSnapshot` / `EncryptedBotReadSnapshot`                                       | Published by env         | Encrypted cloud/R2 read projections                                                                        |
-| `Bot`, `Soul` (`SOUL.md`), `BotMemory` (`MEMORY.md`), `BotConversation`, `BotTurn`       | Environment              | Owns (`bots.sqlite` + Bot files)                                                                           |
-| `BotTask` (`#41`), `Proof`, `DecisionCard`, `SettingsCard`, `DelegatedAnswer`            | Environment              | Owns (`bots.sqlite`)                                                                                       |
-| `Skill` / `SkillVersion`, `Routine` / `ConditionState`, `Connection`, `QuotaWindowState` | Environment              | Owns (`bots.sqlite` namespaced tables)                                                                     |
-| Active brain fibers, prompt-cache window, compaction `head`, `ToolPark` signals          | Environment (disposable) | Engine cache in `pi-engine.sqlite`                                                                         |
+| State                                                                                    | Authority            | Sigo's role                                                                                                |
+| ---------------------------------------------------------------------------------------- | -------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Account, plan, quota, `AccountSession`, device codes                                     | Cloud                | Owns                                                                                                       |
+| `EnvironmentLink` / Tunnel / `BootstrapGrant`                                            | Cloud                | Owns                                                                                                       |
+| `PushRegistration` / `Delivery`                                                          | Cloud                | Owns                                                                                                       |
+| `Explainer` / `FollowUp` / `ExplainerReport` (ADR-0075)                                  | Cloud                | Owns (`ExplainerStore`, D1 `explainer_reports`, content in R2, public serving via `sigo-explainer-public`) |
+| `SharedExplainer` / `ExplainerComment` (ADR-0075)                                        | Cloud                | Owns (`WorkspaceStore`, D1 `workspace_explainer_departures`); `ExplainerStore` decides live sharing        |
+| `PresenceSnapshot`                                                                       | Published by env     | Encrypted cloud projection                                                                                 |
+| `TrustedDevice` / `AccessSession` / `AccessPolicy` / `PendingApproval` / `AddDeviceCode` | Environment          | Owns                                                                                                       |
+| Environment identity and routes                                                          | Environment          | Owns                                                                                                       |
+| `CoreSession` / `Machine` catalogs                                                       | `herdr-core`         | Read-only catalog                                                                                          |
+| `Terminal` / `Status` / `Turn` / `Parent`                                                | `herdr-core`         | Projection only                                                                                            |
+| Agent status, turn, seen progress, and request staleness                                 | `herdr-core`         | Source facts and labels                                                                                    |
+| `InboxMark` (read, snoozed, muted, pinned)                                               | Environment          | Owns                                                                                                       |
+| Takeover log (which trusted device took control/typed and when via Sigo)                 | Environment          | Owns (bounded)                                                                                             |
+| Desktop focus (for Handoff: last viewed terminal, away state)                            | Environment          | Owns (transient)                                                                                           |
+| Terminal bytes and screen                                                                | `herdr-core`         | Forwards only                                                                                              |
+| Spaces / tabs / panes                                                                    | Client-shared layout | Owns (via CAS)                                                                                             |
+| `CloudEnvironmentHost` / `CloudRuntimeLedger`                                            | Cloud                | Owns (zero plaintext conversation state)                                                                   |
+| `SealedWebhookMailbox`                                                                   | Cloud (transient)    | Stores X25519 sealed ciphertexts until ack                                                                 |
+| `BotPresenceSnapshot` / `EncryptedBotReadSnapshot`                                       | Published by env     | Encrypted cloud/R2 read projections                                                                        |
+| `Bot`, `Soul` (`SOUL.md`), `BotMemory` (`MEMORY.md`), `BotConversation`, `BotTurn`       | Environment          | Owns (`bots.sqlite` + Bot files)                                                                           |
+| `BotTask` (`#41`), `Proof`, `DecisionCard`, `SettingsCard`, `DelegatedAnswer`            | Environment          | Owns (`bots.sqlite`)                                                                                       |
+| `Skill` / `SkillVersion`, `Routine` / `ConditionState`, `Connection`, `QuotaWindowState` | Environment          | Owns (`bots.sqlite` namespaced tables)                                                                     |
 
 ### Persisted store ownership (ADR-0082)
 
@@ -184,7 +182,6 @@ Each SQLite database and owner-only state file has one owning Rust crate:
 | `workspace-replica.sqlite`           | `sigo-workspace-replica`                                                                                                     | Local-first Workspace, Task, Project, and Document replica plus outbox                                                                                                                     |
 | `bots.sqlite`                        | `sigo-runtime` (assembles `sigo-bots`, `sigo-skills`, `sigo-routines`, `sigo-connectors`, `sigo-model-access` `SchemaPlan`s) | Single authoritative Bot store; `sigo-daemon` never opens or queries it                                                                                                                    |
 | `runtime-state.pb`                   | `sigo-runtime` (`RuntimeStatePublisher`)                                                                                     | Compact owner-only Protobuf snapshot of Bots, Routines, webhook/connector degradation, and pending push/Live Activity demand; absent when a Computer has no configured Bot or Routine work |
-| `pi-engine.sqlite`                   | `pi-brain-adapter` (disposable)                                                                                              | Rebuildable from `bots.sqlite`, `SOUL.md`, and `MEMORY.md`                                                                                                                                 |
 | `instance.lock`                      | `sigo-store` (`InstanceLock`)                                                                                                | Host daemon single-instance WAL lock (`holder` row)                                                                                                                                        |
 | `daemon-health.json`                 | `sigo-host-core` (`StartupHealth`)                                                                                           | Startup failure/serving record read by `sigo doctor`, `sigo daemon start`, and Desktop offline Settings                                                                                    |
 | `daemon.sock`                        | `sigo-host-core` / `sigo-daemon`                                                                                             | Host daemon Unix socket authenticated via OS peer-credential UID (`SessionCaller::Local`)                                                                                                  |
@@ -225,7 +222,7 @@ Must be eventually consistent:
 | Presence consistent with Terminal        | Host daemon publishes from core events; monotonic `turn`, older snapshots dropped                                                                                  |
 | Tunnel status vs. environment link       | Environment report after relay reconnect is authoritative                                                                                                          |
 | Account deletion vs. environment trust   | Cloud unlinks and stops signing grants; existing `TrustedDevice` records stay under environment control while local status shows account unlinked                  |
-| `bots.sqlite` outbox vs. `pi-engine`     | Deterministic `operationId` / `SignalKey` replay on startup; `pi-engine.sqlite` is rebuildable from `SOUL.md`, `MEMORY.md`, and `bot_compaction_mirror`            |
+| `bots.sqlite` outbox vs. engine session  | Deterministic `operationId` / `SignalKey` replay on startup; the coding-plan session is rebuildable from `SOUL.md`, `MEMORY.md`, and `bot_compaction_mirror`       |
 | Cloud Bot read snapshots vs. live Bot    | Monotonic `snapshotSeq` encrypted by the Host daemon on turn settle and pre-hibernation; live Secure channel supersedes snapshot when connected                    |
 
 ---
@@ -350,7 +347,7 @@ crates/              native Rust workspace (5-layer DAG, ADR-0079 to ADR-0087)
 
 packages/
   desktop-bridge/ relay-tunnel/ terminal-vt/ streaming-render/ code-view/
-  sqlite-store/ decision-protocol/ bot-tooling/ pi-brain-adapter/ daemon-protocol/ secure-channel/
+  sqlite-store/ daemon-protocol/ secure-channel/
   collab/ state/ commands/ keymap/ design-tokens/ brand/ golden-vectors/
 ```
 
@@ -360,7 +357,7 @@ Internal folders (`domain/`, `application/`, `infrastructure/`) vary by context 
 
 ## 8. Explicitly out of scope
 
-- No agent orchestration inside `@sigo/terminals` (`herdr-core` remains sole authority for terminal and `Run` lifecycles; Bot brain orchestration lives strictly in `@sigo/bots` and its sibling capability contexts per [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md)).
+- No agent orchestration inside `@sigo/terminals` (`herdr-core` remains sole authority for terminal and `Run` lifecycles; Bot orchestration lives strictly in `sigo-bots` and its sibling capability crates per [ADR-0031](./adr/0031-bot-agent-layering-capability-contexts-and-pi-engine-quarantine.md)).
 - No modeling of holders, PTYs, or program lifecycles (owned by core).
 - No client-side recomputation of `status`, `turn`, `parent`, `news`, or `seen`.
 - Do not use the terms `workspace`, `project`, or `thread` for Sigo layout entities.

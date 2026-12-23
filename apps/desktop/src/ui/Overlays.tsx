@@ -1,4 +1,4 @@
-import { Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
+import { computed, Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
 import {
   Command as NshCommand,
   Dialog as NshDialog,
@@ -79,7 +79,8 @@ export function Popover(props: PopoverProps) {
   );
 }
 
-export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette";
+/** `reading` only shows something: it has a close button and no Cancel (rules D1 and D4). */
+export type DialogSize = "sm" | "md" | "confirm" | "wide" | "palette" | "reading";
 
 export interface DialogProps {
   open?: boolean;
@@ -106,6 +107,7 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
   confirm: "w-[380px] max-w-[92%] p-5 rounded-(--radius-panel)",
   wide: "w-[460px] max-w-[92%] p-5 rounded-(--radius-panel)",
   md: "w-[560px] max-w-[92%] p-5 rounded-(--radius-panel)",
+  reading: "w-[640px] max-w-[92%] p-6 rounded-(--radius-panel)",
   palette: "w-[680px] max-w-[92%] rounded-(--radius-panel) overflow-hidden",
 };
 
@@ -113,10 +115,13 @@ const DIALOG_SIZES: Readonly<Record<DialogSize, string>> = {
  * Centered modal dialog wrapping `nsh/base` `Dialog`.
  */
 export function Dialog(props: DialogProps) {
+  // Closed dialogs are mounted with the shell. Building their content only once one opens keeps
+  // its text fields and layout out of the startup path; it then stays for the close animation.
+  const opened = computed<boolean>((previous) => previous === true || props.open !== false);
   const popupClasses = () => {
     const size = DIALOG_SIZES[props.size ?? "md"];
     const surface =
-      props.size === "confirm" || props.size === "wide"
+      props.size === "confirm" || props.size === "wide" || props.size === "reading"
         ? "bg-surface-popover shadow-xl"
         : "bg-surface-modal";
     const base = `m-auto ${surface} border border-line corner-squircle ${size}`;
@@ -147,7 +152,7 @@ export function Dialog(props: DialogProps) {
       {...(props.onClose !== undefined && { onClose: props.onClose })}
       {...(props.onCancel !== undefined && { onCancel: props.onCancel })}
     >
-      {props.children}
+      {() => (opened() ? props.children : null)}
     </NshDialog>
   );
 }

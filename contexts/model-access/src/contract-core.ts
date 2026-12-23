@@ -29,7 +29,7 @@ export type CliSubscriptionKind = (typeof CLI_SUBSCRIPTION_KINDS)[number];
 export const cliSubscriptionKindSchema: z.ZodType<CliSubscriptionKind> =
   z.enum(CLI_SUBSCRIPTION_KINDS);
 
-/** Brain-path subscription CLI adapter identifiers quarantined inside `@sigo/pi-brain-adapter`. */
+/** Brain-path subscription CLI adapter identifiers. */
 export const CLI_BRAIN_ADAPTER_KINDS = [
   "claude-agent-sdk",
   "codex-app-server",

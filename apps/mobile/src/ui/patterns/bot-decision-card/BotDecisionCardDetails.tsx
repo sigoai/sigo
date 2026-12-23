@@ -93,7 +93,7 @@ export function DecisionCardBody({
   readonly onWakePreview?: (() => void) | undefined;
   readonly onOpenFileDiff?: ((filePath?: string) => void) | undefined;
   readonly onOpenMedia?: ((mediaId: string) => void) | undefined;
-  readonly onAnswer: ((answer: BotDecisionAnswer) => void) | undefined;
+  readonly onAnswer: ((answer: BotDecisionAnswer) => Promise<boolean>) | undefined;
   /** The agent's own `Other`: opens the card's reply, since it takes a typed answer. */
   readonly onTyped: () => void;
   readonly testID: string;
@@ -109,7 +109,7 @@ export function DecisionCardBody({
             key={card.id}
             questions={card.payload.questions}
             disabled={disabled}
-            onPicks={(picks) => onAnswer?.({ kind: "picks", picks })}
+            onPicks={(picks) => void onAnswer?.({ kind: "picks", picks })}
             onTyped={onTyped}
             testID={testID}
           />
@@ -121,7 +121,7 @@ export function DecisionCardBody({
                 options={card.payload.options}
                 disabled={disabled}
                 onPick={(option) =>
-                  onAnswer?.({ kind: "option", optionKey: option.key, label: option.label })
+                  void onAnswer?.({ kind: "option", optionKey: option.key, label: option.label })
                 }
                 onTyped={onTyped}
                 testID={testID}
@@ -323,7 +323,7 @@ function QuestionSteps({
               onPress={back}
               className="h-[44px] justify-center px-[2px]"
             >
-              <Text className="text-body font-medium text-accent">Back</Text>
+              <Text className="text-body font-medium text-accent underline">Back</Text>
             </Pressable>
           )}
           <View className="flex-1" />
@@ -337,7 +337,7 @@ function QuestionSteps({
               className="h-[44px] justify-center px-[2px]"
             >
               <Text
-                className={`text-body font-medium ${chosen.length === 0 ? "text-fg-disabled" : "text-accent"}`}
+                className={`text-body font-medium underline ${chosen.length === 0 ? "text-fg-disabled" : "text-accent"}`}
               >
                 {last ? "Send" : "Next"}
               </Text>

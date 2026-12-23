@@ -69,7 +69,7 @@ test("the warning card ends with core guidance, and the log is read only when it
     "Computer connection · RPC · Recovered",
   ]);
 
-  await app.press("Close");
+  await app.press("label:Close");
   expect(app.shows(DIALOG)).toBe(false);
   await app.press(LINK);
   await app.waitFor("id:desktop-core-log-entry-0");

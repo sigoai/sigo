@@ -34,7 +34,7 @@ use sigo_protocol::bots::v1::{
     MarkBotReadResponse, ReplyDecisionCardRequest, ReplyDecisionCardResponse,
     SendBotMessageRequest, SendBotMessageResponse, StopBotTurnRequest, StopBotTurnResponse,
 };
-use sigo_protocol::connectors::v1::ExecuteConnectorToolRequest;
+use sigo_protocol::connectors::v1::{ExecuteConnectorToolRequest, ExecuteConnectorToolResponse};
 use sigo_protocol::model_access::v1::ModelReadiness;
 use sigo_rpc::{StatusCode, Trailer};
 use sigo_store::StoreError;
@@ -43,7 +43,7 @@ use sigo_types::error::{DomainError, ErrorKind, IntoDomainError};
 use sigo_types::sync::MutexExt;
 use sigo_types::time::UnixMs;
 use thiserror::Error;
-use tokio::sync::{broadcast, mpsc};
+use tokio::sync::{Mutex as AsyncMutex, broadcast, mpsc};
 use tokio::task::JoinError;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -58,11 +58,10 @@ use self::provider::{
 use self::store::{
     AnswerCardOutcome, CliCursorRecord, CliCursorResolution, DecisionCardView, InsertUserTurnInput,
     ParkTurnDecisionInput, ResumedParkedTurn, StartupRecoveryReport, ToolExecutionResult,
-    TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
+    ToolIdempotencyRecord, TurnRecord, TurnStore, compute_cli_cursor_prefix_hash,
 };
 use self::taint::{
-    CapabilityGateDecision, CapabilityGateRequest, ToolEffect, canonical_json,
-    compute_tool_args_hash, evaluate_capability_gate, wrap_untrusted_content,
+    ToolEffect, canonical_json, compute_intent_hash, compute_tool_args_hash, wrap_untrusted_content,
 };
 use self::tools::{
     builtin_tool_specs, execute_builtin_tool, tool_effect_for_name, wait_at_barrier,
@@ -105,6 +104,31 @@ impl IntoDomainError for TurnContextError {
         // RPC clients receive these failures without a domain code.
         DomainError::new(ErrorKind::Internal, "", self.to_string())
     }
+}
+
+/// A tool call that ended without a saved result. The text is shown to the user or the model.
+#[derive(Debug, Error)]
+enum ToolRunError {
+    #[error("\"{tool}\" did not run because Sigo could not record it first: {reason}")]
+    NotRun {
+        tool: String,
+        reason: TurnContextError,
+    },
+    #[error(
+        "\"{tool}\" ran, but Sigo could not save its result: {reason}. Check whether it completed before you retry."
+    )]
+    ResultNotSaved {
+        tool: String,
+        reason: TurnContextError,
+    },
+}
+
+/// What the turn does after a tool call.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ToolCallFlow {
+    Continue,
+    /// The turn is `parked_decision` until its Decision card is answered.
+    Parked,
 }
 
 const MAX_TOOL_STEPS_PER_TURN: usize = 8;
@@ -437,10 +461,12 @@ fn internal_err(err: impl std::fmt::Display) -> Trailer {
 enum McpToolRoute {
     FirstParty {
         connection_id: String,
+        effect: ToolEffect,
     },
     RemoteMcpDirect {
         connection_id: String,
         remote_tool_name: String,
+        effect: ToolEffect,
     },
     RemoteMcpGeneric,
 }
@@ -450,11 +476,40 @@ struct McpToolRouting {
     routes: HashMap<String, McpToolRoute>,
 }
 
+/// One connector action, resolved from the tool name and arguments the model sent.
+struct ConnectorCall {
+    call_id: String,
+    connection_id: String,
+    tool_name: String,
+    effect: ToolEffect,
+    args: Value,
+}
+
+/// Why a connector tool the model named cannot be called. The text goes back to the model.
+#[derive(Debug, Error)]
+enum ConnectorCallError {
+    #[error("Connector runtime is unavailable for tool \"{0}\".")]
+    RuntimeUnavailable(String),
+    #[error("Tool \"{0}\" is not declared for this Bot.")]
+    NotDeclared(String),
+    #[error("mcp_call_tool requires a non-empty {0}.")]
+    MissingArgument(&'static str),
+}
+
+enum ConnectorOutcome {
+    /// The action ran, or was refused for good.
+    Finished(tools::ExecutedToolOutcome),
+    /// Nothing ran; the connector policy wants the user to decide first.
+    NeedsApproval(ExecuteConnectorToolResponse),
+}
+
 struct TurnMcpToolExecutor {
     engine: TurnEngine,
     bot_id: String,
     turn_id: String,
     routing: McpToolRouting,
+    /// Whether a call in this provider run parked the turn.
+    parked: Arc<AsyncMutex<bool>>,
 }
 
 impl McpToolExecutor for TurnMcpToolExecutor {
@@ -464,17 +519,18 @@ impl McpToolExecutor for TurnMcpToolExecutor {
         name: &'a str,
         arguments: Value,
     ) -> BoxMcpToolFuture<'a> {
-        let engine = self.engine.clone();
-        let bot_id = self.bot_id.clone();
-        let turn_id = self.turn_id.clone();
-        let call_id = call_id.to_owned();
-        let name = name.to_owned();
-        let routing = self.routing.clone();
-        Box::pin(async move {
-            engine
-                .execute_mcp_bridge_tool(&bot_id, &turn_id, &call_id, &name, arguments, &routing)
-                .await
-        })
+        let call = ModelToolCall {
+            id: call_id.to_owned(),
+            name: name.to_owned(),
+            arguments,
+        };
+        Box::pin(self.engine.execute_mcp_bridge_tool(
+            &self.bot_id,
+            &self.turn_id,
+            call,
+            &self.routing,
+            &self.parked,
+        ))
     }
 }
 

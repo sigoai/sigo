@@ -9,6 +9,7 @@ import {
 import { z } from "zod";
 
 import type { WorkspaceRole } from "./contract.ts";
+import { WORKSPACE_SYNC_CONTRACT_VERSION } from "./contract/sync-contract-version.ts";
 
 // Sync protocol contract for per-Workspace `WorkspaceStore` Durable Objects (ADR-0044, ADR-0059).
 // Used on the API origin over WebSocket hibernation (`/v1/workspaces/:id/sync`) and over HTTP RPC
@@ -21,8 +22,29 @@ const syncRoleSchema: z.ZodEnum<{ owner: "owner"; member: "member"; guest: "gues
   "guest",
 ]);
 
-/** WebSocket subprotocol name negotiated on `/v1/workspaces/:id/sync`. */
-export const WORKSPACE_SYNC_PROTOCOL = "sigo-workspace-sync.v1";
+const SYNC_PROTOCOL_PREFIX = "sigo-workspace-sync.v";
+
+/** WebSocket subprotocol negotiated on `/v1/workspaces/:id/sync`; it states the contract version (ADR-0090). */
+export const WORKSPACE_SYNC_PROTOCOL: string = `${SYNC_PROTOCOL_PREFIX}${String(WORKSPACE_SYNC_CONTRACT_VERSION)}`;
+
+/** Request header stating the contract version of `/v1/workspaces/:id/sync/rpc/*` calls. */
+export const WORKSPACE_SYNC_CONTRACT_HEADER = "Sigo-Sync-Contract";
+
+/** Close code and reason sent after `upgrade_required`, beside `4403` (access ended) and `4404` (gone). */
+export const WORKSPACE_SYNC_MISMATCH_CLOSE_CODE = 4426;
+export const WORKSPACE_SYNC_MISMATCH_REASON = "sync_contract_mismatch";
+
+/** Finds the sync subprotocol a client offered in `Sec-WebSocket-Protocol`, whatever its version. */
+export function readOfferedSyncProtocol(protocols: string | null): string | undefined {
+  return protocols
+    ?.split(",")
+    .map((entry) => entry.trim())
+    .find(
+      (entry) =>
+        /^\d+$/.test(entry.slice(SYNC_PROTOCOL_PREFIX.length)) &&
+        entry.startsWith(SYNC_PROTOCOL_PREFIX),
+    );
+}
 
 /** Default change-log retention window in `WorkspaceStore` (30 days, ADR-0059). */
 export const WORKSPACE_CHANGE_LOG_RETENTION_MS: number = 30 * 24 * 60 * 60 * 1000;
@@ -134,6 +156,19 @@ export const workspaceSnapshotCollectionSchema: z.ZodObject<{
 });
 export type WorkspaceSnapshotCollection = z.infer<typeof workspaceSnapshotCollectionSchema>;
 
+/**
+ * The only thing a client with another contract version receives: one raw JSON frame before the
+ * socket closes, or the body of a `426` RPC response.
+ */
+export const workspaceUpgradeRequiredSchema: z.ZodObject<{
+  type: z.ZodLiteral<"upgrade_required">;
+  requiredVersion: z.ZodNumber;
+}> = z.object({
+  type: z.literal("upgrade_required"),
+  requiredVersion: z.number().int().positive(),
+});
+export type WorkspaceUpgradeRequired = z.infer<typeof workspaceUpgradeRequiredSchema>;
+
 export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
   readonly [
     z.ZodObject<{
@@ -167,6 +202,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
       workspaceKey: z.ZodString;
       role: typeof syncRoleSchema;
     }>,
+    typeof workspaceUpgradeRequiredSchema,
   ],
   "type"
 > = z.discriminatedUnion("type", [
@@ -201,6 +237,7 @@ export const workspaceSyncEventSchema: z.ZodDiscriminatedUnion<
     workspaceKey: z.string(),
     role: syncRoleSchema,
   }),
+  workspaceUpgradeRequiredSchema,
 ]);
 export type WorkspaceSyncEvent = z.infer<typeof workspaceSyncEventSchema>;
 

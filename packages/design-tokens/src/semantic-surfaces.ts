@@ -237,8 +237,9 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   },
   accent: {
     usage:
-      "Brand indigo: links, focus, the selected tab, toggles, the iPad sidebar selection. Never a status.",
-    avoid: "Not for agent status (use status-*) or destructive actions (use danger).",
+      "Neutral emphasis, the same value as the primary text (decision 0176): links, focus, the selected tab, the iPad sidebar selection. Never a status.",
+    avoid:
+      "Not for agent status (use status-*) or destructive actions (use danger). It has no hue, so a link also needs an underline and a selected state also needs a fill or weight.",
     values: family("accent"),
     contrast: {
       on: [
@@ -352,8 +353,8 @@ export const SURFACE_TOKENS: Readonly<Record<SurfaceColorTokenName, ColorToken>>
   "fg-diff-added": {
     usage:
       "Added lines and the +N count in the read-only changes view (decision 0038). Follows the done green, but means added lines rather than Done.",
-    // Web light is a shade darker than status-done: the small mono +N/-N text must reach 4.5:1 on a hovered row of the light card.
-    values: { ...same(ref("status-done")), "web-light": "#147A3A" },
+    // Light is a shade darker than status-done: the small +N/-N text must reach 4.5:1 on a hovered row of the light card, and on the phone's grouped page.
+    values: { ...same(ref("status-done")), "web-light": "#147A3A", "ios-light": "#147A3A" },
     contrast: STATUS_CONTRAST,
   },
   "fill-diff-added": {

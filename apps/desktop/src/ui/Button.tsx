@@ -30,7 +30,7 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
     "bg-surface-card border border-line text-fg hover:bg-fill-hover active:bg-fill-selected disabled:opacity-45",
   ghost: "bg-transparent text-fg hover:bg-fill-hover active:bg-fill-selected disabled:opacity-45",
   danger: "bg-danger text-fg-on-danger hover:opacity-90 active:opacity-80 disabled:opacity-45",
-  link: "bg-transparent text-accent hover:underline disabled:opacity-45",
+  link: "bg-transparent text-accent hover:opacity-90 disabled:opacity-45",
 };
 
 const SIZE_CLASSES: Readonly<Record<ButtonSize, string>> = {
@@ -67,7 +67,7 @@ export function Button(props: ButtonProps) {
   const size = () => props.size ?? "md";
   const classes = () => {
     const base =
-      "flex-row items-center justify-center corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-line-focus";
+      "flex-row items-center justify-center corner-squircle cursor-default select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-line-focus";
     const sizes = variant() === "link" ? LINK_SIZE_CLASSES : SIZE_CLASSES;
     const parts = [base, VARIANT_CLASSES[variant()], sizes[size()]];
     if (props.class) parts.push(props.class);
@@ -93,7 +93,11 @@ export function Button(props: ButtonProps) {
           tone={ICON_TONE_BY_VARIANT[variant()]}
         />
       ) : null}
-      {props.label !== undefined ? <Text class="select-none">{props.label}</Text> : null}
+      {props.label !== undefined ? (
+        <Text class={variant() === "link" ? "underline select-none" : "select-none"}>
+          {props.label}
+        </Text>
+      ) : null}
       {props.children}
       {props.trailingIcon !== undefined ? (
         <Icon
@@ -176,12 +180,13 @@ export interface ExternalLinkProps {
 
 /**
  * External link control. Per macOS desktop cursor discipline, external links are the only
- * interactive text controls that use a pointer cursor.
+ * interactive text controls that use a pointer cursor. The label is underlined at rest, because
+ * the accent has no hue and color alone no longer says "link" (Decision 0176).
  */
 export function ExternalLink(props: ExternalLinkProps) {
   const classes = () => {
     const base =
-      "flex-row items-center gap-1 text-accent hover:underline cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-line-focus";
+      "flex-row items-center gap-1 text-accent cursor-pointer select-none focus-visible:outline-2 focus-visible:outline-line-focus";
     return props.class ? `${base} ${props.class}` : base;
   };
 
@@ -194,7 +199,7 @@ export function ExternalLink(props: ExternalLinkProps) {
       {...(props.testID !== undefined && { testID: props.testID })}
       {...(props.onPress !== undefined && { onPress: props.onPress })}
     >
-      <Text class="text-accent text-(--text-body-sm) select-none">{props.label}</Text>
+      <Text class="text-accent text-(--text-body-sm) underline select-none">{props.label}</Text>
       {props.trailingIcon !== undefined ? (
         <Icon name={props.trailingIcon} size="xs" tone="accent" />
       ) : null}

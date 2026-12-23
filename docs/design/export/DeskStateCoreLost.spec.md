@@ -3,7 +3,7 @@
 # Desktop · Can't reach core (DeskStateCoreLost)
 
 - Source: [DeskStateCoreLost.dc.html](../DeskStateCoreLost.dc.html)
-- Source hash: `sha256:0be5a9a3c7b59a47`
+- Source hash: `sha256:c9c6f0f5ad6a4d52`
 - Page title: Sigo workbench connection
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,48 +16,40 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `platform` | enum | desktop / web | "desktop" |
-| `phase` | enum | connected / grace / reconnecting / warning | "reconnecting" |
+| `phase` | enum | reconnecting / warning | "reconnecting" |
 | `log` | enum | closed / entries / loading / empty / failed | "closed" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, phase=connected / grace / reconnecting | desktop | partial | 0 |
-| platform=desktop, phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 3 |
-| platform=web | web | not-started | 1 |
+| phase=reconnecting | desktop | partial | 0 |
+| phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 3 |
 
 State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/export/DeskStateCoreLost/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, phase=connected | dark | `DeskStateCoreLost/platform-desktop__phase-connected.dark.png` |
-| platform=desktop, phase=connected | light | `DeskStateCoreLost/platform-desktop__phase-connected.light.png` |
-| platform=desktop, phase=grace | dark | `DeskStateCoreLost/platform-desktop__phase-grace.dark.png` |
-| platform=desktop, phase=grace | light | `DeskStateCoreLost/platform-desktop__phase-grace.light.png` |
-| platform=desktop, phase=reconnecting | dark | `DeskStateCoreLost/platform-desktop__phase-reconnecting.dark.png` |
-| platform=desktop, phase=reconnecting | light | `DeskStateCoreLost/platform-desktop__phase-reconnecting.light.png` |
-| platform=desktop, phase=warning, log=closed | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-closed.dark.png` |
-| platform=desktop, phase=warning, log=closed | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-closed.light.png` |
-| platform=desktop, phase=warning, log=entries | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-entries.dark.png` |
-| platform=desktop, phase=warning, log=entries | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-entries.light.png` |
-| platform=desktop, phase=warning, log=loading | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-loading.dark.png` |
-| platform=desktop, phase=warning, log=loading | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-loading.light.png` |
-| platform=desktop, phase=warning, log=empty | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-empty.dark.png` |
-| platform=desktop, phase=warning, log=empty | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-empty.light.png` |
-| platform=desktop, phase=warning, log=failed | dark | `DeskStateCoreLost/platform-desktop__phase-warning__log-failed.dark.png` |
-| platform=desktop, phase=warning, log=failed | light | `DeskStateCoreLost/platform-desktop__phase-warning__log-failed.light.png` |
-| platform=web | dark | `DeskStateCoreLost/platform-web.dark.png` |
-| platform=web | light | `DeskStateCoreLost/platform-web.light.png` |
+| phase=reconnecting | dark | `DeskStateCoreLost/phase-reconnecting.dark.png` |
+| phase=reconnecting | light | `DeskStateCoreLost/phase-reconnecting.light.png` |
+| phase=warning, log=closed | dark | `DeskStateCoreLost/phase-warning__log-closed.dark.png` |
+| phase=warning, log=closed | light | `DeskStateCoreLost/phase-warning__log-closed.light.png` |
+| phase=warning, log=entries | dark | `DeskStateCoreLost/phase-warning__log-entries.dark.png` |
+| phase=warning, log=entries | light | `DeskStateCoreLost/phase-warning__log-entries.light.png` |
+| phase=warning, log=loading | dark | `DeskStateCoreLost/phase-warning__log-loading.dark.png` |
+| phase=warning, log=loading | light | `DeskStateCoreLost/phase-warning__log-loading.light.png` |
+| phase=warning, log=empty | dark | `DeskStateCoreLost/phase-warning__log-empty.dark.png` |
+| phase=warning, log=empty | light | `DeskStateCoreLost/phase-warning__log-empty.light.png` |
+| phase=warning, log=failed | dark | `DeskStateCoreLost/phase-warning__log-failed.dark.png` |
+| phase=warning, log=failed | light | `DeskStateCoreLost/phase-warning__log-failed.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, dim-main={{dimPanes}}, work-notice={{notice}})
+- **DeskShell** (theme={{theme}}, dim-main={{dimPanes}}, work-notice={{notice}})
 
 ## Token
 
-`--elevation-modal`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-inner`, `--radius-panel`, `--surface-card`, `--surface-modal`
+`--elevation-modal`, `--fg`, `--fg-muted`, `--fill-regular`, `--fill-scrim`, `--font-mono`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-panel`, `--surface-float`
 
 ## Structure
 
@@ -67,7 +59,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - if `{{logOpen}}`
   - section role=“dialog” aria-modal=“true”
     - h2 “Connection log”
-    - p “Connection diagnostics for the local core, computer connection, and Terminal Host (newest first).”
+    - p “What the connections of this computer reported, newest first.”
+    - button aria-label=“Close” type=“button”
+      - svg
     - if `{{logLoading}}`
       - div role=“status” aria-label=“Reading connection log”
         - each `{{logBars}}` as `b`
@@ -83,36 +77,26 @@ Only semantic elements, control flow (if / each) and component references are ke
           - li
             - “{{e.time}}”
             - “{{e.text}}”
-    - button type=“button” “Close”
 
 ## Copy
 
 ### Template
 
 - “Connection log”
-- “Connection diagnostics for the local core, computer connection, and Terminal Host (newest first).”
+- “What the connections of this computer reported, newest first.”
+- “Close”
 - “Reading connection log”
 - “Could not read connection log.”
 - “Try again”
 - “No entries yet.”
 - “Connection entries”
-- “Close”
 
 ### Script (default data and state-switched copy)
 
-- “Reconnecting…”
-- “Can't reach local core”
-- “~/.local/state/herdr/core.sock is not responding”
-- “Retried 3 times, next in 8 s”
-- “Below is the view from before the disconnect; input is disabled.”
-- “Retry”
-- “Use another socket”
-- “Terminals run inside the core. If the core process itself has stopped, first check in a terminal with”
-- “hc ls”
-- “whether the terminal is still running.”
-- “View connection log”
-- “Could not reconnect”
-- “Sigo will keep trying to reach this computer.”
+- “Reconnecting to your terminals…”
+- “Your terminals do not answer”
+- “Your agents may still be running. What you see is from a minute ago.”
+- “Reconnect”
 - “Local core · Connect · Connection failed · Failed · 2 ms”
 - “Local core · Connect · Connection failed · Failed · 3 ms”
 - “Terminal Host · Close · Terminal Host disconnected · Reconnecting · Retry #1”

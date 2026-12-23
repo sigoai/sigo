@@ -27,14 +27,12 @@ export const FIXTURE_WINDOW_ID = "fixture";
 export const FIXTURE_SIZE = { width: 1440, height: 900 } as const;
 export const FIXTURE_THEMES = ["dark", "light"] as const;
 export const FIXTURE_STATES = [
-  { platform: "desktop", phase: "connected" },
-  { platform: "desktop", phase: "grace" },
-  { platform: "desktop", phase: "reconnecting" },
-  { platform: "desktop", phase: "warning", log: "closed" },
-  { platform: "desktop", phase: "warning", log: "entries" },
-  { platform: "desktop", phase: "warning", log: "loading" },
-  { platform: "desktop", phase: "warning", log: "empty" },
-  { platform: "desktop", phase: "warning", log: "failed" },
+  { phase: "reconnecting" },
+  { phase: "warning", log: "closed" },
+  { phase: "warning", log: "entries" },
+  { phase: "warning", log: "loading" },
+  { phase: "warning", log: "empty" },
+  { phase: "warning", log: "failed" },
 ] as const;
 
 const PHASES: readonly CoreLostPhase[] = ["connected", "grace", "reconnecting", "warning"];

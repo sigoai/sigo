@@ -165,6 +165,19 @@ const MIG_8_MANUAL_ORDER: Migration = Migration {
     ",
 };
 
+// Entries queued before versions were recorded were written against the first contract.
+const MIG_9_RECORD_CONTRACT_VERSION: Migration = Migration {
+    version: 9,
+    name: "record_contract_version",
+    sql: "
+        ALTER TABLE replica_outbox ADD COLUMN contract_version INTEGER NOT NULL DEFAULT 1;
+        CREATE TABLE replica_contract (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          version INTEGER NOT NULL
+        );
+    ",
+};
+
 pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
     namespace: "workspace_replica",
     migrations: &[
@@ -176,5 +189,6 @@ pub(crate) const REPLICA_SCHEMA_PLAN: SchemaPlan = SchemaPlan {
         MIG_6_REFRESH_ORDERED_TASK_SNAPSHOT,
         MIG_7_RENAME_SUB_TASK_ORDER_KEY,
         MIG_8_MANUAL_ORDER,
+        MIG_9_RECORD_CONTRACT_VERSION,
     ],
 };
