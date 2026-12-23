@@ -645,6 +645,18 @@ describe("ChatThread (IOSChat)", () => {
     );
     expect(onSend).toHaveBeenCalledExactlyOnceWith("/model");
     expect(onTerminal).toHaveBeenCalledOnce();
+    // One that was not sent stays in Chat, back in the draft next to the reason.
+    onSend.mockResolvedValueOnce(false);
+    typeAtEnd("/mo");
+    await act(async () => undefined);
+    await act(async () =>
+      all(
+        renderer,
+        (props) => props.accessibilityLabel === "/model, opens in Terminal",
+      )[0]?.props.onPress(),
+    );
+    expect(onTerminal).toHaveBeenCalledOnce();
+    expect(input().props.value).toBe("/model");
     // A slash later in a message is plain text.
     typeAtEnd("see a/b");
     expect(all(renderer, (props) => props.testID === "chat-command-picker")).toHaveLength(0);

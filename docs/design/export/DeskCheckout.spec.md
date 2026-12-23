@@ -3,7 +3,7 @@
 # Desktop · Checkout handoff (DeskCheckout)
 
 - Source: [DeskCheckout.dc.html](../DeskCheckout.dc.html)
-- Source hash: `sha256:892dfefe3a78abac`
+- Source hash: `sha256:4912f07056a58984`
 - Page title: Desktop · Checkout handoff
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,85 +17,43 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | all / waiting / success / canceled | "all" |
-| `plan` | enum | pro / max | "pro" |
-| `returning` | boolean | true / false | true |
+| `state` | enum | waiting / unconfirmed / paid / paidAfterLimit / paidAgain / canceled | "waiting" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, state=all / waiting / success / canceled, plan=pro / max, returning=true / false | desktop | not-started | 0 |
-| platform=web, state=all / waiting / success / canceled, plan=pro / max, returning=true / false | web | not-started | 0 |
+| platform=desktop, state=waiting / unconfirmed / paid / paidAfterLimit / paidAgain / canceled | desktop | not-started | 0 |
+| platform=web, state=waiting / unconfirmed / paid / paidAfterLimit / paidAgain / canceled | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskCheckout` into `docs/design/export/DeskCheckout/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, state=all, plan=pro, returning=true | dark | `DeskCheckout/platform-desktop__state-all__plan-pro__returning-true.dark.png` |
-| platform=desktop, state=all, plan=pro, returning=true | light | `DeskCheckout/platform-desktop__state-all__plan-pro__returning-true.light.png` |
-| platform=desktop, state=all, plan=pro, returning=false | dark | `DeskCheckout/platform-desktop__state-all__plan-pro__returning-false.dark.png` |
-| platform=desktop, state=all, plan=pro, returning=false | light | `DeskCheckout/platform-desktop__state-all__plan-pro__returning-false.light.png` |
-| platform=desktop, state=all, plan=max, returning=true | dark | `DeskCheckout/platform-desktop__state-all__plan-max__returning-true.dark.png` |
-| platform=desktop, state=all, plan=max, returning=true | light | `DeskCheckout/platform-desktop__state-all__plan-max__returning-true.light.png` |
-| platform=desktop, state=all, plan=max, returning=false | dark | `DeskCheckout/platform-desktop__state-all__plan-max__returning-false.dark.png` |
-| platform=desktop, state=all, plan=max, returning=false | light | `DeskCheckout/platform-desktop__state-all__plan-max__returning-false.light.png` |
-| platform=desktop, state=waiting, plan=pro, returning=true | dark | `DeskCheckout/platform-desktop__state-waiting__plan-pro__returning-true.dark.png` |
-| platform=desktop, state=waiting, plan=pro, returning=true | light | `DeskCheckout/platform-desktop__state-waiting__plan-pro__returning-true.light.png` |
-| platform=desktop, state=waiting, plan=pro, returning=false | dark | `DeskCheckout/platform-desktop__state-waiting__plan-pro__returning-false.dark.png` |
-| platform=desktop, state=waiting, plan=pro, returning=false | light | `DeskCheckout/platform-desktop__state-waiting__plan-pro__returning-false.light.png` |
-| platform=desktop, state=waiting, plan=max, returning=true | dark | `DeskCheckout/platform-desktop__state-waiting__plan-max__returning-true.dark.png` |
-| platform=desktop, state=waiting, plan=max, returning=true | light | `DeskCheckout/platform-desktop__state-waiting__plan-max__returning-true.light.png` |
-| platform=desktop, state=waiting, plan=max, returning=false | dark | `DeskCheckout/platform-desktop__state-waiting__plan-max__returning-false.dark.png` |
-| platform=desktop, state=waiting, plan=max, returning=false | light | `DeskCheckout/platform-desktop__state-waiting__plan-max__returning-false.light.png` |
-| platform=desktop, state=success, plan=pro, returning=true | dark | `DeskCheckout/platform-desktop__state-success__plan-pro__returning-true.dark.png` |
-| platform=desktop, state=success, plan=pro, returning=true | light | `DeskCheckout/platform-desktop__state-success__plan-pro__returning-true.light.png` |
-| platform=desktop, state=success, plan=pro, returning=false | dark | `DeskCheckout/platform-desktop__state-success__plan-pro__returning-false.dark.png` |
-| platform=desktop, state=success, plan=pro, returning=false | light | `DeskCheckout/platform-desktop__state-success__plan-pro__returning-false.light.png` |
-| platform=desktop, state=success, plan=max, returning=true | dark | `DeskCheckout/platform-desktop__state-success__plan-max__returning-true.dark.png` |
-| platform=desktop, state=success, plan=max, returning=true | light | `DeskCheckout/platform-desktop__state-success__plan-max__returning-true.light.png` |
-| platform=desktop, state=success, plan=max, returning=false | dark | `DeskCheckout/platform-desktop__state-success__plan-max__returning-false.dark.png` |
-| platform=desktop, state=success, plan=max, returning=false | light | `DeskCheckout/platform-desktop__state-success__plan-max__returning-false.light.png` |
-| platform=desktop, state=canceled, plan=pro, returning=true | dark | `DeskCheckout/platform-desktop__state-canceled__plan-pro__returning-true.dark.png` |
-| platform=desktop, state=canceled, plan=pro, returning=true | light | `DeskCheckout/platform-desktop__state-canceled__plan-pro__returning-true.light.png` |
-| platform=desktop, state=canceled, plan=pro, returning=false | dark | `DeskCheckout/platform-desktop__state-canceled__plan-pro__returning-false.dark.png` |
-| platform=desktop, state=canceled, plan=pro, returning=false | light | `DeskCheckout/platform-desktop__state-canceled__plan-pro__returning-false.light.png` |
-| platform=desktop, state=canceled, plan=max, returning=true | dark | `DeskCheckout/platform-desktop__state-canceled__plan-max__returning-true.dark.png` |
-| platform=desktop, state=canceled, plan=max, returning=true | light | `DeskCheckout/platform-desktop__state-canceled__plan-max__returning-true.light.png` |
-| platform=desktop, state=canceled, plan=max, returning=false | dark | `DeskCheckout/platform-desktop__state-canceled__plan-max__returning-false.dark.png` |
-| platform=desktop, state=canceled, plan=max, returning=false | light | `DeskCheckout/platform-desktop__state-canceled__plan-max__returning-false.light.png` |
-| platform=web, state=all, plan=pro, returning=true | dark | `DeskCheckout/platform-web__state-all__plan-pro__returning-true.dark.png` |
-| platform=web, state=all, plan=pro, returning=true | light | `DeskCheckout/platform-web__state-all__plan-pro__returning-true.light.png` |
-| platform=web, state=all, plan=pro, returning=false | dark | `DeskCheckout/platform-web__state-all__plan-pro__returning-false.dark.png` |
-| platform=web, state=all, plan=pro, returning=false | light | `DeskCheckout/platform-web__state-all__plan-pro__returning-false.light.png` |
-| platform=web, state=all, plan=max, returning=true | dark | `DeskCheckout/platform-web__state-all__plan-max__returning-true.dark.png` |
-| platform=web, state=all, plan=max, returning=true | light | `DeskCheckout/platform-web__state-all__plan-max__returning-true.light.png` |
-| platform=web, state=all, plan=max, returning=false | dark | `DeskCheckout/platform-web__state-all__plan-max__returning-false.dark.png` |
-| platform=web, state=all, plan=max, returning=false | light | `DeskCheckout/platform-web__state-all__plan-max__returning-false.light.png` |
-| platform=web, state=waiting, plan=pro, returning=true | dark | `DeskCheckout/platform-web__state-waiting__plan-pro__returning-true.dark.png` |
-| platform=web, state=waiting, plan=pro, returning=true | light | `DeskCheckout/platform-web__state-waiting__plan-pro__returning-true.light.png` |
-| platform=web, state=waiting, plan=pro, returning=false | dark | `DeskCheckout/platform-web__state-waiting__plan-pro__returning-false.dark.png` |
-| platform=web, state=waiting, plan=pro, returning=false | light | `DeskCheckout/platform-web__state-waiting__plan-pro__returning-false.light.png` |
-| platform=web, state=waiting, plan=max, returning=true | dark | `DeskCheckout/platform-web__state-waiting__plan-max__returning-true.dark.png` |
-| platform=web, state=waiting, plan=max, returning=true | light | `DeskCheckout/platform-web__state-waiting__plan-max__returning-true.light.png` |
-| platform=web, state=waiting, plan=max, returning=false | dark | `DeskCheckout/platform-web__state-waiting__plan-max__returning-false.dark.png` |
-| platform=web, state=waiting, plan=max, returning=false | light | `DeskCheckout/platform-web__state-waiting__plan-max__returning-false.light.png` |
-| platform=web, state=success, plan=pro, returning=true | dark | `DeskCheckout/platform-web__state-success__plan-pro__returning-true.dark.png` |
-| platform=web, state=success, plan=pro, returning=true | light | `DeskCheckout/platform-web__state-success__plan-pro__returning-true.light.png` |
-| platform=web, state=success, plan=pro, returning=false | dark | `DeskCheckout/platform-web__state-success__plan-pro__returning-false.dark.png` |
-| platform=web, state=success, plan=pro, returning=false | light | `DeskCheckout/platform-web__state-success__plan-pro__returning-false.light.png` |
-| platform=web, state=success, plan=max, returning=true | dark | `DeskCheckout/platform-web__state-success__plan-max__returning-true.dark.png` |
-| platform=web, state=success, plan=max, returning=true | light | `DeskCheckout/platform-web__state-success__plan-max__returning-true.light.png` |
-| platform=web, state=success, plan=max, returning=false | dark | `DeskCheckout/platform-web__state-success__plan-max__returning-false.dark.png` |
-| platform=web, state=success, plan=max, returning=false | light | `DeskCheckout/platform-web__state-success__plan-max__returning-false.light.png` |
-| platform=web, state=canceled, plan=pro, returning=true | dark | `DeskCheckout/platform-web__state-canceled__plan-pro__returning-true.dark.png` |
-| platform=web, state=canceled, plan=pro, returning=true | light | `DeskCheckout/platform-web__state-canceled__plan-pro__returning-true.light.png` |
-| platform=web, state=canceled, plan=pro, returning=false | dark | `DeskCheckout/platform-web__state-canceled__plan-pro__returning-false.dark.png` |
-| platform=web, state=canceled, plan=pro, returning=false | light | `DeskCheckout/platform-web__state-canceled__plan-pro__returning-false.light.png` |
-| platform=web, state=canceled, plan=max, returning=true | dark | `DeskCheckout/platform-web__state-canceled__plan-max__returning-true.dark.png` |
-| platform=web, state=canceled, plan=max, returning=true | light | `DeskCheckout/platform-web__state-canceled__plan-max__returning-true.light.png` |
-| platform=web, state=canceled, plan=max, returning=false | dark | `DeskCheckout/platform-web__state-canceled__plan-max__returning-false.dark.png` |
-| platform=web, state=canceled, plan=max, returning=false | light | `DeskCheckout/platform-web__state-canceled__plan-max__returning-false.light.png` |
+| platform=desktop, state=waiting | dark | `DeskCheckout/platform-desktop__state-waiting.dark.png` |
+| platform=desktop, state=waiting | light | `DeskCheckout/platform-desktop__state-waiting.light.png` |
+| platform=desktop, state=unconfirmed | dark | `DeskCheckout/platform-desktop__state-unconfirmed.dark.png` |
+| platform=desktop, state=unconfirmed | light | `DeskCheckout/platform-desktop__state-unconfirmed.light.png` |
+| platform=desktop, state=paid | dark | `DeskCheckout/platform-desktop__state-paid.dark.png` |
+| platform=desktop, state=paid | light | `DeskCheckout/platform-desktop__state-paid.light.png` |
+| platform=desktop, state=paidAfterLimit | dark | `DeskCheckout/platform-desktop__state-paidAfterLimit.dark.png` |
+| platform=desktop, state=paidAfterLimit | light | `DeskCheckout/platform-desktop__state-paidAfterLimit.light.png` |
+| platform=desktop, state=paidAgain | dark | `DeskCheckout/platform-desktop__state-paidAgain.dark.png` |
+| platform=desktop, state=paidAgain | light | `DeskCheckout/platform-desktop__state-paidAgain.light.png` |
+| platform=desktop, state=canceled | dark | `DeskCheckout/platform-desktop__state-canceled.dark.png` |
+| platform=desktop, state=canceled | light | `DeskCheckout/platform-desktop__state-canceled.light.png` |
+| platform=web, state=waiting | dark | `DeskCheckout/platform-web__state-waiting.dark.png` |
+| platform=web, state=waiting | light | `DeskCheckout/platform-web__state-waiting.light.png` |
+| platform=web, state=unconfirmed | dark | `DeskCheckout/platform-web__state-unconfirmed.dark.png` |
+| platform=web, state=unconfirmed | light | `DeskCheckout/platform-web__state-unconfirmed.light.png` |
+| platform=web, state=paid | dark | `DeskCheckout/platform-web__state-paid.dark.png` |
+| platform=web, state=paid | light | `DeskCheckout/platform-web__state-paid.light.png` |
+| platform=web, state=paidAfterLimit | dark | `DeskCheckout/platform-web__state-paidAfterLimit.dark.png` |
+| platform=web, state=paidAfterLimit | light | `DeskCheckout/platform-web__state-paidAfterLimit.light.png` |
+| platform=web, state=paidAgain | dark | `DeskCheckout/platform-web__state-paidAgain.dark.png` |
+| platform=web, state=paidAgain | light | `DeskCheckout/platform-web__state-paidAgain.light.png` |
+| platform=web, state=canceled | dark | `DeskCheckout/platform-web__state-canceled.dark.png` |
+| platform=web, state=canceled | light | `DeskCheckout/platform-web__state-canceled.light.png` |
 
 ## Shared components
 
@@ -103,65 +61,62 @@ State screenshots (run `pnpm design:render DeskCheckout` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--status-done`, `--surface-card`, `--surface-ground`
+`--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-panel`, `--surface-float`, `--surface-ground`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- each `{{cards}}` as `c`
-  - “{{c.caption}}”
-  - section role=“dialog” aria-label=“{{c.title}}” aria-modal=“true”
-    - if `{{c.isWait}}`
+- section role=“dialog” aria-modal=“true”
+  - h2 “{{title}}”
+  - p role=“status” “{{body}}”
+  - if `{{closes}}`
+    - button aria-label=“Close” type=“button”
       - svg
-    - if `{{c.isDone}}`
-      - svg
-    - if `{{c.isCancel}}`
-      - svg
-    - h2 “{{c.title}}”
-    - p role=“{{c.bodyRole}}” “{{c.body}}”
-    - if `{{c.isDone}}`
-      - ul
-        - each `{{unlocked}}` as `u`
-          - li
-            - svg
-            - “{{u}}”
-    - if `{{c.hasSecondary}}`
-      - button type=“button” “{{c.secondary}}”
-    - button type=“button” “{{c.primary}}”
-    - “{{c.foot}}”
+  - if `{{news}}`
+    - ul
+      - each `{{news}}` as `n`
+        - li
+          - svg
+          - “{{n}}”
+  - if `{{waits}}`
+    - svg
+    - “Waiting”
+  - if `{{cancel}}`
+    - button type=“button” “{{cancel}}”
+  - button type=“button”
+    - “{{action}}”
+    - if `{{shortcut}}` “⌘⏎”
 
 ## Copy
 
 ### Template
 
-The template has no copy.
+- “Close”
+- “Waiting”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
-- “Max”
-- “Pro”
-- “Finish in your browser”
-- “We opened a secure Stripe page for”
-- “billed yearly. This window updates as soon as payment goes through.”
-- “Reopen payment page”
+- “Finish paying in your browser”
+- “Pro is $96 a year. Sigo goes on by itself once it is paid.”
+- “Open page again”
 - “Cancel”
-- “Card declined? You can try another card or Apple Pay on that page.”
-- “You’re on”
-- “Thanks. Everything that was read-only is active again, and your receipt is on its way.”
-- “Thanks. Your receipt is on its way to your email.”
-- “Done”
-- “Manage billing any time in Settings › Plan.”
-- “Payment not completed”
-- “Nothing was charged. You’re still on Free, and everything you made is right where you left it.”
-- “Try again”
+- “Sigo can’t see the payment yet”
+- “If you paid, it shows up here by itself, and you are not charged twice. Check your network if it takes long.”
+- “Check again”
 - “Close”
-- “Changed your mind? Upgrade any time from Settings › Plan.”
-- “Q1 launch, Hiring and 2 more Workspaces are active again”
-- “PR acceptance and Sentry on-call are running again”
-- “Own and join unlimited Workspaces”
-- “Up to 20 Bots and 200 Routines”
-- “Cloud computer, 4 hours a day”
-- “Up to 5 Bots and 50 Routines”
-- “Cloud computer, 1 hour a day”
+- “You’re on Pro”
+- “The receipt is on its way to zio@example.com.”
+- “Start using Pro”
+- “Your new Bot is ready to create. What you typed is still there.”
+- “Create Bot”
+- “Welcome back to Pro”
+- “What was paused is on again.”
+- “You didn’t finish paying”
+- “Nothing was charged, and you are still on Free.”
+- “Try again”
+- “Stay on Free”
+- “Iris and PR acceptance work again”
+- “You can edit Design Crit again”

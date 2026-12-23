@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,40 +47,57 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
-.set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.fix{margin:0;padding:0 12px;font-weight:500;background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
-.set-window.solo{width:520px;min-height:0}
+.set-kit .done{display:flex;align-items:center;gap:8px;margin-bottom:8px;font-weight:500}
+/* Web: a dialog of its own (rule D1), because a Bot opens it too */
+.set-window.solo{width:480px;min-height:0;border-radius:var(--radius-panel);background:var(--surface-float)}
+.solo .set-head{height:auto;padding:20px 24px 0}
+.solo .set-head h1{line-height:28px}
+.solo .set-page{padding:20px 24px 24px}
+.set-kit.solo .set-actions .set-btn{height:32px;padding:0 14px}
 </style>
 </helmet>
 <!-- Add provider (ADR-0070, decision 0167): a page under Models on macOS, a small dialog on Web because Bots open it too. Pick a provider, paste one key. The computer that will hold the key is named at the top right -->
@@ -127,42 +145,40 @@ body{margin:0}
           </sc-if></div>
             <p id="key-help" role="status" class="set-help"><sc-if value="{{trouble}}" hint-placeholder-val="{{ true }}">
             <span class="{{tone}}">{{trouble}}</span>
-          </sc-if>{{help}}</p>
+          </sc-if> {{help}}</p>
           </div>
           <div class="set-actions"><sc-if value="{{getKey}}" hint-placeholder-val="{{ true }}">
             <a href="#" class="set-btn">Get a key<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a>
           </sc-if><sc-if value="{{fixLabel}}" hint-placeholder-val="{{ true }}">
             <a href="#" class="set-btn fix">{{fixLabel}}</a>
-          </sc-if><button type="button" class="set-btn main" aria-disabled="{{cannotSubmit}}">{{submit}}</button></div>
+          </sc-if><button type="button" class="set-btn main" aria-disabled="{{cannotSubmit}}" aria-busy="{{checking}}"><sc-if value="{{checking}}" hint-placeholder-val="{{ false }}"><svg class="set-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{submit}}</button></div>
         </sc-if>
         <sc-if value="{{isCustom}}" hint-placeholder-val="{{ true }}">
-          <div class="set-field"><label class="set-label" for="base-url">Server address</label><div class="set-input"><input id="base-url" class="set-mono" type="url" value="https://llm.internal.example.com/v1"></div></div>
+          <div class="set-field"><label class="set-label" for="base-url">Server address</label><div class="set-input"><input id="base-url" class="set-mono" type="url" value="https://models.example.com/v1"></div></div>
           <div class="set-field"><label class="set-label" for="server-key">API key<span>Optional</span></label><div class="set-input"><input id="server-key" class="set-mono" type="password" value="••••••••••••••••"></div></div>
           <div class="set-group">
-          <div class="set-row"><span class="set-text"><span id="speaks">Speaks</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="speaks">OpenAI API<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
-          <div class="set-row two"><span class="set-text"><span id="model">Model</span><span class="set-sub">The model must be able to call tools</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="model">qwen2.5-coder:32b<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
+          <div class="set-row"><span class="set-text"><span id="speaks">Works like</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="speaks">OpenAI API<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
+          <div class="set-row two"><span class="set-text"><span id="model">Model</span><span class="set-sub">Bots need one that can use tools.</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="model">qwen2.5-coder:32b<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
           </div>
           <div class="set-actions"><button type="button" class="set-btn main">Connect</button></div>
         </sc-if>
         <sc-if value="{{isDone}}" hint-placeholder-val="{{ true }}">
           <div class="set-group">
-          <div class="set-row two"><span class="set-text">Connected<span class="set-sub">Iris can answer now</span></span><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></div>
-          <div class="set-row"><span class="set-text"><span id="bot-model">Iris thinks with</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="bot-model">Claude Sonnet 5.5<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
+          <p class="done"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>The key works. PR acceptance can answer now.</p>
+          <div class="set-row"><span class="set-text"><span id="bot-model">PR acceptance thinks with</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="bot-model">Claude Sonnet 5.5<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
           </div>
-          <div class="set-actions"><button type="button" class="set-btn main">Done</button></div>
+          <div class="set-actions"><button type="button" class="set-btn main">Use this model</button></div>
         </sc-if>
         <sc-if value="{{isManage}}" hint-placeholder-val="{{ true }}">
           <div class="set-group">
-          <div class="set-row"><span class="set-text">Status</span><span class="set-value">Working</span></div>
-          <div class="set-row two"><span class="set-text">Key<span class="set-sub"><span class="set-mono">••••4f2a</span></span></span><button type="button" class="set-btn">Replace…</button></div>
-          <div class="set-row"><span class="set-text">Used by</span><span class="set-value">Iris, Atlas</span></div>
+          <div class="set-row"><span class="set-text">Used by</span><span class="set-value">PR acceptance</span></div>
+          <div class="set-row two"><span class="set-text">Key<span class="set-sub"><span class="set-mono">••••4f2a</span></span></span><button type="button" class="set-btn">Test it</button><button type="button" class="set-btn">Replace…</button></div>
           <div class="set-row"><span class="set-text">Spending</span><a href="#" class="set-btn">Anthropic Console<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg></a></div>
           </div>
           <div class="set-group">
-          <div class="set-row"><span class="set-text">Check the key again</span><button type="button" class="set-btn">Check</button></div>
           <div class="set-row"><span class="set-text">Disconnect Anthropic</span><button type="button" class="set-btn" aria-haspopup="dialog">Disconnect…</button></div>
           </div>
-          <p class="set-help">The key is encrypted on MacBook Pro and only sent to api.anthropic.com</p>
+          <p class="set-help">The key stays on MacBook Pro and is only sent to Anthropic.</p>
         </sc-if>
       </main>
     </div>
@@ -170,9 +186,9 @@ body{margin:0}
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="disconnect-title" aria-describedby="disconnect-body">
         <h2 id="disconnect-title">Disconnect Anthropic?</h2>
-        <p id="disconnect-body">The key is deleted from MacBook Pro. Iris and Atlas need another model.</p>
-        <div class="set-row"><span class="set-text"><span id="switch-to">They switch to</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="switch-to">Codex<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Disconnect</button></div>
+        <p id="disconnect-body">The key is deleted from MacBook Pro. PR acceptance needs another model to answer.</p>
+        <div class="set-row"><span class="set-text"><span id="switch-to">PR acceptance switches to</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="switch-to">Codex<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Disconnect<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
   </section>
@@ -189,36 +205,36 @@ class Component extends DCLogic {
     const error = this.props.error ?? 'invalidKey';
     const row = (mark, name, status = '') => ({ ...M[mark], name, status });
     const groups = [
-      { label: 'Plans you already pay for', rows: [row('anthropic', 'Claude Code', 'Sign in'), row('openai', 'Codex', 'Ready'), row('gemini', 'Antigravity')] },
-      { label: 'API keys', rows: [row('anthropic', 'Anthropic', 'Connected'), row('openai', 'OpenAI'), row('gemini', 'Google Gemini'), row('openrouter', 'OpenRouter'), row('deepseek', 'DeepSeek'), row('kimi', 'Kimi')] },
-      { label: 'Your own server', rows: [row('custom', 'Ollama, LM Studio, vLLM or a gateway')] }
+      { label: 'Plans you already pay for', rows: [row('anthropic', 'Claude Code'), row('openai', 'Codex', 'Added'), row('gemini', 'Antigravity')] },
+      { label: 'API keys', rows: [row('anthropic', 'Anthropic', 'Added'), row('openai', 'OpenAI'), row('gemini', 'Google Gemini'), row('openrouter', 'OpenRouter'), row('deepseek', 'DeepSeek'), row('kimi', 'Kimi')] },
+      { label: 'Your own server', rows: [row('custom', 'Ollama, LM Studio or another server')] }
     ];
     const keyForm = ['connect', 'filled', 'wrongProvider', 'verifying', 'failed', 'replace'].includes(step);
     const filled = !['connect', 'replace'].includes(step);
     const failed = step === 'failed';
     const fieldValue = !filled ? '' : step === 'wrongProvider' ? 'sk-or-v1-8f2c••••••••••••••••••••91d0' : 'sk-ant-api03-Qm7x••••••••••••••••••••4f2a';
     // What went wrong, its tone, what to do about it, and the link that does it
-    const [trouble, tone, help, fixLabel] = step === 'wrongProvider' ? ['This looks like an OpenRouter key.', 'warn', '', 'Connect OpenRouter']
-      : step === 'verifying' ? ['', '', 'MacBook Pro is trying the key with a one-word question', '']
-      : step === 'replace' ? ['', '', '••••4f2a keeps working until the new key passes', '']
-      : !failed ? ['', '', "Stays encrypted on MacBook Pro. Sigo's servers never see it", '']
+    const [trouble, tone, help, fixLabel] = step === 'wrongProvider' ? ['This looks like an OpenRouter key.', 'bad', '', '']
+      : step === 'verifying' ? ['', '', 'MacBook Pro is trying it with a one-word question.', '']
+      : step === 'replace' ? ['', '', '••••4f2a keeps working until the new key does.', '']
+      : !failed ? ['', '', "It stays on MacBook Pro. Sigo's servers never see it.", '']
       : {
-        invalidKey: ["Anthropic didn't accept this key.", 'bad', 'Check that you copied all of it', 'Open Anthropic Console'],
-        outOfCredit: ['This key has no credit left.', 'warn', 'Add credit in Anthropic Console, then try again', 'Add credit'],
-        rateLimited: ['Anthropic is busy.', 'warn', 'Try again in a minute. Nothing was saved', ''],
-        modelUnavailable: ["This key can't use Claude Sonnet 5.5.", 'warn', 'Raise your usage tier, then try again', 'Open Anthropic Console'],
-        toolUnsupported: ["The model answered but can't call tools.", 'warn', 'Bots need that. A proxy in between may remove it', ''],
-        network: ["Couldn't reach api.anthropic.com.", 'warn', 'Check the network, VPN or proxy on MacBook Pro', '']
+        invalidKey: ["Anthropic didn't accept this key.", 'bad', 'Check that you copied all of it.', 'Open Anthropic Console'],
+        outOfCredit: ['This key has no credit left.', 'bad', 'Add some in Anthropic Console, then try again.', 'Add credit'],
+        rateLimited: ['Anthropic is busy.', 'bad', 'Try again in a minute. The key is not saved yet.', ''],
+        modelUnavailable: ["This key can't use Claude Sonnet 5.5.", 'bad', 'Raise its limit in Anthropic Console, then try again.', 'Open Anthropic Console'],
+        toolUnsupported: ["This model can talk but not act.", 'bad', 'Bots need one that can use tools. Choose another model.', ''],
+        network: ["MacBook Pro can't reach Anthropic.", 'bad', 'Check its network or VPN, then try again.', '']
       }[error];
     const title = { list: 'Add provider', custom: 'Your own server', replace: 'Replace key' }[step] ?? 'Anthropic';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       title, windowSize: isWeb ? 'solo' : '', hasBack: step !== 'connected' && !(isWeb && step === 'list'),
-      isList: step === 'list', groups, isKeyForm: keyForm, fieldLabel: step === 'replace' ? 'New key' : 'API key', fieldValue, fieldTone: filled && step !== 'verifying' ? 'focus' : '',
+      isList: step === 'list', groups, isKeyForm: keyForm, checking: step === 'verifying', fieldLabel: step === 'replace' ? 'New key' : 'API key', fieldValue, fieldTone: filled && step !== 'verifying' ? 'focus' : '',
       invalid: String(failed && error === 'invalidKey'), showPaste: !filled, showClear: filled && step !== 'verifying',
       trouble, tone, help, fixLabel, getKey: step === 'connect',
-      submit: step === 'verifying' ? 'Checking…' : step === 'replace' ? 'Replace' : trouble && error !== 'invalidKey' && failed ? 'Try again' : 'Connect',
-      cannotSubmit: String(!filled || step === 'verifying' || step === 'wrongProvider' || (failed && error === 'invalidKey')),
+      submit: step === 'wrongProvider' ? 'Use OpenRouter' : step === 'verifying' ? 'Checking…' : step === 'replace' ? 'Replace' : trouble && error !== 'invalidKey' && failed ? 'Try again' : 'Connect',
+      cannotSubmit: String(!filled || (failed && error === 'invalidKey')),
       isCustom: step === 'custom', isDone: step === 'connected', isManage: step === 'manage' || step === 'disconnect', isDisconnect: step === 'disconnect'
     };
   }

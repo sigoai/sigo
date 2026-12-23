@@ -3,6 +3,7 @@ import type { ModelAccessOverviewResponse } from "@sigo/model-access/contract";
 import { createTestQueryClient } from "@sigo/state/testing";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { act, createElement, type ReactNode } from "react";
+import { Alert } from "react-native";
 import { createRoot } from "test-renderer";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -90,6 +91,7 @@ vi.mock("../ui/index.ts", async () => {
   };
 });
 
+let failUpdateSlots = false;
 vi.mock("../environment/relay.ts", () => ({
   relayConnectionFor: () => ({
     id: "env-key",
@@ -108,6 +110,7 @@ vi.mock("../environment/relay.ts", () => ({
       if (method === "DetectCliAgents") {
         return { detectedClis: [], recommendedCodingCli: "claude-code" };
       }
+      if (failUpdateSlots) throw new Error("Network unavailable");
       return {
         slots: { botId: "bot_1", brain: body["brain"], routineCheap: body["brain"], updatedAt: 1 },
         readiness: { state: "ready", fix: null, checkedAt: 1 },
@@ -241,6 +244,16 @@ describe("mobile Bot settings, Bot model section (IOSBotChat sheet=settings, ADR
       botId: "bot_1",
       brain: { mode: "subscription_cli", cliKind: "codex", provider: "codex-app-server" },
     });
+
+    // A switch that does not land says so.
+    failUpdateSlots = true;
+    await act(async () => codex?.props.onPress());
+    await flush();
+    failUpdateSlots = false;
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Could not switch the Bot model",
+      "Check the connection to this Bot and try again.",
+    );
 
     // Sign in opens the terminal on the Bot's computer.
     const signIn = root.container.queryAll(

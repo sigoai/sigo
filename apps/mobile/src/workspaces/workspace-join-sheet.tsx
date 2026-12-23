@@ -19,7 +19,7 @@ import { Modal, Pressable, View } from "react-native";
 
 import { useThemeColors } from "../platform/theme/useThemeColors.ts";
 import { Callout, Icon, LoadingPanel } from "../ui/index.ts";
-import { purchaseWorkspaceJoinUpgrade, type PurchaseUpgrade } from "./storekit-upgrade.ts";
+import { planPurchase, type PurchaseUpgrade } from "./storekit-upgrade.ts";
 import { WorkspaceJoinSheetView } from "./workspace-join-sheet-view.tsx";
 import {
   deriveInboxFallbackJoinState,
@@ -88,7 +88,7 @@ export function WorkspaceJoinSheet({
   service,
   target,
   viewer,
-  purchaseUpgrade = purchaseWorkspaceJoinUpgrade,
+  purchaseUpgrade = planPurchase,
   onClose,
   onJoined,
   onUseAnotherAccount,
@@ -132,7 +132,7 @@ function WorkspaceJoinSheetContent({
   onRequestSignIn,
 }: Omit<WorkspaceJoinSheetProps, "target" | "purchaseUpgrade"> & {
   readonly target: MobileWorkspaceJoinTarget;
-  readonly purchaseUpgrade: PurchaseUpgrade;
+  readonly purchaseUpgrade: PurchaseUpgrade | undefined;
 }) {
   const api = mobileWorkspacesApi(service);
   const colors = useThemeColors();
@@ -172,10 +172,14 @@ function WorkspaceJoinSheetContent({
     createAccessRequest.isPending ||
     withdrawAccessRequest.isPending;
 
+  const activePreview = isTokenInvite
+    ? tokenInvitationPreview
+    : isTokenLink
+      ? tokenLinkPreview
+      : idInvitationPreview;
+
   async function refetchPreview() {
-    if (isTokenInvite) await tokenInvitationPreview.refetch();
-    else if (isTokenLink) await tokenLinkPreview.refetch();
-    else if (isInvitationId) await idInvitationPreview.refetch();
+    if (target.kind !== "removed") await activePreview.refetch();
   }
 
   async function handleJoin() {
@@ -222,18 +226,14 @@ function WorkspaceJoinSheetContent({
     }
   }
 
-  async function handleUpgrade() {
+  async function handleUpgrade(purchase: PurchaseUpgrade) {
     setFeedback(null);
     setUpgrading(true);
     try {
-      const outcome = await purchaseUpgrade();
+      const outcome = await purchase();
       if (outcome.kind === "purchased") {
         setForceUpgrade(false);
         await refetchPreview();
-      } else if (outcome.kind === "unavailable") {
-        setFeedback(
-          "App Store subscriptions are not available in this build yet. You can still join Workspaces as a Guest for free.",
-        );
       } else if (outcome.kind === "failed") {
         setFeedback(outcome.message);
       }
@@ -279,7 +279,11 @@ function WorkspaceJoinSheetContent({
 
   async function handleUseAnotherAccount() {
     setFeedback(null);
-    await onUseAnotherAccount();
+    try {
+      await onUseAnotherAccount();
+    } catch {
+      setFeedback("Could not sign out of this account. Check your connection and try again.");
+    }
   }
 
   const resolvedState: MobileWorkspaceJoinState | "loading" | "error" = (() => {
@@ -356,7 +360,11 @@ function WorkspaceJoinSheetContent({
             tone="destructive"
             alert
             testID="workspace-join-error"
-            action={{ label: "Retry", onPress: () => void refetchPreview() }}
+            action={{
+              label: "Retry",
+              loading: activePreview.isFetching,
+              onPress: () => void refetchPreview(),
+            }}
           >
             Could not load this invitation. Check your connection and try again.
           </Callout>
@@ -376,7 +384,7 @@ function WorkspaceJoinSheetContent({
       onJoin={() => void handleJoin()}
       onDecline={() => void handleDecline()}
       onUseAnotherAccount={() => void handleUseAnotherAccount()}
-      onUpgrade={() => void handleUpgrade()}
+      onUpgrade={purchaseUpgrade && (() => void handleUpgrade(purchaseUpgrade))}
       onRequestAccess={() => void handleRequestAccess()}
       onWithdrawRequest={() => void handleWithdrawRequest()}
       onGoToInbox={() => {

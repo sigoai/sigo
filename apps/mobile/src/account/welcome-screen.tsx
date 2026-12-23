@@ -75,7 +75,7 @@ export function WelcomeScreen({
   signInFailed: boolean;
   accountDeleted: boolean;
   onSignIn: (provider: AccountProvider) => void;
-  onChangeService: (service: URL) => void;
+  onChangeService: (service: URL) => boolean;
   /** "Scan QR code on computer": IOSPair flow, scans desktop "Add phone" to sign in and connect in one step. */
   onScan: () => void;
 }) {

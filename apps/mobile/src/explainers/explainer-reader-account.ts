@@ -127,6 +127,8 @@ export function useExplainerReaderAccount(service: URL) {
     bearerHash: account?.offline === false ? account.bearerHash : undefined,
     offline: account?.offline === true,
     loading: query.isLoading,
+    /** The account is being checked, including again after a failure. */
+    checking: query.isFetching,
     retry: query.refetch,
   };
 }

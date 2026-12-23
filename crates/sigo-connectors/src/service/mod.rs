@@ -63,6 +63,8 @@ pub struct BotConnectorTool {
     pub name: String,
     pub description: String,
     pub input_schema_json: String,
+    /// Side-effect class from the connector manifest: `read`, `own_write` or `external_send`.
+    pub effect: String,
     pub route: BotConnectorToolRoute,
 }
 
@@ -174,6 +176,7 @@ impl ConnectorsServiceState {
                             name: tool.name,
                             description,
                             input_schema_json: tool.input_schema_json,
+                            effect: tool.effect,
                             route: BotConnectorToolRoute::FirstParty {
                                 connection_id: conn.id.clone(),
                             },
@@ -199,6 +202,7 @@ impl ConnectorsServiceState {
                             name: tool.name.clone(),
                             description,
                             input_schema_json: tool.input_schema_json,
+                            effect: tool.effect,
                             route: BotConnectorToolRoute::RemoteMcpDirect {
                                 connection_id: conn.id.clone(),
                                 remote_tool_name: tool.name,

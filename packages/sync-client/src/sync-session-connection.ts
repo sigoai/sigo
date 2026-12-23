@@ -1,8 +1,14 @@
+import { SyncRowError } from "./sync-row-error.ts";
 import type { SyncSessionRuntime } from "./sync-session-runtime.ts";
 import { isBrowserOffline } from "./sync-transport.ts";
+import { SyncUpgradeRequiredError } from "./sync-upgrade.ts";
+
+function canConnect(runtime: SyncSessionRuntime): boolean {
+  return !runtime.closed && !runtime.revoked && runtime.leader;
+}
 
 export function scheduleReconnect(runtime: SyncSessionRuntime): void {
-  if (!runtime.autoReconnect || runtime.closed || runtime.revoked || !runtime.leader) return;
+  if (!runtime.autoReconnect || runtime.halt !== null || !canConnect(runtime)) return;
   if (runtime.reconnectTimer !== null) return;
   const delay = Math.min(
     runtime.reconnectMaxDelayMs,
@@ -16,7 +22,7 @@ export function scheduleReconnect(runtime: SyncSessionRuntime): void {
 }
 
 export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<void> {
-  if (runtime.closed || runtime.revoked || !runtime.leader || runtime.connecting) return;
+  if (runtime.halt !== null || runtime.connecting || !canConnect(runtime)) return;
   if (isBrowserOffline()) {
     runtime.setStatus("disconnected");
     return;
@@ -36,6 +42,15 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
     runtime.activeSocket = socket;
     runtime.activeRpcClient = client;
 
+    // A refusal is the first and only frame, sent outside the RPC stream.
+    socket.addEventListener(
+      "message",
+      (rawEvent: Event) => {
+        const refused = runtime.options.transport.readUpgradeRequired?.(rawEvent);
+        if (refused) runtime.requireUpgrade(refused);
+      },
+      { once: true },
+    );
     socket.addEventListener("close", (rawEvent: Event) => {
       if (runtime.activeSocket === socket) {
         runtime.activeSocket = null;
@@ -47,13 +62,18 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
         void runtime.handleRevoked(reason);
         return;
       }
+      const refused = runtime.options.transport.readUpgradeRequired?.(rawEvent);
+      if (refused) {
+        runtime.requireUpgrade(refused);
+        return;
+      }
       runtime.setStatus("disconnected");
       runtime.scheduleReconnect();
     });
 
     stream = await client.sync({ sinceSeq: runtime.needsCollectionSnapshot ? 0 : runtime.seq });
   } catch {
-    if (!runtime.closed && !runtime.revoked && runtime.leader) {
+    if (canConnect(runtime) && runtime.halt === null) {
       const wasRevoked = await runtime.probeAccessRevocation();
       if (!wasRevoked && !runtime.closed && !runtime.revoked) {
         runtime.setStatus("disconnected");
@@ -72,7 +92,9 @@ export async function connectLeaderSocket(runtime: SyncSessionRuntime): Promise<
       const event = runtime.options.transport.decodeEvent(rawEvent);
       if (event) runtime.applyEvent(event);
     }
-  } catch {
+  } catch (error) {
     // Socket close listener handles disconnect, revocation, and reconnect.
+    if (error instanceof SyncRowError) runtime.failProtocol(error);
+    if (error instanceof SyncUpgradeRequiredError) runtime.requireUpgrade(error);
   }
 }

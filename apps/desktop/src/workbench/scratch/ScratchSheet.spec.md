@@ -26,7 +26,7 @@ Floating bottom sheet hosting the persistent Scratch terminal above the pane sta
 
 ## States
 
-- `scratch`: hidden / open / running-dot / zoomed / with-peek / offline / core-lost
+- `scratch`: open / zoomed / with-peek / running-dot / core-lost
 
 State notes: `hidden`/`offline` keep the sheet closed (offline disables the Create/View Scratch entries with the `Computer offline` hint); `running-dot` shows the hidden Scratch row with foreground status; `open` is the 40% grid-height sheet with drag handle; `zoomed` covers the full stage without the handle; `with-peek` keeps File/Terminal Peek mounted beneath Scratch; `core-lost` keeps the opaque sheet with dimmed/desaturated non-interactive content and the existing DeskShell recovery notice.
 

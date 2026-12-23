@@ -27,6 +27,9 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 - `platform`: desktop / web
 - `fullScreen`: true / false
 - `sidebarCollapsed`: true / false
+- `width`: wide / medium / narrow (the window of the board: 1440px, 1000px, 720px)
+- `sidebarOver`: true / false (the folded sidebar, shown over the page)
+- `keys`: none / sidebar / list (the row the next key acts on: a 2px `line-focus` ring)
 - `tabCreateOpen`: true / false
 - `bots`: signedOut / empty / populated / localOffline / quotaExhausted
 - `workspaces`: off / solo / shared
@@ -40,6 +43,7 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 | ------------------ | ------------------------------------ | ---------------------------------------------------------------- |
 | `workspaces`       | `SidebarFooterProps.slice`           | Driven by `SigoProjection.sidebarBots()` (`sigo-service-client`) |
 | `workspacesActive` | `SidebarFooterProps.activeRoute`     | Highlights `Workspaces` when `/?workspaces...` is active         |
+| `current`          | Hosted by the computer tree          | Row of the open agent; not in the footer                         |
 | `explainerEntry`   | `SidebarExplainersEntryProps.slice`  | Pushed over `sigo.desktop_bridge.v1` `ReportExplainerSummary`    |
 | `computerNotice`   | `SidebarFooterProps.slice`           | `footerAttentionDot` renders red dot on Settings                 |
 | `bots`             | Hosted by `SidebarBotsSection`       | Rendered in `sidebar.bots` (`SIGO-1106`)                         |
@@ -48,6 +52,9 @@ Auth-aware sidebar Footer and conditional `Explainers` entry inside persistent `
 | `platform`         | Native macOS NSH target              | Always `desktop` in `apps/desktop`                               |
 | `fullScreen`       | Hosted by `DeskShell`                | Managed by `DeskTitleBar` (`SIGO-1104`)                          |
 | `sidebarCollapsed` | Hosted by `DeskShell`                | Managed by `DeskSidebarDrawer` (`SIGO-1104`)                     |
+| `width`            | Hosted by `DeskShell`                | Window width                                                     |
+| `sidebarOver`      | Hosted by `DeskShell`                | The same footer, over the page                                   |
+| `keys`             | Hosted by `DeskShell`                | Focus ring of a row                                              |
 | `focus`            | Hosted by `SplitTree` / `PaneChrome` | Owned by `SIGO-1118`                                             |
 | `claudeView`       | Hosted by `ChatThread`               | Owned by `SIGO-1108`                                             |
 | `requestMode`      | Hosted by `ChatThread`               | Owned by `SIGO-1108`                                             |

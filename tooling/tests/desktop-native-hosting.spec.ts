@@ -20,6 +20,9 @@ import {
   UPDATE_PROJECT_MUTATION,
   workspaceSchema,
   workspaceSyncRpcBasePath,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
+  WORKSPACE_SYNC_PROTOCOL,
 } from "../../contexts/workspaces/src/contract.ts";
 import { startLocalService } from "./account-fixture.ts";
 import {
@@ -42,7 +45,7 @@ import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
 //   `no-store`, `/api/*` 404, path-traversal rejection, two-layer CSP + `WKContentRuleList`
 //   blocking of unauthorized third-party `fetch`/`WebSocket`, and external `http`/`https`
 //   main-frame navigation routing.
-// - DP-143: Integrated Workspace Projects lifecycle, real Service CORS + `sigo-workspace-sync.v1`
+// - DP-143: Integrated Workspace Projects lifecycle, real Service CORS + `sigo-workspace-sync`
 //   + `sigo-collab-room.v1` WebSockets from `sigo-app://web/`, and persistent per-account
 //   `WKWebsiteDataStore` IndexedDB/Yjs survival across real `Sigo.app` restart.
 // - DP-161: Task moves / sub-task reordering and guarded Undo reconciling across restart in
@@ -76,6 +79,7 @@ async function serviceMutate(
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: {
@@ -101,6 +105,7 @@ async function serviceQuery(
     headers: {
       Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
     },
     body: JSON.stringify({
       json: { type, payload },
@@ -520,7 +525,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
       projectId,
     });
 
-    // Verify direct Workspace Sync WS (`sigo-workspace-sync.v1`) and CollabRoom WS (`sigo-collab-room.v1`)
+    // Verify direct Workspace Sync WS (`sigo-workspace-sync`) and CollabRoom WS (`sigo-collab-room.v1`)
     // succeed from `sigo-app://web/` while unauthorized third-party fetch remains blocked.
     const wsNetCheck = z
       .object({
@@ -570,7 +575,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
 
             const syncRes = await openWs(
               wsBase + "/v1/workspaces/" + encodeURIComponent(wsId) + "/sync",
-              ["sigo-workspace-sync.v1", token],
+              [${JSON.stringify(WORKSPACE_SYNC_PROTOCOL)}, token],
               false,
             );
             const collabRes = await openWs(
@@ -810,6 +815,7 @@ test.describe("native NSH desktop built-in sigo-app://web/ origin and packaging 
     const snapshotRes = await service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/pull`, {
       method: "POST",
       headers: {
+        [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
         Authorization: `Bearer ${jwt.token}`,
         "Content-Type": "application/json",
       },

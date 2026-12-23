@@ -409,7 +409,7 @@ export function SidebarMenuSubButton({
       data-size={size}
       data-active={isActive}
       className={cn(
-        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-row px-2 text-fg ring-line-focus outline-hidden hover:bg-fill-hover hover:text-fg focus-visible:ring-2 active:bg-fill-selected active:text-fg disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg",
+        "flex h-7 min-w-0 -translate-x-px items-center gap-2 overflow-hidden rounded-row px-2 text-fg no-underline ring-line-focus outline-hidden hover:bg-fill-hover hover:text-fg focus-visible:ring-2 active:bg-fill-selected active:text-fg disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50 [&>span:last-child]:truncate [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg",
         "data-[active=true]:bg-fill-selected data-[active=true]:text-fg",
         size === "sm" && "text-label",
         size === "md" && "text-body",

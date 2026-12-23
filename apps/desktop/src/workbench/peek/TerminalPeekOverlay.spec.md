@@ -21,7 +21,7 @@ Detached floating terminal peek covering the pane stage below the tab bar with n
 
 ## States
 
-- `peek`: observing / fitted / control / exited / loading / nested / menu
+- `peek`: observing / fitted / control / exited / loading / failed
 - In `observing`, `Esc` closes and `Up/Down` browse Inbox rows; in `control`, `Esc` and `Up/Down` belong to the terminal and the footer switches to `Click outside` `Close`.
 - The peeked screen takes the keyboard when it opens, and the terminal below gets it back when it closes. Searching never takes control.
 - While search is open, `Esc` closes it first and returns the keyboard to the screen. While the search field has the keyboard, `Up/Down` do not browse Inbox rows.

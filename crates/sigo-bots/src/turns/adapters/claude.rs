@@ -1,5 +1,5 @@
 //! Claude Code (`claude-agent-sdk`) coding-plan CLI adapter: argument builder and stateful
-//! `stream-json` decoder matching `packages/pi-brain-adapter/src/claude-stream.ts`.
+//! `stream-json` decoder.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;

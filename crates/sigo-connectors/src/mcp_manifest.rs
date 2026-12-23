@@ -1,5 +1,5 @@
 //! Frozen MCP manifest hashing, canonical JSON serialization, untrusted content fencing, and
-//! schema/description drift detection (matching `contexts/connectors/src/domain/mcp-manifest.ts`).
+//! schema/description drift detection.
 
 use std::collections::{HashMap, HashSet};
 
@@ -159,8 +159,7 @@ impl FenceNonce {
     }
 }
 
-/// Wraps untrusted external content in a randomized-nonce data fence matching
-/// `packages/bot-tooling/src/untrusted-content.ts`.
+/// Wraps untrusted external content in a randomized-nonce data fence.
 pub(crate) fn wrap_untrusted_content(nonce: FenceNonce, content: &str, source: &str) -> String {
     let FenceNonce(nonce) = nonce;
     let clean_source = sanitize_source_attr(source);

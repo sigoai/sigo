@@ -3,7 +3,7 @@
 # Desktop · Choose what stays active (DeskDowngrade)
 
 - Source: [DeskDowngrade.dc.html](../DeskDowngrade.dc.html)
-- Source hash: `sha256:ef44c33c039a39a7`
+- Source hash: `sha256:467285049906a4be`
 - Page title: Desktop · Choose what stays active
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,35 +17,40 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `from` | enum | pro / max | "pro" |
+| `state` | enum | pro / owner / max | "pro" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=desktop, from=pro / max | desktop | not-started | 0 |
-| platform=web, from=pro / max | web | not-started | 0 |
+| platform=desktop, state=pro / owner / max | desktop | not-started | 0 |
+| platform=web, state=pro / owner / max | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDowngrade` into `docs/design/export/DeskDowngrade/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=desktop, from=pro | dark | `DeskDowngrade/platform-desktop__from-pro.dark.png` |
-| platform=desktop, from=pro | light | `DeskDowngrade/platform-desktop__from-pro.light.png` |
-| platform=desktop, from=max | dark | `DeskDowngrade/platform-desktop__from-max.dark.png` |
-| platform=desktop, from=max | light | `DeskDowngrade/platform-desktop__from-max.light.png` |
-| platform=web, from=pro | dark | `DeskDowngrade/platform-web__from-pro.dark.png` |
-| platform=web, from=pro | light | `DeskDowngrade/platform-web__from-pro.light.png` |
-| platform=web, from=max | dark | `DeskDowngrade/platform-web__from-max.dark.png` |
-| platform=web, from=max | light | `DeskDowngrade/platform-web__from-max.light.png` |
+| platform=desktop, state=pro | dark | `DeskDowngrade/platform-desktop__state-pro.dark.png` |
+| platform=desktop, state=pro | light | `DeskDowngrade/platform-desktop__state-pro.light.png` |
+| platform=desktop, state=owner | dark | `DeskDowngrade/platform-desktop__state-owner.dark.png` |
+| platform=desktop, state=owner | light | `DeskDowngrade/platform-desktop__state-owner.light.png` |
+| platform=desktop, state=max | dark | `DeskDowngrade/platform-desktop__state-max.dark.png` |
+| platform=desktop, state=max | light | `DeskDowngrade/platform-desktop__state-max.light.png` |
+| platform=web, state=pro | dark | `DeskDowngrade/platform-web__state-pro.dark.png` |
+| platform=web, state=pro | light | `DeskDowngrade/platform-web__state-pro.light.png` |
+| platform=web, state=owner | dark | `DeskDowngrade/platform-web__state-owner.dark.png` |
+| platform=web, state=owner | light | `DeskDowngrade/platform-web__state-owner.light.png` |
+| platform=web, state=max | dark | `DeskDowngrade/platform-web__state-max.dark.png` |
+| platform=web, state=max | light | `DeskDowngrade/platform-web__state-max.light.png` |
 
 ## Shared components
 
 - **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.who}}, letter={{r.letter}}, size=20)
 
 ## Token
 
-`--accent`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-primary`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--font-sans`, `--line-hair`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--status-attention`, `--surface-card`, `--surface-ground`
+`--danger`, `--elevation-modal`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-primary`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--font-sans`, `--line`, `--radius-capsule`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`
 
 ## Structure
 
@@ -53,88 +58,68 @@ Only semantic elements, control flow (if / each) and component references are ke
 
 - component **DeskShell**
 - section role=“dialog” aria-modal=“true”
-  - header
-    - h2 “{{title}}”
-    - p “{{intro}}”
-  - each `{{columns}}` as `col`
-    - each `{{col.groups}}` as `g`
-      - “{{g.name}}”
-      - “{{g.count}}”
-      - each `{{g.items}}` as `it`
-        - label
-          - if `{{it.on}}`
-            - input type=“checkbox”
-          - if `{{it.offOpen}}`
-            - input type=“checkbox”
-          - if `{{it.offCapped}}`
-            - input type=“checkbox”
+  - h2 “{{title}}”
+  - p “Sigo kept what you use most. The rest pauses, and nothing is deleted.”
+  - each `{{groups}}` as `g`
+    - “{{g.name}}”
+    - “{{g.count}}”
+    - each `{{g.rows}}` as `r`
+      - button role=“{{r.role}}” aria-checked=“{{r.on}}” type=“button”
+        - component **MarkIcon**
+        - “{{r.name}}”
+        - if `{{r.sub}}` “{{r.sub}}”
+        - “{{r.will}}”
+        - if `{{r.kept}}`
           - svg
-          - “{{it.name}}”
-          - “{{it.state}}”
-        - if `{{it.hasAsk}}`
-          - a → DeskWorkspaceTransfer “{{it.ask}}”
   - section
-    - h3 “Handled for you”
-    - each `{{auto}}` as `a`
+    - h3 “Also”
+    - each `{{also}}` as `a`
       - “{{a.name}}”
       - “{{a.text}}”
-  - footer
-    - “Not now keeps the oldest ones. You can change this in Settings › Plan.”
-    - button type=“button” “Not now”
-    - a → DeskPlans “Upgrade instead”
-    - button type=“button” “Keep selected”
+  - button type=“button” “Get {{from}} back”
+  - button type=“button”
+    - “Keep these”
+    - “⌘⏎”
 
 ## Copy
 
 ### Template
 
-- “Handled for you”
-- “Not now keeps the oldest ones. You can change this in Settings › Plan.”
-- “Not now”
-- “Upgrade instead”
-- “Keep selected”
+- “Sigo kept what you use most. The rest pauses, and nothing is deleted.”
+- “Also”
+- “Get {{from}} back”
+- “Keep these”
+- “⌘⏎”
 
 ### Script (default data and state-switched copy)
 
 - “Max”
 - “Pro”
-- “Free”
-- “Active”
-- “Transfer to”
-- “Bots”
-- “Iris”
-- “PR acceptance”
+- “One Bot goes on”
+- “Pauses”
 - “Sentry on-call”
+- “PR acceptance”
+- “Iris”
+- “Would move from the cloud computer to MacBook Pro”
+- “One joined Workspace you can edit”
+- “Read only”
+- “Payments”
+- “Design Crit”
+- “One Workspace of yours goes on”
+- “Side project”
+- “Home lab”
+- “For Ken too, unless you hand it over to him”
+- “has ended. What should go on?”
+- “Five Bots go on”
 - “Release notes”
 - “Triage”
 - “Docs sync”
-- “Weekly digest”
-- “Paused”
-- “Workspaces you own”
-- “Payments”
-- “Q1 launch”
-- “Ana”
-- “Side project”
-- “Design review”
-- “Read-only”
-- “Workspaces you joined”
-- “Platform”
-- “Design guild”
-- “Infra”
-- “Read-only for you”
-- “Custom MCP servers”
-- “Linear”
-- “Postgres (staging)”
-- “Off”
 - “Routines”
-- “The 50 you use most stay on. The other 114 pause and pick up again when you upgrade.”
-- “Version history”
-- “Pro shows the last 90 days. Older versions are kept and come back when you upgrade.”
-- “The 5 you use most stay on. The other 13 pause and pick up again when you upgrade.”
-- “Active Tasks”
-- “Payments has 312. Nothing is closed; new Tasks wait until it’s under 250.”
-- “Storage”
-- “Free shows the last 7 days. Older versions are kept and come back when you upgrade.”
-- “Choose what stays active on”
-- “Your”
-- “plan ended on Jan 9. Nothing is deleted and nobody is removed. Workspaces you own but don’t keep turn read-only for everyone in them; Workspaces you joined but don’t keep turn read-only for you only. Everything comes back the moment you upgrade again.”
+- “The 50 you use most go on”
+- “Cloud computer”
+- “History”
+- “You see the last 90 days”
+- “The 5 you use most go on”
+- “Files”
+- “All 6.4 GB stay, new ones wait”
+- “You see the last 7 days”

@@ -3,8 +3,8 @@
 # Desktop · Workspace · Designs (DeskWorkspaceDesigns)
 
 - Source: [DeskWorkspaceDesigns.dc.html](../DeskWorkspaceDesigns.dc.html)
-- Source hash: `sha256:530264637636bff7`
-- Page title: Desktop · Workspace · Designs
+- Source hash: `sha256:dd1affd5be23b6a1`
+- Page title: Desktop · Workspace Designs
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | empty / list / canvas / comments / history / suggestion / info / menu | "list" |
+| `state` | enum | list / empty / canvas / menu / comments / history / suggestion / info | "list" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -65,251 +65,225 @@ State screenshots (run `pnpm design:render DeskWorkspaceDesigns` into `docs/desi
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces={{shellWorkspaces}}, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=designs, menu=closed, workspace={{barWorkspace}})
+- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
+- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=designs, menu=closed, workspace={{workspace}}, primary={{filled}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who}}, letter={{f.letter}}, size=16)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{next.who.who}}, letter={{next.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{m.who.who}}, letter={{m.who.letter}}, size=18)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-overlay`, `--fg`, `--fg-bot-`, `--fg-bot-1`, `--fg-diff-added`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-diff-added`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-input`, `--line-overlay`, `--line-overlay-divider`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--status-attention`, `--surface-card`, `--surface-ground`, `--surface-pane`, `--surface-popover`
+`--elevation-composer`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- component **DeskWorkspaceBar**
-- main aria-label=“{{workspaceName}} Designs”
-  - if `{{isEmpty}}`
-    - svg
-    - h2 “No Designs in {{workspaceName}} yet”
-    - p “Designs are screens you sketch here, drawn as Frames on a canvas. Only you can see them, and so can the Bots you add to {{workspaceName}}. Ask a Bot to generate the first one.”
-    - button type=“button”
+- if `{{list}}`
+  - component **DeskWorkspaceBar**
+- main aria-label=“Designs”
+  - if `{{cards}}`
+    - button aria-label=“Sorted by last change” type=“button”
+      - “Last change”
       - svg
-      - “New Design”
-  - if `{{isList}}`
-    - header
-      - h1 “Designs”
-      - “5”
-      - button type=“button”
-        - “Last edited”
-        - svg
     - ul aria-label=“Designs”
       - each `{{cards}}` as `c`
         - li
+          - a aria-label=“{{c.name}}”
           - each `{{c.thumbs}}` as `t`
-          - if `{{c.suggestion}}` “Suggestion”
-          - “{{c.title}}”
-          - “{{c.meta}}”
-  - if `{{isDesign}}`
+          - “{{c.name}}”
+          - “{{c.by}}”
+          - “{{c.fact}}”
+  - if `{{empty}}`
+    - section aria-label=“No Designs yet”
+      - h2 “No Designs yet”
+      - p “Sketch screens side by side, or ask a Bot for a first version and say what to change.”
+      - button type=“button” “New Design”
+  - if `{{open}}`
     - header
-      - nav aria-label=“Breadcrumb”
+      - button aria-label=“All Designs of Payments” type=“button”
+        - svg
         - “Designs”
-        - svg
-        - “Checkout redesign”
-      - button aria-label=“Design info, edited by Mei 5 minutes ago” aria-expanded=“{{infoExpanded}}” type=“button”
-        - “Edited by”
-        - “M”
-        - “5m ago”
-      - button aria-pressed=“{{historyPressed}}” type=“button”
-        - svg
-        - “History”
-      - button aria-label=“Comments, 2 open threads” aria-pressed=“{{commentsPressed}}” type=“button”
+      - “/”
+      - h1 “Checkout redesign”
+      - button aria-expanded=“{{infoOpen}}” type=“button” “Mei changed it, 5m”
+      - if `{{info}}`
+        - div role=“dialog” aria-label=“About this {{kind}}”
+          - each `{{info}}` as `f`
+            - “{{f.name}}”
+            - “{{f.value}}”
+          - div role=“separator”
+          - each `{{readers}}` as `f`
+            - component **MarkIcon**
+            - “{{f.name}}”
+            - “{{f.read}}”
+          - p “Bots read it before they work. They only suggest changes.”
+          - div role=“separator”
+          - button type=“button” “Earlier versions”
+      - button aria-label=“2 comments” aria-pressed=“{{commentsOn}}” type=“button”
         - svg
         - “2”
     - section aria-label=“Canvas”
       - each `{{frames}}` as `f`
         - “{{f.name}}”
-        - “{{f.size}}”
-        - if `{{f.badge}}` “{{f.badge}}”
-        - if `{{f.hasMenuBtn}}`
-          - button aria-label=“Frame menu for {{f.name}}” aria-expanded=“{{f.menuOpen}}” type=“button”
+        - “{{f.note}}”
+        - if `{{f.on}}`
+          - button aria-label=“More for {{f.name}}” type=“button”
             - svg
-        - if `{{f.menuOpen}}`
-          - div role=“menu” aria-label=“Frame menu”
-            - each `{{menuItems}}` as `m`
-              - if `{{m.sepBefore}}`
+        - if `{{f.menu}}`
+          - div role=“menu” aria-label=“{{f.name}}”
+            - each `{{f.menu}}` as `m`
+              - if `{{m.line}}`
                 - div role=“separator”
               - button role=“menuitem” type=“button” “{{m.name}}”
-        - div role=“img” aria-label=“{{f.alt}}”
+        - div role=“img” aria-label=“{{f.name}}”
           - each `{{f.parts}}` as `p`
         - if `{{f.pin}}`
-          - span aria-label=“{{f.pinLabel}}” “{{f.pin}}”
-      - if `{{showSuggestion}}`
-        - div role=“region” aria-label=“Suggestion from Iris”
-          - svg role=“img” aria-label=“Bot: Iris”
-          - “Iris suggested 2 changes”
-          - “Iris, zio-314's Bot · based on #14 · 4m ago”
-          - button type=“button” “Dismiss”
-          - button type=“button” “Apply”
-      - if `{{showViewing}}`
-        - div role=“status”
-          - svg
-          - “Viewing #12”
-          - “by Mei, 2h ago. Read-only.”
-          - button type=“button” “Back to current”
-          - button type=“button” “Restore this revision”
-      - div role=“toolbar” aria-label=“Canvas tools”
-        - button aria-label=“Zoom out” type=“button”
-          - svg
-        - “{{zoomLabel}}”
-        - button aria-label=“Zoom in” type=“button”
-          - svg
-        - button type=“button” “Fit”
-        - button type=“button” “Add Frame”
-        - button type=“button” “Ask a Bot”
-    - if `{{showComments}}`
+          - span aria-label=“Comment {{f.pin}}” “{{f.pin}}”
+      - if `{{tools}}`
+        - div role=“toolbar” aria-label=“Canvas”
+          - button aria-label=“Zoom out” type=“button”
+            - svg
+          - button aria-label=“Zoom {{zoom}}, show everything” type=“button” “{{zoom}}”
+          - button aria-label=“Zoom in” type=“button”
+            - svg
+          - button type=“button” “Add Frame”
+          - button type=“button” “Comment”
+          - button type=“button” “Ask a Bot…”
+      - if `{{next}}`
+        - section role=“{{next.role}}” aria-label=“Next step”
+          - if `{{next.who}}`
+            - header
+              - component **MarkIcon**
+              - “{{next.who.name}}”
+              - “{{next.did}}”
+              - “{{next.time}}”
+          - h2 “{{next.title}}”
+          - p “{{next.text}}”
+          - each `{{next.buttons}}` as `b`
+            - button type=“button” “{{b.name}}”
+    - if `{{versions}}`
+      - aside aria-label=“Earlier versions”
+        - h2
+          - “Earlier versions”
+          - button aria-label=“Close” type=“button”
+            - svg
+        - each `{{versions}}` as `v`
+          - button aria-pressed=“{{v.on}}” type=“button”
+            - “{{v.name}}”
+            - “{{v.by}}”
+    - if `{{threads}}`
       - aside aria-label=“Comments”
-        - h2 “Comments”
-        - button aria-label=“Close Comments” type=“button”
-          - svg
+        - h2
+          - “Comments”
+          - button aria-label=“Close” type=“button”
+            - svg
         - each `{{threads}}` as `t`
-          - section aria-label=“{{t.frame}} thread”
-            - “{{t.num}}”
-            - “{{t.frame}}”
-            - if `{{t.stale}}` “Edited since #12”
-            - each `{{t.msgs}}` as `m`
-              - “{{m.letter}}”
-              - “{{m.name}}”
+          - section aria-label=“{{t.frame}}”
+            - h3
+              - “{{t.pin}}”
+              - “{{t.frame}}”
+              - “{{t.note}}”
+            - each `{{t.messages}}` as `m`
+              - component **MarkIcon**
+              - “{{m.who.name}}”
               - “{{m.time}}”
               - “{{m.text}}”
             - “Reply”
-    - if `{{showHistory}}`
-      - aside aria-label=“History”
-        - h2 “History”
-        - button aria-label=“Close History” type=“button”
-          - svg
-        - div role=“listbox” aria-label=“Design revisions”
-          - each `{{revisions}}` as `v`
-            - div role=“option” aria-selected=“{{v.selected}}”
-              - “{{v.letter}}”
-              - “{{v.num}}”
-              - “{{v.summary}}”
-              - “{{v.meta}}”
-              - if `{{v.current}}` “Current”
-        - “Restoring creates a new revision. History is never rewritten.”
-- if `{{showInfo}}`
-  - div role=“dialog” aria-label=“Design info”
-    - “Created by”
-    - “zio-314 · Dec 3”
-    - “Last edited by”
-    - “Mei · #14, 5m ago”
-    - “Revisions”
-    - “14”
-    - div role=“separator”
-    - “Read by Bots”
-    - each `{{receipts}}` as `c`
-      - svg role=“img” aria-label=“{{c.label}}”
-      - “{{c.name}}”
-      - “{{c.read}}”
-    - p “Bots read Designs as context. They never edit them; they suggest changes.”
+            - button type=“button” “Resolve”
 
 ## Copy
 
 ### Template
 
-- “{{workspaceName}} Designs”
-- “No Designs in {{workspaceName}} yet”
-- “Designs are screens you sketch here, drawn as Frames on a canvas. Only you can see them, and so can the Bots you add to {{workspaceName}}. Ask a Bot to generate the first one.”
-- “New Design”
 - “Designs”
-- “5”
-- “Last edited”
-- “Suggestion”
-- “Breadcrumb”
+- “Sorted by last change”
+- “Last change”
+- “No Designs yet”
+- “Sketch screens side by side, or ask a Bot for a first version and say what to change.”
+- “New Design”
+- “All Designs of Payments”
+- “/”
 - “Checkout redesign”
-- “Design info, edited by Mei 5 minutes ago”
-- “Edited by”
-- “M”
-- “5m ago”
-- “History”
-- “Comments, 2 open threads”
+- “Mei changed it, 5m”
+- “About this {{kind}}”
+- “Bots read it before they work. They only suggest changes.”
+- “Earlier versions”
+- “2 comments”
 - “2”
 - “Canvas”
-- “Frame menu for {{f.name}}”
-- “Frame menu”
-- “Suggestion from Iris”
-- “Bot: Iris”
-- “Iris suggested 2 changes”
-- “Iris, zio-314's Bot · based on #14 · 4m ago”
-- “Dismiss”
-- “Apply”
-- “Viewing #12”
-- “by Mei, 2h ago. Read-only.”
-- “Back to current”
-- “Restore this revision”
-- “Canvas tools”
+- “More for {{f.name}}”
+- “Comment {{f.pin}}”
 - “Zoom out”
+- “Zoom {{zoom}}, show everything”
 - “Zoom in”
-- “Fit”
 - “Add Frame”
-- “Ask a Bot”
+- “Comment”
+- “Ask a Bot…”
+- “Next step”
+- “Close”
 - “Comments”
-- “Close Comments”
-- “{{t.frame}} thread”
-- “Edited since #12”
 - “Reply”
-- “Close History”
-- “Design revisions”
-- “Current”
-- “Restoring creates a new revision. History is never rewritten.”
-- “Design info”
-- “Created by”
-- “zio-314 · Dec 3”
-- “Last edited by”
-- “Mei · #14, 5m ago”
-- “Revisions”
-- “14”
-- “Read by Bots”
-- “Bots read Designs as context. They never edit them; they suggest changes.”
+- “Resolve”
 
 ### Script (default data and state-switched copy)
 
-- “M”
+- “You”
+- “Z”
+- “Sentry on-call”
+- “PR acceptance”
+- “Rename”
+- “Duplicate”
+- “Comment”
+- “Ask a Bot…”
+- “Delete”
 - “Cart”
 - “Payment”
 - “Confirmation”
 - “Changed”
-- “Cart (mobile)”
+- “Cart on a phone”
 - “Receipt”
 - “New”
-- “Frame”
-- “Open threads on”
+- “Frames”
+- “Iris”
+- “offers a version”
+- “A receipt after the payment”
+- “One new Frame, and a link to it on Confirmation.”
+- “Use this version”
+- “Dismiss”
+- “This is how it was 2 hours ago”
+- “Mei added Cart on a phone after it. Restoring keeps the versions after it.”
+- “Restore this version”
+- “Back to now”
+- “Design”
 - “Checkout redesign”
-- “Onboarding flow”
+- “Mei, 5m”
+- “Iris offers a new version”
+- “First week”
+- “zio-314, 2h”
 - “Refund dialog”
+- “Leen, 1d”
 - “Status page”
-- “Empty states”
-- “L”
+- “Mei, Dec 4”
+- “Empty pages”
+- “zio-314, Dec 3”
+- “Created”
+- “Last change”
+- “read this version”
+- “read it on Dec 21”
 - “Leen”
-- “2d ago”
 - “Can the total move above the pay button?”
 - “Mei”
-- “1d ago”
-- “Yes, done in #13.”
-- “5m ago”
-- “Do we still need the saved-card row?”
-- “Edited Payment”
+- “Yes, done.”
+- “changed since”
+- “Do we still need the row for the saved card?”
+- “Now”
 - “Moved the total in Cart”
-- “1h ago”
-- “Added Cart (mobile)”
-- “2h ago”
-- “Applied a Suggestion from Iris”
-- “Z”
-- “Yesterday”
-- “Renamed 2 Frames”
+- “Mei, 2h”
+- “Used a version from Iris”
+- “zio-314, 1d”
+- “Renamed two Frames”
 - “Added Confirmation”
-- “Dec 4”
+- “zio-314, Dec 4”
 - “Added Payment”
-- “Dec 3”
-- “px,”
-- “px) scale(”
-- “Rename”
-- “Duplicate”
-- “Comment”
-- “Delete”
-- “Iris”
-- “read #14”
-- “Ada”
-- “read #11, 3 revisions ago”
-- “Personal”
-- “Payments”

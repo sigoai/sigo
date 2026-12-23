@@ -13,103 +13,71 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);isolation:isolate;pointer-events:none}
+
+/* The one dialog (rules D1 to D8), the same as in DeskAddMachine */
+.scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:400px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.shut{position:absolute;top:22px;right:20px}
+
+.btn{height:32px;flex:none;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;line-height:18px;font-weight:500;text-decoration:none;white-space:nowrap}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.icon{width:28px;height:28px;padding:0;background:transparent;color:var(--fg-subtle)}
+.btn.icon:hover{background:var(--fill-hover)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+@keyframes turn{to{transform:rotate(360deg)}}
+.spin{flex:none;animation:turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+
+.waits{margin-right:auto;display:flex;align-items:center;gap:8px;color:var(--fg-subtle)}
+.dialog.closes h2{padding-right:32px}
+.news{margin:16px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:8px}
+.news li{display:flex;gap:8px}
+.news svg{flex:none;margin-top:3px;color:var(--fg-subtle)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Upgrade from Compare plans: the app opens Stripe Checkout in the browser, waits, and returns by deep link. Three states shown side by side (state="all"). -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import>
-  </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 32px; padding: 32px; flex-wrap: wrap">
-    <sc-for list="{{cards}}" as="c" hint-placeholder-count="3">
-      <div style="width: 400px; display: flex; flex-direction: column; gap: 10px">
-        <span style="{{c.captionStyle}}">{{c.caption}}</span>
-        <section role="dialog" aria-modal="true" aria-label="{{c.title}}" aria-busy="{{c.busy}}" style="box-sizing: border-box; display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 28px 24px 20px; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); text-align: center">
-          <span aria-hidden="true" style="{{c.badgeStyle}}">
-            <sc-if value="{{c.isWait}}" hint-placeholder-val="{{ false }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linecap="round"><path d="M12 3a9 9 0 1 1-9 9" opacity=".9"></path><path d="M3 12a9 9 0 0 1 9-9" opacity=".25"></path></svg>
-            </sc-if>
-            <sc-if value="{{c.isDone}}" hint-placeholder-val="{{ true }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--status-done)" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
-            </sc-if>
-            <sc-if value="{{c.isCancel}}" hint-placeholder-val="{{ false }}">
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="var(--fg-muted)" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="8.5"></circle><path d="M12 7.5v5.5M12 16.2v.1"></path></svg>
-            </sc-if>
-          </span>
-          <span style="display: flex; flex-direction: column; gap: 6px">
-            <h2 style="margin: 0; font-size: 17px; line-height: 22px; font-weight: 700">{{c.title}}</h2>
-            <p role="{{c.bodyRole}}" style="margin: 0; color: var(--fg-muted); line-height: 19px">{{c.body}}</p>
-          </span>
-          <sc-if value="{{c.isDone}}" hint-placeholder-val="{{ true }}">
-            <ul style="align-self: stretch; margin: 2px 0 0; padding: 10px 14px; list-style: none; display: flex; flex-direction: column; gap: 8px; border-radius: var(--radius-card); background: var(--fill-regular); text-align: left">
-              <sc-for list="{{unlocked}}" as="u" hint-placeholder-count="3">
-                <li style="display: flex; align-items: center; gap: 8px">
-                  <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="var(--status-done)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M3.5 8.5l3 3 6-7"></path></svg>
-                  <span>{{u}}</span>
-                </li>
-              </sc-for>
-            </ul>
-          </sc-if>
-          <span style="align-self: stretch; display: flex; justify-content: center; gap: 8px; margin-top: 4px">
-            <sc-if value="{{c.hasSecondary}}" hint-placeholder-val="{{ true }}">
-              <button type="button" style="{{secondaryBtn}}">{{c.secondary}}</button>
-            </sc-if>
-            <button type="button" style="{{c.primaryStyle}}">{{c.primary}}</button>
-          </span>
-          <span style="font-size: 11px; line-height: 14px; color: var(--fg-muted)">{{c.foot}}</span>
-        </section>
-      </div>
-    </sc-for>
-  </div>
+<!-- After Upgrade: the payment page opens in the browser and this dialog waits. Paid leads back to what the person was doing when the limit stopped them; it is never a page of congratulations -->
+<div class="{{themeClass}} page">
+  <div class="behind" aria-hidden="true"><dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" hint-size="100%,900px"></dc-import></div>
+  <div class="scrim" aria-hidden="true"></div>
+  <section class="dialog {{closes}}" role="dialog" aria-modal="true" aria-labelledby="pay-title" aria-describedby="pay-body" aria-busy="{{busy}}">
+    <h2 id="pay-title">{{title}}</h2>
+    <p id="pay-body" class="lead" role="status">{{body}}</p>
+    <sc-if value="{{closes}}" hint-placeholder-val="{{ false }}"><button type="button" class="btn icon shut" aria-label="Close"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+    <sc-if value="{{news}}" hint-placeholder-val="{{ false }}"><ul class="news"><sc-for list="{{news}}" as="n" hint-placeholder-count="2"><li><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>{{n}}</li></sc-for></ul></sc-if>
+    <div class="actions"><sc-if value="{{waits}}" hint-placeholder-val="{{ true }}"><span class="waits"><svg class="spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg>Waiting</span></sc-if><sc-if value="{{cancel}}" hint-placeholder-val="{{ true }}"><button type="button" class="btn plain">{{cancel}}</button></sc-if><button type="button" class="btn {{tone}}">{{action}}<sc-if value="{{shortcut}}" hint-placeholder-val="{{ true }}"><span class="key" aria-hidden="true">⌘⏎</span></sc-if></button></div>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["all","waiting","success","canceled"],"default":"all"},"plan":{"editor":"enum","options":["pro","max"],"default":"pro"},"returning":{"editor":"boolean","default":true},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["waiting","unconfirmed","paid","paidAfterLimit","paidAgain","canceled"],"default":"waiting"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const state = this.props.state ?? 'all';
-    const max = (this.props.plan ?? 'pro') === 'max';
-    const returning = this.props.returning ?? true;
-    const P = max ? 'Max' : 'Pro';
-    const capsule = 'height: 32px; flex: 1; max-width: 168px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px;';
-    const primary = capsule + ' font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);';
-    const neutral = capsule + ' font-weight: 600; background: var(--fill-strong); color: var(--fg);';
-    const badge = (bg) => 'width: 48px; height: 48px; display: grid; place-items: center; border-radius: var(--radius-capsule); background: ' + bg + ';';
 
-    const all = {
-      waiting: { caption: '1 · Waiting for payment', title: 'Finish in your browser',
-        body: 'We opened a secure Stripe page for ' + P + ', ' + (max ? '$240' : '$96') + ' billed yearly. This window updates as soon as payment goes through.',
-        primary: 'Reopen payment page', primaryStyle: primary, secondary: 'Cancel', hasSecondary: true,
-        foot: 'Card declined? You can try another card or Apple Pay on that page.', kind: 'wait', bg: 'var(--accent-dim)' },
-      success: { caption: '2 · Back from Stripe, paid', title: 'You’re on ' + P,
-        body: returning ? 'Thanks. Everything that was read-only is active again, and your receipt is on its way.' : 'Thanks. Your receipt is on its way to your email.',
-        primary: 'Done', primaryStyle: primary, secondary: '', hasSecondary: false,
-        foot: 'Manage billing any time in Settings › Plan.', kind: 'done', bg: 'var(--fill-regular)' },
-      canceled: { caption: '3 · Closed without paying', title: 'Payment not completed',
-        body: 'Nothing was charged. You’re still on Free, and everything you made is right where you left it.',
-        primary: 'Try again', primaryStyle: neutral, secondary: 'Close', hasSecondary: true,
-        foot: 'Changed your mind? Upgrade any time from Settings › Plan.', kind: 'cancel', bg: 'var(--fill-regular)' }
-    };
-    const keys = state === 'all' ? ['waiting', 'success', 'canceled'] : [state];
-    const cards = keys.map((k) => {
-      const c = all[k];
-      return Object.assign({}, c, {
-        bodyRole: c.kind === 'wait' ? 'status' : '', busy: String(c.kind === 'wait'),
-        isWait: c.kind === 'wait', isDone: c.kind === 'done', isCancel: c.kind === 'cancel',
-        badgeStyle: badge(c.bg),
-        captionStyle: state === 'all' ? 'padding-left: 4px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg);' : 'display: none;'
-      });
-    });
-
+    // waiting: the browser is open. unconfirmed: no answer for a while, or this computer is offline. paid: from Plan. paidAfterLimit: from a limit, so the next step is the thing that was stopped.
+    // paidAgain: a former Pro whose things were paused. canceled: the page was closed without paying
+    const state = this.props.state ?? 'waiting';
+    const paid = state.startsWith('paid');
+    const [title, body, action, cancel] = {
+      waiting: ['Finish paying in your browser', 'Pro is $96 a year. Sigo goes on by itself once it is paid.', 'Open page again', 'Cancel'],
+      unconfirmed: ['Sigo can’t see the payment yet', 'If you paid, it shows up here by itself, and you are not charged twice. Check your network if it takes long.', 'Check again', 'Close'],
+      paid: ['You’re on Pro', 'The receipt is on its way to zio@example.com.', 'Start using Pro', ''],
+      paidAfterLimit: ['You’re on Pro', 'Your new Bot is ready to create. What you typed is still there.', 'Create Bot', ''],
+      paidAgain: ['Welcome back to Pro', 'What was paused is on again.', 'Start using Pro', ''],
+      canceled: ['You didn’t finish paying', 'Nothing was charged, and you are still on Free.', 'Try again', 'Stay on Free']
+    }[state];
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      platform: this.props.platform ?? 'desktop',
-      cards,
-      unlocked: (returning ? ['Q1 launch, Hiring and 2 more Workspaces are active again', 'PR acceptance and Sentry on-call are running again'] : [])
-        .concat(max ? ['Own and join unlimited Workspaces', 'Up to 20 Bots and 200 Routines', 'Cloud computer, 4 hours a day'] : ['Own and join unlimited Workspaces', 'Up to 5 Bots and 50 Routines', 'Cloud computer, 1 hour a day']).slice(0, returning ? 4 : 3),
-      secondaryBtn: neutral.replace('font-weight: 600', 'font-weight: 500')
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      title, body, action, cancel, busy: String(state === 'waiting'), waits: state === 'waiting', closes: paid ? 'closes' : '', shortcut: state !== 'waiting',
+      tone: state === 'waiting' ? '' : 'primary', // The next step is in the browser, so nothing here is filled while it waits
+      news: state === 'paidAgain' ? ['Iris and PR acceptance work again', 'You can edit Design Crit again'] : ''
     };
   }
 }

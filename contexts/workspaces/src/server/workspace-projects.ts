@@ -11,6 +11,7 @@ import {
   projectLinkReference,
   RESOLVE_PROJECT_LINK_QUERY,
 } from "../project-links.ts";
+import { PROJECTS_SYNC_CONTRACT } from "../project-sync-contract.ts";
 import { clearProjectLead, purgeExpiredProjects } from "./workspace-project-lifecycle.ts";
 import {
   handleCreateProject,
@@ -39,6 +40,7 @@ export { persistProjectUpdate, startProjectForTask } from "./workspace-project-m
 export function createProjectsWorkspaceModule(): WorkspaceContentModule {
   return {
     name: "projects",
+    syncContract: PROJECTS_SYNC_CONTRACT,
     migrations: {
       namespace: "projects",
       prefix: "project_",

@@ -457,20 +457,25 @@
   white-space: nowrap;
 }
 
+/* A clickable Member mention takes the chip fill of `.sigo-mention-chip`: accent has no hue, so color alone no longer
+   marks it as clickable (decision 0176). */
 button.sigo-mention-chip-member {
   display: inline;
-  padding: 0;
-  margin: 0;
+  padding: 0 6px;
+  margin: 0 1px;
   border: 0;
-  background: transparent;
+  border-radius: var(--radius-inner);
+  background: var(--fill-regular);
+  color: var(--fg);
   font-family: inherit;
   font-size: inherit;
   line-height: inherit;
   cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
 }
 
 button.sigo-mention-chip-member:hover {
-  text-decoration: underline;
+  background: var(--fill-hover);
 }
 
 button.sigo-mention-chip-member:focus-visible {

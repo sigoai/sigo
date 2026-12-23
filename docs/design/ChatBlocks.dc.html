@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Component · Chat message blocks</title>
+<title>Component · Chat blocks</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -13,352 +13,131 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+.cb-quiet:hover{color:var(--fg)!important}
 </style>
 </helmet>
-<!-- Blocks that appear in the Chat stream besides plain prose and tool rows (decisions 0029, 0089). Same column as ChatThread: 13 / 20 body, 14px between blocks -->
-<div class="{{themeClass}}" style="min-height: 100vh; box-sizing: border-box; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; background: var(--surface-card); color: var(--fg); font-family: var(--font-sans); font-size: 14px; line-height: 22px">
+<!-- What a conversation is made of, one kind per state. Everything reads as one column of text: 15/24, 16px between blocks, code and tables on the same faint ground, nothing in a frame -->
+<div class="{{themeClass}}" style="{{s.root}}">
 
-  <!-- Markdown: compressed headings, lists, code block with language and Copy, table, quote, links -->
-  <sc-if value="{{isMarkdown}}" hint-placeholder-val="{{ true }}">
-    <div style="{{s.bubble}}">Why do tool rows lose their status after I press esc?</div>
-    <article style="display: flex; flex-direction: column; gap: 10px">
-      <p style="margin: 0">Found it. The transcript adapter drops <code style="{{s.code}}">tool_result</code> blocks that arrive after an interrupt, so the row never gets a status. The mapping rules are in <a href="#" style="{{s.link}}">ADR-0012</a>.</p>
-      <h2 style="margin: 4px 0 0; font-size: 15px; line-height: 22px; font-weight: 600">What changed</h2>
-      <ul style="margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 2px">
-        <li>A turn that ends without a result marks its tools <code style="{{s.code}}">interrupted</code></li>
-        <li><code style="{{s.code}}">is_error</code> results map to <code style="{{s.code}}">failed</code></li>
-      </ul>
-      <figure style="margin: 0; border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden">
-        <figcaption style="height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 4px 0 12px; box-shadow: inset 0 -1px 0 var(--line-hair); font-size: 11px; color: var(--fg-subtle)">
-          <span style="flex: 1; font-family: var(--font-mono)">ts</span>
-          <button type="button" aria-label="Copy code" style="height: 22px; display: flex; align-items: center; gap: 5px; padding: 0 8px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-muted); font: inherit; font-size: 11px">
-            <svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg>Copy
-          </button>
-        </figcaption>
-        <pre style="margin: 0; padding: 8px 12px; overflow: hidden; font-family: var(--font-mono); font-size: 12px; line-height: 18px"><code><sc-for list="{{codeLines}}" as="l" hint-placeholder-count="5"><div style="min-height: 18px; white-space: pre"><sc-for list="{{l}}" as="k" hint-placeholder-count="3"><span style="{{k.st}}">{{k.t}}</span></sc-for></div></sc-for></code></pre>
-      </figure>
-      <div style="border-radius: var(--radius-row); box-shadow: inset 0 0 0 .5px var(--line-hair); overflow: hidden">
-        <table style="width: 100%; border-collapse: collapse; font-size: 12px; line-height: 18px">
-          <thead>
-            <tr><th style="{{s.th}}">Status</th><th style="{{s.th}}">Dot</th><th style="{{s.th}}">Reaches Inbox</th></tr>
-          </thead>
-          <tbody>
-            <!-- Static rows: the HTML parser lifts loop elements out of table bodies -->
-            <tr><td style="{{s.td}}">Running</td><td style="{{s.td}}">Amber</td><td style="{{s.td}}">No</td></tr>
-            <tr><td style="{{s.td}}">Failed</td><td style="{{s.td}}">Danger</td><td style="{{s.td}}">No</td></tr>
-            <tr><td style="{{s.td}}">Interrupted</td><td style="{{s.td}}">Hollow ring</td><td style="{{s.td}}">No</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <blockquote style="margin: 0; padding: 0 0 0 12px; box-shadow: inset 2px 0 0 var(--line); color: var(--fg-muted)">Interrupted is not an error: you stopped the turn.</blockquote>
-      <ol style="margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 2px">
-        <li>Run <code style="{{s.code}}">pnpm check</code></li>
-        <li>Tick acceptance in SIGO-490</li>
-      </ol>
-    </article>
+  <sc-if value="{{markdown}}" hint-placeholder-val="{{ true }}">
+    <div style="{{s.mine}}">Which shortcuts are wrong, and why?</div>
+    <p style="{{s.p}}">Two of 46. The app was changed in <span style="{{s.code}}">menus.ts</span> and the keymap was not, so the two disagree. The rules for shortcuts are in the <a href="#" style="{{s.link}}">keymap guide</a>.</p>
+    <h3 style="{{s.h}}">What I changed</h3>
+    <ul style="{{s.ul}}">
+      <li>Split left is <strong style="font-weight: 600">⌘D</strong> again, as the docs say</li>
+      <li style="margin-top: 4px">Open the closed tab again is <strong style="font-weight: 600">⇧⌘T</strong>, because ⌘Z belongs to the text field</li>
+    </ul>
+    <div style="{{s.pre}}">
+      <button type="button" class="cb-quiet" aria-label="Copy code" style="{{s.copy}}">Copy</button>
+      <pre style="margin: 0; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere"><sc-for list="{{source}}" as="g" hint-placeholder-count="6"><span style="{{g.style}}">{{g.t}}</span></sc-for></pre>
+    </div>
+    <!-- A table is rows with a hairline between them; one that is wider than the column scrolls inside itself -->
+    <div role="table" aria-label="Shortcuts" style="font-size: 14px; line-height: 20px">
+      <sc-for list="{{rows}}" as="r" hint-placeholder-count="3"><div role="row" style="{{r.style}}"><sc-for list="{{r.cells}}" as="c" hint-placeholder-count="3"><span role="{{r.role}}">{{c}}</span></sc-for></div></sc-for>
+    </div>
+    <blockquote style="{{s.quote}}">Undo and redo keep ⌘Z and ⇧⌘Z in every app.</blockquote>
   </sc-if>
 
-  <!-- Attachments: @ file references become chips inside the bubble; pasted images sit above it as thumbnails -->
-  <sc-if value="{{isAttachments}}" hint-placeholder-val="{{ false }}">
-    <div style="{{s.bubble}}">Compare <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>chat-thread.tsx</span> with <span style="{{s.chip}}"><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M4 1.5h5.5L13 5v9.5H4z"></path><path d="M9.5 1.5V5H13"></path></svg>ChatThread.dc.html</span> and list what the board has that the code doesn't.</div>
-    <p style="margin: 0">The board has failed and interrupted tool rows and a designed expanded body; the code renders only finished rows and raw text when expanded.</p>
-    <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
-      <div role="group" aria-label="2 images" style="display: flex; gap: 6px">
-        <sc-for list="{{images}}" as="im" hint-placeholder-count="2">
-          <svg role="img" aria-label="{{im.label}}" width="152" height="96" viewBox="0 0 152 96" fill="none" style="display: block; border-radius: var(--radius-row); background: var(--surface-ground); box-shadow: inset 0 0 0 .5px var(--line-hair)">
-            <rect x="10" y="12" width="132" height="12" rx="4" fill="var(--fill-strong)"></rect>
-            <rect x="10" y="32" width="{{im.w1}}" height="8" rx="3" fill="var(--fill-regular)"></rect>
-            <rect x="10" y="46" width="{{im.w2}}" height="8" rx="3" fill="var(--fill-regular)"></rect>
-            <rect x="10" y="62" width="132" height="22" rx="6" fill="var(--fill-faint)"></rect>
-          </svg>
-        </sc-for>
-      </div>
-      <div style="padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">The tool row clips here, in both themes.</div>
-    </div>
+  <!-- Pictures and files a person sent: above their words, at the same edge -->
+  <sc-if value="{{attachments}}" hint-placeholder-val="{{ false }}">
+    <div style="align-self: flex-end; display: flex; gap: 8px"><sc-for list="{{pictures}}" as="i" hint-placeholder-count="2">
+      <button type="button" aria-label="Open {{i}}" style="padding: 0; border: 0; border-radius: var(--radius-card); background: transparent"><svg width="168" height="112" viewBox="0 0 168 112" fill="none" aria-hidden="true" style="display: block; border-radius: var(--radius-card); background: var(--fill-regular)"><rect x="20" y="18" width="128" height="94" rx="6" fill="var(--surface-float)"></rect><rect x="32" y="30" width="44" height="6" rx="3" fill="var(--fg-subtle)"></rect><rect x="32" y="48" width="72" height="5" rx="2.500" fill="var(--fill-strong)"></rect><rect x="122" y="46" width="14" height="9" rx="3" fill="var(--fill-strong)"></rect><rect x="32" y="66" width="58" height="5" rx="2.500" fill="var(--fill-strong)"></rect><rect x="122" y="64" width="14" height="9" rx="3" fill="var(--fill-strong)"></rect><rect x="32" y="84" width="66" height="5" rx="2.500" fill="var(--fill-strong)"></rect><rect x="122" y="82" width="14" height="9" rx="3" fill="var(--fill-strong)"></rect></svg></button>
+    </sc-for></div>
+    <div style="{{s.mine}} margin-top: -8px">The shortcuts are cut off here, in light and in dark. It comes from <span style="{{s.code}}">keymap-settings.tsx</span></div>
+    <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="Read 1 file, edited 1 file" hint-size="100%,20px"></dc-import>
+    <p style="{{s.p}}">The column was as wide as the shortest shortcut. It is as wide as the longest one now:</p>
+    <button type="button" aria-label="Open the new picture" style="align-self: flex-start; padding: 0; border: 0; border-radius: var(--radius-card); background: transparent"><svg width="336" height="176" viewBox="0 0 336 176" fill="none" aria-hidden="true" style="display: block; border-radius: var(--radius-card); background: var(--fill-regular)"><rect x="40" y="26" width="256" height="150" rx="8" fill="var(--surface-float)"></rect><rect x="58" y="44" width="78" height="8" rx="4" fill="var(--fg-subtle)"></rect><rect x="58" y="74" width="112" height="6" rx="3" fill="var(--fill-strong)"></rect><rect x="236" y="69" width="42" height="16" rx="5" fill="var(--fill-strong)"></rect><rect x="58" y="104" width="92" height="6" rx="3" fill="var(--fill-strong)"></rect><rect x="236" y="99" width="42" height="16" rx="5" fill="var(--fill-strong)"></rect><rect x="58" y="134" width="124" height="6" rx="3" fill="var(--fill-strong)"></rect><rect x="236" y="129" width="42" height="16" rx="5" fill="var(--fill-strong)"></rect></svg></button>
   </sc-if>
 
-  <!-- Notices: compaction is a boundary like New conversation and says how much it compacted when the agent records it; interrupts, errors, hooks and slash commands are quiet rows, every agent's alike (decision 0150) -->
-  <sc-if value="{{isNotices}}" hint-placeholder-val="{{ false }}">
-    <p style="margin: 0">Transcript adapter and hook are merged. Moving on to the tool rows.</p>
-    <div style="display: flex; flex-direction: column; gap: 8px">
-      <button type="button" aria-expanded="true" style="width: 100%; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: transparent; color: var(--fg-subtle); font: inherit; font-size: 11px; line-height: 16px">
-        <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-        <span style="display: flex; align-items: center; gap: 4px">Context compacted · from 120k tokens · 12:40<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg></span>
-        <span style="flex: 1; height: 1px; background: var(--line-hair)"></span>
-      </button>
-      <section aria-label="Summary kept after compaction" style="padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-size: 12px; line-height: 18px; color: var(--fg-muted)">
-        <p style="margin: 0">Working on the SIGO-490 Chat view. Done: transcript adapter, <code style="{{s.code}}">useConversation</code> hook. Next: tool row states and failure copy. The user wants danger, not Needs you, for failed tools.</p>
-      </section>
-    </div>
-    <div style="{{s.bubble}}">Keep going with the tool rows</div>
-    <!-- Notices (decision 0151, after the Claude app): one plain line each, 14/20 in fg-muted with fg-subtle separators, no icon and no time in the row; only a failure's name is danger. Hovering a notice shows its time after the words, caption in fg-subtle -->
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <p style="margin: 0">Adding the failed state to <code style="{{s.code}}">ToolRow</code>, starting with</p>
-      <div role="note" style="{{s.notice}}"><span>Stopped</span></div>
-    </div>
-    <div style="{{s.bubble}}">Use danger for the dot, not the attention colour</div>
-    <!-- Notices in a row sit 6px apart; a retried error keeps only its latest attempt (decision 0150) -->
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <div role="note" style="{{s.notice}}"><span style="{{s.noticeFailed}}">API error</span><span style="{{s.sep}}">·</span><span>Overloaded</span><span style="{{s.sep}}">·</span><span>Retrying in 8s, attempt 2 of 10</span></div>
-      <div role="note" style="{{s.notice}}"><span style="{{s.noticeName}}">/model</span><span style="{{s.sep}}">·</span><span>Set model to Opus 5.5</span></div>
-      <!-- A hook's output is its own line; a hook that blocks the message says so and why -->
-      <div role="note" style="{{s.notice}}"><span>Stop hook</span><span style="{{s.sep}}">·</span><span style="{{s.noticeName}}">pnpm format</span><span style="{{s.sep}}">·</span><span>Formatted 2 files</span></div>
-      <div role="note" style="{{s.notice}}"><span style="{{s.noticeFailed}}">Message blocked by a hook</span><span style="{{s.sep}}">·</span><span>The message names a secrets file</span></div>
-      <!-- A slash command's output shows in full under its line, aligned with it; past 8 lines it folds, and the fold says how many lines it holds -->
-      <div>
-        <div role="note" style="{{s.notice}}"><span style="{{s.noticeName}}">/cost</span></div>
-        <pre style="{{s.noticeOutput}}">Total duration (API):  6m 12s
-Total duration (wall): 41m 3s
-Total code changes:    212 lines added, 38 lines removed</pre>
-      </div>
-    </div>
+  <!-- Things that happened to the conversation. Each is one quiet sentence; only what went wrong is in danger -->
+  <sc-if value="{{notices}}" hint-placeholder-val="{{ false }}">
+    <p style="{{s.p}}">Two shortcuts differ from the keymap. I am changing the app to match it.</p>
+    <sc-for list="{{happened}}" as="n" hint-placeholder-count="5">
+      <div style="display: flex; align-items: baseline; gap: 6px; font-size: 14px; line-height: 20px; color: var(--fg-subtle)"><span style="{{n.style}}">{{n.text}}</span><span>{{n.more}}</span><sc-if value="{{n.opens}}" hint-placeholder-val="{{ false }}"><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 6 6 6-6 6"></path></svg></sc-if></div>
+    </sc-for>
+    <div style="{{s.mine}}">/cost</div>
+    <pre style="{{s.output}}">Total cost            $1.84
+Total duration        41m 3s
+Total code changes    38 lines added, 12 lines removed</pre>
   </sc-if>
 
-  <!-- Subagents: a grouped row with type, task, tool count and time; running shows its latest action, expanded shows nested tools and the result -->
-  <sc-if value="{{isSubagent}}" hint-placeholder-val="{{ false }}">
-    <p style="margin: 0">Splitting the audit across two subagents.</p>
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <section aria-label="Subagent Explore, running" style="{{s.group}}">
-        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Explore</span>
-          <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
-          <span style="flex: none; color: var(--fg-subtle)">4 tools · 31s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
-        </button>
-        <p style="margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">Search <span style="font-family: var(--font-mono)">"type":</span> in ~/.claude/projects</p>
-      </section>
-      <section aria-label="Subagent Review, done" style="{{s.group}}">
-        <button type="button" aria-expanded="true" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Review</span>
-          <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
-          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1m 12s</span>
-        </button>
-        <div style="margin: 0 10px 0 26px; padding-left: 8px; box-shadow: inset 1px 0 0 var(--line-hair); display: flex; flex-direction: column">
-          <sc-for list="{{nested}}" as="n" hint-placeholder-count="3">
-            <div style="height: 24px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--fg-muted)">
-              <span style="{{n.labelStyle}}">{{n.label}}</span>
-              <sc-if value="{{n.hasWhat}}" hint-placeholder-val="{{ false }}"><span style="flex: none; font-family: var(--font-mono); font-size: 13px; color: var(--fg-muted)">{{n.what}}</span></sc-if>
-              <span style="{{s.ellipsis}}">{{n.summary}}</span>
+  <!-- An agent that starts others: each is a work line that says who, what for and how long. What one found opens in place -->
+  <sc-if value="{{agents}}" hint-placeholder-val="{{ false }}">
+    <p style="{{s.p}}">I am checking the docs and the app at the same time.</p>
+    <div style="display: flex; flex-direction: column; gap: 10px">
+      <sc-for list="{{helpers}}" as="a" hint-placeholder-count="3">
+        <div>
+          <button type="button" class="cb-quiet" aria-expanded="{{a.open}}" style="{{a.style}}"><span style="flex: none; font-weight: 500; color: var(--fg)">{{a.name}}</span><span style="min-width: 0">{{a.task}}</span><span style="{{a.stateStyle}}">{{a.state}}</span><sc-if value="{{a.runs}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="flex: none; font-family: var(--font-mono); font-size: 13px; line-height: 16px">&#x2839;</span></sc-if><svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.200" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{a.chevron}}"><path d="m9 6 6 6-6 6"></path></svg></button>
+          <sc-if value="{{a.found}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 8px; padding: 8px 0 4px 16px; font-size: 14px; line-height: 21px; color: var(--fg-muted)">
+              <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="Read 4 files, searched 6 times" hint-size="100%,20px"></dc-import>
+              <span>{{a.found}}</span>
             </div>
-          </sc-for>
-          <button type="button" style="height: 24px; align-self: flex-start; padding: 0; border: 0; background: transparent; color: var(--accent); font: inherit; font-size: 11px; font-weight: 500">3 more tools</button>
-        </div>
-        <div style="margin: 4px 10px 10px 26px; display: flex; flex-direction: column; gap: 2px">
-          <span style="font-size: 11px; line-height: 16px; color: var(--fg-subtle)">Result</span>
-          <p style="margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
-        </div>
-      </section>
-    </div>
-  </sc-if>
-  <!-- Background subagents (Claude Code async agents, decision 0089): the turn goes on while they run; each finish arrives later as its own notice, and the group points to it -->
-  <sc-if value="{{isBackground}}" hint-placeholder-val="{{ false }}">
-    <p style="margin: 0">Starting two background agents. I'll keep going on the tool rows meanwhile.</p>
-    <div style="display: flex; flex-direction: column; gap: 6px">
-      <section aria-label="Background subagent Explore, running" style="{{s.group}}">
-        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Explore</span>
-          <span style="{{s.ellipsis}}">Find every record kind Claude Code writes to transcripts</span>
-          <span style="flex: none; color: var(--fg-subtle)">Background · 9 tools · 2 m</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
-        </button>
-        <p style="{{s.groupLine}}">Read <span style="font-family: var(--font-mono)">subagents/agent-a443.meta.json</span></p>
-      </section>
-      <section aria-label="Background subagent Review, done" style="{{s.group}}">
-        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">Review</span>
-          <span style="{{s.ellipsis}}">Check ChatThread against its board</span>
-          <span style="flex: none; color: var(--fg-subtle)">Background · 6 tools · 1m 12s</span>
-        </button>
-        <p style="{{s.groupLine}}">Finished at 12:48 · <a href="#review-result" style="color: var(--accent); text-decoration: none">Result below</a></p>
-      </section>
-    </div>
-    <p style="margin: 0">Meanwhile, the failed state goes into <code style="{{s.code}}">ToolRow</code>.</p>
-    <button type="button" aria-expanded="false" style="{{s.line}}">
-      <span style="flex: none">Edited</span>
-      <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">apps/web/src/ui/chat-thread.tsx</span>
-      <span style="flex: none; display: flex; gap: 6px; font-variant-numeric: tabular-nums"><span style="color: var(--fg-diff-added)">+4</span><span style="color: var(--fg-diff-removed)">−2</span></span>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-    </button>
-    <section id="review-result" aria-label="Review finished" style="display: flex; flex-direction: column; gap: 2px">
-      <div role="note" style="{{s.notice}}"><span>Review finished</span><span style="{{s.sep}}">·</span><span>in the background, 1m 12s</span></div>
-      <p style="{{s.resultPreview}}">Board and code match except the tool row: the code has no failed or interrupted state, and expanded rows show raw text instead of a code surface.</p>
-    </section>
-    <p style="margin: 0">Review confirms the gap I'm fixing. Interrupted comes next.</p>
-  </sc-if>
-
-  <!-- A finished turn (decision 0102, revised by 0150): the user's message, the agent's text, each run of calls as one group line in its place that counts failed and stopped calls, then the answer. Nothing folds the turn. Hovering or focusing a message shows its time and Copy underneath, and under the answer how long the turn took (drawn here as hovered) -->
-  <sc-if value="{{isTurn}}" hint-placeholder-val="{{ false }}">
-    <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px">
-      <div style="padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular)">Find why tool rows lose their status after a reload, and fix it.</div>
-      <div style="{{s.actions}}">
-        <span style="padding: 0 6px">09:42</span>
-        <button type="button" aria-label="Copy message" style="{{s.action}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg></button>
-      </div>
-    </div>
-    <p style="margin: 0">Looking at where the adapter sets a call's status.</p>
-    <button type="button" aria-expanded="false" style="{{s.line}}">
-      <span style="flex: none">Ran 3 commands, read 2 files, searched for 1 pattern (1 failed)</span>
-      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M6 4l4 4-4 4"></path></svg>
-    </button>
-    <div style="display: flex; flex-direction: column; gap: 4px">
-      <p style="margin: 0">Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as <code style="{{s.code}}">interrupted</code>, and the three failing tests pass.</p>
-      <div style="{{s.actions}}">
-        <button type="button" aria-label="Copy message" style="{{s.action}}"><svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="9" height="9" rx="2"></rect><path d="M11 5V3.5A1.5 1.5 0 0 0 9.5 2h-6A1.5 1.5 0 0 0 2 3.5v6A1.5 1.5 0 0 0 3.5 11H5"></path></svg></button>
-        <span style="padding: 0 6px">09:46 · Worked 4m 12s</span>
-      </div>
-    </div>
-  </sc-if>
-
-  <!-- Detailed view (decision 0150): Chat view in the pane menu, or Ctrl+O while Chat has focus, switches between Normal and Detailed for that pane. Detailed shows the same turn with nothing folded: thinking as an open "Thought for" line over its text, and each call as its own row, open to its result -->
-  <sc-if value="{{isDetailed}}" hint-placeholder-val="{{ false }}">
-    <div style="{{s.bubble}}">Find why tool rows lose their status after a reload, and fix it.</div>
-    <section aria-label="Thinking" style="display: flex; flex-direction: column; gap: 4px">
-      <button type="button" aria-expanded="true" style="{{s.line}}"><span style="flex: none">Thought for 8s</span><svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg></button>
-      <p style="{{s.thought}}">A call's status comes from its result. If the session reloads before the result arrives, nothing sets it, so the row has none. Check where the adapter reads results.</p>
-    </section>
-    <p style="margin: 0">Looking at where the adapter sets a call's status.</p>
-    <div style="display: flex; flex-direction: column; gap: 8px">
-      <sc-for list="{{calls}}" as="c" hint-placeholder-count="4">
-        <div style="display: flex; flex-direction: column; gap: 4px">
-          <button type="button" aria-expanded="true" style="{{s.line}}">
-            <span style="flex: none">{{c.verb}}</span>
-            <span style="{{c.whatStyle}}">{{c.what}}</span>
-            <span style="flex: none; color: var(--danger)">{{c.failed}}</span>
-            <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-          </button>
-          <pre style="{{s.output}}">{{c.result}}</pre>
+          </sc-if>
         </div>
       </sc-for>
     </div>
-    <p style="margin: 0">Fixed. The transcript adapter set a status only when a tool result arrived, so a call cut off by a reload had none. It now reads as <code style="{{s.code}}">interrupted</code>, and the three failing tests pass.</p>
+    <p style="{{s.p}}">The docs and the keymap agree. Only the app is different, so I am changing the app.</p>
   </sc-if>
 
-  <!-- Agent messages (Codex spawn_agent / send_message / wait_agent, decision 0089): sends and waits read as rows with who and what, replies expand in place -->
-  <sc-if value="{{isMessages}}" hint-placeholder-val="{{ false }}">
-    <p style="margin: 0">Splitting this: an explorer maps the rollout format while a worker drafts the adapter.</p>
+  <!-- A turn, with the pointer on it: when it was sent, how long the work took, and Copy. Without the pointer these take no space from the text -->
+  <sc-if value="{{turn}}" hint-placeholder-val="{{ false }}">
+    <div style="align-self: flex-end; max-width: 78%; display: flex; flex-direction: column; align-items: flex-end; gap: 6px">
+      <div style="{{s.bubble}}">Check every terminal shortcut against the keymap and fix what is wrong.</div>
+      <div style="{{s.meta}}">8:29<button type="button" class="cb-quiet" style="{{s.act}}">Copy</button><button type="button" class="cb-quiet" style="{{s.act}}">Edit</button></div>
+    </div>
+    <p style="{{s.p}}">I am comparing the menu, the settings page and the docs.</p>
+    <dc-import name="ChatToolRow" theme="{{theme}}" kind="group" bare="{{ true }}" words="Read 9 files, edited 2 files, ran 4 commands" hint-size="100%,20px"></dc-import>
     <div style="display: flex; flex-direction: column; gap: 6px">
-      <section aria-label="Subagent explorer, done" style="{{s.group}}">
-        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">explorer</span>
-          <span style="{{s.ellipsis}}">Map how rollouts record subagents</span>
-          <span style="flex: none; color: var(--fg-subtle)">14 tools · 41s</span>
-        </button>
-        <p style="{{s.groupLine}}">Replied to the main agent · 12:31</p>
-      </section>
-      <section aria-label="Subagent worker, running" style="{{s.group}}">
-        <button type="button" aria-expanded="false" style="{{s.groupHead}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><circle cx="4" cy="4" r="2"></circle><circle cx="4" cy="12" r="2"></circle><circle cx="12" cy="12" r="2"></circle><path d="M4 6v4M6 12h4M5.4 5.4L10.6 10.6"></path></svg>
-          <span style="flex: none; color: var(--fg-muted); font-weight: 500">worker</span>
-          <span style="{{s.ellipsis}}">Draft the Codex subagent adapter</span>
-          <span style="flex: none; color: var(--fg-subtle)">6 tools · 1m 05s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
-        </button>
-        <p style="{{s.groupLine}}">exec <span style="font-family: var(--font-mono)">pnpm vitest run codex-rollout</span></p>
-      </section>
+      <p style="{{s.p}}">Two wrong shortcuts are fixed: split left, and reopen closed tab. The other 44 already matched the keymap.</p>
+      <div style="{{s.meta}}">8:41 · worked for 12m<button type="button" class="cb-quiet" style="{{s.act}}">Copy</button></div>
     </div>
-    <div style="display: flex; flex-direction: column; gap: 2px">
-        <button type="button" aria-expanded="false" style="{{s.row}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M14 2L7 9M14 2l-4.5 12-2.5-5-5-2.5z"></path></svg>
-          <span style="flex: none; color: var(--fg-muted)">Sent to worker</span>
-          <span style="{{s.ellipsis}}">Find child rollouts by parent_thread_id; never match by time</span>
-          
-        </button>
-        <button type="button" aria-expanded="true" style="{{s.row}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle); transform: rotate(90deg)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg-muted)">explorer replied</span>
-          <span style="{{s.ellipsis}}">after 41s</span>
-        </button>
-      <p style="{{s.reply}}">Child rollouts start with a thread_spawn record: parent thread, depth, role and nickname. The parent logs spawn, send and wait calls, so every row can name its agent.</p>
-        <button type="button" aria-expanded="false" style="{{s.row}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg-muted)">Stopped waiting for worker</span>
-          <span style="{{s.ellipsis}}">after 30s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); box-shadow: inset 0 0 0 1.5px var(--status-idle)"></span>
-        </button>
-    </div>
-    <p style="margin: 0">The worker is still going. Writing the fixture while it finishes.</p>
-    <button type="button" aria-expanded="false" style="{{s.row}}">
-          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-subtle)"><path d="M6 4l4 4-4 4"></path></svg>
-          <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M4.5 2.5h7M4.5 13.5h7M5.5 2.5c0 3 5 3 5 5.5s-5 2.5-5 5.5M10.5 2.5c0 3-5 3-5 5.5s5 2.5 5 5.5"></path></svg>
-          <span style="flex: none; color: var(--fg-muted)">Waiting for worker</span>
-          <span style="{{s.ellipsis}}">12s</span>
-          <span aria-hidden="true" style="width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--status-active)"></span>
-        </button>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","subagent","background","messages","turn","detailed"],"default":"markdown"},"$preview":{"width":640,"height":580}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"block":{"editor":"enum","options":["markdown","attachments","notices","agents","turn"],"default":"markdown"},"$preview":{"width":640,"height":680}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
+    // markdown: the agent's own text, lists, code and tables. attachments: pictures and files, both ways. notices: things that happened. agents: work given to other agents. turn: a finished turn under the pointer
     const block = this.props.block ?? 'markdown';
-    const T = (t, c) => ({ t, st: 'color: var(--syntax-' + c + ');' });
+    const tone = (t, c) => ({ t, style: c ? 'color: var(--syntax-' + c + ');' : '' });
+    const notice = (text, more, o = {}) => ({ text, more, opens: !!o.opens, style: 'color: ' + (o.bad ? 'var(--danger)' : 'inherit') + ';' });
+    const helper = (name, task, state, o = {}) => ({ name, task, state, runs: !!o.runs, open: String(!!o.found), found: o.found ?? '',
+      style: 'max-width: 100%; display: flex; align-items: baseline; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit; font-size: 14px; line-height: 20px; text-align: left;',
+      stateStyle: 'flex: none; font-variant-numeric: tabular-nums; color: ' + (o.bad ? 'var(--danger)' : 'var(--fg-subtle)') + ';', chevron: 'flex: none; align-self: center; color: var(--fg-subtle);' + (o.found ? ' transform: rotate(90deg);' : '') });
+    const bubble = 'padding: 10px 16px; border-radius: var(--radius-bubble); background: var(--fill-regular); overflow-wrap: anywhere;';
     return {
-      themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
-      isMarkdown: block === 'markdown', isAttachments: block === 'attachments', isNotices: block === 'notices', isSubagent: block === 'subagent', isBackground: block === 'background', isMessages: block === 'messages', isTurn: block === 'turn', isDetailed: block === 'detailed',
-      codeLines: [
-        [T('function', 'keyword'), T(' toolStatus', 'function'), T('(', 'operator'), T('result', 'variable'), T(': ', 'operator'), T('ToolResult', 'type'), T(' | ', 'operator'), T('undefined', 'number'), T(') {', 'operator')],
-        [T('  if', 'keyword'), T(' (!', 'operator'), T('result', 'variable'), T(') ', 'operator'), T('return', 'keyword'), T(' "interrupted"', 'string'), T(';', 'operator')],
-        [T('  return', 'keyword'), T(' result', 'variable'), T('.', 'operator'), T('is_error', 'variable'), T(' ? ', 'operator'), T('"failed"', 'string'), T(' : ', 'operator'), T('"done"', 'string'), T(';', 'operator')],
-        [T('}', 'operator')]
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark',
+      markdown: block === 'markdown', attachments: block === 'attachments', notices: block === 'notices', agents: block === 'agents', turn: block === 'turn',
+      source: [tone('export const ', 'keyword'), tone('keymap = {\n'), tone('  splitLeft: ', 'variable'), tone('"cmd+d"', 'string'), tone(',\n'), tone('  // Undo belongs to the text field\n', 'comment'), tone('  reopenTab: ', 'variable'), tone('"cmd+shift+t"', 'string'), tone(',\n} '), tone('as const', 'keyword'), tone(';')],
+      rows: [['Action', 'Before', 'Now'], ['Split left', '⇧⌘←', '⌘D'], ['Reopen closed tab', '⌘Z', '⇧⌘T']].map((cells, i) => ({ cells, role: i ? 'cell' : 'columnheader', style: 'display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 16px; ' + (i ? 'padding: 9px 0; border-top: .5px solid var(--line);' : 'padding: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--fg-muted);') })),
+      pictures: ['picture 1', 'picture 2'],
+      happened: [
+        notice('The conversation got long, so Claude Code shortened it.', '', { opens: true }),
+        notice('Model changed to Opus 5.5', ''),
+        notice('Claude Code is overloaded.', 'Trying again in 8s, 2 of 10', { bad: true }),
+        notice('Your message was not sent.', 'A hook found a password in it.', { bad: true }),
+        notice('You stopped this turn', '')
       ],
-      images: [
-        { label: 'Pasted image 1 of 2, dark theme', w1: 96, w2: 70 },
-        { label: 'Pasted image 2 of 2, light theme', w1: 110, w2: 58 }
-      ],
-      calls: [
-        { verb: 'Read', what: 'contexts/conversations/src/server/claude-tools.ts', result: '307 lines' },
-        { verb: 'Searched', what: 'toolStatus', result: '4 matches in 2 files' },
-        { verb: 'Ran', what: 'pnpm vitest run claude-transcript', failed: 'Exit 1', result: 'FAIL  claude-transcript.server.test.ts (3 failed)\nTests  3 failed | 41 passed (44)' },
-        { verb: 'Ran', what: 'pnpm vitest run claude-transcript', result: 'Tests  44 passed (44)' }
-      ].map((c) => ({ failed: '', ...c, whatStyle: 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);' + (c.verb === 'Ran' ? ' font-family: var(--font-mono); font-size: 13px;' : '') })),
-      nested: [
-        // Settled calls in the past tense, a command in mono after its verb (decision 0151)
-        { label: 'Read', what: '', hasWhat: false, summary: 'apps/web/src/ui/chat-thread.tsx · 212 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
-        { label: 'Read', what: '', hasWhat: false, summary: 'docs/design/ChatThread.dc.html · 102 lines', labelStyle: 'flex: none; color: var(--fg-muted);' },
-        { label: 'Ran', what: 'rg -n requestMode apps/web', hasWhat: true, summary: '9 matches', labelStyle: 'flex: none; color: var(--fg-muted);' }
+      helpers: [
+        helper('Explore', 'Find every shortcut in the docs', '31s', { found: 'The docs name 46 shortcuts. All of them match the keymap.' }),
+        helper('Review', 'Compare the menu with the keymap', '1m', { runs: true }),
+        helper('Explore', 'Look for shortcuts on the web page', 'Failed', { bad: true })
       ],
       s: {
-        actions: 'display: flex; align-items: center; gap: 2px; font-size: 11px; line-height: 16px; color: var(--fg-subtle);',
-        action: 'width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-row); background: transparent; color: var(--fg-subtle);',
-        bubble: 'align-self: flex-end; max-width: 78%; padding: 8px 14px; border-radius: var(--radius-bubble); background: var(--fill-regular);',
-        code: 'font-family: var(--font-mono); font-size: 12px; padding: 1px 6px; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--accent);',
-        link: 'color: var(--accent); text-decoration: none;',
-        th: 'padding: 5px 10px; text-align: left; font-weight: 500; color: var(--fg-muted); background: var(--fill-faint);',
-        td: 'padding: 5px 10px; border-top: 1px solid var(--line-hair);',
-        chip: 'display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 6px; vertical-align: top; border-radius: var(--radius-inner); background: var(--fill-strong); font-family: var(--font-mono); font-size: 11.5px; color: var(--fg);',
-        // A group line and a call's row (decision 0148): a quiet line of the reply, 14/20 in fg-subtle, its chevron after the words
-        line: 'width: 100%; height: 20px; display: flex; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; font: inherit; font-size: 14px; line-height: 20px; text-align: left; color: var(--fg-subtle);',
-        thought: 'margin: 0; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line); font-size: 13px; line-height: 20px; color: var(--fg-subtle);',
-        output: 'margin: 0; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-muted); white-space: pre-wrap;',
-        // A notice (decision 0151): a plain line of the reply, 14/20 in fg-muted, wrapping when long
-        notice: 'display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; font-size: 14px; line-height: 20px; color: var(--fg-muted);',
-        sep: 'color: var(--fg-subtle);',
-        noticeFailed: 'color: var(--danger);',
-        noticeName: 'font-family: var(--font-mono); font-size: 13px;',
-        noticeOutput: 'margin: 6px 0 0; padding: 8px 12px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 18px; color: var(--fg-muted); white-space: pre-wrap;',
-        group: 'border-radius: var(--radius-row); background: var(--fill-faint); box-shadow: inset 0 0 0 .5px var(--line-hair);',
-        groupHead: 'width: 100%; height: 32px; display: flex; align-items: center; gap: 8px; padding: 0 10px 0 8px; border: 0; background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        row: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: transparent; font: inherit; font-size: 12px; text-align: left; color: var(--fg-muted);',
-        groupLine: 'margin: 0; padding: 0 10px 6px 47px; font-size: 11px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;',
-        // Under its notice, flush with the words (decision 0151)
-        resultPreview: 'margin: 0; font-size: 12px; line-height: 18px; color: var(--fg-muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;',
-        reply: 'margin: 2px 8px 4px 47px; padding-left: 12px; box-shadow: inset 1px 0 0 var(--line-hair); font-size: 12px; line-height: 18px; color: var(--fg-muted);',
-        ellipsis: 'flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--fg-subtle);'
+        root: 'min-height: 100vh; box-sizing: border-box; padding: 20px; display: flex; flex-direction: column; gap: 16px; background: var(--surface-pane); color: var(--fg); font-family: var(--font-sans); font-size: 15px; line-height: 24px; -webkit-font-smoothing: antialiased;',
+        p: 'margin: 0; text-wrap: pretty;', h: 'margin: 6px 0 -8px; font-size: 15px; line-height: 24px; font-weight: 600;', ul: 'margin: 0; padding-left: 20px;',
+        bubble, mine: 'align-self: flex-end; max-width: 78%; ' + bubble,
+        code: 'padding: 2px 5px; border-radius: var(--radius-inner); background: var(--fill-regular); font-family: var(--font-mono); font-size: 13px;',
+        link: 'color: inherit; text-decoration: underline; text-decoration-color: var(--line-control); text-underline-offset: 3px;',
+        pre: 'position: relative; padding: 12px 14px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 13px; line-height: 20px;',
+        copy: 'position: absolute; top: 8px; right: 8px; height: 28px; padding: 0 8px; border: 0; background: transparent; color: var(--fg-subtle); font-family: var(--font-sans); font-size: 12px; line-height: 16px;',
+        // Quoted text stands in, in the quieter color; no bar at its side
+        quote: 'margin: 0; padding-left: 20px; color: var(--fg-muted); font-style: italic;',
+        output: 'margin: 0; padding: 12px 14px; border-radius: var(--radius-row); background: var(--fill-faint); font-family: var(--font-mono); font-size: 12px; line-height: 19px; white-space: pre-wrap;',
+        meta: 'height: 24px; display: flex; align-items: center; gap: 12px; font-size: 12px; line-height: 16px; color: var(--fg-subtle); font-variant-numeric: tabular-nums;',
+        act: 'padding: 0; border: 0; background: transparent; color: var(--fg-muted); font: inherit;'
       }
     };
   }

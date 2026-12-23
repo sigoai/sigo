@@ -1,5 +1,5 @@
 //! Codex (`codex-app-server`) coding-plan CLI adapter: argument builder for `codex exec` /
-//! `codex exec resume` matching `packages/pi-brain-adapter/src/cli-subprocess-format.ts`.
+//! `codex exec resume`.
 
 use super::is_default_model_placeholder;
 

@@ -60,9 +60,7 @@ pub(crate) fn present_for_live_resize(
     if !in_live_resize {
         return;
     }
-    let Some(layer) = surface.metal_layer() else {
-        return;
-    };
+    let layer = surface.metal_layer();
 
     let before_seq = shared.presented_seq.load(Ordering::Acquire);
     CATransaction::begin();
@@ -127,7 +125,7 @@ pub(crate) fn apply_solved_stage_geometry(
                 }
                 moved = true;
                 let layer = if synchronize && old_frame.size != target_frame.size {
-                    surface.metal_layer()
+                    Some(surface.metal_layer().clone())
                 } else {
                     None
                 };

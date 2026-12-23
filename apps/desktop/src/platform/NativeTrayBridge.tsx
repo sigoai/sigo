@@ -285,6 +285,8 @@ export interface NativeTrayBridgeProps {
       readonly action: string;
     }[];
   }>;
+  /** While true, the menu bar item is not created yet. The quit guard works regardless. */
+  readonly held?: Accessor<boolean>;
   readonly onOpenWindow: () => void;
   readonly onOpenSettings: () => void;
 }
@@ -348,6 +350,7 @@ export function NativeTrayBridge(props: NativeTrayBridgeProps) {
   );
 
   effect(() => {
+    if (props.held?.()) return;
     const tray = parseTrayProjectionValue(props.trayProjection());
     if (tray) present(tray);
   });

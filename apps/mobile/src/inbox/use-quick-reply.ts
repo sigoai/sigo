@@ -44,6 +44,7 @@ export function useQuickReply(
     gcTime: 0,
   });
   const [stale, setStale] = useState<StaleRequest>();
+  const [notSent, setNotSent] = useState(false);
   const send = useMutation({
     networkMode: "always",
     retry: false,
@@ -62,7 +63,10 @@ export function useQuickReply(
       }
     },
     onSuccess: (result, { token }) => {
-      if (!result) return;
+      if (!result) {
+        setNotSent(true);
+        return;
+      }
       if (result.status !== "sent") setStale(result);
       else if (result.agent?.state === "needs_you") {
         if (connectionToken() === token) void preview.refetch();
@@ -85,11 +89,15 @@ export function useQuickReply(
     sending: send.isPending,
     /** Last send did not get a receipt: delivery is uncertain. */
     unconfirmed: send.isError,
+    /** The connection was gone before the last reply could leave: nothing was sent. */
+    notSent,
     reload: () => void preview.refetch(),
     /** Replying takes control implicitly on this device without a confirmation prompt. */
     reply: (input: QuickReplyInput, onSent?: () => void) => {
       const token = connectionToken();
-      if (!token || send.isPending) return;
+      if (send.isPending) return;
+      setNotSent(!token);
+      if (!token) return;
       send.mutate(
         { input, token },
         {

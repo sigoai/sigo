@@ -3,8 +3,8 @@
 # iOS · Join a Workspace (IOSWorkspaceJoin)
 
 - Source: [IOSWorkspaceJoin.dc.html](../IOSWorkspaceJoin.dc.html)
-- Source hash: `sha256:0fb87215d338f015`
-- Page title: Sigo iOS Join a Workspace
+- Source hash: `sha256:d1f384e0ea9527b5`
+- Page title: iOS · Join a Workspace
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -16,13 +16,14 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | ready / otherAccount / upgrade / expired / removed | "ready" |
+| `state` | enum | ready / joining / failed / otherAccount / upgrade / expired / asked / removed | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / otherAccount / upgrade / expired / removed | ios | implemented | 0 |
+| state=ready / otherAccount / upgrade / expired / removed | ios | partial | 0 |
+| state=joining / failed / asked | ios | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSWorkspaceJoin` into `docs/design/export/IOSWorkspaceJoin/`, 2×, not committed):
 
@@ -38,74 +39,77 @@ State screenshots (run `pnpm design:render IOSWorkspaceJoin` into `docs/design/e
 | state=expired | light | `IOSWorkspaceJoin/state-expired.light.png` |
 | state=removed | dark | `IOSWorkspaceJoin/state-removed.dark.png` |
 | state=removed | light | `IOSWorkspaceJoin/state-removed.light.png` |
+| state=joining | dark | `IOSWorkspaceJoin/state-joining.dark.png` |
+| state=joining | light | `IOSWorkspaceJoin/state-joining.light.png` |
+| state=failed | dark | `IOSWorkspaceJoin/state-failed.dark.png` |
+| state=failed | light | `IOSWorkspaceJoin/state-failed.light.png` |
+| state=asked | dark | `IOSWorkspaceJoin/state-asked.dark.png` |
+| state=asked | light | `IOSWorkspaceJoin/state-asked.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **IOSInbox** (theme={{theme}}, state={{behind}})
+- **MarkIcon** (theme={{theme}}, platform=ios, who=person, letter={{p.letter}}, size=32)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-regular`, `--fill-scrim`, `--fill-strong`, `--status-active`, `--status-active-dim`, `--surface-card`, `--surface-grouped`, `--surface-modal`, `--tile-1`
+`--danger`, `--fg`, `--fg-muted`, `--fg-on-primary`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--surface-grouped`, `--surface-modal`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- “Inbox”
-- section role=“dialog” aria-label=“{{heading}}” aria-modal=“true”
-  - button aria-label=“Close” type=“button”
-    - svg
-  - if `{{showWorkspace}}`
-    - “P”
-    - “Payments”
-  - if `{{showGlyph}}`
-    - if `{{isExpired}}`
+- component **IOSInbox**
+- section role=“dialog” aria-label=“{{title}}” aria-modal=“true”
+  - header
+    - h1 “{{title}}”
+    - button aria-label=“Close” type=“button”
       - svg
-    - if `{{isRemoved}}`
+  - p “{{text}}”
+  - if `{{people}}`
+    - each `{{people}}` as `p`
+      - component **MarkIcon**
+    - “Leen, Mei and 3 others are there”
+  - if `{{problem}}`
+    - p role=“alert” “{{problem}}”
+  - button type=“button”
+    - if `{{busy}}`
       - svg
-  - h1 “{{heading}}”
-  - if `{{hasSub}}`
-    - p “{{sub}}”
-  - if `{{showPeople}}`
-    - each `{{avatars}}` as `p` “{{p.letter}}”
-    - “Leen, Ken, and 3 others are here”
-  - if `{{showNotice}}`
-    - div role=“status”
-      - svg
-      - p “{{notice}}”
-  - if `{{showDisclosure}}`
-    - p “You'll see every Task, Document, Design, and published evidence here, including what already exists.”
-  - button type=“button” “{{primary}}”
-  - if `{{hasSecondary}}`
-    - button type=“button” “{{secondary}}”
+    - “{{primary}}”
+  - if `{{quiet}}`
+    - button type=“button” “{{quiet}}”
 
 ## Copy
 
 ### Template
 
-- “Inbox”
 - “Close”
-- “P”
-- “Payments”
-- “Leen, Ken, and 3 others are here”
-- “You'll see every Task, Document, Design, and published evidence here, including what already exists.”
+- “Leen, Mei and 3 others are there”
 
 ### Script (default data and state-switched copy)
 
-- “Leen invited you to join Payments as a Member”
-- “This invitation expired”
-- “You no longer have access to Payments”
-- “Ask Leen for a new one.”
-- “This invitation was sent to mei@example.com. You're signed in as mei.w@gmail.com.”
-- “You're already a member of Design Crit. On Free, you can join one other Workspace as a Member.”
-- “Join Payments”
-- “Join as mei.w@gmail.com”
-- “Upgrade to join”
-- “Request access”
-- “Go to Inbox”
+- “Leen invited you as a Member. You will see its Tasks, Projects and Documents.”
+- “Join Payments?”
+- “Join”
 - “Decline”
-- “Use another account”
+- “Joining…”
+- “Try again”
+- “Join as zio@example.com?”
+- “Leen invited zio@work.example to Payments. This phone uses another account.”
+- “Switch account”
+- “Upgrade to join Payments”
+- “On Free you can join one Workspace, and you are in Design Crit.”
+- “See plans”
 - “Not now”
+- “This invitation has expired”
+- “Leen can send you a new one for Payments.”
+- “Ask Leen”
+- “Leen was asked”
+- “You get a notification when there is a new invitation.”
+- “Close”
+- “You no longer have access to Payments”
+- “Ask one of its owners if you need it back.”
 - “L”
-- “K”
+- “M”
 - “A”
+- “You did not join yet. Check your connection.”

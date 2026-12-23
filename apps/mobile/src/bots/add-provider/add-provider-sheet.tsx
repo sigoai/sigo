@@ -23,9 +23,10 @@ import {
 import type { TerminalReference } from "@sigo/terminals/contract";
 import { useQuery } from "@tanstack/react-query";
 import * as Clipboard from "expo-clipboard";
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { relayConnectionFor } from "../../environment/relay.ts";
+import { openLink } from "../../platform/open-link.ts";
 import { useThemeColors } from "../../platform/theme/useThemeColors.ts";
 import { Icon, Sheet, SheetScrollView, type SheetController } from "../../ui/index.ts";
 import { AddProviderConnectStep } from "./connect-step.tsx";
@@ -39,6 +40,18 @@ export type { AddProviderInitialStep };
 
 const EMPTY_BOT_NAMES: readonly string[] = [];
 const NOOP = () => undefined;
+
+/** Reads the key to paste. The flow ignores an empty result, so the reason is given here. */
+async function readClipboardText(): Promise<string> {
+  try {
+    const text = await Clipboard.getStringAsync();
+    if (!text.trim()) Alert.alert("Nothing to paste", "Copy the API key first.");
+    return text;
+  } catch {
+    Alert.alert("Could not read the clipboard", "Paste into the field instead.");
+    return "";
+  }
+}
 
 export interface AddProviderSheetSurfaceProps {
   readonly state: AddProviderFlowState;
@@ -320,9 +333,9 @@ export function AddProviderSheet({
     initialProviderId,
     initialCredentialId,
     requestKey,
-    readClipboardText: () => Clipboard.getStringAsync(),
+    readClipboardText,
     onClose: closeSheet,
-    onOpenExternalUrl: (url) => void Linking.openURL(url),
+    onOpenExternalUrl: (url) => void openLink(url),
     onStartCodingPlanSignIn: (codingPlan) => {
       const { displayName } = CODING_PLAN_SETUP[codingPlan];
       mutations.signIn.mutate(codingPlan, {

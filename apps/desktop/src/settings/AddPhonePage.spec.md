@@ -12,6 +12,7 @@ Add a phone, one picture and one sentence at a time (`DeskAddPhone.dc.html`, Dec
 
 - One centered column: a picture when the step has one, a heading, at most one sentence, then the way on.
 - The picture is the QR code, the code to compare, or a check mark.
+- The page opens on the QR code: opening it is the choice, and the computer checks the account and the link first.
 - `add-phone-model.ts` follows `SigoPhonePairing`; `add-phone-copy.ts` has the words for each phase.
 
 ## Variants
@@ -20,19 +21,19 @@ Add a phone, one picture and one sentence at a time (`DeskAddPhone.dc.html`, Dec
 
 ## States
 
-- `state`: ready / waiting / approval / connected / problem
+- `state`: waiting / approval / connected / problem / denied / offline
 
-Rust checks the account, the link and the Host daemon before `ready`, which names the computer, the account and the service. `problem` stands for every phase that needs something first; each has its own sentence and button.
+Rust checks the account, the link and the Host daemon before `waiting`, which names the account under the code. `problem`, `denied` and `offline` are three of the phases that need something first; each has its own sentence and button.
 
 ## Props mapping
 
-| Board prop | Component prop     | Notes                                                            |
-| ---------- | ------------------ | ---------------------------------------------------------------- |
-| `state`    | `pairing.snapshot` | `ready`, `waiting`, `pending` and `added`; the rest are problems |
+| Board prop | Component prop     | Notes                                                   |
+| ---------- | ------------------ | ------------------------------------------------------- |
+| `state`    | `pairing.snapshot` | `waiting`, `pending` and `added`; the rest are problems |
 
 ## Tokens
 
-- `surface-pane`, `fill-primary`, `fg-on-primary`, `fill-hover`, `fg`, `fg-muted`, `fg-subtle`, `danger`, `status-done`, `line-hair`, `radius-card`, `radius-inner`, `text-body`, `text-label`, `font-mono`.
+- `surface-pane`, `fill-primary`, `fg-on-primary`, `fill-hover`, `fg`, `fg-muted`, `fg-subtle`, `danger`, `status-done`, `line-hair`, `radius-card`, `radius-capsule`, `text-body`, `text-label`, `font-mono`.
 
 ## Accessibility
 
@@ -41,5 +42,5 @@ Rust checks the account, the link and the Host daemon before `ready`, which name
 ## Do not
 
 - Do not invert the QR code in dark mode: phone cameras need dark modules on white.
-- Do not show a code past its time, and do not make a new one by itself (Decision 0161).
+- Do not show a code past its time, and do not replace an expired one by itself (Decision 0161).
 - Do not say that a phone is connected before Access confirms it.

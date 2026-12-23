@@ -6,6 +6,8 @@ import { personalAccessTokenListSchema } from "../../contexts/accounts/src/contr
 import { CREATE_TASK_MUTATION } from "../../contexts/tasks/src/contract.ts";
 import {
   workspaceSchema,
+  WORKSPACE_SYNC_CONTRACT_HEADER,
+  WORKSPACE_SYNC_CONTRACT_VERSION,
   workspaceSyncRpcBasePath,
 } from "../../contexts/workspaces/src/contract.ts";
 import {
@@ -56,7 +58,10 @@ async function seedWorkspaceWithTask(
 
   const mutateRes = await service.fetch(`${workspaceSyncRpcBasePath(workspace.id)}/mutate`, {
     method: "POST",
-    headers,
+    headers: {
+      ...headers,
+      [WORKSPACE_SYNC_CONTRACT_HEADER]: String(WORKSPACE_SYNC_CONTRACT_VERSION),
+    },
     body: JSON.stringify({
       json: {
         mutationId: crypto.randomUUID(),
