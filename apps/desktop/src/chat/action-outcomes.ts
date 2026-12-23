@@ -10,6 +10,7 @@ const SEND_FAILURES = [
 ] as const;
 const ANSWER_FAILURES = ["stale", "forbidden", "unavailable", "not_open", "unknown"] as const;
 const STOP_FAILURES = ["not_stopped", "forbidden", "unavailable", "not_open", "unknown"] as const;
+const IMAGE_FAILURES = ["forbidden", "invalid", "unavailable", "not_open", "failed"] as const;
 const CONFIG_FAILURES = ["forbidden", "unavailable", "not_open", "failed", "unknown"] as const;
 
 /** The action did not happen; `message` is the copy for `reason` and names the next step. */
@@ -36,6 +37,12 @@ export type ChatStopOutcome =
 export type ChatConfigOutcome =
   | { readonly status: "set" }
   | ChatActionFailure<(typeof CONFIG_FAILURES)[number]>;
+
+export type ChatImageOutcome =
+  /** `path` is quoted for the terminal's shell already. */
+  | { readonly status: "uploaded"; readonly path: string }
+  | { readonly status: "cancelled" }
+  | ChatActionFailure<(typeof IMAGE_FAILURES)[number]>;
 
 function parseRecord(json: string): Record<string, unknown> {
   const value: unknown = JSON.parse(json);
@@ -79,4 +86,12 @@ export function parseStopOutcome(json: string): ChatStopOutcome {
 export function parseConfigOutcome(json: string): ChatConfigOutcome {
   const value = parseRecord(json);
   return value.status === "set" ? { status: "set" } : parseFailure(value, CONFIG_FAILURES);
+}
+
+export function parseImageOutcome(json: string): ChatImageOutcome {
+  const value = parseRecord(json);
+  if (value.status === "cancelled") return { status: "cancelled" };
+  return value.status === "uploaded" && typeof value.path === "string"
+    ? { status: "uploaded", path: value.path }
+    : parseFailure(value, IMAGE_FAILURES);
 }

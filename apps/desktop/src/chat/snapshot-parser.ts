@@ -1,3 +1,4 @@
+import { splitSentMessage } from "./sent-images.ts";
 import type {
   AgentConfigChoiceVm,
   AgentConfigOptionVm,
@@ -81,13 +82,18 @@ function parseRow(raw: unknown): ChatRowVm | undefined {
   if (!isRecord(raw)) return undefined;
   const id = asString(raw.id);
   if (id.length === 0) return undefined;
+  const role = asString(raw.role, "assistant");
+  const message = asString(raw.text);
+  const { images, text } =
+    role === "user" ? splitSentMessage(message) : { images: [], text: message };
   return {
     id,
     kind: asString(raw.kind, "message"),
-    role: asString(raw.role, "assistant"),
+    role,
     title: asString(raw.title),
     what: asString(raw.what),
-    text: asString(raw.text),
+    text,
+    ...(images.length > 0 && { imageLabels: images.map((_, index) => `Image ${index + 1}`) }),
     output: asString(raw.output),
     file: asNullableString(raw.file),
     diffPatch: asNullableString(raw.diffPatch),
@@ -266,6 +272,7 @@ function rowsEqual(a: ChatRowVm, b: ChatRowVm): boolean {
     a.title === b.title &&
     a.what === b.what &&
     a.text === b.text &&
+    a.imageLabels?.length === b.imageLabels?.length &&
     a.output === b.output &&
     a.file === b.file &&
     a.diffPatch === b.diffPatch &&

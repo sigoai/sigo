@@ -81,6 +81,8 @@ const CAPABILITIES: &[&str] = &[
     "test.window.clickElement",
     #[cfg(target_os = "macos")]
     "test.window.elementLabel",
+    #[cfg(target_os = "macos")]
+    "test.window.paste",
     "pane.ime",
     "glyphCache.stats",
     "daemon.hello",
@@ -1594,6 +1596,35 @@ async fn dispatch_method(
             };
             let label = crate::appkit::pane::automation::element_label(test_id.to_owned()).await;
             RpcResponse::ok(id, json!({ "label": label }))
+        }
+        #[cfg(target_os = "macos")]
+        "test.window.paste" => {
+            let text = |key: &str| params.get(key).and_then(Value::as_str);
+            let content = match (text("text"), text("pngPath"), text("filePath")) {
+                (Some(text), None, None) => {
+                    crate::appkit::pane::automation::PasteContent::Text(text.to_owned())
+                }
+                (None, Some(path), None) => match std::fs::read(path) {
+                    Ok(bytes) => crate::appkit::pane::automation::PasteContent::Png(bytes),
+                    Err(err) => return RpcResponse::err(id, -32000, err.to_string(), None),
+                },
+                (None, None, Some(path)) => {
+                    crate::appkit::pane::automation::PasteContent::File(path.to_owned())
+                }
+                _ => {
+                    return RpcResponse::err(
+                        id,
+                        -32602,
+                        "expected one of text, pngPath, or filePath",
+                        None,
+                    );
+                }
+            };
+            let Some(test_id) = text("testId") else {
+                return RpcResponse::err(id, -32602, "expected test ID", None);
+            };
+            let pasted = crate::appkit::pane::automation::paste(test_id.to_owned(), content).await;
+            RpcResponse::ok(id, json!({ "pasted": pasted }))
         }
         #[cfg(target_os = "macos")]
         "test.window.keyDown" => {

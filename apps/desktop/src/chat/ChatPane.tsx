@@ -12,6 +12,8 @@ import {
 import { SigoChat, SigoProjection, type SidebarInboxSliceVm } from "sigo-native";
 
 import { createChatActions } from "./chat-actions.ts";
+import { createChatAttachments } from "./chat-attachments.ts";
+import { createChatOutbox } from "./chat-outbox.ts";
 import { ChatComposer } from "./ChatComposer.tsx";
 import { ChatNotice, type ChatNoticeVm } from "./ChatNotice.tsx";
 import { ChatStatusNotice } from "./ChatStatusNotice.tsx";
@@ -28,7 +30,6 @@ import type {
   ChangedFileVm,
   ChatDetailMode,
   ChatRowVm,
-  ComposerAttachmentVm,
   ConversationSnapshotVm,
   LiveActivityVm,
   OperationApprovalVm,
@@ -70,7 +71,6 @@ export function ChatPane(props: ChatPaneProps) {
   const draftDismissed = signal(false);
 
   const draft = signal("");
-  const pendingDraftText = signal("");
   const selectedText = signal("");
   const copiedRowId = signal<string | null>(null);
   const copyTimerId = signal<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -79,8 +79,6 @@ export function ChatPane(props: ChatPaneProps) {
   const liveExpanded = signal(props.initialLiveExpanded ?? false);
   const awayFromBottom = signal(props.initialJumpToLatest ?? false);
   const unreadWhileAway = signal(props.initialJumpToLatest ? 3 : 0);
-  const attachments = signal<readonly ComposerAttachmentVm[]>([]);
-  const attachmentSeq = signal(0);
   const dismissedBgIds = signal<ReadonlySet<string>>(new Set());
   const listRef = signal<ListRef | undefined>(undefined);
 
@@ -94,19 +92,28 @@ export function ChatPane(props: ChatPaneProps) {
     (message) => openError.set(message),
   );
 
+  const session = () => sessionSlot.sessionId() ?? props.paneId;
+  const outbox = createChatOutbox({
+    draft,
+    attachments: () => attachments,
+    send: (message, replaceDraft) => actions.send(message, replaceDraft),
+    showNotice: (notice) => actions.showNotice(notice),
+    dismissNotice: () => actions.dismissNotice(),
+  });
+  const attachments = createChatAttachments({
+    session,
+    onSettled: outbox.flush,
+    onFailed: outbox.onImageFailed,
+  });
   const actions = createChatActions({
-    session: () => sessionSlot.sessionId() ?? props.paneId,
+    session,
     onSent: () => {
-      draft.set("");
-      pendingDraftText.set("");
-      attachments.set([]);
+      outbox.onSent();
       awayFromBottom.set(false);
       unreadWhileAway.set(0);
       listRef()?.scrollToEnd({ animated: false });
     },
-    // Ahead of anything typed since, on its own line (decision 0119 section 8).
-    onHandedBack: (text) =>
-      draft.update((typed) => (typed.length > 0 ? `${text}\n${typed}` : text)),
+    onHandedBack: outbox.onHandedBack,
     onOpenTerminal: () => props.onSwitchToTerminal(),
     ...(props.initialNotice !== undefined && { initialNotice: props.initialNotice }),
   });
@@ -223,6 +230,7 @@ export function ChatPane(props: ChatPaneProps) {
   cleanup(() => {
     const timer = copyTimerId();
     if (timer !== undefined) clearTimeout(timer);
+    attachments.dispose();
     sessionSlot.dispose();
   });
 
@@ -250,17 +258,13 @@ export function ChatPane(props: ChatPaneProps) {
   };
 
   const handleSend = (replaceDraft: boolean) => {
-    const text = (replaceDraft ? pendingDraftText() : draft()).trim();
-    if (text.length === 0 || actions.sending()) return;
+    if (actions.sending()) return;
     if (props.fixtureSnapshot) {
       draft.set("");
-      pendingDraftText.set("");
       draftDismissed.set(true);
-      attachments.set([]);
       return;
     }
-    pendingDraftText.set(text);
-    actions.send(text, replaceDraft);
+    outbox.submit(replaceDraft);
   };
 
   const handleAnswer = (entryId: string, keys: readonly string[], label: string) => {
@@ -382,7 +386,7 @@ export function ChatPane(props: ChatPaneProps) {
             agentName={agentName}
             composerState={composerState}
             streaming={streaming}
-            sending={actions.sending}
+            sending={() => actions.sending() || outbox.waiting()}
             answering={actions.answering}
             draft={draft}
             draftConflict={draftConflict}
@@ -396,7 +400,7 @@ export function ChatPane(props: ChatPaneProps) {
             commands={commands}
             skills={skills}
             fileCandidates={fileCandidates}
-            attachments={attachments}
+            attachments={attachments.items}
             detailMode={detailMode}
             onDraftChange={(val) => draft.set(val)}
             onSend={handleSend}
@@ -419,17 +423,9 @@ export function ChatPane(props: ChatPaneProps) {
             onToggleDetailMode={() =>
               detailMode.set(detailMode() === "normal" ? "detailed" : "normal")
             }
-            onAttachImage={() => {
-              const nextSeq = attachmentSeq() + 1;
-              attachmentSeq.set(nextSeq);
-              attachments.update((prev) => [
-                ...prev,
-                { id: `img-${nextSeq}`, label: `Image ${nextSeq}`, uploading: false },
-              ]);
-            }}
-            onRemoveAttachment={(id) =>
-              attachments.update((prev) => prev.filter((item) => item.id !== id))
-            }
+            onAttachImage={attachments.pick}
+            onPasteImages={attachments.paste}
+            onRemoveAttachment={attachments.remove}
             onDismissBackground={(id) => dismissedBgIds.update((prev) => new Set([...prev, id]))}
             onOpenTerminal={props.onSwitchToTerminal}
           />

@@ -593,6 +593,7 @@ action_failure_from!(
     AnswerFailureKind,
     StopFailureKind,
     ConfigFailureKind,
+    ImageFailureKind,
 );
 
 /// Typed reason why `SendMessage` failed.
@@ -741,6 +742,44 @@ impl ConfigFailureKind {
 pub enum SetConfigOutcome {
     Set,
     Failed(ActionFailure<ConfigFailureKind>),
+}
+
+/// Typed reason why an image did not upload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFailureKind {
+    Forbidden,
+    Invalid,
+    Unavailable,
+    NotOpen,
+    Failed,
+}
+
+impl ImageFailureKind {
+    /// User-facing explanation and next step, worded as `CHAT_IMAGE_FAILURE_COPY`.
+    #[must_use]
+    pub const fn user_message(self) -> &'static str {
+        match self {
+            Self::Forbidden => VIEW_ONLY_INPUT,
+            Self::Invalid => "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+            Self::Unavailable => "This terminal cannot take images right now.",
+            Self::NotOpen => NOT_CONNECTED,
+            Self::Failed => "The image did not upload. Try again.",
+        }
+    }
+}
+
+/// Outcome of `ConversationSession::upload_image`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum UploadImageOutcome {
+    /// The image is on the terminal's computer. `path` is already quoted for the terminal's
+    /// shell, so a message takes it as it is.
+    Uploaded {
+        path: String,
+    },
+    Cancelled,
+    Failed(ActionFailure<ImageFailureKind>),
 }
 
 /// Outcome of `ConversationSession::load_older`.
@@ -906,6 +945,25 @@ pub enum ConversationChannelCommand {
         config_id: String,
         value: String,
     },
+    Image {
+        sub_id: u64,
+        slice: ImageSlice,
+    },
+    CancelImage {
+        sub_id: u64,
+        seq: u64,
+    },
+}
+
+/// One part of an image, written in order until `last`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageSlice {
+    pub seq: u64,
+    pub media_type: String,
+    pub total: u32,
+    pub offset: u32,
+    pub data: Vec<u8>,
+    pub last: bool,
 }
 
 /// Inbound event read from `ConversationsService/Channel`.
@@ -969,6 +1027,14 @@ pub enum ConversationChannelEvent {
     ConfigFailed {
         seq: u64,
         reason: ConfigFailureKind,
+    },
+    ImageSaved {
+        seq: u64,
+        path: String,
+    },
+    ImageFailed {
+        seq: u64,
+        reason: ImageFailureKind,
     },
     Error {
         code: String,

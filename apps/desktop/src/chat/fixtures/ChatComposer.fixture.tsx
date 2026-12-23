@@ -153,11 +153,16 @@ const files = [
   "apps/web/src/ui/chat-thread.spec.md",
 ];
 
+// The board's sketch of a screenshot: a title bar, a line and a panel.
+const SAMPLE_IMAGE = `data:image/svg+xml,${encodeURIComponent(
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 56 56" fill="gray"><rect x="6" y="8" width="44" height="6" rx="2" fill-opacity=".4"/><rect x="6" y="20" width="30" height="4" rx="2" fill-opacity=".25"/><rect x="6" y="30" width="44" height="18" rx="4" fill-opacity=".15"/></svg>',
+)}`;
+
 const attachments: ComposerAttachmentVm[] =
   state === "image"
     ? [
-        { id: "img-1", label: "Pasted 1", uploading: true },
-        { id: "img-2", label: "Pasted 2", uploading: false },
+        { id: "img-1", preview: SAMPLE_IMAGE, reference: null },
+        { id: "img-2", preview: SAMPLE_IMAGE, reference: "'/tmp/sigo-chat.png'" },
       ]
     : [];
 
@@ -190,6 +195,9 @@ mount(() => (
         onAnswerPermission={() => {}}
         onSelectConfig={() => {}}
         onToggleDetailMode={() => {}}
+        onAttachImage={() => {}}
+        onPasteImages={() => false}
+        onRemoveAttachment={() => {}}
         onOpenTerminal={() => {}}
       />
     </View>
