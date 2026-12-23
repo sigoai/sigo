@@ -33,7 +33,7 @@ test("new-terminal opens the DeskNewTerminal dialog while new-tab keeps createTa
 
 test("desktop command titles mark the dialog-opening new-terminal command", () => {
   expect(desktopCommandTitle("new-terminal", false)).toBe(NEW_TERMINAL_DIALOG_COMMAND_TITLE);
-  expect(desktopCommandTitle("new-tab", false)).toBe("New tab");
+  expect(desktopCommandTitle("new-tab", false)).toBe("New terminal on its own");
   expect(desktopCommandTitle("toggle-sidebar", true)).not.toBe(
     desktopCommandTitle("toggle-sidebar", false),
   );
@@ -55,7 +55,7 @@ test("native application menu and Command palette expose New terminal...", () =>
   expect(menuNewTerminal?.title).toBe("New terminal...");
   expect(menuNewTerminal?.enabled).toBe(true);
   const menuNewTab = menuItems.find((item) => item.id === "new-tab");
-  expect(menuNewTab?.title).toBe("New tab");
+  expect(menuNewTab?.title).toBe("New terminal on its own");
   expect(menuItems.find((item) => item.id === "split-right")?.enabled).toBe(true);
 
   const disabledMenu = buildDesktopMenuItems(effective, {
@@ -167,7 +167,7 @@ test("a Command without an implementation is not shown and does not hold its key
   const palette = new Set(
     buildRustCommandInputs(undefined, effective, false).map(({ targetId }) => targetId),
   );
-  for (const hidden of ["open-ready-explainer", "move-tab"]) {
+  for (const hidden of ["open-ready-explainer", "rename-tab", "move-tab"]) {
     expect(menu.some((id) => id === hidden)).toBe(false);
     expect(palette.has(hidden)).toBe(false);
   }
@@ -209,8 +209,8 @@ test("the palette says what an unavailable Command needs", () => {
   expect(alone.get("focus-pane-left")).toBe("Requires a pane to the left");
   expect(alone.get("toggle-pane-zoom")).toBe("Requires a split pane");
   expect(alone.get("resize-split")).toBe("Requires a resizable split");
-  expect(alone.get("next-tab")).toBe("Requires another tab to switch to");
-  expect(alone.get("select-tab-2")).toBe("Requires a tab at this position");
+  expect(alone.get("next-tab")).toBe("Requires another terminal to switch to");
+  expect(alone.get("select-tab-2")).toBe("Requires a terminal at this position");
   expect(alone.get("reopen-closed")).toBe("Nothing closed to reopen");
   expect(alone.get("split-right")).toBe(null);
   expect(alone.get("select-tab-1")).toBe(null);
@@ -218,10 +218,13 @@ test("the palette says what an unavailable Command needs", () => {
 
   const [first] = single.panes;
   const [rect] = single.stagePanes ?? [];
-  if (!first || !rect) throw new Error("the fixture has one pane");
+  const [firstTab] = single.tabs;
+  if (!first || !rect || !firstTab) throw new Error("the fixture has one pane");
   const split = {
     ...single,
     closedHistoryLen: 1,
+    // Both terminals are in one split, and each has its own place in the Space.
+    tabs: [{ ...firstTab, paneCount: 2 }],
     panes: [first, { ...first, paneId: "p2", terminalId: "t2", focused: false }],
     stagePanes: [
       { ...rect, width: 477 },
@@ -237,6 +240,8 @@ test("the palette says what an unavailable Command needs", () => {
   const zoomed = reasons({ ...split, zoomedPaneId: "p1" });
   expect(zoomed.get("resize-split")).toBe("Requires a resizable split");
   expect(beside.get("reopen-closed")).toBe(null);
+  expect(beside.get("select-tab-2")).toBe(null);
+  expect(beside.get("next-tab")).toBe("Requires another terminal to switch to");
 
   const empty = reasons(makeFixtureLayoutSnapshot("dark", false, false, false));
   expect(empty.get("split-right")).toBe("Requires an editable terminal pane");

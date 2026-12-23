@@ -552,9 +552,11 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toBe(true);
     await expect
-      .poll(async () => (await session!.client.paneGridText("pane-codex")).text, {
-        timeout: 15_000,
-      })
+      .poll(
+        // The pane is narrow enough to wrap the line.
+        async () => (await session!.client.paneGridText("pane-codex")).text.replaceAll("\n", ""),
+        { timeout: 15_000 },
+      )
       .toContain("codex permission confirmed choice 1");
 
     // 10. DP-079: Kill the managed Host daemon; Desktop restarts it and Chat automatically reopens

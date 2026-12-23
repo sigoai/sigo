@@ -588,8 +588,11 @@ impl WorkbenchSceneMachine {
         let space_id = space.id.clone();
         let tab_id = tab.id.clone();
         if self.active_tab_id() != Some(tab_id.as_str()) {
-            self.zoomed_pane_id = None;
             self.clear_live_resize();
+        }
+        // Going to a pane that zoom hides brings the split back (Decision 0168).
+        if self.zoomed_pane_id.as_deref() != Some(pane_id) {
+            self.zoomed_pane_id = None;
         }
         self.active_space_id = Some(space_id.clone());
         self.remember_tab(&space_id, &tab_id);
@@ -1017,20 +1020,15 @@ impl WorkbenchSceneMachine {
                 self.undo_toast = None;
                 return;
             }
-            [only] => ("offer", format!("Closed \"{}\", still running", only.label)),
+            [only] if only.terminal_count() == 1 => {
+                ("offer", format!("Closed \"{}\", still running", only.label))
+            }
             _ => {
-                let tabs = streak.iter().filter(|e| e.is_tab).count();
-                let panes = streak.len() - tabs;
-                let text = match (panes, tabs) {
-                    (p, 0) => format!("Closed {p} panes, still running"),
-                    (0, t) => format!("Closed {t} tabs, still running"),
-                    (p, t) => format!(
-                        "Closed {p} {} and {t} {}, still running",
-                        if p == 1 { "pane" } else { "panes" },
-                        if t == 1 { "tab" } else { "tabs" },
-                    ),
-                };
-                ("several", text)
+                let count: usize = streak.iter().map(ClosedEntry::terminal_count).sum();
+                (
+                    "several",
+                    format!("Closed {count} terminals, still running"),
+                )
             }
         };
         self.set_undo_toast(variant, text, None, true);
@@ -1097,18 +1095,25 @@ impl WorkbenchSceneMachine {
         } else if moved {
             self.set_undo_toast(
                 "fallback",
-                format!("Reopened \"{}\" in a new tab", entry.label),
-                Some(String::from("Its original place in the layout is gone.")),
+                format!("Reopened \"{}\" on its own", entry.label),
+                Some(String::from("Its place in the split is gone.")),
                 false,
             );
         } else {
             self.set_undo_toast(
                 "partial",
-                format!("Reopened tab \"{}\"", entry.label),
-                Some(format!(
-                    "{exited} {} had already ended.",
-                    if exited == 1 { "terminal" } else { "terminals" }
-                )),
+                match entry
+                    .terminal_count()
+                    .saturating_sub(usize::try_from(exited).unwrap_or(usize::MAX))
+                {
+                    1 => String::from("Reopened 1 terminal"),
+                    count => format!("Reopened {count} terminals"),
+                },
+                Some(if exited == 1 {
+                    String::from("1 ended terminal was left out.")
+                } else {
+                    format!("{exited} ended terminals were left out.")
+                }),
                 false,
             );
         }
@@ -1579,7 +1584,7 @@ mod tests {
         machine.record_closed(closed("Main", true));
         assert_eq!(
             toast_text(&machine),
-            Some("Closed 1 pane and 1 tab, still running")
+            Some("Closed 2 terminals, still running")
         );
 
         // Once the notice is gone, the next close starts a new count.
@@ -1590,17 +1595,59 @@ mod tests {
     }
 
     #[test]
+    fn notices_count_the_terminals_of_a_split() {
+        let mut machine = WorkbenchSceneMachine::new();
+        let pane = |id: &str| serde_json::json!({"type":"block","content":{"terminal":id}});
+        let mut split = closed("Main", true);
+        split.closed_space_json = serde_json::json!({
+            "tabs": [{"root": {"type": "split", "children": [pane("t1"), pane("t2"), pane("t3")]}}]
+        })
+        .to_string();
+        machine.record_closed(split);
+        assert_eq!(
+            toast_text(&machine),
+            Some("Closed 3 terminals, still running")
+        );
+        machine.record_closed(closed("zsh", false));
+        assert_eq!(
+            toast_text(&machine),
+            Some("Closed 4 terminals, still running")
+        );
+        machine.pop_closed().unwrap();
+        let split = machine.pop_closed().unwrap();
+        machine.record_restore_outcome(&split, true, false, 1);
+        assert_eq!(toast_text(&machine), Some("Reopened 2 terminals"));
+    }
+
+    #[test]
+    fn focusing_another_pane_ends_only_this_one() {
+        let mut machine = WorkbenchSceneMachine::new();
+        machine.apply_document(sample_doc());
+        machine.zoomed_pane_id = Some(String::from("p-left"));
+        machine.focus_pane("p-left");
+        assert!(machine.zoomed_pane_id.is_some());
+        machine.focus_pane("p-right");
+        assert_eq!(machine.zoomed_pane_id, None);
+    }
+
+    #[test]
     fn full_restore_counts_down_the_notice_then_hides_it() {
         let mut machine = WorkbenchSceneMachine::new();
         machine.load_closed_history(vec![closed("old", false)]);
         machine.record_closed(closed("a", false));
         machine.record_closed(closed("b", false));
         machine.record_closed(closed("c", false));
-        assert_eq!(toast_text(&machine), Some("Closed 3 panes, still running"));
+        assert_eq!(
+            toast_text(&machine),
+            Some("Closed 3 terminals, still running")
+        );
 
         let c = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&c, true, false, 0);
-        assert_eq!(toast_text(&machine), Some("Closed 2 panes, still running"));
+        assert_eq!(
+            toast_text(&machine),
+            Some("Closed 2 terminals, still running")
+        );
         let b = machine.pop_closed().unwrap();
         machine.record_restore_outcome(&b, true, false, 0);
         assert_eq!(toast_text(&machine), Some("Closed \"a\", still running"));

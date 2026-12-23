@@ -127,7 +127,7 @@ function DialogGallery() {
             <DialogClose asChild>
               <Button variant="outline">Cancel</Button>
             </DialogClose>
-            <Button variant="accent">Save</Button>
+            <Button variant="primary">Save</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -189,7 +189,7 @@ function DrawerGallery() {
             <DrawerDescription>Choose a reply to send to the agent.</DrawerDescription>
           </DrawerHeader>
           <DrawerFooter>
-            <Button variant="accent">Send</Button>
+            <Button variant="primary">Send</Button>
             <DrawerClose asChild>
               <Button variant="outline">Cancel</Button>
             </DrawerClose>

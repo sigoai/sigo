@@ -221,13 +221,13 @@ describe("桌面默认解析", () => {
     expect(desktopShortcutLabel("command-palette", "macos")).toBe("⌘K");
     expect(desktopShortcutLabel("settings", "linux")).toBe("");
     expect(desktopShortcutLabel("next-attention", "windows")).toBe("");
-    expect(desktopShortcutLabel("next-attention", "macos")).toBe("");
+    expect(desktopShortcutLabel("next-attention", "macos")).toBe("⇧⌘J");
     expect(desktopShortcutLabel("toggle-scratch", "macos")).toBe("⌘J");
     expect(desktopShortcutLabel("toggle-scratch", "windows")).toBe("Ctrl+`");
     expect(desktopShortcutLabel("toggle-scratch", "linux")).toBe("Ctrl+`");
   });
 
-  test("toggle-scratch defaults to Cmd+J on Apple and Ctrl+` elsewhere; next-attention has no default chord", () => {
+  test("toggle-scratch defaults to Cmd+J on Apple and Ctrl+` elsewhere; next-attention has no Web chord", () => {
     const ctrlBackquote = { ...press("Backquote", { ctrlKey: true }), key: "`" };
     expect(isShortcutId("toggle-scratch")).toBe(true);
     expect(webShortcutChord("toggle-scratch", true)).toBe("Meta+KeyJ");

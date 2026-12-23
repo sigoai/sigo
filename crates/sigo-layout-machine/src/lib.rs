@@ -22,10 +22,9 @@ mod proptest_convergence;
 mod proptest_geometry;
 
 pub use drag::{
-    CachedTabRect, DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, OUTER_DROP_EDGE_BAND,
-    PANE_DRAG_START_THRESHOLD, PANE_EDGE_DROP_FRACTION, PaneDropQuery, PaneDropTarget,
-    ResolvedDropZone, TabBarDropRects, compute_drop_highlight_rect, drag_exceeds_threshold,
-    resolve_pane_drop_zone, resolve_tab_bar_drop_target,
+    DROP_OVERLAY_INSET, DROP_ZONE_HYSTERESIS_PX, OUTER_DROP_EDGE_BAND, PANE_DRAG_START_THRESHOLD,
+    PANE_EDGE_DROP_FRACTION, PaneDropQuery, PaneDropTarget, ResolvedDropZone,
+    compute_drop_highlight_rect, drag_exceeds_threshold, resolve_pane_drop_zone,
 };
 
 pub use edit::{
@@ -34,10 +33,9 @@ pub use edit::{
     apply_layout_intent, apply_topic_patch, capture_closed_entry,
 };
 pub use geometry::{
-    COMPACT_GAP_PANE_THRESHOLD, COMPACT_PANE_GAP, MIN_PANE_SIZE, STANDARD_PANE_GAP,
-    SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, StageRect, StageSize,
-    hit_test_divider, hit_test_pane, minimum_stage_size, pane_gap_for_count,
-    presize_grid_from_rect, solve_layout_geometry, solve_layout_geometry_with_overrides,
+    MIN_PANE_SIZE, PANE_GAP, SolvedDividerRect, SolvedLayoutGeometry, SolvedPaneRect, StageRect,
+    StageSize, hit_test_divider, hit_test_pane, minimum_stage_size, presize_grid_from_rect,
+    solve_layout_geometry, solve_layout_geometry_with_overrides,
 };
 pub use model::{
     AgentState, HERDR_APP_DOC_NAME, LayoutIds, LayoutMachineError, LayoutModel, MovePaneTarget,

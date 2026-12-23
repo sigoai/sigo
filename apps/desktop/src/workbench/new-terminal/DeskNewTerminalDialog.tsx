@@ -29,7 +29,7 @@ export interface DeskNewTerminalDialogProps {
 
 const PLACEMENT_OPTIONS: readonly { readonly id: NewTerminalPlacement; readonly label: string }[] =
   [
-    { id: "newTab", label: "New tab" },
+    { id: "newTab", label: "On its own" },
     { id: "splitRight", label: "Split right" },
     { id: "splitBelow", label: "Split below" },
   ];
@@ -408,15 +408,15 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
             accessibilityLabel="Create terminal"
             class={
               submitting()
-                ? "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-accent opacity-60 cursor-default select-none"
-                : "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-accent hover:opacity-90 cursor-default select-none"
+                ? "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-fill-primary opacity-60 cursor-default select-none"
+                : "h-[34px] px-4 flex-row items-center justify-center gap-2 rounded-(--radius-capsule) bg-fill-primary hover:opacity-90 cursor-default select-none"
             }
             onPress={() => {
               void handleSubmit();
             }}
           >
-            <Text class="text-(--text-body) font-semibold text-fg-on-accent">Create</Text>
-            <Text class="text-(--text-caption) text-fg-on-accent opacity-75">Cmd+Enter</Text>
+            <Text class="text-(--text-body) font-semibold text-fg-on-primary">Create</Text>
+            <Text class="text-(--text-caption) text-fg-on-primary opacity-75">Cmd+Enter</Text>
           </View>
         </View>
       </View>

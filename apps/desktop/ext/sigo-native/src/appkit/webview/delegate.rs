@@ -315,29 +315,13 @@ define_class!(
                 complete.call((std::ptr::null_mut(),));
                 return;
             }
-            let Some(panel_cls) = AnyClass::get(c"NSOpenPanel") else {
-                complete.call((std::ptr::null_mut(),));
-                return;
-            };
-            // Standard AppKit NSOpenPanel modal on the main thread.
             // SAFETY: `WKOpenPanelParameters.allowsMultipleSelection` returns a BOOL.
             let allows_multiple: Bool = unsafe { msg_send![params, allowsMultipleSelection] };
             // SAFETY: `WKOpenPanelParameters.allowsDirectories` returns a BOOL.
             let allows_dirs: Bool = unsafe { msg_send![params, allowsDirectories] };
-            // SAFETY: `+[NSOpenPanel openPanel]` returns a retained panel.
-            let panel: Retained<AnyObject> = unsafe { msg_send![panel_cls, openPanel] };
-            // SAFETY: `setCanChooseFiles:` takes a BOOL and returns void.
-            let _: () = unsafe { msg_send![&panel, setCanChooseFiles: Bool::YES] };
-            // SAFETY: `setCanChooseDirectories:` takes a BOOL and returns void.
-            let _: () = unsafe { msg_send![&panel, setCanChooseDirectories: allows_dirs] };
-            // SAFETY: `setAllowsMultipleSelection:` takes a BOOL and returns void.
-            let _: () = unsafe { msg_send![&panel, setAllowsMultipleSelection: allows_multiple] };
-            // NSModalResponseOK = 1.
-            // SAFETY: `runModal` returns an NSModalResponse (NSInteger).
-            let response: isize = unsafe { msg_send![&panel, runModal] };
-            if response == 1 {
-                // SAFETY: `URLs` returns the retained array of chosen file URLs.
-                let urls: Retained<NSArray<NSURL>> = unsafe { msg_send![&panel, URLs] };
+            if let Some(urls) =
+                crate::appkit::open_panel::run(allows_dirs.as_bool(), allows_multiple.as_bool())
+            {
                 complete.call((Retained::as_ptr(&urls).cast_mut(),));
             } else {
                 complete.call((std::ptr::null_mut(),));

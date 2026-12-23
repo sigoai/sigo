@@ -21,7 +21,9 @@ import {
   type PaneFixtureBoot,
 } from "./pane-chrome-fixture-data.ts";
 import { type PaneTransferNotice } from "./pane-chrome-model.ts";
+import { NO_PANE_SPACE } from "./pane-space.ts";
 import { PaneChrome } from "./PaneChrome.tsx";
+import type { PaneSurroundings } from "./PaneTitleRow.tsx";
 
 /**
  * Screenshot & interactive test fixture for `PaneCard` (`docs/design/PaneCard.dc.html`, SIGO-1118).
@@ -78,6 +80,19 @@ async function readBoot(): Promise<PaneFixtureBoot> {
 }
 
 const boot = await readBoot();
+const filesOpen = signal(false);
+const around: PaneSurroundings = {
+  space: () => ({ ...NO_PANE_SPACE, name: "sigo", branch: "main" }),
+  leadInset: () => 0,
+  split: () => boot.interactive,
+  tucked: () => [],
+  files: {
+    open: filesOpen,
+    toggle: () => filesOpen.set(!filesOpen()),
+    showChanges: () => filesOpen.set(true),
+    changes: () => ({ added: 12, removed: 3 }),
+  },
+};
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, false, false, true),
 );
@@ -109,13 +124,10 @@ const shellSnap = signal<ShellSnapshot>({
   ...makeFixtureShellSnapshot(true),
   panes: livePanes(),
 });
-const needsYouCount = signal(3);
 const offlineP1 = signal(false);
 const transferP1 = signal<PaneTransferNotice | null>(null);
-const reducedMotion = signal(false);
 const menuIdLabel = signal("menu:none");
 const menuCopyLabel = signal("copy:none");
-const menuViewFlag = signal("view:no");
 const menuEndFlag = signal("end:no");
 
 function patchLivePane(paneId: string, patch: Partial<PaneSummarySnapshot>) {
@@ -287,27 +299,15 @@ mount(() => (
               }
             />
             <Button
-              testID="btn-reduced-motion"
-              size="sm"
-              label="Reduce Motion"
-              onPress={() => reducedMotion.set(!reducedMotion())}
-            />
-            <Button
               testID="btn-inspect-menu"
               size="sm"
               label="Inspect Menu"
               onPress={() => {
                 const snap = getLastPopupMenuSnapshot();
                 const ids = new Set(snap.items.filter((i) => i.kind === "item").map((i) => i.id));
-                const more = snap.items.find((i) => i.id === "more");
                 const copyItem = snap.items.find((i) => i.id === "copy-terminal-id");
                 menuIdLabel.set(`menu:${snap.menuId ?? "none"}`);
                 menuCopyLabel.set(copyItem?.label ?? "copy:none");
-                menuViewFlag.set(
-                  ids.has("view-mode") && more?.submenu.some((i) => i.id === "chat-normal")
-                    ? "view:yes"
-                    : "view:no",
-                );
                 menuEndFlag.set(ids.has("end-terminal") ? "end:yes" : "end:no");
               }}
             />
@@ -325,9 +325,6 @@ mount(() => (
             <Text testID="pane-menu-copy" class="text-(--text-caption) text-fg-muted">
               {menuCopyLabel()}
             </Text>
-            <Text testID="pane-menu-view" class="text-(--text-caption) text-fg-muted">
-              {menuViewFlag()}
-            </Text>
             <Text testID="pane-menu-end" class="text-(--text-caption) text-fg-muted">
               {menuEndFlag()}
             </Text>
@@ -338,10 +335,9 @@ mount(() => (
               layout={layoutSnap}
               snapshot={shellSnap}
               paneSlice={sliceP1}
-              needsYouCount={needsYouCount}
+              around={around}
               offline={offlineP1}
               transfer={transferP1}
-              reducedMotion={reducedMotion}
               skipNativeMenuPopup={true}
             />
             <PaneChrome
@@ -349,8 +345,7 @@ mount(() => (
               layout={layoutSnap}
               snapshot={shellSnap}
               paneSlice={sliceP2}
-              needsYouCount={needsYouCount}
-              reducedMotion={reducedMotion}
+              around={around}
               skipNativeMenuPopup={true}
             />
           </View>
@@ -362,8 +357,7 @@ mount(() => (
             layout={layoutSnap}
             snapshot={shellSnap}
             paneSlice={sliceP1}
-            needsYouCount={needsYouCount}
-            reducedMotion={() => true}
+            around={around}
             skipNativeMenuPopup={true}
           />
         </View>

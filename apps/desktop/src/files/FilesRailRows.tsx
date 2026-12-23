@@ -4,6 +4,17 @@ import type { FilesChangeEntrySliceVm, FilesRailEntrySliceVm } from "sigo-native
 import { Icon, StatusBadgeDot } from "../ui/index.ts";
 import { gitStatusLabel, gitStatusToneClass } from "./file-helpers.ts";
 
+/** The name says what happened to the file (`DeskFiles`); the letter beside it is the detail. */
+function changeClass(status: string | null | undefined): string | null {
+  if (status === "D") return "text-fg-diff-removed line-through";
+  return status === "A" ? "text-fg-diff-added" : null;
+}
+
+function nameClass(item: FilesRailEntrySliceVm): string {
+  if (item.ignored) return "text-fg-subtle";
+  return changeClass(item.gitStatus) ?? (item.isDirectory ? "text-fg-muted" : "text-fg");
+}
+
 export interface RenderTreeRowOptions {
   readonly item: FilesRailEntrySliceVm;
   readonly selected: boolean;
@@ -13,7 +24,7 @@ export interface RenderTreeRowOptions {
 
 export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
   const { item, selected } = opts;
-  const indentPx = 8 + item.depth * 14;
+  const indentPx = 8 + item.depth * 16;
   const markLabel = gitStatusLabel(item.gitStatus);
   return (
     <View
@@ -26,8 +37,8 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
       }
       class={
         selected
-          ? "h-[26px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-row) bg-fill-selected cursor-default select-none"
-          : "h-[26px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
+          ? "h-[28px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
+          : "h-[28px] pr-2 flex-row items-center gap-1.5 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
       }
       style={{ paddingLeft: indentPx }}
       onPress={opts.onPress}
@@ -44,16 +55,10 @@ export function renderFilesTreeRow(opts: RenderTreeRowOptions) {
           <Icon name="file" size="sm" tone="muted" />
         </>
       )}
-      <Text
-        class={
-          item.ignored
-            ? "flex-1 text-(--text-body-sm) text-fg-subtle truncate select-none"
-            : "flex-1 text-(--text-body-sm) text-fg truncate select-none"
-        }
-      >
+      <Text class={`flex-1 text-(--text-body-sm) truncate select-none ${nameClass(item)}`}>
         {item.name}
       </Text>
-      {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="ground" /> : null}
+      {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
       {item.gitStatus ? (
         <Text
           accessibilityLabel={markLabel}
@@ -87,33 +92,35 @@ export function renderFilesChangeRow(opts: RenderChangeRowOptions) {
       accessibilityLabel={`${item.name}, ${item.dir || "root"}, +${item.added} -${item.removed}`}
       class={
         selected
-          ? "px-2.5 py-1.5 flex-row items-center gap-2 rounded-(--radius-row) bg-fill-selected cursor-default select-none"
-          : "px-2.5 py-1.5 flex-row items-center gap-2 rounded-(--radius-row) hover:bg-fill-hover cursor-default select-none"
+          ? "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) bg-fill-selected cursor-default select-none"
+          : "h-[44px] mb-px shrink-0 px-2 flex-row items-center gap-2 rounded-(--radius-inner) hover:bg-fill-hover cursor-default select-none"
       }
       onPress={opts.onPress}
       onContextMenu={(event) => opts.onContextMenu(event.pagePosition)}
     >
       <View class="flex-1 flex-col min-w-0">
         <View class="flex-row items-center gap-1.5">
-          <Text class="text-(--text-body-sm) font-medium text-fg truncate select-none">
+          <Text
+            class={`text-(--text-body-sm) truncate select-none ${selected ? "font-medium" : ""} ${changeClass(item.status) ?? "text-fg"}`}
+          >
             {item.name}
           </Text>
-          {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="ground" /> : null}
+          {item.liveAgent ? <StatusBadgeDot tone="active" knockoutSurface="none" /> : null}
         </View>
-        {item.dir.length > 0 ? (
-          <Text class="text-(--text-label) text-fg-subtle truncate select-none">{item.dir}</Text>
-        ) : null}
+        <Text class="text-(--text-label) leading-[16px] text-fg-subtle truncate select-none">
+          {item.dir || "Folder root"}
+        </Text>
       </View>
-      {item.added > 0 ? (
-        <Text class="text-(--text-label) font-mono text-fg-diff-added shrink-0 select-none">
-          {`+${item.added}`}
-        </Text>
-      ) : null}
-      {item.removed > 0 ? (
-        <Text class="text-(--text-label) font-mono text-fg-diff-removed shrink-0 select-none">
-          {`-${item.removed}`}
-        </Text>
-      ) : null}
+      {item.binary ? null : (
+        <>
+          <Text class="text-(--text-label) font-mono text-fg-diff-added shrink-0 select-none">
+            {`+${item.added}`}
+          </Text>
+          <Text class="text-(--text-label) font-mono text-fg-diff-removed shrink-0 select-none">
+            {`−${item.removed}`}
+          </Text>
+        </>
+      )}
     </View>
   );
 }

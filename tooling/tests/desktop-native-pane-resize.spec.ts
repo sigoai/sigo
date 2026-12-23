@@ -68,8 +68,8 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     root = undefined;
   });
 
-  test("resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device", async () => {
-    test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
+  /** One split in the app: the left pane beside two panes above each other. */
+  async function start() {
     const sigoBin = compiledSigo();
     test.setTimeout(150_000);
 
@@ -117,14 +117,17 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
         env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
       });
     session = await launch();
-    let { client } = session;
+    const client = () => {
+      if (!session) throw new Error("the app is not running");
+      return session.client;
+    };
 
-    const snapshot = () => client.layoutSnapshot();
+    const snapshot = () => client().layoutSnapshot();
     const resizing = async () => (await snapshot()).paneResize?.paneId;
     const press = async (key: (typeof KEY)[keyof typeof KEY], pane = LEFT) => {
       await expect
         .poll(() =>
-          client.call("test.window.keyDown", {
+          client().call("test.window.keyDown", {
             windowPaneId: pane,
             expectedPaneId: pane,
             throughApplication: true,
@@ -138,7 +141,7 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
         .poll(
           async () =>
             clickedSchema.parse(
-              await client.call("test.window.clickElement", { testId, throughApplication: true }),
+              await client().call("test.window.clickElement", { testId, throughApplication: true }),
             ).clicked,
         )
         .toBe(true);
@@ -155,24 +158,24 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     const ready = async () => {
       await expect.poll(async () => (await snapshot()).connected, { timeout: 20_000 }).toBe(true);
       await expect
-        .poll(async () => (await client.paneGridText(LEFT)).text, { timeout: 20_000 })
+        .poll(async () => (await client().paneGridText(LEFT)).text, { timeout: 20_000 })
         .toContain("KEYS[");
-      await client.layoutDispatchIntent({ type: "focusPane", paneId: LEFT });
-      await client.call("test.window.clickTerminal", { paneId: LEFT });
+      await client().layoutDispatchIntent({ type: "focusPane", paneId: LEFT });
+      await client().call("test.window.clickTerminal", { paneId: LEFT });
       await expect
-        .poll(async () => (await client.paneMetrics(LEFT)).controlState)
+        .poll(async () => (await client().paneMetrics(LEFT)).controlState)
         .toBe("Controlled");
     };
-    /** Clicks the pane's menu button and chooses More > Resize pane in the native menu. */
+    /** Clicks the pane's name and chooses More > Resize pane in the native menu. */
     const openFromMenu = async () => {
       // The click returns once the menu closed.
-      const opening = client.call("test.window.clickElement", {
-        testId: `pane-menu-trigger-${LEFT}`,
+      const opening = client().call("test.window.clickElement", {
+        testId: `pane-title-button-${LEFT}`,
         throughApplication: true,
       });
       await expect
         .poll(() =>
-          client
+          client()
             .call("test.window.chooseMenuItem", { path: ["More", "Resize pane"] })
             .catch((error: unknown) => String(error)),
         )
@@ -181,8 +184,43 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
       await expect.poll(resizing).toBe(LEFT);
     };
 
+    const restart = async () => {
+      await session?.close();
+      session = await launch();
+      await ready();
+    };
     await ready();
     expect(await share()).toBe(50);
+    return {
+      click,
+      client,
+      coreSocket,
+      layout,
+      openFromMenu,
+      press,
+      probe,
+      resizing,
+      restart,
+      share,
+      snapshot,
+    };
+  }
+
+  test("resizes with real clicks and keys, keeps them from the PTY, and never overwrites another device", async () => {
+    test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
+    const {
+      click,
+      client,
+      coreSocket,
+      layout,
+      openFromMenu,
+      press,
+      probe,
+      resizing,
+      restart,
+      share,
+      snapshot,
+    } = await start();
     const writes = (await snapshot()).editWriteCount;
 
     // Right three times is a live preview; Enter saves it once.
@@ -214,15 +252,15 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     await expect.poll(async () => (await probe()).keys).toBe("7a");
 
     // The palette opens the same mode, on the pane that was focused.
-    await client.layoutDispatchIntent({ type: "focusPane", paneId: TOP });
-    await client.call("test.window.clickTerminal", { paneId: TOP });
+    await client().layoutDispatchIntent({ type: "focusPane", paneId: TOP });
+    await client().call("test.window.clickTerminal", { paneId: TOP });
     await press(KEY.palette, TOP);
     await expect
-      .poll(async () => paletteSchema.parse(await client.call("shortcuts.snapshot")).paletteOpen)
+      .poll(async () => paletteSchema.parse(await client().call("shortcuts.snapshot")).paletteOpen)
       .toBe(true);
     // The search field has the keyboard now, not a pane.
     const type = (key: { text: string; keyCode: number }) =>
-      client.call("test.window.keyDown", {
+      client().call("test.window.keyDown", {
         windowPaneId: TOP,
         expectedPaneId: "",
         throughApplication: true,
@@ -232,7 +270,7 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
       expect(await type(key)).toEqual({ firstResponderPaneId: "" });
     }
     await expect
-      .poll(async () => paletteSchema.parse(await client.call("shortcuts.snapshot")).paletteQuery)
+      .poll(async () => paletteSchema.parse(await client().call("shortcuts.snapshot")).paletteQuery)
       .toBe("resize pane");
     await type(KEY.enter);
     await expect.poll(resizing).toBe(TOP);
@@ -270,10 +308,34 @@ test.describe("native Desktop keyboard Resize mode @desktop-native", () => {
     await press(KEY.right);
     await press(KEY.enter);
     await expect.poll(async () => (await snapshot()).editWriteCount).toBe(writes + 4);
-    await session.close();
-    session = await launch();
-    client = session.client;
-    await ready();
+    await restart();
     expect(await share()).toBe(55);
+  });
+
+  test("a click on Cancel puts the divider back, and a click on Save keeps it", async () => {
+    test.skip(!process.env.SIGO_TEST_HC, "Requires an isolated real core.");
+    const { click, openFromMenu, press, probe, resizing, share, snapshot } = await start();
+    const writes = (await snapshot()).editWriteCount;
+
+    await openFromMenu();
+    await press(KEY.right);
+    await expect.poll(() => share()).toBe(55);
+    await click(`pane-resize-cancel-${LEFT}`);
+    await expect.poll(resizing).toBe("");
+    await expect.poll(() => share()).toBe(50);
+    expect((await snapshot()).editWriteCount).toBe(writes);
+
+    await openFromMenu();
+    await press(KEY.left);
+    await press(KEY.left);
+    await expect.poll(() => share()).toBe(40);
+    await click(`pane-resize-save-${LEFT}`);
+    await expect.poll(resizing).toBe("");
+    await expect.poll(async () => (await snapshot()).editWriteCount).toBe(writes + 1);
+    expect(await share()).toBe(40);
+
+    // The buttons hand the keyboard back to the terminal.
+    await press(KEY.letter);
+    await expect.poll(async () => (await probe()).keys).toBe("7a");
   });
 });

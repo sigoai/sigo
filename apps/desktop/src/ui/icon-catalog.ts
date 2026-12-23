@@ -47,10 +47,12 @@ import infoSvg from "./assets/icons/info.svg";
 import keySvg from "./assets/icons/key.svg";
 import keyboardSvg from "./assets/icons/keyboard.svg";
 import laptopSvg from "./assets/icons/laptop.svg";
+import layersSvg from "./assets/icons/layers.svg";
 import loader2Svg from "./assets/icons/loader-2.svg";
 import logOutSvg from "./assets/icons/log-out.svg";
 import maximize2Svg from "./assets/icons/maximize-2.svg";
-import messageSquareSvg from "./assets/icons/message-square.svg";
+import messageCircleSvg from "./assets/icons/message-circle.svg";
+import miniSvg from "./assets/icons/mini.svg";
 import minimize2Svg from "./assets/icons/minimize-2.svg";
 import monitorSvg from "./assets/icons/monitor.svg";
 import moonSvg from "./assets/icons/moon.svg";
@@ -79,6 +81,7 @@ import sunSvg from "./assets/icons/sun.svg";
 import terminalActiveSvg from "./assets/icons/terminal-active.svg";
 import terminalSvg from "./assets/icons/terminal.svg";
 import trash2Svg from "./assets/icons/trash-2.svg";
+import userCircleSvg from "./assets/icons/user-circle.svg";
 import userSvg from "./assets/icons/user.svg";
 import xThinSvg from "./assets/icons/x-thin.svg";
 import xSvg from "./assets/icons/x.svg";
@@ -138,10 +141,12 @@ export const ICON_ASSETS = {
   key: keySvg,
   keyboard: keyboardSvg,
   laptop: laptopSvg,
+  layers: layersSvg,
   "loader-2": loader2Svg,
   "log-out": logOutSvg,
   "maximize-2": maximize2Svg,
-  "message-square": messageSquareSvg,
+  "message-circle": messageCircleSvg,
+  mini: miniSvg,
   "minimize-2": minimize2Svg,
   monitor: monitorSvg,
   moon: moonSvg,
@@ -171,6 +176,7 @@ export const ICON_ASSETS = {
   "terminal-active": terminalActiveSvg,
   "trash-2": trash2Svg,
   user: userSvg,
+  "user-circle": userCircleSvg,
   x: xSvg,
   "x-thin": xThinSvg,
   "zoom-in": zoomInSvg,

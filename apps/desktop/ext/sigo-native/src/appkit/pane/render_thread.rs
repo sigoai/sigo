@@ -41,9 +41,18 @@ const FRAME_LATENCY: u32 = 2;
 const SYNC_OUTPUT_MAX_HOLD: Duration = Duration::from_millis(100);
 const GLYPH_BATCH_MAX_WAIT: Duration = Duration::from_millis(32);
 
-fn fitting_cells(extent: u32, inset: u32, cell: f32, minimum: u16) -> u16 {
+/// Room around the cell grid in points, the same at the left and right.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct GridPadding {
+    pub(crate) x: u16,
+    pub(crate) top: u16,
+    pub(crate) bottom: u16,
+}
+
+/// Cells that fit in `extent` after `insets`, the device pixels taken at both ends together.
+fn fitting_cells(extent: u32, insets: u32, cell: f32, minimum: u16) -> u16 {
     // The renderer rounds grid edges after multiplying by the cell index.
-    let available = extent.saturating_sub(inset.saturating_mul(2));
+    let available = extent.saturating_sub(insets);
     saturating_u16((f32_from_u32(available) / cell.max(1.0)).floor()).max(minimum)
 }
 
@@ -73,7 +82,7 @@ pub(crate) struct CursorMetricsSnapshot {
     pub(crate) rows: u16,
     pub(crate) cell_width_pt: f32,
     pub(crate) cell_height_pt: f32,
-    pub(crate) padding_pt: f32,
+    pub(crate) padding: GridPadding,
 }
 
 impl Default for CursorMetricsSnapshot {
@@ -85,7 +94,7 @@ impl Default for CursorMetricsSnapshot {
             rows: 24,
             cell_width_pt: 8.0,
             cell_height_pt: 17.0,
-            padding_pt: 0.0,
+            padding: GridPadding::default(),
         }
     }
 }
@@ -130,7 +139,7 @@ pub(crate) struct PaneRenderShared {
     pub(crate) rendered_viewport_generation: AtomicU64,
     cell_width_css_bits: AtomicU32,
     cell_height_css_bits: AtomicU32,
-    padding_pt: AtomicU32,
+    padding: Mutex<GridPadding>,
     glyphs_ready: Arc<AtomicBool>,
     glyphs_pending: Arc<AtomicU64>,
     theme: Mutex<Theme>,
@@ -159,7 +168,7 @@ impl PaneRenderShared {
             rendered_viewport_generation: AtomicU64::new(0),
             cell_width_css_bits: AtomicU32::new(8.4_f32.to_bits()),
             cell_height_css_bits: AtomicU32::new(18.0_f32.to_bits()),
-            padding_pt: AtomicU32::new(0),
+            padding: Mutex::new(GridPadding::default()),
             glyphs_ready: Arc::new(AtomicBool::new(false)),
             glyphs_pending: Arc::new(AtomicU64::new(0)),
             theme: Mutex::new(Theme::default()),
@@ -180,12 +189,26 @@ impl PaneRenderShared {
         CellMetricsCss {
             width: f32::from_bits(self.cell_width_css_bits.load(Ordering::Acquire)).max(1.0),
             height: f32::from_bits(self.cell_height_css_bits.load(Ordering::Acquire)).max(1.0),
-            padding: f32_from_u32(self.padding_pt.load(Ordering::Acquire)),
+            padding: self.padding(),
         }
     }
 
-    pub(crate) fn set_padding(&self, points: u32) {
-        if self.padding_pt.swap(points, Ordering::AcqRel) != points {
+    pub(crate) fn padding(&self) -> GridPadding {
+        *self
+            .padding
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn set_padding(&self, next: GridPadding) {
+        let previous = std::mem::replace(
+            &mut *self
+                .padding
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            next,
+        );
+        if previous != next {
             self.request_viewport_frame();
         }
     }
@@ -738,10 +761,12 @@ fn render_loop(
             row_h_px: cell_h_px,
         });
         let (cell_width, cell_height) = cell_metrics.device_cell();
-        let padding_pt = f32_from_u32(shared.padding_pt.load(Ordering::Acquire));
-        let inset = saturating_u32(f64::from((padding_pt * dpr).round()));
-        let target_cols = fitting_cells(width, inset, cell_width, 2);
-        let target_rows = fitting_cells(height, inset, cell_height, 1);
+        let padding = shared.padding();
+        let device = |points: u16| saturating_u32(f64::from((f32::from(points) * dpr).round()));
+        let (inset_x, inset_top) = (device(padding.x), device(padding.top));
+        let target_cols = fitting_cells(width, inset_x.saturating_mul(2), cell_width, 2);
+        let insets_y = inset_top.saturating_add(device(padding.bottom));
+        let target_rows = fitting_cells(height, insets_y, cell_height, 1);
         let divider_locked =
             crate::workbench_handles().is_ok_and(|(_, wb)| wb.is_viewer_fit_locked());
         let observing = pane.view_model().control_state == "Observing";
@@ -855,7 +880,7 @@ fn render_loop(
                     .collect(),
                 extras.active_search_match,
             );
-            let origin_pt = f32_from_u32(inset) / dpr;
+            let (origin_x, origin_y) = (f32::from(padding.x), f32::from(padding.top));
             let viewport_w_css = f32_from_u32(width) / dpr;
             let viewport_h_css = f32_from_u32(height) / dpr;
             let total = extras.scrollback.total_rows;
@@ -871,10 +896,10 @@ fn render_loop(
                 .clamp(0.0, 1.0);
                 let thumb_top = track_top + progress * (track_height - thumb_height);
                 Some(Scrollbar {
-                    left: (viewport_w_css - 10.0).max(0.0) - origin_pt,
-                    track_top: track_top - origin_pt,
+                    left: (viewport_w_css - 10.0).max(0.0) - origin_x,
+                    track_top: track_top - origin_y,
                     track_height,
-                    thumb_top: thumb_top - origin_pt,
+                    thumb_top: thumb_top - origin_y,
                     thumb_height,
                     opacity: if extras.scrollback.at_bottom {
                         0.35
@@ -921,7 +946,7 @@ fn render_loop(
             rows: captured_cursor.3.max(1),
             cell_width_pt: cell_metrics.cell_width,
             cell_height_pt: cell_metrics.cell_height,
-            padding_pt,
+            padding,
         });
 
         let preedit_gen = shared.preedit_generation();
@@ -1084,7 +1109,7 @@ fn render_loop(
         };
         let _ = renderer.prepare_draw(
             clip,
-            [f32_from_u32(inset); 2],
+            [f32_from_u32(inset_x), f32_from_u32(inset_top)],
             [0.0; 4],
             [1.0, 1.0],
             backdrop,
@@ -1174,7 +1199,7 @@ mod tests {
             let width = 1086 * dpr;
             let inset = 8 * dpr;
             let (cell_width, _) = metrics.device_cell();
-            let cols = fitting_cells(u32::from(width), u32::from(inset), cell_width, 2);
+            let cols = fitting_cells(u32::from(width), u32::from(inset) * 2, cell_width, 2);
             let right =
                 i32::from(width) - i32::from(inset) - metrics.column_edge(usize::from(cols));
             assert_eq!(cols, 127);
@@ -1182,7 +1207,7 @@ mod tests {
             assert!(right >= i32::from(inset));
             assert!(f64::from(right) < f64::from((f32::from(inset) + cell_width).ceil()));
         }
-        assert_eq!(fitting_cells(8, 8, 8.4, 2), 2);
+        assert_eq!(fitting_cells(8, 16, 8.4, 2), 2);
     }
 
     #[test]

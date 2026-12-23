@@ -264,7 +264,7 @@ function RestoreLabelName({
         <Button type="button" variant="secondary" size="small" onClick={onCancel}>
           Cancel
         </Button>
-        <Button type="submit" variant="accent" size="small" disabled={!valid}>
+        <Button type="submit" variant="primary" size="small" disabled={!valid}>
           Restore
         </Button>
       </div>

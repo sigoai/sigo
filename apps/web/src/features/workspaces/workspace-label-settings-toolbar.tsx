@@ -67,7 +67,7 @@ export function WorkspaceLabelSettingsToolbar({
           </Button>
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="small"
             onClick={onCreateLabel}
             disabled={!canCreateLabel}

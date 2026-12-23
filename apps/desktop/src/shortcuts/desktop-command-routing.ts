@@ -9,10 +9,10 @@ import type { LayoutShellSnapshot } from "sigo-native";
 export const NEW_TERMINAL_DIALOG_COMMAND_TITLE = "New terminal...";
 
 /**
- * Catalog Commands the NSH workbench does not implement yet: the Explainer ready card
- * (SIGO-1217). They have no key, menu item, palette row or Settings row.
+ * Catalog Commands the NSH workbench does not implement: the Explainer ready card
+ * (SIGO-1217), and names of splits, which the window no longer shows (decision 0168). They have no key, menu item, palette row or Settings row.
  */
-const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer"] as const;
+const UNSUPPORTED_DESKTOP_COMMANDS = ["open-ready-explainer", "rename-tab"] as const;
 export type UnsupportedDesktopCommandId = (typeof UNSUPPORTED_DESKTOP_COMMANDS)[number];
 export type NativeDesktopCommandId = Exclude<DesktopCommandId, UnsupportedDesktopCommandId>;
 
@@ -45,6 +45,8 @@ function hasPaneToward(layout: LayoutShellSnapshot, [dx, dy]: readonly [number, 
 /** Whether `action` has something to act on now. A Command this cannot tell about counts as available. */
 function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot): boolean {
   const tabs = layout.tabs.length;
+  /** `Cmd+1` to `Cmd+9` count the terminals of the Space, not its splits. */
+  const terminals = layout.tabs.reduce((sum, tab) => sum + tab.paneCount, 0);
   const inTerminal = layout.panes.some(
     (pane) => pane.paneId === layout.focusedPaneId && pane.terminalId.length > 0,
   );
@@ -72,7 +74,6 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "close-pane":
       return layout.focusedPaneId.length > 0;
     case "close-tab":
-    case "rename-tab":
       return layout.activeTabId.length > 0;
     case "reopen-closed":
       return layout.closedHistoryLen > 0;
@@ -80,7 +81,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "next-tab":
       return tabs > 1;
     case "select-last-tab":
-      return tabs > 0;
+      return terminals > 0;
     case "select-tab-1":
     case "select-tab-2":
     case "select-tab-3":
@@ -89,7 +90,7 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "select-tab-6":
     case "select-tab-7":
     case "select-tab-8":
-      return tabs >= Number.parseInt(action.slice("select-tab-".length), 10);
+      return terminals >= Number.parseInt(action.slice("select-tab-".length), 10);
     case "previous-pane":
     case "next-pane":
     case "toggle-pane-zoom":

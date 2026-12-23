@@ -843,7 +843,9 @@ export async function launchNativeDesktop(
   );
 
   let output = "";
-  const child = spawn(executablePath, [], {
+  // After one crash macOS asks "reopen windows?" before the first window of every later launch, which
+  // blocks the main thread; tests never restore windows.
+  const child = spawn(executablePath, ["-ApplePersistenceIgnoreState", "YES"], {
     cwd: root,
     env: isolatedEnv,
     stdio: ["ignore", "pipe", "pipe"],

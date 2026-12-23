@@ -13,10 +13,12 @@ use nsh_platform_macos::objc2::runtime::AnyObject;
 use nsh_platform_macos::objc2_app_kit::{
     NSEvent, NSEventMask, NSEventModifierFlags, NSEventType, NSView,
 };
-use sigo_layout_client::{SplitDirection, StageSize, hit_test_divider, hit_test_pane};
+use sigo_layout_client::{
+    SolvedLayoutGeometry, SplitDirection, StageSize, hit_test_divider, hit_test_pane,
+};
 
-/// Height of a pane's title row (`PaneChromeHeader`), where Cancel and Save are.
-const TITLE_ROW_HEIGHT: f64 = 32.0;
+/// Height of a pane's title row (`PaneTitleRow`, `h-11`), where Cancel and Save are.
+const TITLE_ROW_HEIGHT: f64 = 44.0;
 
 /// Lets every key press outside the mode through without looking at the layout.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -165,11 +167,15 @@ fn click_target(event: &NSEvent, layout: &crate::layout::LayoutController) -> Cl
     else {
         return ClickTarget::Elsewhere;
     };
-    if hit_test_divider(&geometry, point.x, point.y, 0.0).is_some() {
+    target_at(&geometry, &pane_id, point.x, point.y)
+}
+
+fn target_at(geometry: &SolvedLayoutGeometry, pane_id: &str, x: f64, y: f64) -> ClickTarget {
+    if hit_test_divider(geometry, x, y, 0.0).is_some() {
         return ClickTarget::Divider;
     }
-    match hit_test_pane(&geometry, point.x, point.y) {
-        Some(pane) if pane.pane_id == pane_id && point.y - pane.rect.y <= TITLE_ROW_HEIGHT => {
+    match hit_test_pane(geometry, x, y) {
+        Some(pane) if pane.pane_id == pane_id && y - pane.rect.y <= TITLE_ROW_HEIGHT => {
             ClickTarget::TitleRow
         }
         _ => ClickTarget::Elsewhere,
@@ -186,6 +192,36 @@ fn in_stage_window(event: &NSEvent) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_title_row_of_the_resized_pane_keeps_the_mode_on_a_click() {
+        let document = sigo_layout_client::VersionedLayoutDocument::from_value(
+            1,
+            Some(
+                serde_json::json!({ "spaces": [{ "id": "sp", "folder": "/tmp", "tabs": [{
+                    "id": "tb",
+                    "root": { "id": "row", "type": "row", "children": [
+                        { "id": "left", "type": "block", "content": { "terminal": "t1" } },
+                        { "id": "right", "type": "block", "content": { "terminal": "t2" } },
+                    ]},
+                }]}]}),
+            ),
+        )
+        .unwrap();
+        let tab = document.model.tab("sp", "tb").unwrap();
+        let geometry = sigo_layout_client::solve_layout_geometry(
+            &tab.root,
+            StageSize::new(808.0, 600.0),
+            None,
+        );
+        let at = |x, y| target_at(&geometry, "left", x, y);
+        // Cancel and Save are centered 22pt down in the 44pt row, and reach 35pt.
+        assert_eq!(at(380.0, 22.0), ClickTarget::TitleRow);
+        assert_eq!(at(380.0, 35.0), ClickTarget::TitleRow);
+        assert_eq!(at(380.0, 60.0), ClickTarget::Elsewhere);
+        assert_eq!(at(404.0, 22.0), ClickTarget::Divider);
+        assert_eq!(at(500.0, 22.0), ClickTarget::Elsewhere);
+    }
 
     #[test]
     fn keys_map_to_the_mode_and_shortcuts_pass() {

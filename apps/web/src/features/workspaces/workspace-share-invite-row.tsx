@@ -152,7 +152,7 @@ export function WorkspaceShareInviteRow({
 
         <Button
           type="button"
-          variant="accent"
+          variant="primary"
           size="small"
           loading={submitting}
           disabled={!hasSendable || submitting}

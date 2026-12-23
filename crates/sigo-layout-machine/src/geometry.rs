@@ -18,14 +18,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::model::{PaneNode, SplitAxis, SplitNode, normalize_weight};
 
-/// Gap in points between adjacent panes when the active tab has `<= 4` panes (Decision 0022).
-pub const STANDARD_PANE_GAP: f64 = 6.0;
-
-/// Compact gap in points between adjacent panes when the active tab has `> 4` panes (Decision 0084).
-pub const COMPACT_PANE_GAP: f64 = 4.0;
-
-/// Active pane count above which [`COMPACT_PANE_GAP`] applies.
-pub const COMPACT_GAP_PANE_THRESHOLD: usize = 4;
+/// Gap in points between adjacent panes: the ground shows between the cards (Decision 0168).
+pub const PANE_GAP: f64 = 8.0;
 
 /// Minimum width and height in points for a visible pane whenever the stage can accommodate it
 /// (Decision 0082).
@@ -141,16 +135,6 @@ impl SolvedLayoutGeometry {
     }
 }
 
-/// Returns the canonical inter-pane gap for `pane_count`.
-#[must_use]
-pub const fn pane_gap_for_count(pane_count: usize) -> f64 {
-    if pane_count > COMPACT_GAP_PANE_THRESHOLD {
-        COMPACT_PANE_GAP
-    } else {
-        STANDARD_PANE_GAP
-    }
-}
-
 /// Computes the minimum stage width and height needed for every leaf pane in `root` to satisfy
 /// [`MIN_PANE_SIZE`] along both axes with `gap` between split children.
 #[must_use]
@@ -182,7 +166,7 @@ pub fn solve_layout_geometry_with_overrides(
     let mut leaves: Vec<&PaneNode> = Vec::new();
     root.collect_panes(&mut leaves);
     let pane_count = leaves.len();
-    let gap = pane_gap_for_count(pane_count);
+    let gap = PANE_GAP;
 
     if pane_count == 0 || !stage.is_valid() {
         return SolvedLayoutGeometry {
@@ -574,7 +558,7 @@ mod tests {
     fn single_pane_fills_stage_with_zero_dividers() {
         let root = leaf("p1", 1.0);
         let solved = solve_layout_geometry(&root, StageSize::new(1000.0, 600.0), None);
-        assert_eq!(solved.gap, STANDARD_PANE_GAP);
+        assert_eq!(solved.gap, PANE_GAP);
         assert_eq!(solved.panes.len(), 1);
         assert_eq!(solved.dividers, Vec::<SolvedDividerRect>::new());
         assert_eq!(
@@ -586,41 +570,40 @@ mod tests {
     }
 
     #[test]
-    fn two_pane_row_uses_6px_gap_and_places_divider_between_panes() {
+    fn two_pane_row_uses_8px_gap_and_places_divider_between_panes() {
         let root = split(
             "row-0",
             SplitAxis::Row,
             1.0,
             vec![leaf("p1", 1.0), leaf("p2", 1.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1006.0, 600.0), None);
-        assert_eq!(solved.gap, 6.0);
+        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
+        assert_eq!(solved.gap, 8.0);
         assert_eq!(solved.panes.len(), 2);
         assert_eq!(solved.dividers.len(), 1);
         assert_eq!(solved.panes[0].rect, StageRect::new(0.0, 0.0, 500.0, 600.0));
         assert_eq!(
             solved.dividers[0].rect,
-            StageRect::new(500.0, 0.0, 6.0, 600.0)
+            StageRect::new(500.0, 0.0, 8.0, 600.0)
         );
         assert_eq!(solved.dividers[0].container_extent, 1000.0);
         assert_eq!(
             solved.panes[1].rect,
-            StageRect::new(506.0, 0.0, 500.0, 600.0)
+            StageRect::new(508.0, 0.0, 500.0, 600.0)
         );
     }
 
     #[test]
-    fn more_than_four_panes_switches_gap_to_4px() {
+    fn gap_stays_8px_with_many_panes() {
         let root = split(
             "row-0",
             SplitAxis::Row,
             1.0,
             (0..5).map(|i| leaf(&format!("p{i}"), 1.0)).collect(),
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1016.0, 600.0), None);
-        assert_eq!(solved.gap, COMPACT_PANE_GAP);
+        let solved = solve_layout_geometry(&root, StageSize::new(1032.0, 600.0), None);
         assert_eq!(solved.dividers.len(), 4);
-        assert_eq!(solved.dividers[0].rect.width, 4.0);
+        assert_eq!(solved.dividers[0].rect.width, 8.0);
     }
 
     #[test]
@@ -631,10 +614,10 @@ mod tests {
             1.0,
             vec![leaf("p1", 0.001), leaf("p2", 100.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1006.0, 600.0), None);
+        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
         assert!(solved.panes[0].rect.width >= MIN_PANE_SIZE - 1e-6);
         assert!(
-            (solved.panes[0].rect.width + solved.panes[1].rect.width + 6.0 - 1006.0).abs() < 1e-6
+            (solved.panes[0].rect.width + solved.panes[1].rect.width + 8.0 - 1008.0).abs() < 1e-6
         );
     }
 
@@ -666,7 +649,7 @@ mod tests {
             1.0,
             vec![leaf("p1", 1.0), leaf("p2", 1.0)],
         );
-        let solved = solve_layout_geometry(&root, StageSize::new(1006.0, 600.0), None);
+        let solved = solve_layout_geometry(&root, StageSize::new(1008.0, 600.0), None);
         assert_eq!(
             hit_test_pane(&solved, 100.0, 200.0).map(|p| p.pane_id.as_str()),
             Some("p1")

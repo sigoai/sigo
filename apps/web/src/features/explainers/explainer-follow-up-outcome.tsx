@@ -74,7 +74,7 @@ function FollowUpReplyBox({
       <Button
         type="submit"
         size="small"
-        variant="accent"
+        variant="primary"
         iconOnly
         aria-label="Send reply"
         disabled={disabled || !reply.trim()}

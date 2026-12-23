@@ -1,88 +1,66 @@
 import { expect, open, test } from "nsh/test";
 
-test("PaneChrome renders 3-state focus, real Inbox status, conditional Chat toggle, native menu probe, inline rename, in-pane bars, and isolated per-pane updates", async () => {
+test("the title row names the pane, opens its menu, and updates alone", async () => {
   const app = await open("./PaneChrome.fixture.tsx", {
     width: 1120,
     height: 560,
     platform: "macos",
   });
 
-  // 1. Both panes mounted with 32px headers; p1 has chatAvailable=true, p2 has chatAvailable=false.
-  expect(app.shows("id:pane-card-p1")).toBe(true);
-  expect(app.shows("id:pane-card-p2")).toBe(true);
+  // Place and tools belong to the focused pane; the other one shows only its name.
+  expect(app.layout("id:pane-title-row-p1")?.height).toBe(44);
+  expect(app.shows("id:pane-place-p1")).toBe(true);
   expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
+  expect(app.shows("id:pane-place-p2")).toBe(false);
   expect(app.shows("id:pane-view-toggle-p2")).toBe(false);
 
-  // p2 starts unfocused + Needs you -> status dot + Waiting for reply bar with +2 more and Next.
-  expect(app.shows("id:pane-status-attention-p2")).toBe(true);
-  expect(app.shows("id:pane-waiting-bar-p2")).toBe(true);
-  expect(app.shows("id:pane-waiting-remaining-p2")).toBe(true);
-  expect(app.shows("id:pane-waiting-next-p2")).toBe(true);
-
+  // Red is the only mark: work shows no badge, and needing you shows it only when not focused.
+  expect(app.shows("id:pane-needs-you-p2")).toBe(true);
   const initialMounts = app.workCounts().mountItems;
-
-  // 2. Single-pane status update on p1 only updates p1 (no whole-tree rebuild, minimal mounts).
-  const beforeStatus = app.workCounts();
   await app.press("id:btn-p1-in-progress");
-  const afterStatus = app.workCounts();
-  expect(app.shows("id:pane-status-active-p1")).toBe(true);
-  expect(afterStatus.mountItems - beforeStatus.mountItems).toBeLessThan(initialMounts / 4);
+  expect(app.shows("id:pane-needs-you-p1")).toBe(false);
+  expect(app.workCounts().mountItems - initialMounts).toBeLessThan(initialMounts / 4);
 
-  // Reduce Motion keeps In progress visible as static dot without crashing.
-  await app.press("id:btn-reduced-motion");
-  expect(app.shows("id:pane-status-active-p1")).toBe(true);
-  await app.press("id:btn-reduced-motion");
-
-  // 3. Single-pane focus switch between p1 and p2 does not remount panes or sibling surfaces.
-  const beforeFocus = app.workCounts();
-  await app.press("id:btn-focus-p2");
-  const afterFocus = app.workCounts();
-  expect(afterFocus.mountItems - beforeFocus.mountItems).toBeLessThan(initialMounts / 4);
-
-  // 4. Native menu on p2 (remote machine vps-tokyo/t3) via `...` trigger records menu probe without inline DOM menu.
-  await app.press("id:pane-menu-trigger-p2");
-  expect(app.shows("id:pane-menu-p2")).toBe(false);
+  // The name of the focused pane opens the native menu; a secondary click opens it on any pane.
+  await app.press("id:pane-title-button-p1");
+  await app.press("id:btn-inspect-menu");
+  expect(app.shows("text:menu:pane-menu-p1")).toBe(true);
+  expect(app.shows("text:end:yes")).toBe(true);
+  await app.rightClick("id:pane-title-row-p2");
   await app.press("id:btn-inspect-menu");
   expect(app.shows("text:menu:pane-menu-p2")).toBe(true);
   expect(app.shows("Copy terminal ID (vps-tokyo/t3)")).toBe(true);
-  expect(app.shows("text:view:no")).toBe(true);
-  expect(app.shows("text:end:yes")).toBe(true);
 
-  // 5. Right-click header on p1 opens native menu with View + Chat view items and Rename pane.
-  await app.rightClick("id:pane-chrome-header-p1");
-  await app.press("id:btn-inspect-menu");
-  expect(app.shows("text:menu:pane-menu-p1")).toBe(true);
-  expect(app.shows("text:view:yes")).toBe(true);
-  expect(app.shows("text:end:yes")).toBe(true);
-
-  // Trigger inline rename from native menu item selection.
+  // Rename happens in place, and Escape keeps the old name.
+  await app.press("id:pane-title-button-p1");
   await app.press("id:btn-select-rename-menu");
-  expect(app.shows("id:pane-rename-input-p1")).toBe(true);
+  await app.waitFor("id:pane-rename-input-p1");
   await app.keyboard.press("Escape");
   expect(app.shows("id:pane-rename-input-p1")).toBe(false);
 
-  // 6. Drag grip (Decision 0082): appears only while the pointer is over the header, highlights
-  // while the pointer is over the grip itself, and hides over the body. Headless viewStyle does not
-  // report the open-hand cursor, so verify-desktop covers it.
-  expect(app.shows("id:pane-drag-grip-p1")).toBe(false);
-  await app.hover("id:pane-chrome-header-p1");
-  expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
-  const restingGrip = app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor;
-  await app.hover("id:pane-drag-grip-p1");
-  expect(app.shows("id:pane-drag-grip-p1")).toBe(true);
-  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).toBe("#00000008"); // light fill-hover rgba(0,0,0,0.03)
-  expect(app.viewStyle("id:pane-drag-grip-p1")?.backgroundColor).not.toBe(restingGrip);
-  await app.hover("id:terminal-surface-slot-p1");
-  expect(app.shows("id:pane-drag-grip-p1")).toBe(false);
+  const beforeFocus = app.workCounts().mountItems;
+  await app.press("id:btn-focus-p2");
+  expect(app.shows("id:pane-place-p1")).toBe(false);
+  expect(app.shows("id:pane-place-p2")).toBe(true);
+  expect(app.shows("id:pane-needs-you-p2")).toBe(false);
+  expect(app.workCounts().mountItems - beforeFocus).toBeLessThan(initialMounts / 2);
+});
 
-  // 7. In-pane bars: Observing takeover, Other typed, File upload, Search bar, Scrollback pill, Exit bar, Offline bar.
+test("bars inside a pane say what happens to it", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    platform: "macos",
+  });
+
   await app.press("id:btn-p1-observing");
-  expect(app.shows("id:terminal-pane-observing-p1")).toBe(true);
+  // Not for the moment a pane needs to take control when it opens.
+  expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
+  await app.waitFor("id:terminal-pane-observing-p1");
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
   await app.press("id:btn-p1-observing");
 
   await app.press("id:btn-p1-other-typed");
-  expect(app.shows("id:pane-other-input-p1")).toBe(true);
   expect(app.shows("iPad Pro just typed")).toBe(true);
 
   await app.press("id:btn-p1-upload");
@@ -146,8 +124,9 @@ test("mounted terminal panes share the card background across focus, solo, and a
   await app.press("id:btn-p1-solo");
   expectPaneColors("p1", "#ffffff", "#27272A");
 
+  // The only pane in view looks like the focused one, also in dark (decision 0168).
   await app.setColorScheme("dark");
-  expectPaneColors("p1", "#15151a", "#D4D4D9");
+  expectPaneColors("p1", "#1d1d23", "#D4D4D9");
 
   // Colors chosen in Settings replace the card's, also in what programs are told.
   await app.press("id:btn-contrast-colors");
@@ -193,15 +172,14 @@ test("terminal keyboard status follows attachment and control while preserving t
 
 test("Resize mode puts Cancel and Save in the title row of its pane alone", async () => {
   const app = await open("./PaneChrome.fixture.tsx", { width: 1120, height: 560 });
-  expect(app.shows("id:pane-menu-trigger-p1")).toBe(true);
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
 
   await app.press("id:btn-p1-resizing");
   expect(app.shows("Resizing")).toBe(true);
   expect(app.shows("Cancel")).toBe(true);
   expect(app.shows("id:pane-resize-save-p1")).toBe(true);
-  expect(app.shows("id:pane-menu-trigger-p1")).toBe(false);
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(false);
   expect(app.shows("id:pane-resize-save-p2")).toBe(false);
-  expect(app.shows("id:pane-menu-trigger-p2")).toBe(true);
 
   // At its smallest width only the keys fit.
   await app.press("id:btn-p1-resizing");
@@ -211,5 +189,5 @@ test("Resize mode puts Cancel and Save in the title row of its pane alone", asyn
 
   await app.press("id:btn-p1-resizing");
   expect(app.shows("id:pane-resize-save-p1")).toBe(false);
-  expect(app.shows("id:pane-menu-trigger-p1")).toBe(true);
+  expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
 });

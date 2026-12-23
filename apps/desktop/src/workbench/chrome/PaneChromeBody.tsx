@@ -1,7 +1,7 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type Signal, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
-import { ChatPane } from "../../chat/index.ts";
+import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
   TerminalSearchBar,
@@ -10,6 +10,9 @@ import {
   ViewportScrollPill,
 } from "../../terminal/index.ts";
 import type { PaneFocusSurface } from "./pane-chrome-model.ts";
+
+/** The text lines up with the name in the title row above it (`PaneCard.dc.html`). */
+const PANE_TERMINAL_PADDING = { x: 24, top: 4, bottom: 20 };
 
 export interface PaneChromeBodyProps {
   readonly paneId: string;
@@ -21,6 +24,7 @@ export interface PaneChromeBodyProps {
   readonly coreId: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
   readonly showChat: Accessor<boolean>;
+  readonly chatDetailMode: Signal<ChatDetailMode>;
   readonly focused: Accessor<boolean>;
   readonly livePane: Accessor<PaneSummarySnapshot | undefined>;
   readonly keyboardStatus: Accessor<string>;
@@ -63,6 +67,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 visible={props.showTerminal()}
                 focused={props.focused() && props.showTerminal()}
+                padding={PANE_TERMINAL_PADDING}
                 backgroundToken={props.surface}
               />
               {() =>
@@ -95,6 +100,8 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 terminalId={props.terminalId}
                 active={props.showChat}
+                detailMode={props.chatDetailMode}
+                focused={props.focused}
                 theme={props.theme}
                 fontSizePx={props.fontSizePx}
                 onSwitchToTerminal={props.onSwitchToTerminal}

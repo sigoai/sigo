@@ -118,7 +118,7 @@ function EmptyStateGallery() {
       <GalleryBox wide>
         <EmptyState
           icon={<MonitorIcon aria-hidden="true" />}
-          action={<Button variant="accent">Add computer</Button>}
+          action={<Button variant="primary">Add computer</Button>}
         >
           No computers linked to this account yet.
         </EmptyState>
@@ -188,7 +188,7 @@ function PageHeaderGallery() {
           title="My computers"
           subtitle="3 devices"
           leading={<MonitorIcon aria-hidden="true" />}
-          actions={<Button variant="accent">Add computer</Button>}
+          actions={<Button variant="primary">Add computer</Button>}
           toolbar={<Badge color="green">All online</Badge>}
         />
       </GalleryBox>

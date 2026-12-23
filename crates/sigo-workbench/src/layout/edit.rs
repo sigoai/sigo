@@ -987,7 +987,7 @@ impl LayoutManager {
                     None
                 };
                 let resolved = source_cwd.or(space_cwd).unwrap_or_else(|| home.clone());
-                let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                let fallback = (!matches!(req.run, ParsedTerminalLaunch::AgentPreset(..))
                     && resolved != home)
                     .then_some(home.clone());
                 (Some(resolved), fallback)
@@ -1010,7 +1010,7 @@ impl LayoutManager {
                     home.clone()
                 };
                 let fallback = (!has_worktree
-                    && !matches!(req.run, ParsedTerminalLaunch::AgentPreset(_))
+                    && !matches!(req.run, ParsedTerminalLaunch::AgentPreset(..))
                     && resolved != home)
                     .then_some(home.clone());
                 (Some(resolved), fallback)
@@ -1067,7 +1067,7 @@ impl LayoutManager {
         let mut agent_extra_args: Vec<String> = Vec::new();
         if on.is_none()
             && let Some(dir) = state_dir
-            && let ParsedTerminalLaunch::AgentPreset(preset) = req.run
+            && let ParsedTerminalLaunch::AgentPreset(preset, _) = &req.run
         {
             let hook_agent = match preset {
                 ParsedAgentPreset::Claude => Some("claude"),

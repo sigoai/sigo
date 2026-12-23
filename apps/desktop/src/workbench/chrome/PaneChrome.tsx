@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, type Point, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type Point, signal, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
@@ -6,36 +6,43 @@ import {
   type PaneSummarySnapshot,
   type ShellSnapshot,
   SigoChat,
-  SigoInbox,
   SigoLayout,
   SigoProjection,
   SigoShell,
 } from "sigo-native";
 
-import { type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
+import { type ChatDetailMode, type PaneViewMode, parseViewModeMap } from "../../chat/index.ts";
 import { registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
-import { confirmAlert, popupMenu } from "../../ui/index.ts";
+import { CARD_CLASS, confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
 import {
-  buildPaneMenuItems,
-  type ChatDetailMode,
   fallbackPaneSliceFromLegacy,
   formatCopyTerminalId,
-  formatPaneSubtitle,
   type PaneTransferNotice,
   resolvePaneFocusSurface,
-  shouldShowAttentionRing,
 } from "./pane-chrome-model.ts";
 import { usePaneResize } from "./pane-resize.ts";
+import { NO_PANE_SPACE } from "./pane-space.ts";
+import { buildPaneTitleMenu } from "./pane-title-menu.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
-import { PaneChromeHeader, type PaneGripPreview } from "./PaneChromeHeader.tsx";
-import {
-  PaneBottomBar,
-  PaneObservingBar,
-  PaneOtherInputBar,
-  PaneUploadBar,
-} from "./PaneInPaneBars.tsx";
+import { PaneBottomBar, PaneObservingBar, PaneUploadBar } from "./PaneInPaneBars.tsx";
+import { type PaneSurroundings, PaneTitleRow } from "./PaneTitleRow.tsx";
+
+/**
+ * How long a pane observes before it says so. One that opens observes until it is measured, then takes
+ * control (ADR-0095); a message for that moment would push the terminal down and resize its program twice.
+ */
+const OBSERVING_SETTLE_MS = 300;
+
+/** A pane drawn outside the stage, as fixtures do. */
+const ALONE: PaneSurroundings = {
+  space: () => NO_PANE_SPACE,
+  leadInset: () => 0,
+  split: () => false,
+  tucked: () => [],
+  files: null,
+};
 
 export interface PaneChromeProps {
   readonly paneId: string;
@@ -44,20 +51,16 @@ export interface PaneChromeProps {
   readonly stageHidden?: Accessor<boolean>;
   /** Optional per-pane slice override (for isolated fixtures/tests). Defaults to `SigoProjection.paneChrome(paneId)`. */
   readonly paneSlice?: Accessor<PaneChromeSliceVm>;
-  /** Optional total `Needs you` count across Inbox for the `Waiting for reply` remaining badge. */
-  readonly needsYouCount?: Accessor<number>;
+  /** Space, neighbors and Files of this pane; the stage passes them. */
+  readonly around?: PaneSurroundings;
   /** Optional offline override for the pane's hosting computer. */
   readonly offline?: Accessor<boolean>;
   /** Optional active file upload / transfer notice for this pane. */
   readonly transfer?: Accessor<PaneTransferNotice | null>;
-  /** Optional Reduce Motion override (defaults to shell snapshot's `reducedMotion`). */
-  readonly reducedMotion?: Accessor<boolean>;
   /** Optional test hook to skip opening the modal native OS popup while still recording probe state. */
   readonly skipNativeMenuPopup?: boolean;
   /** Optional override forcing the 55% source dim wash visible (for design fixtures). */
   readonly dragSourceOverride?: Accessor<boolean>;
-  /** Optional override forcing the drag grip into a board state (for design fixtures). */
-  readonly gripOverride?: Accessor<PaneGripPreview | undefined>;
 }
 
 function dispatchLayout(intent: Record<string, unknown>): void {
@@ -72,16 +75,9 @@ function dispatchShell(intent: Record<string, unknown>): void {
   });
 }
 
-function handleNextNeedsYou(): void {
-  void SigoInbox.nextNeedsYou().catch(() => {
-    // Non-fatal in standalone fixtures.
-  });
-}
-
 /**
- * Native TSX pane chrome (`PaneCard.dc.html`, `DeskPaneName.dc.html`, Decisions 0115 / 0138 /
- * 0156 / 0157, `DU-008`, `SIGO-1118`) wrapping the Sigo-owned `sigo.pane` Metal view and
- * same-pane `ChatPane`.
+ * One pane as a card (`PaneCard.dc.html`, `DeskPaneName.dc.html`, decisions 0138, 0156 and 0168,
+ * `DU-008`, `SIGO-1118`) around the Sigo-owned `sigo.pane` Metal view and same-pane `ChatPane`.
  *
  * Reads per-pane `SigoProjection.paneChrome(paneId)` slice signals so single-pane focus and
  * status transitions re-render only the affected pane without touching sibling panes or
@@ -138,11 +134,7 @@ export function PaneChrome(props: PaneChromeProps) {
   const fontSizePx = computed(
     () => livePane()?.fontSizePx ?? props.snapshot?.().terminalFontSizePx ?? 13,
   );
-  const reducedMotion = computed(
-    () => props.reducedMotion?.() ?? props.snapshot?.().reducedMotion ?? false,
-  );
   const offline = computed(() => props.offline?.() ?? false);
-  const needsYouCount = computed(() => props.needsYouCount?.() ?? 0);
   const transfer = computed(() => props.transfer?.() ?? null);
 
   const chatAvailable = computed(() => slice().chatAvailable);
@@ -175,9 +167,16 @@ export function PaneChrome(props: PaneChromeProps) {
   const zoomed = computed(() => slice().zoomed);
   const exited = computed(() => slice().exited);
   const exitCode = computed<number | null>(() => slice().exitCode ?? null);
-  const agentState = computed<string | null>(() => slice().agentState ?? null);
-  const attentionMessage = computed<string | null>(() => slice().attentionMessage ?? null);
   const observing = computed(() => slice().controlState === "Observing");
+  const observingSettled = signal(false);
+  effect(() => {
+    if (!observing()) return;
+    const timer = setTimeout(() => observingSettled.set(true), OBSERVING_SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      observingSettled.set(false);
+    };
+  });
   const connectionIssue = computed(() => {
     if (offline()) return "Computer offline";
     const pane = livePane();
@@ -214,16 +213,9 @@ export function PaneChrome(props: PaneChromeProps) {
     }
     return current.terminalId || props.paneId;
   });
-  const subtitle = computed(() => formatPaneSubtitle(slice()));
+  const around = props.around ?? ALONE;
 
   const focusSurface = computed(() => resolvePaneFocusSurface(focused(), solo()));
-  const attentionRing = computed(() => shouldShowAttentionRing(focused(), agentState()));
-
-  const cardClass = computed(() => {
-    const ring = attentionRing() ? "border-status-attention-ring" : "";
-    return `relative flex-1 flex-col overflow-hidden rounded-(--radius-panel) corner-squircle bg-${focusSurface()} ${ring}`.trim();
-  });
-
   const isDragSource = computed(
     () => Boolean(props.dragSourceOverride?.()) || activePaneDrag()?.paneId === props.paneId,
   );
@@ -313,37 +305,36 @@ export function PaneChrome(props: PaneChromeProps) {
 
   const openPaneMenu = (at?: Point) => {
     const current = slice();
-    const copyableTerminalId = formatCopyTerminalId(
-      current.terminalId,
-      current.isRemoteMachine,
-      current.machineName,
+    const items = buildPaneTitleMenu(
+      {
+        space: around.space(),
+        terminalId: current.terminalId,
+        copyableTerminalId: formatCopyTerminalId(
+          current.terminalId,
+          current.isRemoteMachine,
+          current.machineName,
+        ),
+        fontSizePx: fontSizePx(),
+        chatView: current.chatAvailable ? chatDetailMode() : null,
+        split: current.solo ? "none" : current.zoomed ? "hidden" : "shown",
+        changes: around.files?.changes() ?? null,
+      },
+      {
+        goToTerminal: (id) => dispatchLayout({ type: "focusTerminal", terminalId: id }),
+        rename: startRename,
+        split: (direction) =>
+          dispatchLayout({ type: "createSplit", paneId: props.paneId, direction }),
+        openWorktree: (spaceId) => dispatchLayout({ type: "selectSpace", spaceId }),
+        pickWorktree: (mode) => dispatchLayout({ type: "openWorktreePicker", mode }),
+        showChanges: () => around.files?.showChanges(),
+        copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
+        setChatView: (view) => chatDetailMode.set(view),
+        resize: resize.begin,
+        stepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
+        close: handleClosePane,
+        end: handleEndTerminal,
+      },
     );
-    const items = buildPaneMenuItems({
-      paneId: props.paneId,
-      terminalId: current.terminalId,
-      copyableTerminalId,
-      chatAvailable: current.chatAvailable,
-      viewMode: viewMode(),
-      chatDetailMode: chatDetailMode(),
-      zoomed: current.zoomed,
-      solo: current.solo,
-      fontSizePx: fontSizePx(),
-      onSetViewMode: setViewMode,
-      onSetChatDetailMode: (mode) => chatDetailMode.set(mode),
-      onSplitRight: () =>
-        dispatchLayout({ type: "createSplit", paneId: props.paneId, direction: "right" }),
-      onSplitDown: () =>
-        dispatchLayout({ type: "createSplit", paneId: props.paneId, direction: "down" }),
-      onToggleZoom: () => dispatchLayout({ type: "toggleZoomPane" }),
-      onResize: resize.begin,
-      onStepFontSize: (direction) => dispatchShell({ type: "stepTerminalFontSize", direction }),
-      onStartRename: startRename,
-      onCopyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
-      onInsertFile: () => dispatchLayout({ type: "insertFile", paneId: props.paneId }),
-      onClosePane: () =>
-        dispatchLayout({ type: "closePane", paneId: props.paneId, disposition: "keep" }),
-      onEndTerminal: handleEndTerminal,
-    });
     void popupMenu(items, {
       menuId: `pane-menu-${props.paneId}`,
       ...(at !== undefined && { at }),
@@ -369,37 +360,25 @@ export function PaneChrome(props: PaneChromeProps) {
       testID={`pane-card-${props.paneId}`}
       role="region"
       accessibilityLabel={`Pane ${title()}`}
-      class={cardClass()}
+      class={`relative flex-1 flex-col ${CARD_CLASS} bg-${focusSurface()}`}
       style={{
-        borderWidth: attentionRing() ? 1.5 : 0,
         visibility: paneVisible() ? "visible" : "hidden",
         pointerEvents: paneVisible() ? "auto" : "none",
       }}
     >
-      <PaneChromeHeader
+      <PaneTitleRow
         paneId={props.paneId}
+        pane={slice}
         title={title}
-        subtitle={subtitle}
-        agentKey={agentKey}
-        isAgent={isAgent}
-        agentState={agentState}
-        exited={exited}
         offline={offline}
-        reducedMotion={reducedMotion}
-        chatAvailable={chatAvailable}
+        around={around}
         viewMode={viewMode}
-        theme={theme}
-        solo={solo}
-        zoomed={zoomed}
-        surface={focusSurface}
         renaming={renaming}
         resizing={resize.active}
         resizeTight={resize.tight}
         renameDraft={renameDraft}
         dragPayload={paneDragPayload}
-        {...(props.gripOverride ? { gripOverride: props.gripOverride } : {})}
         onRenameDraftChange={(value) => renameDraft.set(value)}
-        onStartRename={startRename}
         onCommitRename={commitRename}
         onCancelRename={cancelRename}
         onFocus={focusThisPane}
@@ -407,18 +386,18 @@ export function PaneChrome(props: PaneChromeProps) {
         onOpenMenu={openPaneMenu}
         onCancelResize={resize.cancel}
         onSaveResize={resize.save}
+        onOnlyThisOne={() => dispatchLayout({ type: "toggleZoomPane" })}
+        onShowBeside={(paneId) => dispatchLayout({ type: "focusPane", paneId })}
       />
 
       <PaneUploadBar paneId={props.paneId} transfer={transfer} />
       <PaneObservingBar
         paneId={props.paneId}
-        observing={() => observing() && keyboardStatus() === ""}
+        observing={() => observing() && observingSettled() && keyboardStatus() === ""}
         otherHolder={otherHolder}
         fitLocked={fitLocked}
         onTakeControl={handleTakeControl}
       />
-      <PaneOtherInputBar paneId={props.paneId} otherHolder={otherHolder} observing={observing} />
-
       <PaneChromeBody
         paneId={props.paneId}
         surface={focusSurface}
@@ -428,6 +407,7 @@ export function PaneChrome(props: PaneChromeProps) {
         coreId={coreId}
         showTerminal={showTerminal}
         showChat={showChat}
+        chatDetailMode={chatDetailMode}
         focused={focused}
         livePane={livePane}
         terminalId={terminalId}
@@ -444,13 +424,9 @@ export function PaneChrome(props: PaneChromeProps) {
         connectionIssue={connectionIssue}
         exited={exited}
         exitCode={exitCode}
-        agentState={agentState}
-        attentionMessage={attentionMessage}
-        needsYouCount={needsYouCount}
         onRetryOffline={() => dispatchLayout({ type: "syncLayout", retryPaneId: props.paneId })}
         onRerun={handleRerun}
         onClosePane={handleClosePane}
-        onNextNeedsYou={handleNextNeedsYou}
       />
 
       <PaneDragSourceDim paneId={props.paneId} active={isDragSource} />

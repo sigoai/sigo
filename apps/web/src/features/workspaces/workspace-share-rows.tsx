@@ -103,7 +103,7 @@ export function ShareAccessRequestRow({
         type="button"
         disabled={busy}
         onClick={() => onApprove(role)}
-        className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-accent px-3 text-label font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-60"
+        className="inline-flex h-7 flex-none cursor-pointer items-center rounded-capsule border-0 bg-fill-primary px-3 text-label font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus disabled:opacity-60"
       >
         Approve
       </button>
@@ -229,14 +229,14 @@ export function SharePendingRow({
 }) {
   const roleLabel = ROLE_LABEL[pending.role];
   const canManage = Boolean(pending.invitation?.canRevoke);
+  const filled = pending.fresh && !pending.failed;
+  // fg-subtle is under 4.5:1 on the filled row in dark (WCAG 1.4.3).
+  const quiet = filled ? "text-fg-muted" : "text-fg-subtle";
 
   return (
     <div
       aria-label={`${pending.email}, ${roleLabel}, invited`}
-      className={cn(
-        "flex h-11 items-center gap-2.5 rounded-inner px-2",
-        pending.fresh && !pending.failed && "bg-fill-faint",
-      )}
+      className={cn("flex h-11 items-center gap-2.5 rounded-inner px-2", filled && "bg-fill-faint")}
     >
       <span
         aria-hidden="true"
@@ -244,9 +244,7 @@ export function SharePendingRow({
       />
       <span className="flex min-w-0 flex-1 flex-col leading-4">
         <span className="min-w-0 truncate font-medium text-fg-muted">{pending.email}</span>
-        <span
-          className={cn("truncate text-label", pending.failed ? "text-danger" : "text-fg-subtle")}
-        >
+        <span className={cn("truncate text-label", pending.failed ? "text-danger" : quiet)}>
           {pending.sub}
         </span>
       </span>
@@ -264,7 +262,7 @@ export function SharePendingRow({
         </Button>
       ) : (
         <>
-          <span className="flex-none px-2 text-label text-fg-subtle">{roleLabel}</span>
+          <span className={cn("flex-none px-2 text-label", quiet)}>{roleLabel}</span>
           {canManage && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>

@@ -442,7 +442,8 @@ Whereas Sections 1--5 (`DP-`, `NT-`, `DF-`) lock the 188-item **seam-level cutov
 
 Catalog Commands and pane settings of the Electron app that the NSH app does not have. They are not listed in Keyboard settings, the Command palette or the application menu.
 
-- `move-tab` (keyboard Move tab mode): dropped (`SIGO-1204`). Reason: [Decision 0168](./design/decisions/0168-main-window-one-tree-one-sheet.md) removes the tab strip, and the tab menu keeps `Move tab` until then. A saved key for it is dropped when preferences are read; every other custom key stays.
+- `move-tab` (keyboard Move tab mode): dropped (`SIGO-1204`). Reason: [Decision 0168](./design/decisions/0168-main-window-one-tree-one-sheet.md) removed the tab strip, so there is nothing to move a tab along. A saved key for it is dropped when preferences are read; every other custom key stays.
+- `rename-tab`: not offered (`SIGO-1204`). Reason: the window shows no split names since Decision 0168; `rename-pane` names what it shows. A saved key for it is kept.
 - `open-ready-explainer` (`Cmd+Shift+X`): deferred to `SIGO-1217`. Reason: the NSH app has no Explainer ready card yet, so the Command has nothing to open. A saved key for it is kept for when the card lands.
 - Font size per pane: dropped (`SIGO-1204`). Reason: the terminal font size is one setting for every terminal, so `Reset font size` returns to one known value and panes stay comparable.
 

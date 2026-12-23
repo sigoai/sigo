@@ -24,8 +24,10 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | state=terminal / otherPane | desktop | partial | 0 |
-| state=onlyThis / moving / swapping, width=wide | desktop | not-started | 0 |
-| state=chat / chatInTerminal / chatFinished / chatNext / chatLast, width=wide | desktop | not-started | 0 |
+| state=onlyThis, width=wide | desktop | partial | 0 |
+| state=moving / swapping, width=wide | desktop | partial | 0 |
+| state=chat / chatInTerminal, width=wide | desktop | partial | 0 |
+| state=chatFinished / chatNext / chatLast, width=wide | desktop | partial | 0 |
 | state=terminal / chat, width=narrow | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render MainCards` into `docs/design/export/MainCards/`, 2×, not committed):
