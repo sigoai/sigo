@@ -54,7 +54,9 @@ test("bars inside a pane say what happens to it", async () => {
   });
 
   await app.press("id:btn-p1-observing");
-  expect(app.shows("id:terminal-pane-observing-p1")).toBe(true);
+  // Not for the moment a pane needs to take control when it opens.
+  expect(app.shows("id:terminal-pane-observing-p1")).toBe(false);
+  await app.waitFor("id:terminal-pane-observing-p1");
   expect(app.shows("id:terminal-pane-take-control-p1")).toBe(true);
   await app.press("id:btn-p1-observing");
 

@@ -1,4 +1,4 @@
-import { type Accessor, cleanup, computed, type Point, signal, View } from "nsh";
+import { type Accessor, cleanup, computed, effect, type Point, signal, View } from "nsh";
 import {
   type ChatViewModesSnapshot,
   type LayoutShellSnapshot,
@@ -27,6 +27,12 @@ import { buildPaneTitleMenu } from "./pane-title-menu.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
 import { PaneBottomBar, PaneObservingBar, PaneUploadBar } from "./PaneInPaneBars.tsx";
 import { type PaneSurroundings, PaneTitleRow } from "./PaneTitleRow.tsx";
+
+/**
+ * How long a pane observes before it says so. One that opens observes until it is measured, then takes
+ * control (ADR-0095); a message for that moment would push the terminal down and resize its program twice.
+ */
+const OBSERVING_SETTLE_MS = 300;
 
 /** A pane drawn outside the stage, as fixtures do. */
 const ALONE: PaneSurroundings = {
@@ -158,6 +164,15 @@ export function PaneChrome(props: PaneChromeProps) {
   const exited = computed(() => slice().exited);
   const exitCode = computed<number | null>(() => slice().exitCode ?? null);
   const observing = computed(() => slice().controlState === "Observing");
+  const observingSettled = signal(false);
+  effect(() => {
+    if (!observing()) return;
+    const timer = setTimeout(() => observingSettled.set(true), OBSERVING_SETTLE_MS);
+    return () => {
+      clearTimeout(timer);
+      observingSettled.set(false);
+    };
+  });
   const connectionIssue = computed(() => {
     if (offline()) return "Computer offline";
     const pane = livePane();
@@ -364,7 +379,7 @@ export function PaneChrome(props: PaneChromeProps) {
       <PaneUploadBar paneId={props.paneId} transfer={transfer} />
       <PaneObservingBar
         paneId={props.paneId}
-        observing={() => observing() && keyboardStatus() === ""}
+        observing={() => observing() && observingSettled() && keyboardStatus() === ""}
         otherHolder={otherHolder}
         fitLocked={fitLocked}
         onTakeControl={handleTakeControl}
