@@ -2130,8 +2130,8 @@ mod tests {
 
     #[test]
     fn only_a_visible_page_or_peek_zooms() {
-        let runtime = crate::runtime::ShellRuntime::new().expect("runtime");
-        let store = crate::state::ShellStore::new();
+        let runtime = ShellRuntime::new().expect("runtime");
+        let store = ShellStore::new();
         let workbench = crate::workbench::WorkbenchManager::new(store.clone());
         let layout = LayoutController::new(workbench.clone());
         let account = AccountController::from_env_with_override(&runtime, store.clone(), None)
