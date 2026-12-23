@@ -22,6 +22,7 @@ import { AgentNotifications } from "./src/notifications/index.ts";
 import { NativeTrayBridge } from "./src/platform/index.ts";
 import { BehindSettings, openSettings, SettingsWindow } from "./src/settings/index.ts";
 import { DesktopShortcutsBootstrap } from "./src/shortcuts/index.ts";
+import { UpdateHandoff } from "./src/updater/UpdateHandoff.tsx";
 
 const snapshot = await SigoShell.snapshot();
 const windowChrome = await SigoProjection.windowChrome();
@@ -93,6 +94,7 @@ mount(() => (
       scratch={scratch}
       webSurface={webSurface}
       sidebarChrome={sidebarChrome}
+      updater={updaterSnapshot}
       terminalCommands={terminalCommands}
     />
     <NativeTrayBridge
@@ -101,6 +103,7 @@ mount(() => (
       onOpenWindow={openMainWindow}
       onOpenSettings={() => openSettings()}
     />
+    <UpdateHandoff layout={layout} webSurface={webSurface} />
     <AgentNotifications inbox={sidebarInbox} onOpenWindow={openMainWindow} />
     <Window
       id="main"

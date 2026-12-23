@@ -70,6 +70,24 @@ export interface UpdaterSnapshot {
   readonly revision: number;
 }
 
+/** A window's outer frame in whole points, in screen coordinates. */
+export interface WindowBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+/** What an update restart brings back. */
+export interface UpdateHandoffReceipt {
+  readonly targetVersion: string;
+  readonly releaseNotesUrl: string;
+  readonly route: string;
+  readonly activeTab: string;
+  readonly windowBounds?: WindowBounds | null;
+  readonly silent: boolean;
+}
+
 export interface SigoUpdaterModule {
   snapshot(): Promise<Accessor<UpdaterSnapshot>>;
   checkForUpdates(manual: boolean): Promise<UpdaterSnapshot>;
@@ -81,6 +99,10 @@ export interface SigoUpdaterModule {
   openReleaseNotes(): Promise<UpdaterSnapshot>;
   openDownloadUrl(): Promise<UpdaterSnapshot>;
   clearUpdateComplete(): Promise<UpdaterSnapshot>;
+  /** Reports what the next update restart brings back. */
+  recordWindowContext(route: string, activeTab: string, windowBounds: WindowBounds): void;
+  /** The context of the update restart that led to this launch, or null. */
+  restoredHandoff(): UpdateHandoffReceipt | null;
 }
 
 export interface DegradedModuleSnapshot {

@@ -2060,8 +2060,10 @@ impl LayoutController {
                 Ok(self.reconcile_and_publish().await)
             }
             LayoutShellIntent::SelectTab { space_id, tab_id } => {
+                let view = client.snapshot();
                 let sp = space_id
-                    .or_else(|| client.snapshot().active_space_id)
+                    .or_else(|| Some(view.model.space_of_tab(&tab_id)?.id.clone()))
+                    .or(view.active_space_id)
                     .ok_or_else(|| ShellError::Workbench(String::from("no active Space")))?;
                 client.select_tab(&sp, &tab_id);
                 Ok(self.reconcile_and_publish().await)
