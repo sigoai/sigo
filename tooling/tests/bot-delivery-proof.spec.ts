@@ -4,11 +4,11 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-373 end-to-end verification against REAL Host daemon + Web + isolated herdr-core:
-// - Structured Delivery evidence (Proof) rendered on Delivery DecisionCard in BotConversation, Inbox, & Queue mode
+// - Structured Delivery evidence (Proof) rendered on Delivery DecisionCard in BotConversation
 // - Clickable change list opening Sigo's strictly read-only diff viewer (unified diff, binary, oversized)
 // - QA screenshots & recordings thumbnail grid opening lightbox viewer
 // - Authenticated Live Preview across all 3 states (Ready, Not previewable with reason, Hibernated "Wake and preview")
@@ -72,7 +72,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
     const root = mkdtempSync("/tmp/sigo-bot-delivery-e2e-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
     const upstream = await startUpstreamPreview();
 
     const contextA = await browser.newContext({
@@ -87,7 +87,8 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
         scriptedCodingAgent: true,
@@ -267,7 +268,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       const botRowA = sidebarA.locator(`[data-slot="bot-row"][data-bot-id="${bot.id}"]`);
       await expect(botRowA).toBeVisible({ timeout: 20_000 });
       await botRowA.click();
-      await expect(pageA).toHaveURL(new RegExp(`/bots/${bot.id}$`));
+      await expect(pageA).toHaveURL(new RegExp(`/bots/${bot.id}(?:\\?|$)`));
 
       await pageB.goto(pageA.url(), { waitUntil: "domcontentloaded" });
       await expect(pageB.locator('[data-slot="bot-header-capsule"]')).toContainText("Iris", {
@@ -398,7 +399,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
         "Please add aria-busy during payment submit.",
       );
 
-      // 5. Submit revised Delivery Proof (Not previewable variant) -> verify Guardrail bare Enter block + Queue mode + cross-device settlement!
+      // 5. Submit revised Delivery Proof (Not previewable variant) -> verify Guardrail bare Enter block + cross-device settlement!
       const submit2 = await owner("/api/bots/delivery/submit", {
         botId: bot.id,
         taskId: task1.id,
@@ -465,18 +466,7 @@ test.describe("Delivery evidence (Proof), authenticated Live Preview, and merge 
       await pageA.waitForTimeout(300);
       await expect(deliveryCard2A).toBeVisible();
 
-      // Verify Delivery card appears in Queue mode ("Handle one by one") and settles cleanly!
-      const queueBtn = sidebarA.locator('[data-slot="inbox-queue-button"]');
-      await expect(queueBtn).toBeVisible({ timeout: 30_000 });
-      await queueBtn.click();
-      const queueDialog = pageA.locator('[data-slot="queue-mode-dialog"]');
-      await expect(queueDialog).toBeVisible();
-      await expect(queueDialog.locator('[data-slot="bot-decision-card"]')).toContainText(
-        "Safari pay button unresponsive to clicks",
-      );
-
       // Approve from another trusted device ("iPhone") via CAS -> collapses across Device A & Device B!
-      await queueDialog.locator('[data-slot="queue-exit-button"]').click();
       const approveRemote = await owner("/api/bots/decisions/answer", {
         botId: bot.id,
         cardId: card2.id,

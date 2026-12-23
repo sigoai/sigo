@@ -549,7 +549,8 @@ test("compiled Relay attach honors both write gates and resumes exact NDJSON byt
           .toContainEqual(
             expect.objectContaining({ type: "terminal_attach_status", state: "reconnecting" }),
           );
-        await expect.poll(destinationProbe).toMatchObject({ grid: before.grid });
+        // The Control grace (ADR-0095) keeps the size while the client is away.
+        expect(await destinationProbe()).toMatchObject({ grid: [124, 38], pid: before.pid });
         expect(client.records()).toContainEqual(
           expect.objectContaining({
             type: "terminal_attach_status",

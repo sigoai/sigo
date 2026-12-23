@@ -9,10 +9,11 @@ import {
   createBotResponseSchema,
   getBotResponseSchema,
 } from "../../contexts/bots/src/contract.ts";
+import { botReadSnapshotPath } from "../../contexts/cloud-environments/src/contract.ts";
 import { BotsService } from "../../packages/daemon-protocol/src/index.ts";
 import { installApiProbe } from "./api-probe.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { recordDesignShot } from "./design-shot.ts";
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
 import { BOT_API_PATHS } from "./proto-backend/test-paths.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
@@ -72,11 +73,11 @@ test.describe("Bots (SIGO-370)", () => {
       viewport: { width: 1440, height: 900 },
       deviceScaleFactor: 2,
     });
-    const page = await context.newPage();
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
     try {
       core.start();
-      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      const env = await startBrowserBotEnvironment({ browser, root, coreSocket: socket });
+      localEnv = env;
       const owner = await localEnv.owner();
       const created = createBotResponseSchema.parse(
         await (
@@ -109,10 +110,13 @@ test.describe("Bots (SIGO-370)", () => {
       };
       const legacyConversation = { protocolVersion: 1, bot, items: [legacyReply] };
       const { getBot, streamBots } = BotsService.method;
-      await localEnv.signIn(page);
-      const botUrl = `${localEnv.href}/bots/${botId}`;
       const openFailing = async (status: number, value: object) => {
         const failing = await context.newPage();
+        await env.signIn(failing);
+        // Without the saved copy on the Service, a failed read has nothing to fall back to.
+        await failing.route(`**${botReadSnapshotPath(env.environmentId, botId)}`, (route) =>
+          route.fulfill({ status: 404 }),
+        );
         const apiProbe = await installApiProbe(failing, {
           rejectResponses: [
             { path: getBot.path, status, value, repeat: true },
@@ -125,7 +129,7 @@ test.describe("Bots (SIGO-370)", () => {
             },
           ],
         });
-        await failing.goto(botUrl);
+        await failing.goto(env.botHref(botId));
         return { failing, apiProbe };
       };
       const unavailable = [503, { error: "computer_unavailable" }] as const;
@@ -192,7 +196,7 @@ test.describe("Bots (SIGO-370)", () => {
     const root = mkdtempSync("/tmp/sigo-bots-e2e-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     const contextA = await browser.newContext({
       viewport: { width: 1440, height: 900 },
@@ -206,7 +210,8 @@ test.describe("Bots (SIGO-370)", () => {
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
         scriptedCodingAgent: true,
@@ -296,9 +301,9 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(dialog.getByRole("button", { name: /^Create/ })).toBeEnabled();
       await dialog.getByRole("button", { name: /^Create/ }).click();
       await expect(dialog).toBeHidden();
-      await expect(pageA).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+$/);
+      await expect(pageA).toHaveURL(/\/computers\/[^/]+\/bots\/bot_[a-f0-9]+(?:\?|$)/);
 
-      const botIdMatch = /\/bots\/(bot_[a-f0-9]+)$/.exec(pageA.url());
+      const botIdMatch = /\/bots\/(bot_[a-f0-9]+)(?:\?|$)/.exec(pageA.url());
       expect(botIdMatch).not.toBeNull();
       const botId = botIdMatch![1]!;
       const botDir = join(root, "state", "bots", botId);
@@ -451,12 +456,12 @@ test.describe("Bots (SIGO-370)", () => {
       expect(readFileSync(join(botDir, "SOUL.md"), "utf8")).toContain("Keep PR diffs concise.");
 
       // 6. Multi-device read/unread synchronization (two independent BrowserContexts, bold title only, zero unread dots).
-      // Navigate pageA back to the workbench space so PR Shipper is not currently open on pageA.
-      await sidebarA.locator('[data-slot="space-row"]').filter({ hasText: "sigo" }).click();
-      await expect(pageA).not.toHaveURL(/\/bots\//);
+      // Open Workspaces on pageA so PR Shipper is not currently open there.
+      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
+      await expect(pageA.getByRole("main", { name: "PR Shipper session" })).toHaveCount(0);
       await capturePair(pageA, "DeskShell__bots-populated");
 
-      // Open the workbench on device B and send a message via the local owner API to trigger a new unread Bot reply.
+      // Open the computer page on device B and send a message via the local owner API to trigger a new unread Bot reply.
       await pageB.goto(localEnv.href, { waitUntil: "domcontentloaded" });
       const sidebarB = sidebarOf(pageB);
       const botRowB = sidebarB.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
@@ -480,7 +485,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(botRowB).toHaveAttribute("data-unread", "false", { timeout: 15_000 });
 
       // 7. Pause Bot: currently open paused Bot stays visible; navigating away folds it into "Paused 1".
-      // Bot home open state persists across Space <-> Bot navigation via sigo:bot-home-rail-open.
+      // Bot home open state persists across Workspaces <-> Bot navigation via sigo:bot-home-rail-open.
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       await homePanel.getByRole("button", { name: /^More actions for / }).click();
@@ -491,7 +496,7 @@ test.describe("Bots (SIGO-370)", () => {
       await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
       // Navigate away -> paused Bot with nothing pending folds into "Paused 1".
-      await sidebarA.locator('[data-slot="space-row"]').filter({ hasText: "sigo" }).click();
+      await sidebarA.getByRole("link", { name: "Workspaces" }).click();
       const pausedToggle = sidebarA.locator('[data-slot="bots-paused-toggle"]');
       await expect(pausedToggle).toBeVisible({ timeout: 10_000 });
       await expect(pausedToggle).toContainText("Paused 1");
@@ -501,7 +506,7 @@ test.describe("Bots (SIGO-370)", () => {
       await pausedToggle.click();
       await expect(botRowA).toBeVisible();
       await botRowA.click();
-      await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}$`));
+      await expect(pageA).toHaveURL(new RegExp(`/bots/${botId}(?:\\?|$)`));
       await expect(sidebarA.locator('[data-slot="bots-paused-toggle"]')).toHaveCount(0);
 
       // 8. Hide Bots section from sidebar via context menu, then restore via Cmd+K.
@@ -514,7 +519,7 @@ test.describe("Bots (SIGO-370)", () => {
       await palette.getByRole("option", { name: /Show Bots in sidebar/ }).click();
       await expect(sidebarA.getByText("Bots", { exact: true })).toBeVisible();
 
-      // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, redirects to workbench, and deletes files on disk.
+      // 9. Delete Bot via confirmation dialog -> removes Bot from sidebar, leaves its page, and deletes files on disk.
       await expect(homePanel).toBeVisible();
       await homePanel.getByRole("button", { name: "Bot settings" }).click();
       await homePanel.getByRole("button", { name: /^More actions for / }).click();
@@ -524,6 +529,8 @@ test.describe("Bots (SIGO-370)", () => {
       await confirmDialog.getByRole("button", { name: "Delete Bot" }).click();
 
       await expect(pageA).not.toHaveURL(/\/bots\//, { timeout: 15_000 });
+      // The browser leaves the deleted Bot for My computers, which lists no Bots.
+      await pageA.goto(localEnv.href);
       await expect(sidebarA.locator('[data-slot="bots-empty-new"]')).toBeVisible({
         timeout: 15_000,
       });
@@ -549,17 +556,20 @@ test.describe("Bot Materials import (SIGO-644)", () => {
   test.skip(!hc, "Requires SIGO_TEST_HC pointing to an isolated herdr-core binary");
   test.setTimeout(90_000);
 
-  test("imports SOUL.md and MEMORY.md in Bot Materials and rejects AGENTS.md", async ({ page }) => {
+  test("imports SOUL.md and MEMORY.md in Bot Materials and rejects AGENTS.md", async ({
+    browser,
+    page,
+  }) => {
     const root = mkdtempSync("/tmp/sigo-bot-materials-import-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     try {
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({ root, coreSocket: socket });
+      localEnv = await startBrowserBotEnvironment({ browser, root, coreSocket: socket });
       await localEnv.signIn(page);
       await page.goto(localEnv.href, { waitUntil: "domcontentloaded" });
 

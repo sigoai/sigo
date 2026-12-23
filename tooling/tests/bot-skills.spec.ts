@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { z } from "zod";
 
-import { startLocalEnvironment, type LocalEnvironment } from "./local-environment.ts";
+import { startBrowserBotEnvironment, type BrowserBotEnvironment } from "./browser-bot-fixture.ts";
 import { isolatedCore, space, writeSpaces } from "./workbench-route-fixture.ts";
 
 // SIGO-375 end-to-end verification against an isolated herdr-core and real Host daemon:
@@ -28,7 +28,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
     const root = mkdtempSync("/tmp/sigo-skills-e2e-");
     const socket = join(root, "core.sock");
     const core = isolatedCore(root, socket);
-    let localEnv: LocalEnvironment | undefined;
+    let localEnv: BrowserBotEnvironment | undefined;
 
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
@@ -37,7 +37,8 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const terminals = core.start();
       await writeSpaces(socket, [space("sp-work", "sigo", terminals.shell)]);
 
-      localEnv = await startLocalEnvironment({
+      localEnv = await startBrowserBotEnvironment({
+        browser,
         root,
         coreSocket: socket,
         scriptedCodingAgent: true,
@@ -61,7 +62,7 @@ test.describe("Bot Skills & Taint Guards (SIGO-375)", () => {
       const botRow = sidebar.locator(`[data-slot="bot-row"][data-bot-id="${botId}"]`);
       await expect(botRow).toBeVisible({ timeout: 20_000 });
       await botRow.click();
-      await expect(page).toHaveURL(new RegExp(`/computers/[^/]+/bots/${botId}$`));
+      await expect(page).toHaveURL(new RegExp(`/computers/[^/]+/bots/${botId}(?:\\?|$)`));
       const skillsDir = join(root, "state", "skills");
 
       // 2. Open Bot Home -> Materials tab -> inspect Official `/issue-to-pr` skill and Fork it.
