@@ -274,13 +274,13 @@ test.describe("native NSH desktop terminal interactions @desktop-native", () => 
     expect(fileClick.outcome?.kind).toBe("filePeek");
     expect(fileClick.outcome?.target).toBe(localArtifact);
 
-    const extOpened = await ux.filePeek("openExternally");
-    expect(extOpened.openedPath).toBe(localArtifact);
+    // Opening the file is covered by real clicks in desktop-native-external-open.spec.ts.
+    expect(await ux.filePeek()).toMatchObject({ peek: { canOpenExternally: true } });
 
-    // Remote machine File Peek MUST refuse openExternally (DP-083).
+    // Remote machine File Peek MUST NOT offer Open externally (DP-083).
     await ux.setRemoteMachine("pane-0", true);
     await ux.clickLink("pane-0", srcCol + 2, linkRow);
-    await expect(ux.filePeek("openExternally")).rejects.toThrow(/local files/i);
+    expect(await ux.filePeek()).toMatchObject({ peek: { canOpenExternally: false } });
     await ux.filePeek("close");
     await ux.setRemoteMachine("pane-0", false);
 

@@ -39,7 +39,7 @@ pub(crate) fn dispatch(
         "pane.search" => handle_search(params, workbench),
         "pane.hoverLink" => handle_hover_link(params, workbench),
         "pane.clickLink" => handle_click_link(params, workbench),
-        "pane.filePeek" => handle_file_peek(params, workbench),
+        "pane.filePeek" => Ok(handle_file_peek(params, workbench)),
         "pane.mouseEvent" => handle_mouse_event(params, workbench),
         "pane.dropFiles" => handle_drop_files(params, workbench),
         "pane.uploadReceipts" => handle_upload_receipts(params, workbench),
@@ -366,32 +366,12 @@ fn handle_click_link(params: &Value, workbench: &WorkbenchManager) -> Result<Val
     }))
 }
 
-fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Result<Value, (i32, String)> {
-    let action = params
-        .get("action")
-        .and_then(Value::as_str)
-        .unwrap_or("get");
-    match action {
-        "close" => {
-            workbench.interactions().close_file_peek();
-            let _ = workbench.sync_store_snapshot();
-            Ok(json!({ "peek": workbench.interactions().file_peek() }))
-        }
-        "openExternally" => {
-            let opened = workbench
-                .interactions()
-                .open_file_peek_externally()
-                .map_err(|err| map_shell_err(&err))?;
-            Ok(json!({
-                "openedPath": opened,
-                "openedExternalFiles": workbench.interactions().opened_external_files(),
-            }))
-        }
-        _ => Ok(json!({
-            "peek": workbench.interactions().file_peek(),
-            "openedExternalFiles": workbench.interactions().opened_external_files(),
-        })),
+fn handle_file_peek(params: &Value, workbench: &WorkbenchManager) -> Value {
+    if params.get("action").and_then(Value::as_str) == Some("close") {
+        workbench.interactions().close_file_peek();
+        let _ = workbench.sync_store_snapshot();
     }
+    json!({ "peek": workbench.interactions().file_peek() })
 }
 
 fn handle_mouse_event(

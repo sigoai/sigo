@@ -868,6 +868,31 @@ pub(crate) fn contains_responder(responder: Retained<NSResponder>) -> bool {
     })
 }
 
+/// Clicks the active Web page at viewport coordinates.
+#[cfg(feature = "automation")]
+pub(crate) async fn click_page(x: f64, y: f64) -> bool {
+    let (tx, rx) = oneshot::channel();
+    DispatchQueue::main().exec_async(move || {
+        let web = ACTIVE_WEBVIEW.with(|slot| {
+            let guard = slot.borrow();
+            let (state, _) = guard.as_ref()?;
+            state.borrow().live.as_ref().map(|live| live.web.clone())
+        });
+        let clicked = web
+            .and_then(|web| web.downcast::<NSView>().ok())
+            .and_then(|view| {
+                crate::appkit::pane::automation::send_click(
+                    &view,
+                    nsh_platform_macos::objc2_foundation::NSPoint::new(x, y),
+                    nsh_platform_macos::objc2_app_kit::NSEventModifierFlags::empty(),
+                )
+            })
+            .is_some();
+        let _ = tx.send(clicked);
+    });
+    rx.await.unwrap_or(false)
+}
+
 /// Lets the active Web page veto a native close while it has edits to protect.
 pub(crate) async fn can_close_active_webview(
     tab_id: String,

@@ -313,6 +313,20 @@ impl SigoPaneInputView {
         self.ivars().shared.cell_metrics_css()
     }
 
+    /// The middle of a terminal cell in this view's coordinates.
+    #[cfg(feature = "automation")]
+    pub(super) fn cell_center(
+        &self,
+        col: u16,
+        row: u16,
+    ) -> nsh_platform_macos::objc2_foundation::NSPoint {
+        let cell = self.cell_metrics();
+        nsh_platform_macos::objc2_foundation::NSPoint::new(
+            f64::from(cell.padding + (f32::from(col) + 0.5) * cell.width),
+            f64::from(cell.padding + (f32::from(row) + 0.5) * cell.height),
+        )
+    }
+
     fn with_pane(&self, f: impl FnOnce(&Arc<TerminalPane>)) {
         if let Some(pane) = self.ivars().pane.borrow().as_ref() {
             f(pane);

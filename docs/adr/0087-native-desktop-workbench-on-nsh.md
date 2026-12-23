@@ -132,7 +132,7 @@ Layer 4:
 - **Source:** the scheme handler serves the bundled `apps/web` build at `sigo-app://web/` as the top-level document, versioned with the app. Dev mode loads the Vite dev origin. There is no loopback asset server.
 - **Origin allowlists.** The Service's CORS, WebSocket Origin check, and auth trusted origins gain `sigo-app://web`; today they all reject it.
 - **Network policy.**
-  - The main frame can only be `sigo-app://web/`. Any other navigation is cancelled and, when it is `http` or `https`, opened in the system browser.
+  - The main frame can only be `sigo-app://web/`. Any other navigation is cancelled and, when it is `http` or `https`, opened in the system browser. A `mailto:` link the user clicked opens the mail app (below).
   - The scheme handler sends a Content Security Policy whose `connect-src` is the Service origin only and whose scripts come from the bundle only. A `WKContentRuleList` blocks other loads as a second layer.
   - Images from any `https` host stay allowed (account avatars, Markdown images). This is the documented exception.
   - The Relay origin is not reachable from a Web surface; Environment traffic goes through the carrier.
@@ -155,6 +155,8 @@ Layer 4:
   - Messages cover navigation (route, open terminal pane, open external), sync (theme, preferences, shortcuts), session (Account JWT, sign-out), sensitive account actions (below), Explainer entry summary pushes (Web -> native, for the conditional sidebar Explainers entry and unread dot), Command palette search requests and responses (native <-> Web, for Tasks, Documents, and Explainers when the SPA is ready), and the environment carrier.
   - Native accepts a message only from the main frame at the `sigo-app://web` origin. Explainer content runs in sandboxed frames and cannot reach the bridge.
   - Every intent is validated in Rust. "Open external" accepts `http` and `https` only.
+- **Links that leave the app (amended 2026-12-23, `SIGO-1211`).** `mailto:` is allowed only for a link the user clicked: `Cmd+click` in a terminal, or a WebKit navigation of type `linkActivated` in a Web surface. It opens the default mail app. A script that navigates to `mailto:`, the "Open external" bridge intent, account sign-in, and the updater stay `http` and `https` only. `javascript:`, `file:`, `data:`, and every other scheme are refused everywhere.
+- **Camera and microphone.** Native denies every media capture request from any origin without a prompt.
 - **Environment carrier.** Web surfaces that need an Environment back `createDaemonRpcSession`'s injected opener with the carrier, multiplexed onto the Rust-held Secure channel. A Web surface never opens its own channel.
   - The local channel carries Local owner authority, and the RPC layer has no per-channel scope ([ADR-0081](./0081-rust-protobuf-rpc-and-declarative-auth.md)). So the carrier is a default-deny proxy: one table in `sigo-environment-client` classifies every RPC service as allowed, native-confirmed, or denied, and a test fails when a service in the protocol is unclassified.
   - Allowed: Bots, Bot snapshots, Live Preview, Routines, Connectors, Skills, Model access, Device access, Source comparison, and Explainer publication.

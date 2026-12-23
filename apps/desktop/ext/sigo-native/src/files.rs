@@ -25,6 +25,7 @@ use sigo_shell_client::{
 use tokio_util::sync::CancellationToken;
 
 use crate::computers::ComputersManager;
+use crate::local_files::{LocalFileAction, LocalFileCommand, LocalFileError};
 use crate::runtime::RuntimeSpawner;
 use crate::state::ShellError;
 use crate::terminal_interactions::FilePeekState;
@@ -653,36 +654,27 @@ impl FilesController {
         self.projection.close_file_peek();
     }
 
-    pub fn open_file_peek_externally(&self) -> Result<String, ShellError> {
+    /// Opens the local file shown in File Peek in its default app (`DP-083`).
+    pub async fn open_file_peek_externally(&self) -> Result<(), LocalFileError> {
         let peek = self.projection.file_peek_snapshot();
-        if peek.open {
-            if !peek.can_open_externally || !peek.is_local {
-                return Err(ShellError::InvalidIntent(String::from(
-                    "open externally is only available for local files",
-                )));
-            }
-            #[cfg(all(target_os = "macos", not(feature = "automation")))]
-            {
-                let _ = std::process::Command::new("open")
-                    .arg(&peek.resolved_path)
-                    .spawn();
-            }
-            return Ok(peek.resolved_path);
+        if !peek.open || !peek.can_open_externally || !peek.is_local {
+            return Err(LocalFileError::NotLocal);
         }
-        self.workbench.interactions().open_file_peek_externally()
+        self.run_local_file(LocalFileAction::OpenFile, peek.resolved_path)
+            .await
     }
 
-    pub fn reveal_in_finder(&self, path: &str) -> Result<(), ShellError> {
-        if path.trim().is_empty() {
-            return Err(ShellError::InvalidIntent(String::from("empty path")));
-        }
-        #[cfg(all(target_os = "macos", not(feature = "automation")))]
-        {
-            let _ = std::process::Command::new("open")
-                .args(["-R", path])
-                .spawn();
-        }
-        Ok(())
+    /// Checks `path` for `action` and hands it to macOS, off the main thread.
+    pub async fn run_local_file(
+        &self,
+        action: LocalFileAction,
+        path: String,
+    ) -> Result<(), LocalFileError> {
+        let store = self.workbench.store().clone();
+        self.handle
+            .spawn_blocking(move || LocalFileCommand::resolve(action, &path)?.run(&store))
+            .await
+            .unwrap_or(Err(LocalFileError::Failed))
     }
 
     /// Opens the file of a `PaneContent::File` pane (Entry point #4) on the Environment and core

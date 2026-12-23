@@ -5,6 +5,7 @@ import { Icon } from "../ui/index.ts";
 import { EMPTY_FILE_PEEK_SLICE, formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody } from "./FileBody.tsx";
 import { FileStatusStrip } from "./FileStatusStrip.tsx";
+import { revealInFinder } from "./local-file-actions.ts";
 
 export interface FilePaneContentProps {
   readonly paneId: string;
@@ -149,13 +150,7 @@ export function FilePaneContent(props: FilePaneContentProps) {
             file={file}
             mode={viewMode}
             onRetry={() => (props.onRetry ? props.onRetry() : attempt.update((n) => n + 1))}
-            onRevealInFinder={() => {
-              try {
-                SigoFiles.revealInFinder(file().resolvedPath);
-              } catch {
-                // Non-fatal in standalone fixtures.
-              }
-            }}
+            onRevealInFinder={() => revealInFinder(file().resolvedPath)}
             onCopyPath={() => {
               void Clipboard.writeText(file().resolvedPath).catch(() => {
                 // Non-fatal in headless tests.

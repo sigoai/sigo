@@ -15,6 +15,8 @@ pub(crate) mod presence;
 #[cfg(feature = "automation")]
 pub(crate) mod screenshot;
 #[cfg(feature = "automation")]
+pub(crate) mod ui_automation;
+#[cfg(feature = "automation")]
 pub(crate) mod view_probe;
 pub(crate) mod webview;
 #[cfg(any(feature = "automation", test))]
@@ -23,6 +25,7 @@ pub(crate) mod window_placement;
 use nsh_platform_macos::Components;
 use nsh_platform_macos::objc2::MainThreadMarker;
 use nsh_platform_macos::objc2_app_kit::NSWorkspace;
+use nsh_platform_macos::objc2_foundation::NSString;
 
 /// Verifies we are on the macOS AppKit main thread without forging a `MainThreadMarker`.
 #[expect(
@@ -46,6 +49,11 @@ pub(crate) fn register(components: &Components) {
 /// The system's Reduce transparency setting, as it is now.
 pub(crate) fn reduce_transparency() -> bool {
     NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
+}
+
+/// Whether Finder shows this folder as one item, such as an app bundle.
+pub(crate) fn is_file_package(path: &std::path::Path) -> bool {
+    NSWorkspace::sharedWorkspace().isFilePackageAtPath(&NSString::from_str(&path.to_string_lossy()))
 }
 
 /// Creates the shared Metal device, pipelines, and glyph pool off the main thread while AppKit

@@ -109,8 +109,10 @@ export interface SigoFilesModule {
   retryFilePeek(): void;
   setPeekViewMode(mode: string): void;
   closeFilePeek(): void;
-  openFilePeekExternally(): string;
-  revealInFinder(path: string): void;
+  /** The three below resolve to a `LocalFileError` code, or `null` once macOS took the path. */
+  openFilePeekExternally(): Promise<string | null>;
+  revealInFinder(path: string): Promise<string | null>;
+  openInFinder(path: string): Promise<string | null>;
   /**
    * Opens the file of a pane and returns its id. `environmentId` and `coreId` are those of the
    * scene that holds the pane. The file stays live until `closeFilePane`.

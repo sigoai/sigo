@@ -2052,6 +2052,31 @@ mod tests {
     }
 
     #[test]
+    fn update_pages_open_over_http_only() {
+        let shell = ShellStore::new();
+        let store = UpdaterStore::new(
+            UpdaterConfig {
+                current_version: "0.1.0".to_owned(),
+                feed_url: String::new(),
+                public_key: None,
+                data_dir: std::env::temp_dir()
+                    .join(format!("sigo-updater-{}", uuid::Uuid::new_v4())),
+                disabled: true,
+                allow_loopback_http: false,
+            },
+            shell.clone(),
+        );
+        assert!(matches!(
+            store.open_url_internal("mailto:a@b.c"),
+            Err(UpdaterError::InvalidUrl)
+        ));
+        assert_eq!(
+            shell.with_hooks(|hooks| hooks.opened_urls.len()).unwrap(),
+            0
+        );
+    }
+
+    #[test]
     fn signed_minimum_version_blocks_without_toast_and_rejects_tampered_policy() {
         let rt = ShellRuntime::new().unwrap();
         let dir = temp_data_dir("min-version");

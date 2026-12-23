@@ -29,7 +29,7 @@ use crate::page_zoom::{PageZoom, PageZoomLevel};
 use crate::projection::ShellProjectionController;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
 use crate::shortcuts::ShortcutsController;
-use crate::state::{ShellError, ShellIntent, ShellStore, validate_external_url};
+use crate::state::{ShellError, ShellIntent, ShellStore};
 use crate::web_host::{SLOW_AFTER, WebHost, WebHostEffect, WebHostEvent, WebHostPhase};
 use crate::window::WindowWorkGate;
 
@@ -760,13 +760,29 @@ impl WebSurfaceController {
         });
     }
 
-    /// Validates an `http`/`https` URL and dispatches `ShellIntent::OpenExternal` (opening the
-    /// system browser outside automation).
+    /// Opens a page's `http`/`https` URL in the system browser.
     pub fn handle_external_navigation(&self, url: &str) -> Result<(), ShellError> {
-        validate_external_url(url)?;
-        let _ = self.store.dispatch(ShellIntent::OpenExternal {
-            url: url.to_owned(),
-        });
+        self.open_outside(
+            ShellIntent::OpenExternal {
+                url: url.to_owned(),
+            },
+            url,
+        )
+    }
+
+    /// Opens a link the user clicked in the page, which may also be `mailto:`.
+    pub fn handle_link_click(&self, url: &str) -> Result<(), ShellError> {
+        self.open_outside(
+            ShellIntent::OpenLink {
+                url: url.to_owned(),
+            },
+            url,
+        )
+    }
+
+    /// Validates `url` through `intent` and hands it to macOS outside automation.
+    fn open_outside(&self, intent: ShellIntent, url: &str) -> Result<(), ShellError> {
+        self.store.dispatch(intent)?;
         let should_launch = self
             .inner
             .lock()

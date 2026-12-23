@@ -168,3 +168,11 @@ test("a file that changes on disk keeps the reader's scroll position", async () 
   await app.waitFor("line 40 after");
   expect(top()).toBe(scrolled);
 });
+
+test("Reveal in Finder says why it failed and what to do next", async () => {
+  const app = await openState("./FilePeek.fixture.tsx", { peek: "binary" });
+
+  // The fixture's file does not exist on this machine, so the native check refuses it.
+  await app.press("id:file-peek-binary-reveal");
+  await app.waitFor("Check whether it was moved or deleted, then try again.");
+});

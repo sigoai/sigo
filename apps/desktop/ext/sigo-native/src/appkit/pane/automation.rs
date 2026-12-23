@@ -110,8 +110,46 @@ pub(crate) async fn application_menu_item(path: Vec<String>, choose: bool) -> Op
     rx.await.ok().flatten()
 }
 
-/// Exercises the native terminal pointer responder with a click in its content.
-pub(crate) async fn click_terminal(pane_id: String) -> bool {
+/// Sends a left click through the window at a point in `view`, so AppKit hit-tests it as it does a
+/// user's click.
+pub(crate) fn send_click(
+    view: &NSView,
+    at: NSPoint,
+    modifiers: NSEventModifierFlags,
+) -> Option<()> {
+    let window = view.window()?;
+    let point = view.convertPoint_toView(at, None);
+    for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
+        let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            kind,
+            point,
+            modifiers,
+            NSProcessInfo::processInfo().systemUptime(),
+            window.windowNumber(),
+            None,
+            0,
+            1,
+            1.0,
+        )?;
+        window.sendEvent(&event);
+    }
+    Some(())
+}
+
+fn center(view: &NSView) -> NSPoint {
+    let bounds = view.bounds();
+    NSPoint::new(
+        bounds.origin.x + bounds.size.width / 2.0,
+        bounds.origin.y + bounds.size.height / 2.0,
+    )
+}
+
+/// Clicks the terminal's content, at the middle of `cell` (column, row) or of the whole pane.
+pub(crate) async fn click_terminal(
+    pane_id: String,
+    cell: Option<(u16, u16)>,
+    modifiers: NSEventModifierFlags,
+) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let view = LIVE_PANE_RESPONDERS.with(|cell| cell.borrow().get(&pane_id).cloned());
@@ -119,34 +157,14 @@ pub(crate) async fn click_terminal(pane_id: String) -> bool {
             let ime = view?;
             // SAFETY: The native terminal container and its children belong to this main thread.
             let container = unsafe { ime.superview() }?;
-            let view = container.subviews().iter().find_map(|child| child.downcast::<SigoPaneInputView>().ok())?;
-            let window = view.window()?;
-            let bounds = view.bounds();
-            let center = NSPoint::new(
-                bounds.origin.x + bounds.size.width / 2.0,
-                bounds.origin.y + bounds.size.height / 2.0,
-            );
-            let point = view.convertPoint_toView(center, None);
-            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-                let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-                    kind,
-                    point,
-                    NSEventModifierFlags::empty(),
-                    NSProcessInfo::processInfo().systemUptime(),
-                    window.windowNumber(),
-                    None,
-                    0,
-                    1,
-                    1.0,
-                )?;
-                if kind == NSEventType::LeftMouseDown {
-                    view.mouseDown(&event);
-                } else {
-                    view.mouseUp(&event);
-                }
-            }
-            Some(())
-        })().is_some();
+            let view = container
+                .subviews()
+                .iter()
+                .find_map(|child| child.downcast::<SigoPaneInputView>().ok())?;
+            let at = cell.map_or_else(|| center(&view), |(col, row)| view.cell_center(col, row));
+            send_click(&view, at, modifiers)
+        })()
+        .is_some();
         let _ = tx.send(clicked);
     });
     rx.await.unwrap_or(false)
@@ -198,28 +216,7 @@ pub(crate) async fn click_element(test_id: String) -> bool {
                 .windows()
                 .iter()
                 .find_map(|window| find_element(window.contentView()?, &test_id))?;
-            let window = view.window()?;
-            let bounds = view.bounds();
-            let center = NSPoint::new(
-                bounds.origin.x + bounds.size.width / 2.0,
-                bounds.origin.y + bounds.size.height / 2.0,
-            );
-            let point = view.convertPoint_toView(center, None);
-            for kind in [NSEventType::LeftMouseDown, NSEventType::LeftMouseUp] {
-                let event = NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-                    kind,
-                    point,
-                    NSEventModifierFlags::empty(),
-                    NSProcessInfo::processInfo().systemUptime(),
-                    window.windowNumber(),
-                    None,
-                    0,
-                    1,
-                    1.0,
-                )?;
-                window.sendEvent(&event);
-            }
-            Some(())
+            send_click(&view, center(&view), NSEventModifierFlags::empty())
         })()
         .is_some();
         let _ = tx.send(clicked);

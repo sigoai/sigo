@@ -22,7 +22,7 @@ pub use control::PaneControlSnapshot;
 pub use file_drop::{
     FileDropPlan, is_macos_temp_screenshot, plan_file_drop, shell_escape_posix_path,
 };
-pub use links::{DetectedLink, LinkTarget, is_allowed_external_url};
+pub use links::{DetectedLink, LinkTarget, is_allowed_link_url};
 pub use mouse::{MouseController, MouseRouteOutcome};
 pub use pane::{MAX_PENDING_TEXT_BYTES, PendingTextSubmission, TerminalPane};
 pub use paste::{CtrlVDecision, detect_image_type, encode_text_paste};

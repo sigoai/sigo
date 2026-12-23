@@ -613,9 +613,12 @@ impl ComputersManager {
     /// - Links the local Host daemon immediately on sign-in (`DP-037`, `DP-038`).
     /// - Reconciles `My computers` and opens one Relay Secure channel per remote computer.
     /// - Tears down remote sessions and wipes device identity on sign-out.
+    /// - While signed out, lists this computer as soon as its Environment connects.
     pub fn start_background(&self, runtime: &ShellRuntime) {
         let manager = self.clone();
         let mut account_rx = self.inner.account.subscribe();
+        let mut environment_rx = self.inner.workbench.subscribe_environment();
+        environment_rx.mark_changed();
         let shutdown = runtime.shutdown_token();
         runtime.spawn_tracked(async move {
             let initial = account_rx.borrow().clone();
@@ -631,6 +634,16 @@ impl ComputersManager {
                         if res.is_err() {
                             break;
                         }
+                    }
+                    res = environment_rx.changed() => {
+                        if res.is_err() {
+                            break;
+                        }
+                        let connected = environment_rx.borrow_and_update().is_some();
+                        if connected && last_phase != "signedIn" {
+                            let _ = manager.refresh_computers().await;
+                        }
+                        continue;
                     }
                 }
                 let next = account_rx.borrow_and_update().clone();

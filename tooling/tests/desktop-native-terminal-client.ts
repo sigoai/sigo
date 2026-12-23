@@ -88,7 +88,7 @@ export class NativeTerminalInteractions {
       .parse(await this.client.call("pane.clickLink", { paneId, col, row }));
   }
 
-  async filePeek(action: "get" | "close" | "openExternally" = "get") {
+  async filePeek(action: "get" | "close" = "get") {
     return z
       .record(z.string(), z.unknown())
       .parse(await this.client.call("pane.filePeek", { action }));
