@@ -714,7 +714,9 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
             },
         }],
     };
-    projection.set_layout("env-1", empty_layout_scene("core-1", vec![space]));
+    let mut scene = empty_layout_scene("core-1", vec![space]);
+    scene.visible_pane_ids = vec![String::from("pane-term"), String::from("pane-file")];
+    projection.set_layout("env-1", scene.clone());
     projection.set_directory(
         "env-1",
         EnvironmentDirectoryInfo {
@@ -799,6 +801,12 @@ fn pane_chrome_fields_file_pane_and_coalescing() {
         Some("/Users/dev/sigo/README.md")
     );
     assert_eq!(file_pane.title, "README.md");
+    // No terminal runtime reports a file pane, so its visibility comes from the scene.
+    assert_eq!(file_pane.core_id, "core-1");
+    assert!(file_pane.visible);
+    scene.visible_pane_ids.clear();
+    projection.set_layout("env-1", scene);
+    assert!(!projection.pane_chrome("pane-file").visible);
 
     // 50ms title coalescing & 16ms frame-coalesced cwd/progress.
     assert!(projection.push_pane_title("pane-term", String::from("t0"), 1000));
@@ -1430,4 +1438,58 @@ fn palette_bot_task_row_carries_its_bot_target() {
             "taskId": "ask"
         })
     );
+}
+
+#[test]
+fn a_pane_names_the_core_of_its_scene_when_terminal_ids_collide() {
+    let core = |core_id: &str, name: &str| ProjectedCoreDirectoryInfo {
+        core_id: String::from(core_id),
+        name: String::from(name),
+        machine: None,
+        freshness: DirectoryFreshnessKind::Fresh,
+        terminals: vec![ProjectedTerminalInfo {
+            shell_completion: None,
+            terminal_id: String::from("t7"),
+            name: None,
+            title: String::from(name),
+            state: String::from("live"),
+            cwd: None,
+            exit_code: None,
+            finished_at_ms: None,
+            program: None,
+            chat_hook: true,
+            scratch: None,
+        }],
+    };
+    let space = || SpaceModel {
+        id: String::from("sp-1"),
+        name: None,
+        folder: None,
+        tabs: vec![TabModel {
+            id: String::from("tab-1"),
+            name: None,
+            root: SplitNode::Pane(terminal_pane("pane", "t7")),
+        }],
+    };
+    for scene_core in ["core-mac", "core-box"] {
+        let projection = WorkbenchProjection::new();
+        projection.upsert_computer(ComputerMetadataInput {
+            environment_id: String::from("env-1"),
+            is_self: true,
+            online: true,
+            ..ComputerMetadataInput::default()
+        });
+        projection.set_layout("env-1", empty_layout_scene(scene_core, vec![space()]));
+        projection.set_directory(
+            "env-1",
+            EnvironmentDirectoryInfo {
+                environment_id: String::from("env-1"),
+                name: String::from("Mac"),
+                freshness: DirectoryFreshnessKind::Fresh,
+                core_status: None,
+                cores: vec![core("core-mac", "Mac"), core("core-box", "Box")],
+            },
+        );
+        assert_eq!(projection.pane_chrome("pane").core_id, scene_core);
+    }
 }

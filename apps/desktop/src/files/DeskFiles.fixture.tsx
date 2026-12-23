@@ -20,6 +20,7 @@ export const FIXTURE_STATES = [
   { files: "offline", titlebar: "mac" },
   { files: "drag", titlebar: "mac" },
   { files: "menu", titlebar: "mac" },
+  { files: "error", titlebar: "mac" },
 ] as const;
 
 async function readBootState(): Promise<{
@@ -59,6 +60,7 @@ mount(() => (
           width={railWidth}
           onWidthChange={(w) => railWidth.set(w)}
           onClose={() => undefined}
+          onRetry={() => railSlice.set(makeFixtureFilesRailSlice("ready"))}
           onSelectTab={(tab) => railSlice.set({ ...railSlice(), activeTab: tab })}
           onSelectPath={(path) => railSlice.set({ ...railSlice(), selectedPath: path })}
           onTogglePin={() => railSlice.set({ ...railSlice(), pinned: !railSlice().pinned })}

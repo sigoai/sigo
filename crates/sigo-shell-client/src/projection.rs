@@ -379,14 +379,18 @@ impl ComputerRecord {
         }
     }
 
+    /// Terminals by id. Terminal ids repeat across cores, so those of `scene_core_id` win.
     fn terminal_lookup(
         &self,
+        scene_core_id: &str,
     ) -> BTreeMap<String, (&ProjectedCoreDirectoryInfo, &ProjectedTerminalInfo)> {
         let mut map = BTreeMap::new();
         if let Some(dir) = &self.directory {
             for core in &dir.cores {
                 for term in &core.terminals {
-                    map.insert(term.terminal_id.clone(), (core, term));
+                    if core.core_id == scene_core_id || !map.contains_key(&term.terminal_id) {
+                        map.insert(term.terminal_id.clone(), (core, term));
+                    }
                 }
             }
         }
@@ -1587,7 +1591,7 @@ fn project_active_tab_and_panes(
         );
     };
 
-    let term_lookup = record.terminal_lookup();
+    let term_lookup = record.terminal_lookup(&layout.core_id);
     let active_space = layout
         .model
         .spaces
@@ -1811,7 +1815,7 @@ fn build_pane_chrome(
                 file_path: Some(path.clone()),
                 cols: 0,
                 rows: 0,
-                visible: runtime.is_some_and(|r| r.visible),
+                visible: layout.visible_pane_ids.contains(&pane.id),
                 focused: state.active_pane_id == pane.id || runtime.is_some_and(|r| r.focused),
                 zoomed,
                 solo,

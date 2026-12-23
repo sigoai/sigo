@@ -32,9 +32,9 @@ body{margin:0}
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 2.5h5l3 3V13a.5.5 0 01-.5.5h-7A.5.5 0 014 13z"></path><path d="M9 2.5v3h3"></path></svg>
           <span style="{{tabLabel}}">Files</span>
         </button>
-        <button type="button" role="tab" aria-selected="{{changedOn}}" aria-label="Changes, 5 files" title="Changes: uncommitted, relative to HEAD" style="{{tabChanges}}">
+        <button type="button" role="tab" aria-selected="{{changedOn}}" aria-label="{{changesLabel}}" title="Changes: uncommitted, relative to HEAD" style="{{tabChanges}}">
           <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.8" r="1.6"></circle><circle cx="11.5" cy="12.2" r="1.6"></circle><path d="M4.5 5.4v3.1a3.7 3.7 0 003.7 3.7h1.7"></path></svg>
-          <span style="{{tabLabel}}">Changes</span><span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">5</span>
+          <span style="{{tabLabel}}">Changes</span><sc-if value="{{hasChangeCount}}" hint-placeholder-val="{{ true }}"><span style="font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle)">5</span></sc-if>
         </button>
       </div>
     </header>
@@ -64,6 +64,14 @@ body{margin:0}
       <div role="status" style="flex: none; margin: 2px 0 6px 8px; padding: 8px 10px; border-radius: var(--radius-row); background: var(--fill-faint); display: flex; flex-direction: column; gap: 2px">
         <span style="font-size: 12.5px; font-weight: 600; color: var(--fg)">{{notice.title}}</span>
         <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{notice.detail}}</span>
+      </div>
+    </sc-if>
+
+    <sc-if value="{{hasError}}" hint-placeholder-val="{{ false }}">
+      <div role="alert" style="flex: none; margin: 2px 0 6px 8px; padding: 8px 10px; border-radius: var(--radius-row); background: var(--fill-faint); display: flex; flex-direction: column; gap: 2px">
+        <span style="font-size: 12.5px; font-weight: 600; color: var(--fg)">{{error.title}}</span>
+        <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{error.detail}}</span>
+        <button type="button" style="{{retryBtn}}">Try again</button>
       </div>
     </sc-if>
 
@@ -153,11 +161,12 @@ body{margin:0}
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","filter","loading","drag","menu","offline"],"default":"ready"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","filter","loading","drag","menu","offline","error"],"default":"ready"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // Files rail (decision 0081). files: ready = tree with Git marks / changed = changed files only / filter = filter field open /
-    // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = last known tree, cannot open files.
+    // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = last known tree, cannot open files /
+    // error = the computer answered but the folder could not be read: what failed, the next step and Try again.
     // Data props for boards that reuse this one: rail (false hides the rail), selected (file name), focus, panes, grid, paneProps (passed to DeskShell).
     const state = this.props.files ?? 'ready';
     const isWindows = (this.props.titlebar ?? 'mac') === 'windows';
@@ -165,6 +174,7 @@ class Component extends DCLogic {
     const railOpen = this.props.rail !== false;
     const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workbench-layout.tsx');
     const offline = state === 'offline';
+    const failed = state === 'error';
 
     // [depth, name, kind, flags]; flags: open, mark (M modified / A added / D deleted), live (an agent is writing), dim (ignored by Git), dot (folder contains changes)
     const full = [
@@ -215,7 +225,7 @@ class Component extends DCLogic {
       [0, 'packages/terminal-vt/src', 'dir', { open: true }],
       [1, 'pane-viewport.ts', 'file', {}]
     ];
-    const defs = state === 'changed' ? changed : state === 'filter' ? filtered : full;
+    const defs = failed ? [] : state === 'changed' ? changed : state === 'filter' ? filtered : full;
 
     const markLabels = { M: 'Modified', A: 'Added', D: 'Deleted' };
     const rows = defs.map(([depth, name, kind, f]) => {
@@ -253,11 +263,14 @@ class Component extends DCLogic {
       focus: this.props.focus ?? 'claude',
       panes: this.props.panes ?? null, grid: this.props.grid ?? null,
       paneProps: this.props.paneProps ?? (drag ? { zsh: { drop: { title: 'Insert path into zsh', detail: 'apps/web/src/ui/pane-frame.tsx · will not press Enter automatically' } } } : null),
-      root: { name: 'sigo-13', detail: 'feat/sigo-13' },
+      root: failed ? { name: 'Files', detail: '' } : { name: 'sigo-13', detail: 'feat/sigo-13' },
+      hasChangeCount: !failed, changesLabel: failed ? 'Changes' : 'Changes, 5 files',
       rows,
       filterOn: state === 'filter', filterQuery, filterCount: '4 files',
       changedOn: state === 'changed',
       hasNotice: offline, notice: { title: 'Computer offline', detail: 'Showing files from 4 min ago. Files open again when the computer is back.' },
+      hasError: failed, error: { title: 'Could not load files', detail: 'The folder is not available. Open a terminal in it and try again.' },
+      retryBtn: 'align-self: flex-start; margin-top: 6px; height: 26px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12.5px; font-weight: 500; white-space: nowrap;',
       hasGhost: drag,
       hasMenu: state === 'menu',
       menu: [['Peek', 'Space', true], ['Open as pane', '↵'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '⌥⌘C'], ['Copy relative path', ''], null, ['Open in editor', ''], ['Reveal in Finder', '']].map((m) => m
