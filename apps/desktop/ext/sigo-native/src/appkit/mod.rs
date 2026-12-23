@@ -12,6 +12,8 @@ pub(crate) mod power;
 pub(crate) mod screenshot;
 #[cfg(feature = "automation")]
 pub(crate) mod ui_automation;
+#[cfg(feature = "automation")]
+pub(crate) mod view_probe;
 pub(crate) mod webview;
 #[cfg(any(feature = "automation", test))]
 pub(crate) mod window_placement;

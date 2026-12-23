@@ -116,7 +116,7 @@ fn find_view(view: &NSView, test_id: &str) -> Option<Retained<NSView>> {
     })
 }
 
-fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
+pub(super) fn view_with_test_id(test_id: &str) -> Option<Retained<NSView>> {
     NSApplication::sharedApplication(super::require_main_thread())
         .windows()
         .iter()

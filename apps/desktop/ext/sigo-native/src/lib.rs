@@ -385,6 +385,13 @@ pub(crate) fn layout_handles() -> Result<(RuntimeSpawner, LayoutController), She
     Ok((active.runtime.spawner(), active.layout.clone()))
 }
 
+/// The Files rail and `FilePeek` slices as the window shows them.
+#[cfg(feature = "automation")]
+pub(crate) fn files_snapshot() -> Result<serde_json::Value, ShellError> {
+    let files = &root()?.files;
+    Ok(serde_json::json!({ "rail": files.files_rail(), "peek": files.file_peek() }))
+}
+
 #[cfg(target_os = "macos")]
 pub(crate) fn shortcuts_handle() -> Result<ShortcutsController, ShellError> {
     Ok(root()?.shortcuts.clone())
@@ -2924,13 +2931,9 @@ pub struct SigoFiles;
 #[module]
 impl SigoFiles {
     /// Opens or closes the `Files` right rail (on-demand `Watch` / `WatchChanges` subscriptions).
-    pub fn set_rail_open(
-        open: bool,
-        environment_id: String,
-        space_id: String,
-    ) -> Result<(), ShellError> {
+    pub fn set_rail_open(open: bool, space_id: String) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.set_rail_open(open, environment_id, space_id)
+        active.files.set_rail_open(open, space_id)
     }
 
     /// Switches the active right rail tab (`"files"` | `"changes"`).
@@ -2983,10 +2986,25 @@ impl SigoFiles {
         Ok(())
     }
 
-    /// Opens `FilePeek` from a `ChatThread` turn-change card.
-    pub fn open_file_from_chat(path: String, diff_patch: Option<String>) -> Result<(), ShellError> {
+    /// Opens `FilePeek` from a `ChatThread` turn-change card in the pane of that Environment and
+    /// core.
+    pub fn open_file_from_chat(
+        environment_id: String,
+        core_id: String,
+        path: String,
+        diff_patch: Option<String>,
+    ) -> Result<(), ShellError> {
         let active = root()?;
-        active.files.open_file_from_chat(path, diff_patch);
+        active
+            .files
+            .open_file_from_chat(environment_id, core_id, path, diff_patch);
+        Ok(())
+    }
+
+    /// Repeats the request behind the current `FilePeek` after an error.
+    pub fn retry_file_peek() -> Result<(), ShellError> {
+        let active = root()?;
+        active.files.retry_file_peek();
         Ok(())
     }
 
@@ -3025,13 +3043,20 @@ impl SigoFiles {
     }
 
     /// Returns an asynchronously-populated signal for a `PaneContent::File` pane without blocking
-    /// the main thread.
-    pub fn read_file_for_pane(path: String, _cx: &mut ModuleCx) -> Signal<FilePeekSliceVm> {
+    /// the main thread. `environment_id` and `core_id` are those of the scene that holds the pane.
+    pub fn read_file_for_pane(
+        environment_id: String,
+        core_id: String,
+        path: String,
+        _cx: &mut ModuleCx,
+    ) -> Signal<FilePeekSliceVm> {
         let initial: FilePeekSliceVm =
-            sigo_shell_client::build_loading_pane_file_slice(&path).into();
+            sigo_shell_client::build_loading_file_slice("pane", &path, false).into();
         let sig = signal(initial);
         if let Ok(active) = root() {
-            let mut rx = active.files.read_file_for_pane(path);
+            let mut rx = active
+                .files
+                .read_file_for_pane(environment_id, core_id, path);
             drop(spawn(async move {
                 while rx.changed().await.is_ok() {
                     let next: FilePeekSliceVm = rx.borrow_and_update().clone().into();
