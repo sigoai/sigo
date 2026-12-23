@@ -59,7 +59,7 @@ export function ExplainerReadyCard(props: ExplainerReadyCardProps) {
       </View>
       {() =>
         props.picture() ? (
-          <View class="w-[152px] h-[96px] shrink-0 overflow-hidden rounded-(--radius-row) bg-surface-canvas border-[0.5px] border-line">
+          <View class="w-[152px] h-[96px] shrink-0 overflow-hidden rounded-(--radius-row) bg-surface-ground border-[0.5px] border-line">
             {props.card.thumbnail ? (
               <Image
                 testID={`explainer-ready-picture-${props.card.paneId}`}

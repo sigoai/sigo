@@ -15,8 +15,9 @@ import {
 import { type FilePeekSliceVm, type FilesRailSliceVm, SigoFiles } from "sigo-native";
 
 import { Button, Icon, IconButton, popupMenu } from "../ui/index.ts";
-import { formatFileInfoFooter } from "./file-helpers.ts";
+import { fileViewTabs, formatFileInfoFooter } from "./file-helpers.ts";
 import { FileBody, type FileViewMode } from "./FileBody.tsx";
+import type { TextKeyboard } from "./FileCode.tsx";
 import { FILE_PEEK_KEYS, readFileKey } from "./files-keyboard.ts";
 import { type FilesNavigation, moveSelection, nativeFilesNavigation } from "./files-navigation.ts";
 import type { LineRange } from "./FileSelectionToolbar.tsx";
@@ -56,7 +57,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const canPin = computed(
     () => props.peek().canPinAsPane && !isDeleted() && props.peek().kind !== "binary",
   );
-  const hasTabs = computed(() => (props.peek().hasDiff || props.peek().isMarkdown) && !isDeleted());
+  const tabs = computed(() => fileViewTabs(props.peek()));
   /** Another file starts at its top; a new version of the same file keeps its place. */
   const fileKey = computed(() => `${props.peek().environmentId}:${props.peek().resolvedPath}`);
   // Lines selected in one file say nothing about the next one.
@@ -205,6 +206,22 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
   const hasKeyboard = signal(false);
   /** The peek itself has the keyboard, not a button in it. */
   const focused = signal(false);
+  const textKeyboard = signal<TextKeyboard>("none");
+
+  // A text keeps every key it could edit with, although nothing can be typed in this one.
+  effect(() => {
+    if (!isOpen() || textKeyboard() === "none") return;
+    const keys: [string, () => void][] = [
+      ["space", handleClose],
+      ["mod+alt+c", handleCopyPath],
+    ];
+    // Escape ends a selection before it closes the peek.
+    if (textKeyboard() === "caret") keys.push(["escape", handleClose]);
+    if (canPin()) keys.push(["enter", handleOpenAsPane]);
+    for (const [key, run] of keys) {
+      cleanup(keymap.bind(key, run, { when: "always", repeat: false, overFocused: true }));
+    }
+  });
 
   const takeKeyboard = (view: ViewRef) => {
     dialog.set(view);
@@ -219,6 +236,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
     if (isOpen()) return;
     dialog.set(undefined);
     focused.set(false);
+    textKeyboard.set("none");
     if (!hasKeyboard()) return;
     hasKeyboard.set(false);
     if (!lender?.()) props.onFocusTerminal?.();
@@ -317,38 +335,31 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                 </View>
               ) : null}
 
-              {hasTabs() ? (
+              {tabs().length > 0 ? (
                 <View
                   role="tablist"
                   accessibilityLabel="File view"
                   class="h-[26px] p-0.5 flex-row items-center gap-0.5 rounded-(--radius-capsule) bg-fill-segment shrink-0"
                 >
-                  {(props.peek().isMarkdown
-                    ? [
-                        { id: "preview" as const, label: "Preview" },
-                        { id: "file" as const, label: "Source" },
-                      ]
-                    : [
-                        { id: "file" as const, label: "File" },
-                        { id: "diff" as const, label: "Diff" },
-                      ]
-                  ).map((seg) => (
-                    <View
-                      testID={`file-peek-tab-${seg.id}`}
-                      role="tab"
-                      accessibilityLabel={seg.label}
-                      class={
-                        activeMode() === seg.id
-                          ? "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
-                          : "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
-                      }
-                      onPress={() => setViewMode(seg.id)}
-                    >
-                      <Text class="text-(--text-label) font-medium text-fg select-none">
-                        {seg.label}
-                      </Text>
-                    </View>
-                  ))}
+                  <Each of={tabs()} key={(tab) => tab.id}>
+                    {(tab) => (
+                      <View
+                        testID={`file-peek-tab-${tab().id}`}
+                        role="tab"
+                        accessibilityLabel={tab().label}
+                        class={
+                          activeMode() === tab().id
+                            ? "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) bg-fill-segment-on cursor-default select-none"
+                            : "h-[22px] px-2.5 items-center justify-center rounded-(--radius-capsule) cursor-default select-none"
+                        }
+                        onPress={() => setViewMode(tab().id)}
+                      >
+                        <Text class="text-(--text-label) font-medium text-fg select-none">
+                          {tab().label}
+                        </Text>
+                      </View>
+                    )}
+                  </Each>
                 </View>
               ) : null}
 
@@ -400,6 +411,7 @@ export function FilePeekOverlay(props: FilePeekOverlayProps) {
                     onSend: handleSendSelection,
                     target: props.insertTarget,
                   }}
+                  onTextKeyboardChange={(next) => textKeyboard.set(next)}
                   onRevealInFinder={handleRevealInFinder}
                   onCopyPath={handleCopyPath}
                   onRetry={handleRetry}

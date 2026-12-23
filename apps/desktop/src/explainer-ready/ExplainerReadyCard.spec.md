@@ -31,7 +31,7 @@ The card that says an Explainer is ready, in the terminal that published it (`De
 
 ## Tokens
 
-- `surface-popover`, `surface-canvas`, `fill-primary`, `fill-faint`, `fg`, `fg-muted`, `line`, `line-hair`, `radius-panel`, `radius-row`, `radius-capsule`, `text-title-lg`, `text-body`.
+- `surface-popover`, `surface-ground`, `fill-primary`, `fill-faint`, `fg`, `fg-muted`, `line`, `line-hair`, `radius-panel`, `radius-row`, `radius-capsule`, `text-title-lg`, `text-body`.
 
 ## Accessibility
 

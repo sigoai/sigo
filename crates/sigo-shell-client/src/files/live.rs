@@ -412,7 +412,7 @@ impl FilesProjection {
         root.online = false;
         root.live_agents.clear();
         for (_, file) in guard.root_files(id) {
-            file.slice.live_agent = None;
+            file.set_live_agent(None);
             if file.slice.has_content() {
                 file.slice.freshness = String::from(OFFLINE);
             }
@@ -473,7 +473,7 @@ impl FilesProjection {
                 .collect();
             let agents = root.live_agents.clone();
             for (_, file) in guard.root_files(id) {
-                file.slice.live_agent = agents.get(&file.slice.path).cloned();
+                file.set_live_agent(agents.get(&file.slice.path).cloned());
                 file.publish();
             }
         }

@@ -394,7 +394,7 @@ mod tests {
 
     struct Pane {
         terminal_id: &'static str,
-        pane_id: &'static str,
+        id: &'static str,
         typed: watch::Sender<u64>,
         cursor_line: watch::Sender<Option<CursorLine>>,
     }
@@ -424,7 +424,7 @@ mod tests {
                         .iter()
                         .find(|pane| pane.terminal_id == address.terminal_id)?;
                     Some(PaneFeed {
-                        pane_id: pane.pane_id.to_owned(),
+                        pane_id: pane.id.to_owned(),
                         typed: pane.typed.subscribe(),
                         cursor_line: pane.cursor_line.subscribe(),
                     })
@@ -448,7 +448,7 @@ mod tests {
         fn mount(&self, terminal_id: &'static str, pane_id: &'static str) {
             self.panes.lock().unwrap().push(Pane {
                 terminal_id,
-                pane_id,
+                id: pane_id,
                 typed: watch::Sender::new(5),
                 cursor_line: watch::Sender::new(Some(CursorLine {
                     top: 40,
@@ -531,7 +531,7 @@ mod tests {
         fixture.wait_for(|cards| cards.len() == 1);
         assert!(fixture.controller.open("pane-1"));
         assert!(!fixture.controller.open("pane-1"));
-        assert!(fixture.cards().is_empty());
+        assert_eq!(fixture.cards(), []);
         assert_eq!(
             *fixture.opened.lock().unwrap(),
             [(format!("/?explainers={ID}"), "How it works".to_owned())]
@@ -540,7 +540,7 @@ mod tests {
         fixture.publish("term-1", ID, "How it works");
         fixture.wait_for(|cards| cards.len() == 1);
         fixture.controller.dismiss("pane-1");
-        assert!(fixture.cards().is_empty());
+        assert_eq!(fixture.cards(), []);
         assert_eq!(fixture.opened.lock().unwrap().len(), 1);
     }
 
@@ -560,7 +560,7 @@ mod tests {
     fn a_card_waits_for_its_pane_and_follows_the_cursor() {
         let fixture = Fixture::new(None);
         fixture.publish("term-1", ID, "How it works");
-        assert!(fixture.cards().is_empty());
+        assert_eq!(fixture.cards(), []);
         fixture.mount("term-1", "pane-1");
         fixture
             .store

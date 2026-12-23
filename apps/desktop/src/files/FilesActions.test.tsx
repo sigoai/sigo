@@ -133,8 +133,8 @@ test("Send and Command+Enter put the selected lines into the focused terminal", 
   await app.keyboard.press("cmd+enter");
   expect(calls.native).toEqual([]);
 
-  await app.press("id:file-peek-line-2");
-  await app.press("id:file-peek-line-4");
+  await app.press("text:2");
+  await app.press("text:4");
   await app.press("id:file-peek-send-selection");
   await app.keyboard.press("cmd+enter");
   const sent = ["insert", ...COMPUTER, `${PEEKED}:2-4`];
@@ -145,4 +145,20 @@ test("Send and Command+Enter put the selected lines into the focused terminal", 
   expect(app.enabled("id:file-peek-send-selection")).toBe(false);
   await app.keyboard.press("cmd+enter");
   expect(calls.native.length).toBe(2);
+});
+
+test("the keys of File Peek still work after a click in its text", async () => {
+  const { app, calls } = await openActions();
+  await app.press("id:open-peek");
+  await app.press("text:const GAP = 6;");
+  await app.keyboard.press("enter");
+  expect(calls.intents.length).toBe(1);
+  await app.press("id:open-peek");
+  await app.drag("text:const GAP = 6;", "text:import { useState } from 'react';");
+  expect(app.shows("id:file-peek-send-selection")).toBe(true);
+  // The first Escape only ends the selection.
+  await app.keyboard.press("escape");
+  expect(calls.native).toEqual([["close"]]);
+  await app.keyboard.press("escape");
+  expect(calls.native).toEqual([["close"], ["close"]]);
 });

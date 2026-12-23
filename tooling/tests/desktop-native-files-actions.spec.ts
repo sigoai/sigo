@@ -6,7 +6,13 @@ import { z } from "zod";
 
 import { cleanUp, coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
-import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
+import {
+  chooseMenuItem,
+  clickFileLine,
+  clickView,
+  expectViewVisible,
+  openMenuFrom,
+} from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
 // From Files to a terminal or a pane (`DU-017`, SIGO-1196) on a real isolated core: a path, a line
@@ -44,8 +50,8 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
 
   const temp = realpathSync(mkdtempSync("/tmp/sigo-fa-"));
   const repo = join(temp, "r");
-  const file = join(repo, "a b.md");
-  const other = join(repo, "c.md");
+  const file = join(repo, "a b.txt");
+  const other = join(repo, "c.txt");
   const picked = join(temp, "it's.txt");
   let core: Awaited<ReturnType<typeof startCore>> | undefined;
   let app: NativeDesktopSession | undefined;
@@ -115,7 +121,7 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
     await clickView(client, `pane-files-${PANE}`);
 
     await test.step("Insert path puts the escaped absolute path at the prompt", async () => {
-      const rows = await openMenuFrom(client, "files-tree-row-a b.md", "right");
+      const rows = await openMenuFrom(client, "files-tree-row-a b.txt", "right");
       expect(rows).toContain("Open as pane");
       expect(rows).toContain("Open in editor");
       const insert = rows.find((row) => row.startsWith("Insert path"));
@@ -126,13 +132,13 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
     });
 
     await test.step("Command+Enter in File Peek puts the selected lines at the prompt", async () => {
-      await clickView(client, "files-tree-row-a b.md");
-      await clickView(client, "file-peek-line-2");
-      await clickView(client, "file-peek-line-4");
+      await clickView(client, "files-tree-row-a b.txt");
+      await clickFileLine(client, "file-peek-code", 2);
+      await clickFileLine(client, "file-peek-code", 4);
       await expectViewVisible(client, "file-peek-selection-toolbar");
       // File Peek has the keyboard while it is open, and closing it gives the keyboard back.
       await press("\r", 36, { modifier: "command", holder: "shell" });
-      await expectPrompt("a b.md:2-4");
+      await expectPrompt("a b.txt:2-4");
       await screenshot("selection.png");
       await clickView(client, "file-peek-close");
       await clearPrompt();
@@ -152,14 +158,14 @@ test("Files put a path, lines and a picked file at the prompt, and open a file a
 
     await test.step("Open as pane adds one file pane and closes File Peek", async () => {
       expect(await layoutFiles()).toEqual([]);
-      await clickView(client, "files-tree-row-a b.md");
+      await clickView(client, "files-tree-row-a b.txt");
       await clickView(client, "file-peek-open-as-pane");
       await expect.poll(layoutFiles, { timeout: 15_000 }).toEqual([file]);
       await expect
         .poll(() => client.call("test.window.elementText", { testId: "file-peek-code" }))
         .toEqual({ text: null });
       // The same file again goes to the pane that already shows it.
-      await openMenuFrom(client, "files-tree-row-a b.md", "right");
+      await openMenuFrom(client, "files-tree-row-a b.txt", "right");
       await chooseMenuItem(client, "Open as pane");
       await expect.poll(async () => (await client.layoutSnapshot()).focusedPaneId).not.toBe(PANE);
       expect(await layoutFiles()).toEqual([file]);

@@ -76,6 +76,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use nsh_core::prelude::*;
+use sigo_shell_client::{FileLink, parse_file_link};
 
 pub use crate::account::{AccountController, AccountJwtSummary, AccountSnapshot};
 pub use crate::carrier_bridge::{CarrierBridge, CarrierBridgeSnapshot};
@@ -97,8 +98,8 @@ pub use crate::explainer_ready::{
     ExplainerReadyCardVm, ExplainerReadyController, ExplainerReadySnapshot,
 };
 pub use crate::files::{
-    FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController, FilesRailEntrySliceVm,
-    FilesRailSliceVm,
+    FileLineRangeVm, FilePeekSliceVm, FilesChangeEntrySliceVm, FilesController,
+    FilesRailEntrySliceVm, FilesRailSliceVm,
 };
 pub use crate::handoff::{HandoffController, HandoffStateVm};
 pub use crate::inbox::{
@@ -3375,6 +3376,38 @@ impl SigoFiles {
             .files
             .open_file_from_chat(&environment_id, &core_id, &path, diff_patch.as_deref());
         Ok(())
+    }
+
+    /// Follows `href` as written in the file `path` of the given computer: a web page or an email
+    /// address opens in its app, another file in `FilePeek`. Every other link does nothing.
+    /// Returns the path of a file that does not open because its computer is offline.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn open_file_link(
+        environment_id: String,
+        core_id: String,
+        path: String,
+        href: String,
+    ) -> Result<Option<String>, ShellError> {
+        let active = root()?;
+        match parse_file_link(&path, &href) {
+            Some(FileLink::External(url)) => active.web_surface.handle_link_click(&url)?,
+            Some(FileLink::File(path)) => {
+                let opened = active
+                    .files
+                    .open_linked_file(&environment_id, &core_id, &path);
+                return Ok((!opened).then_some(path));
+            }
+            None => {}
+        }
+        Ok(None)
+    }
+
+    /// The bytes of an image that an open file shows, `null` once no open file does.
+    pub fn file_image(image_id: u64) -> Result<Option<Vec<u8>>, ShellError> {
+        Ok(root()?.files.file_image(image_id))
     }
 
     /// Repeats the request behind the current `FilePeek` after an error.
