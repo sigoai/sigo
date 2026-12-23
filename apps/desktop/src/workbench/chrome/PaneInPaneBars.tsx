@@ -1,7 +1,36 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type JSX, Text, View } from "nsh";
 
-import { Button, Icon } from "../../ui/index.ts";
+import { CapsuleButton, Icon, type IconName, type IconTone } from "../../ui/index.ts";
 import type { PaneTransferNotice } from "./pane-chrome-model.ts";
+
+/** A message that belongs to a pane: a quiet block inside it, words then buttons (decision 0168). */
+function PaneMessage(props: {
+  readonly testID: string;
+  readonly icon: IconName;
+  readonly iconTone?: IconTone;
+  readonly children: JSX.Element;
+  readonly buttons?: JSX.Element;
+}): JSX.Element {
+  return (
+    <View
+      testID={props.testID}
+      role="status"
+      class="m-1.5 min-h-[40px] shrink-0 flex-row items-center gap-2 pl-3 pr-[7px] py-[7px] rounded-(--radius-row) corner-squircle bg-fill-regular"
+    >
+      <Icon name={props.icon} size="sm" tone={props.iconTone ?? "muted"} />
+      <View class="flex-1 min-w-0 flex-row items-center gap-2">{props.children}</View>
+      {props.buttons}
+    </View>
+  );
+}
+
+function Words(props: { readonly children: string }): JSX.Element {
+  return (
+    <Text class="min-w-0 shrink truncate text-(--text-body) text-fg select-none">
+      {props.children}
+    </Text>
+  );
+}
 
 export interface PaneObservingBarProps {
   readonly paneId: string;
@@ -11,170 +40,129 @@ export interface PaneObservingBarProps {
   readonly onTakeControl: () => void;
 }
 
-/**
- * In-pane `Observing` takeover banner (`PaneCard.dc.html`, `DP-075`, `SIGO-1056`).
- */
+/** This window watches while another device has the keyboard (`DP-075`, `SIGO-1056`). */
 export function PaneObservingBar(props: PaneObservingBarProps) {
   return (
-    <View>
+    <>
       {() => {
         if (!props.observing()) return null;
         const holder = props.otherHolder().trim();
         const fitSuffix = props.fitLocked() ? " · Fit locked" : "";
-        const copy =
-          holder.length > 0
-            ? `Observing · ${holder} is in control${fitSuffix}`
-            : `Observing · Type or click Take control${fitSuffix}`;
         return (
-          <View
+          <PaneMessage
             testID={`terminal-pane-observing-${props.paneId}`}
-            role="status"
-            class="flex-row items-center justify-between gap-2 px-3 py-1.5 bg-surface-card border-b border-line-hair"
+            icon="eye"
+            buttons={
+              <CapsuleButton
+                testID={`terminal-pane-take-control-${props.paneId}`}
+                label="Take control"
+                onPress={props.onTakeControl}
+              />
+            }
           >
-            <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
-              <Icon name="eye" size="xs" tone="muted" />
-              <Text class="text-(--text-body-sm) text-fg-muted truncate select-none">{copy}</Text>
-            </View>
-            <Button
-              testID={`terminal-pane-take-control-${props.paneId}`}
-              variant="secondary"
-              size="sm"
-              label="Take control"
-              accessibilityLabel="Take control"
-              onPress={props.onTakeControl}
-            />
-          </View>
+            <Words>
+              {holder.length > 0
+                ? `Observing · ${holder} is in control${fitSuffix}`
+                : `Observing · Type or click Take control${fitSuffix}`}
+            </Words>
+          </PaneMessage>
         );
       }}
-    </View>
-  );
-}
-
-export interface PaneOtherInputBarProps {
-  readonly paneId: string;
-  readonly otherHolder: Accessor<string>;
-  readonly observing: Accessor<boolean>;
-}
-
-/**
- * Non-blocking banner shown when another connected device just typed into this terminal.
- */
-export function PaneOtherInputBar(props: PaneOtherInputBarProps) {
-  return (
-    <View>
-      {() => {
-        const holder = props.otherHolder().trim();
-        if (holder.length === 0 || props.observing()) return null;
-        return (
-          <View
-            testID={`pane-other-input-${props.paneId}`}
-            role="status"
-            class="flex-row items-center gap-1.5 px-3 py-1 bg-surface-card border-b border-line-hair"
-          >
-            <Icon name="keyboard" size="xs" tone="muted" />
-            <Text class="text-(--text-body-sm) text-fg-muted truncate select-none">
-              {`${holder} just typed`}
-            </Text>
-          </View>
-        );
-      }}
-    </View>
+    </>
   );
 }
 
 export interface PaneUploadBarProps {
   readonly paneId: string;
-  readonly transfer: Accessor<PaneTransferNotice | null | undefined>;
+  readonly transfer: Accessor<PaneTransferNotice | null>;
 }
 
-/**
- * File upload / paste transfer feedback strip (`PaneCard.dc.html` `transfer` slot).
- */
+const TRANSFER_ICON = {
+  uploading: { icon: "file", tone: "muted" },
+  done: { icon: "check-circle-2", tone: "done" },
+  error: { icon: "alert-circle", tone: "danger" },
+} as const;
+
+/** Feedback for a file on its way into this terminal (`PaneCard.dc.html` `transfer`). */
 export function PaneUploadBar(props: PaneUploadBarProps) {
   return (
-    <View>
+    <>
       {() => {
         const notice = props.transfer();
         if (!notice) return null;
-        const iconName =
-          notice.kind === "error"
-            ? "alert-circle"
-            : notice.kind === "done"
-              ? "check-circle-2"
-              : "paperclip";
-        const iconTone =
-          notice.kind === "error" ? "danger" : notice.kind === "done" ? "done" : "muted";
+        const { icon, tone } = TRANSFER_ICON[notice.kind];
+        const percent =
+          notice.kind === "uploading" && notice.progressPercent !== undefined
+            ? Math.max(0, Math.min(100, Math.round(notice.progressPercent)))
+            : null;
         return (
-          <View
+          <PaneMessage
             testID={`pane-upload-bar-${props.paneId}`}
-            role="status"
-            class="flex-row items-center justify-between gap-2 px-3 py-1.5 bg-surface-card border-b border-line-hair"
+            icon={icon}
+            iconTone={tone}
+            buttons={
+              <View class="shrink-0 flex-row items-center gap-1">
+                {notice.onRetry ? (
+                  <CapsuleButton
+                    testID={`pane-upload-retry-${props.paneId}`}
+                    label="Retry"
+                    accessibilityLabel="Retry upload"
+                    onPress={notice.onRetry}
+                  />
+                ) : null}
+                {notice.onCancel ? (
+                  <CapsuleButton
+                    testID={`pane-upload-cancel-${props.paneId}`}
+                    tone="quiet"
+                    label="Cancel"
+                    accessibilityLabel="Cancel upload"
+                    onPress={notice.onCancel}
+                  />
+                ) : null}
+                {notice.onDismiss ? (
+                  <CapsuleButton
+                    testID={`pane-upload-dismiss-${props.paneId}`}
+                    tone="quiet"
+                    label="Close"
+                    accessibilityLabel="Dismiss upload notice"
+                    onPress={notice.onDismiss}
+                  />
+                ) : null}
+              </View>
+            }
           >
-            <View class="flex-row items-center gap-2 min-w-0 flex-1">
-              <Icon name={iconName} size="xs" tone={iconTone} />
-              <Text class="text-(--text-body-sm) text-fg truncate select-none">{notice.title}</Text>
-              {notice.meta ? (
-                <Text class="text-(--text-caption) text-fg-subtle shrink-0 select-none">
-                  {notice.meta}
+            <View class="flex-1 min-w-0 flex-col gap-1">
+              <View class="flex-row items-baseline gap-2">
+                <Text class="min-w-0 shrink truncate text-(--text-body) font-medium text-fg select-none">
+                  {notice.title}
                 </Text>
-              ) : null}
-              {notice.kind === "uploading" && notice.progressPercent !== undefined ? (
+                {notice.meta ? (
+                  <Text class="shrink-0 text-(--text-label) text-fg-subtle select-none">
+                    {notice.meta}
+                  </Text>
+                ) : null}
+              </View>
+              {percent === null ? null : (
                 <View
                   role="progressbar"
                   accessible={true}
-                  accessibilityLabel={`Upload progress ${Math.round(notice.progressPercent)}%`}
-                  class="w-20 h-1.5 rounded-full bg-fill-hover overflow-hidden shrink-0"
+                  accessibilityLabel={`Upload progress ${percent}%`}
+                  class="h-[3px] rounded-(--radius-capsule) bg-fill-strong overflow-hidden"
                 >
                   <View
-                    class="h-full bg-accent rounded-full"
-                    style={{
-                      width: `${Math.max(0, Math.min(100, Math.round(notice.progressPercent)))}%`,
-                    }}
+                    class="h-full rounded-(--radius-capsule) bg-fg-muted"
+                    style={{ width: `${percent}%` }}
                   />
                 </View>
-              ) : null}
+              )}
               {notice.detail ? (
-                <Text class="text-(--text-caption) text-fg-muted truncate select-none">
-                  {notice.detail}
-                </Text>
+                <Text class="text-(--text-label) text-fg-muted select-none">{notice.detail}</Text>
               ) : null}
             </View>
-            <View class="flex-row items-center gap-1 shrink-0">
-              {notice.onRetry ? (
-                <Button
-                  testID={`pane-upload-retry-${props.paneId}`}
-                  variant="secondary"
-                  size="sm"
-                  label="Retry"
-                  accessibilityLabel="Retry upload"
-                  onPress={notice.onRetry}
-                />
-              ) : null}
-              {notice.onCancel ? (
-                <Button
-                  testID={`pane-upload-cancel-${props.paneId}`}
-                  variant="ghost"
-                  size="sm"
-                  label="Cancel"
-                  accessibilityLabel="Cancel upload"
-                  onPress={notice.onCancel}
-                />
-              ) : null}
-              {notice.onDismiss ? (
-                <Button
-                  testID={`pane-upload-dismiss-${props.paneId}`}
-                  variant="ghost"
-                  size="sm"
-                  label="Close"
-                  accessibilityLabel="Dismiss upload notice"
-                  onPress={notice.onDismiss}
-                />
-              ) : null}
-            </View>
-          </View>
+          </PaneMessage>
         );
       }}
-    </View>
+    </>
   );
 }
 
@@ -183,125 +171,61 @@ export interface PaneBottomBarProps {
   readonly connectionIssue: Accessor<string>;
   readonly exited: Accessor<boolean>;
   readonly exitCode: Accessor<number | null>;
-  readonly agentState: Accessor<string | null | undefined>;
-  readonly attentionMessage: Accessor<string | null>;
-  readonly needsYouCount: Accessor<number>;
   readonly onRetryOffline: () => void;
   readonly onRerun: () => void;
   readonly onClosePane: () => void;
-  readonly onNextNeedsYou: () => void;
 }
 
-/**
- * Priority-ordered pane bottom bar (`PaneCard.dc.html`):
- * 1. Offline retry bar (`Retry`)
- * 2. Exited bar (`Rerun` / `Close pane`)
- * 3. `Waiting for reply` bar (remaining count + `Next`)
- */
+/** Why nothing moves in this pane: its computer cannot be reached, else its program ended. */
 export function PaneBottomBar(props: PaneBottomBarProps) {
   return (
-    <View>
+    <>
       {() => {
         if (props.connectionIssue()) {
           return (
-            <View
+            <PaneMessage
               testID={`pane-offline-bar-${props.paneId}`}
-              role="status"
-              class="flex-row items-center justify-between gap-2 px-3 py-1.5 bg-surface-card border-t border-line-hair"
+              icon="alert-triangle"
+              buttons={
+                <CapsuleButton
+                  testID={`pane-offline-retry-${props.paneId}`}
+                  label="Retry"
+                  accessibilityLabel="Retry connection"
+                  onPress={props.onRetryOffline}
+                />
+              }
             >
-              <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
-                <Icon name="alert-triangle" size="xs" tone="muted" />
-                <Text class="text-(--text-body-sm) text-fg-muted truncate select-none">
-                  {props.connectionIssue()}
-                </Text>
-              </View>
-              <Button
-                testID={`pane-offline-retry-${props.paneId}`}
-                variant="secondary"
-                size="sm"
-                label="Retry"
-                accessibilityLabel="Retry connection"
-                onPress={props.onRetryOffline}
-              />
-            </View>
+              <Words>{props.connectionIssue()}</Words>
+            </PaneMessage>
           );
         }
-
-        if (props.exited()) {
-          const code = props.exitCode();
-          const label = code !== null ? `Process exited (${code})` : "Process exited";
-          return (
-            <View
-              testID={`pane-exit-bar-${props.paneId}`}
-              role="status"
-              class="flex-row items-center justify-between gap-2 px-3 py-1.5 bg-surface-card border-t border-line-hair"
-            >
-              <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
-                <Icon name="circle-x" size="xs" tone="danger" />
-                <Text class="text-(--text-body-sm) text-fg-muted truncate select-none">
-                  {label}
-                </Text>
-              </View>
-              <View class="flex-row items-center gap-1.5 shrink-0">
-                <Button
+        if (!props.exited()) return null;
+        const code = props.exitCode();
+        return (
+          <PaneMessage
+            testID={`pane-exit-bar-${props.paneId}`}
+            icon="circle-x"
+            buttons={
+              <View class="shrink-0 flex-row items-center gap-1">
+                <CapsuleButton
                   testID={`pane-exit-rerun-${props.paneId}`}
-                  variant="secondary"
-                  size="sm"
-                  icon="rotate-ccw"
                   label="Rerun"
                   accessibilityLabel="Rerun terminal"
                   onPress={props.onRerun}
                 />
-                <Button
+                <CapsuleButton
                   testID={`pane-exit-close-${props.paneId}`}
-                  variant="ghost"
-                  size="sm"
+                  tone="quiet"
                   label="Close pane"
-                  accessibilityLabel="Close pane"
                   onPress={props.onClosePane}
                 />
               </View>
-            </View>
-          );
-        }
-
-        if (props.agentState() === "Needs you") {
-          const msg = props.attentionMessage()?.trim() || "Waiting for reply";
-          const total = props.needsYouCount();
-          const remaining = total > 1 ? total - 1 : 0;
-          return (
-            <View
-              testID={`pane-waiting-bar-${props.paneId}`}
-              role="status"
-              class="flex-row items-center justify-between gap-2 px-3 py-1.5 bg-surface-card border-t border-line-hair"
-            >
-              <View class="flex-row items-center gap-1.5 min-w-0 flex-1">
-                <View class="w-1.5 h-1.5 rounded-full bg-status-attention shrink-0" />
-                <Text class="text-(--text-body-sm) text-fg truncate select-none">{msg}</Text>
-                {remaining > 0 ? (
-                  <Text
-                    testID={`pane-waiting-remaining-${props.paneId}`}
-                    class="text-(--text-caption) text-fg-subtle shrink-0 select-none"
-                  >
-                    {`+${remaining} more`}
-                  </Text>
-                ) : null}
-              </View>
-              <Button
-                testID={`pane-waiting-next-${props.paneId}`}
-                variant="secondary"
-                size="sm"
-                label="Next"
-                trailingIcon="arrow-right"
-                accessibilityLabel="Next pane needing you"
-                onPress={props.onNextNeedsYou}
-              />
-            </View>
-          );
-        }
-
-        return null;
+            }
+          >
+            <Words>{code === null ? "Process exited" : `Process exited (${code})`}</Words>
+          </PaneMessage>
+        );
       }}
-    </View>
+    </>
   );
 }

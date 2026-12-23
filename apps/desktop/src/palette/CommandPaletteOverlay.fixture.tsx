@@ -6,7 +6,6 @@ import {
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoShortcuts,
-  type TabBarSliceVm,
   type WindowChromeSliceVm,
 } from "sigo-native";
 
@@ -14,7 +13,6 @@ import { DesktopShell } from "../DesktopShell.tsx";
 import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
-  makeFixtureTabBar,
   makeFixtureWindowChrome,
 } from "../shell/fixture-snapshots.ts";
 import { CommandPaletteOverlay } from "./CommandPaletteOverlay.tsx";
@@ -73,9 +71,7 @@ const windowChrome = signal<WindowChromeSliceVm>(makeFixtureWindowChrome(boot.th
 const layoutSnap = signal<LayoutShellSnapshot>(
   makeFixtureLayoutSnapshot(boot.theme, false, false, true),
 );
-const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar());
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
-  filter: "all",
   signedIn: true,
   activeEnvironmentId: "local",
   activeSpaceId: "sp-sigo",
@@ -106,6 +102,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           linked: false,
           highestAgentState: "Needs you",
           tabCount: 2,
+          terminals: [],
           active: true,
           folder: "~/repos/sigo",
           checkoutPath: "~/repos/sigo",
@@ -140,7 +137,6 @@ mount(() => (
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
-        tabBar={tabBar}
         layout={layoutSnap}
         shortcuts={shortcutsSnap}
         slots={{

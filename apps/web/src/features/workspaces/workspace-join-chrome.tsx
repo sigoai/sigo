@@ -213,7 +213,7 @@ export function WorkspaceJoinPreviewError({
           <p className="m-0 text-body text-fg-muted">Check your connection and try again.</p>
           <Button
             type="button"
-            variant="accent"
+            variant="primary"
             size="large"
             className="w-full text-body-lg font-semibold"
             onClick={onRetry}

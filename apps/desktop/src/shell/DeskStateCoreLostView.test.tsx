@@ -1,6 +1,8 @@
 import { expect, open, test } from "nsh/test";
 import type { CoreLogEntryVm } from "sigo-native";
 
+import { formatLostAge } from "./core-log-format.ts";
+
 const FAILED: CoreLogEntryVm = {
   atMs: new Date(2026, 11, 22, 14, 3, 7).getTime(),
   kind: "unreachable",
@@ -25,7 +27,7 @@ const CONNECTED: CoreLogEntryVm = {
   outcome: "recovered",
 };
 
-/** Opens the shell with the core lost over a native side whose log the test controls. */
+/** Opens the shell with the core lost, over a native side whose log the test controls. */
 async function openCoreLost(read: () => unknown, phase = "warning") {
   let reads = 0;
   const app = await open("./DeskStateCoreLost.fixture.tsx", {
@@ -48,13 +50,13 @@ async function openCoreLost(read: () => unknown, phase = "warning") {
 const LINK = "id:desktop-core-lost-view-log";
 const DIALOG = "id:desktop-core-log-dialog";
 
-test("the warning card ends with core guidance, and the log is read only when it opens", async () => {
+test("the notice says what happened, and the log is read only when it opens", async () => {
   const { app, reads } = await openCoreLost(() => [CONNECTED, FAILED]);
-  await app.waitFor("id:desktop-core-lost-warning");
-  await app.waitFor(
-    "Terminals run inside the core. If the core process itself has stopped, first check in a terminal with hc ls whether the terminal is still running.",
+  await app.waitFor("Your terminals do not answer");
+  expect(app.shows("Your agents may still be running. What you see is from a minute ago.")).toBe(
+    true,
   );
-  expect(app.shows("View connection log")).toBe(true);
+  expect(app.shows("Reconnect")).toBe(true);
   expect(reads()).toBe(0);
 
   await app.press(LINK);
@@ -99,8 +101,17 @@ test("a log that cannot be read says so and can be tried again", async () => {
   expect(reads()).toBe(2);
 });
 
-test("a reconnect in progress shows no footer", async () => {
+test("the age of the view is written out", () => {
+  expect(formatLostAge(0)).toBe("a minute ago");
+  expect(formatLostAge(119_000)).toBe("a minute ago");
+  expect(formatLostAge(12 * 60_000)).toBe("12 minutes ago");
+  expect(formatLostAge(61 * 60_000)).toBe("an hour ago");
+  expect(formatLostAge(5 * 3_600_000)).toBe("5 hours ago");
+});
+
+test("a reconnect in progress asks for nothing", async () => {
   const { app } = await openCoreLost(() => [], "reconnecting");
-  await app.waitFor("id:desktop-core-reconnecting");
+  await app.waitFor("Reconnecting to your terminals…");
+  expect(app.shows("Reconnect")).toBe(false);
   expect(app.shows(LINK)).toBe(false);
 });

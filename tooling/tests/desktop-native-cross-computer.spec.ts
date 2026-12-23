@@ -46,7 +46,7 @@ import {
 // Native NSH Desktop Cross-Computer Relay v2 + Noise NK E2E suite (SIGO-1055, ADR-0066, ADR-0087).
 // Covers DP-032 (revoke, no auto-poll, Retry), DP-033 (BootstrapGrant computer device + Observing -> Active),
 // DP-034 (approval verification code + remote Space/worktree creation), DP-035 (multi-computer browsing,
-// Inbox aggregation, filter persistence, Offline snapshot & auto-reconnect), DP-036 (atomic cross-computer
+// Inbox aggregation, Offline snapshot & auto-reconnect), DP-036 (atomic cross-computer
 // switch & Back history without remounting), and DP-090 (multi-chunk image paste across Relay).
 
 const hc = process.env.SIGO_TEST_HC;
@@ -262,7 +262,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     }
   });
 
-  test("DP-035: multi-computer sidebar browsing, Inbox aggregation, filter persistence across restart, Offline snapshot & auto-reconnect", async () => {
+  test("DP-035: multi-computer sidebar browsing, Inbox aggregation across restart, Offline snapshot & auto-reconnect", async () => {
     test.skip(!hc, "Requires SIGO_TEST_HC for isolated herdr-core.");
     test.skip(!resolveSigoBin(), "Requires compiled Rust sigo binary.");
     test.setTimeout(150_000);
@@ -270,7 +270,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
     fixture = await setupTwoComputers({ probes: false });
     let { desktop, computers } = await fixture.launchDesktop();
 
-    // Signed out: only local computer is present, filter defaults to "this".
+    // Signed out: only the local computer is present.
     await expect
       .poll(async () => (await computers.refresh()).computers.length, {
         timeout: 15_000,
@@ -278,11 +278,10 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
       .toBe(1);
     const signedOutSnap = await computers.snapshot();
     expect(signedOutSnap.signedIn).toBe(false);
-    expect(signedOutSnap.filter).toBe("this");
     expect(signedOutSnap.computers[0]?.isSelf).toBe(true);
 
-    // Sign in: starts with "this" filter; "all" shows This computer first and vps-tokyo second,
-    // with Spaces (alpha, beta) and aggregated Inbox (alpha-agent, beta-agent).
+    // Sign in: This computer comes first and vps-tokyo second, with Spaces (alpha, beta) and
+    // aggregated Inbox (alpha-agent, beta-agent).
     await signInNativeDesktop(desktop, fixture.site.service, fixture.github);
     await expect
       .poll(
@@ -295,8 +294,7 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
       )
       .toBe(true);
 
-    const allSnap = await computers.setFilter("all");
-    expect(allSnap.filter).toBe("all");
+    const allSnap = await computers.snapshot();
     expect(allSnap.computers[0]?.isSelf).toBe(true);
     expect(allSnap.computers[1]?.name).toBe("vps-tokyo");
     expect(allSnap.computers[0]?.spaces.map((s) => s.name)).toContain("alpha");
@@ -312,12 +310,11 @@ test.describe("native NSH desktop cross-computer Relay v2 + Noise NK @desktop-na
       )
       .toBe(true);
 
-    // Restart Desktop: persisted filter ("all") is restored cleanly.
+    // Restart Desktop: the account and every computer come back.
     ({ desktop, computers } = await fixture.launchDesktop());
     await expect
       .poll(async () => (await desktop.client.accountSnapshot()).phase, { timeout: 15_000 })
       .toBe("signedIn");
-    expect((await computers.snapshot()).filter).toBe("all");
 
     await expect
       .poll(

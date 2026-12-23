@@ -1,8 +1,9 @@
 import { expect, open, test } from "nsh/test";
 
 import {
-  DEFAULT_RIGHT_RAIL_WIDTH,
   resolveNarrowWindowLayout,
+  resolveWorkArea,
+  RIGHT_RAIL_WIDTH,
   SIDEBAR_OPEN_WIDTH,
 } from "./narrow-window.ts";
 
@@ -13,25 +14,12 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
     sidebarUserCollapsed: false,
     sidebarManualOverlayOpen: false,
     rightRailOpen: true,
-    rightRailWidth: DEFAULT_RIGHT_RAIL_WIDTH,
   });
   expect(wide.sidebarMode).toBe("inline");
   expect(wide.rightRailMode).toBe("inline");
   expect(wide.sidebarInlineWidth).toBe(SIDEBAR_OPEN_WIDTH);
-  expect(wide.rightRailInlineWidth).toBe(DEFAULT_RIGHT_RAIL_WIDTH);
-  expect(wide.stageWidth).toBe(1440 - SIDEBAR_OPEN_WIDTH - DEFAULT_RIGHT_RAIL_WIDTH);
-
-  // >= 1080px but right rail width would leave < 480px stage: right rail degrades to overlay first.
-  const tightWide = resolveNarrowWindowLayout({
-    windowWidth: 1080,
-    sidebarUserCollapsed: false,
-    sidebarManualOverlayOpen: false,
-    rightRailOpen: true,
-    rightRailWidth: 400,
-  });
-  expect(tightWide.sidebarMode).toBe("inline");
-  expect(tightWide.rightRailMode).toBe("overlay");
-  expect(tightWide.stageWidth).toBe(1080 - SIDEBAR_OPEN_WIDTH);
+  expect(wide.rightRailInlineWidth).toBe(RIGHT_RAIL_WIDTH);
+  expect(wide.stageWidth).toBe(1440 - SIDEBAR_OPEN_WIDTH - RIGHT_RAIL_WIDTH);
 
   // 820px..1079px: right rail ALWAYS degrades to overlay while sidebar stays inline.
   const medium = resolveNarrowWindowLayout({
@@ -39,7 +27,6 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
     sidebarUserCollapsed: false,
     sidebarManualOverlayOpen: false,
     rightRailOpen: true,
-    rightRailWidth: 280,
   });
   expect(medium.sidebarMode).toBe("inline");
   expect(medium.sidebarAutoCollapsed).toBe(false);
@@ -52,7 +39,6 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
     sidebarUserCollapsed: false,
     sidebarManualOverlayOpen: false,
     rightRailOpen: true,
-    rightRailWidth: 340,
   });
   expect(narrow.sidebarAutoCollapsed).toBe(true);
   expect(narrow.sidebarMode).toBe("collapsed");
@@ -90,114 +76,96 @@ test("resolveNarrowWindowLayout enforces Decision 0159 breakpoints and auto-rest
   expect(staysCollapsed.sidebarMode).toBe("collapsed");
 });
 
-test("DeskShell keeps sidebar and titlebar persistent across Main Stage switches and collapses without whole-tree rebuild", async () => {
+test("cards keep 8px to the window edges, and none beside the open sidebar", () => {
+  const size = { width: 1440, height: 900 };
+  expect(resolveWorkArea({ ...size, sidebarInline: true })).toEqual({
+    x: 264,
+    y: 8,
+    width: 1168,
+    height: 884,
+  });
+  expect(
+    resolveWorkArea({ ...size, sidebarInline: false, rightRailInlineWidth: RIGHT_RAIL_WIDTH }),
+  ).toEqual({ x: 8, y: 8, width: 1152, height: 884 });
+  expect(resolveWorkArea({ width: 200, height: 900, sidebarInline: true })).toBe(undefined);
+});
+
+test("DeskShell keeps the sidebar and panes mounted across stage switches and collapses", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 
   expect(app.shows("id:desktop-shell-root")).toBe(true);
-  expect(app.shows("id:desk-titlebar")).toBe(true);
   expect(app.shows("id:workbench-sidebar")).toBe(true);
-  expect(app.shows("id:desk-titlebar-new-terminal")).toBe(false);
-  expect(app.shows("id:workbench-create-menu-button")).toBe(true);
   expect(app.shows("Workbench mounts: 1")).toBe(true);
-  expect(app.layout("id:workbench-tabbar-root")?.x).toBe(
-    app.layout("id:desktop-workbench-stage-host")?.x,
-  );
+  const stage = app.layout("id:desktop-workbench-stage-host");
+  const shell = app.layout("id:desktop-shell-root");
+  expect(stage?.x).toBe(SIDEBAR_OPEN_WIDTH);
+  // There is no top bar: the cards start 8px below the window edge (decision 0168).
+  expect((stage?.y ?? 0) - (shell?.y ?? 0)).toBe(8);
 
   const baselineMounts = app.workCounts().mountItems;
-
-  // 1. Sidebar collapse reveals Space tile + name in TitleBar and never rebuilds the tree.
-  const beforeCollapse = app.workCounts();
+  const beforeCollapse = baselineMounts;
   await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:desk-titlebar-collapsed-space");
-  expect(app.shows("id:desk-titlebar-space-tile")).toBe(true);
-  expect(app.shows("id:desk-titlebar-space-name")).toBe(true);
-  // Sidebar is visually clipped (w=0) when collapsed, yet remains mounted without rebuilding.
+  await app.waitUntil(() => app.layout("id:desktop-workbench-stage-host")?.x === 8);
+  // Hidden, yet mounted: opening it again does not build the list again.
   expect(app.shows("id:workbench-sidebar")).toBe(false);
-  const afterCollapse = app.workCounts();
-  expect(afterCollapse.mountItems - beforeCollapse.mountItems).toBeLessThan(baselineMounts / 2);
-
-  // Expand sidebar again: zero whole-tree rebuild, sidebar immediately visible again.
-  const beforeExpand = app.workCounts();
   await app.press("id:workbench-sidebar-toggle");
-  expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
-  expect(app.shows("id:workbench-sidebar")).toBe(true);
-  expect(app.layout("id:workbench-tabbar-root")?.x).toBe(
-    app.layout("id:desktop-workbench-stage-host")?.x,
-  );
-  const afterExpand = app.workCounts();
-  expect(afterExpand.mountItems - beforeExpand.mountItems).toBeLessThan(baselineMounts / 2);
+  await app.waitFor("id:workbench-sidebar");
+  expect(app.workCounts().mountItems - beforeCollapse).toBeLessThan(baselineMounts / 2);
 
-  // 2. Full-screen transition keeps titlebar controls interactive and aligned.
-  await app.press("id:btn-toggle-fullscreen");
-  await app.press("id:workbench-sidebar-toggle");
-  await app.waitFor("id:desk-titlebar-collapsed-space");
-  await app.press("id:workbench-sidebar-toggle");
-  await app.press("id:btn-toggle-fullscreen");
-
-  // 3. Main Stage switch: Workbench -> Web surface -> Workbench has ZERO pane stage remounts.
-  const beforeStageSwitch = app.workCounts();
+  const beforeStageSwitch = app.workCounts().mountItems;
   await app.press("id:btn-stage-web");
-  expect(app.shows("id:desk-titlebar")).toBe(true);
+  await app.waitFor("id:web-surface-host");
+  expect(app.shows("Workbench mounts: 1")).toBe(false);
+  await app.press("id:btn-stage-workbench");
+  expect(app.shows("Workbench mounts: 1")).toBe(true);
+  expect(app.workCounts().mountItems - beforeStageSwitch).toBeLessThan(baselineMounts / 2);
+
+  await app.press("id:btn-stage-home");
+  await app.waitFor("id:home-page");
+  expect(app.shows("Workbench mounts: 1")).toBe(false);
+
+  // With a core and no terminals there is Home, not an empty page (decision 0169).
+  await app.press("id:btn-stage-empty");
+  await app.waitFor("id:home-page");
+  await app.press("id:btn-stage-connecting");
+  await app.waitFor("Loading terminals");
+  expect(app.shows("id:home-page")).toBe(false);
+
+  await app.press("id:btn-stage-core-lost");
+  await app.waitFor("Your terminals do not answer");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   await app.press("id:btn-stage-workbench");
   expect(app.shows("Workbench mounts: 1")).toBe(true);
-  const afterStageSwitch = app.workCounts();
-  expect(afterStageSwitch.mountItems - beforeStageSwitch.mountItems).toBeLessThan(
-    baselineMounts / 2,
-  );
-
-  // 4. Startup, empty, and CoreLost states keep TitleBar and Sidebar mounted.
-  await app.press("id:btn-stage-empty");
-  await app.waitFor("No terminals yet");
-  expect(app.shows("id:desk-titlebar")).toBe(true);
-  expect(app.shows("id:workbench-sidebar")).toBe(true);
-
-  await app.press("id:btn-stage-connecting");
-  await app.waitFor("Loading terminals");
-  expect(app.shows("No terminals yet")).toBe(false);
-  expect(app.shows("id:empty-work-new-terminal")).toBe(false);
-
-  await app.press("id:btn-stage-core-lost");
-  await app.waitFor("Can't reach local core");
-  expect(app.shows("id:desk-titlebar")).toBe(true);
-  expect(app.shows("id:workbench-sidebar")).toBe(true);
-  await app.press("id:btn-stage-workbench");
-
-  // 5. Narrow-window rules: Files rail degrades to overlay at 1079px; sidebar auto-collapses at 819px.
-  await app.press("id:desk-titlebar-files-toggle");
-  await app.waitFor("id:desk-right-rail-inline");
-
-  await app.press("id:btn-width-1079");
-  await app.waitFor("id:desk-right-rail-overlay");
-  expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
-
-  await app.press("id:btn-width-819");
-  await app.waitFor("id:desk-titlebar-collapsed-space");
-
-  // Widening back to 1440px auto-restores sidebar and re-docks Files rail inline.
-  await app.press("id:btn-width-1440");
-  await app.waitFor("id:desk-right-rail-inline");
-  expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
 });
 
-test("Web surface owns the top row and stays available during Workbench recovery", async () => {
+test("Files is a card beside the panes, then over them, and the sidebar folds in a narrow window", async () => {
   const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
 
-  await app.press("id:desk-titlebar-files-toggle");
+  await app.press("id:btn-toggle-files");
   await app.waitFor("id:desk-right-rail-inline");
+  await app.press("id:btn-width-1079");
+  await app.waitFor("id:desk-right-rail-overlay");
+  expect(app.shows("id:workbench-sidebar")).toBe(true);
+  await app.press("id:btn-width-819");
+  await app.waitUntil(() => !app.shows("id:workbench-sidebar"));
+
+  await app.press("id:btn-width-1440");
+  await app.waitFor("id:desk-right-rail-inline");
+  await app.waitFor("id:workbench-sidebar");
+
+  // Files belongs to the panes: a Web page and Home hide it, and it comes back with them.
   await app.press("id:btn-stage-web");
   await app.waitFor("id:web-surface-host");
-  expect(app.shows("id:desk-titlebar")).toBe(true);
-  expect(app.shows("id:workbench-sidebar")).toBe(true);
-  expect(app.shows("id:workbench-sidebar-toggle")).toBe(true);
-  expect(app.shows("id:workbench-create-menu-button")).toBe(false);
-  expect(app.shows("id:desk-titlebar-files-toggle")).toBe(false);
   expect(app.shows("id:desk-right-rail-inline")).toBe(false);
-  expect(app.layout("id:desk-web-surface-stage-host")?.y).toBe(app.layout("id:desk-titlebar")?.y);
-  await app.press("id:workbench-sidebar-toggle");
-  expect(app.shows("id:desk-titlebar-collapsed-space")).toBe(false);
-  expect(app.shows("id:web-surface-host")).toBe(true);
-  await app.press("id:workbench-sidebar-toggle");
+  await app.press("id:btn-stage-workbench");
+  await app.waitFor("id:desk-right-rail-inline");
+});
+
+test("a Web surface stays available during Workbench recovery", async () => {
+  const app = await open("./DeskShell.fixture.tsx", { platform: "macos" });
+
+  await app.press("id:btn-stage-web");
+  await app.waitFor("id:web-surface-host");
   await app.press("id:btn-toggle-recovery");
   expect(app.shows("id:web-surface-host")).toBe(true);
   expect(app.shows("id:desktop-startup-recovery")).toBe(false);
@@ -206,7 +174,5 @@ test("Web surface owns the top row and stays available during Workbench recovery
   await app.waitFor("id:desktop-startup-recovery");
   expect(app.shows("id:workbench-sidebar")).toBe(true);
   await app.press("id:btn-toggle-recovery");
-  await app.waitFor("id:workbench-create-menu-button");
-  expect(app.shows("id:desk-right-rail-inline")).toBe(true);
-  expect(app.shows("Workbench mounts: 1")).toBe(true);
+  await app.waitFor("Workbench mounts: 1");
 });

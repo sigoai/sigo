@@ -5,26 +5,24 @@ component: apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostVie
 
 # DeskStateCoreLostView (Native macOS NSH)
 
-Local core disconnect and recovery banner inside `DeskShell`'s Main Stage ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`).
+The notice shown while this computer's terminals do not answer ([DeskStateCoreLost.dc.html](../../../../docs/design/DeskStateCoreLost.dc.html), `SIGO-1104`, `SIGO-1208`).
 
 ## Structure
 
-- Floats at the top of `DeskMainStage` above the dimmed Workbench stage (`opacity: 0.45`, `pointerEvents: "none"`) while keeping the 44px TitleBar and 264px Sidebar mounted and interactive.
-- The warning card is centered and at most 560px wide. Its footer explains what a stopped core means and opens `CoreLogDialog`.
-- `CoreLogDialog` reads the Host daemon's connection log through `SigoComputer.coreLog` each time it opens and lists it newest first. It stays open when the core reconnects.
-- Uses semantic theme classes from `apps/desktop/theme.json` and `Button` / `Icon` from `apps/desktop/src/ui/`.
+- One notice at the bottom center of `DeskMainStage`, over the dimmed panes. The sidebar stays mounted and interactive.
+- `View connection log` opens `CoreLogDialog`. It reads the Host daemon's connection log through `SigoComputer.coreLog` each time it opens and lists it newest first. It stays open when the terminals answer again.
+- Choosing another core stays in Settings, under General.
 
 ## Variants
 
-- `platform=desktop`: native macOS disconnect status pill (`reconnecting`) and recovery card (`warning`) with socket path and `Use another socket` action.
-- `platform=web`: browser workbench recovery banner (`apps/web`), not rendered by this native macOS component.
+- None.
 
 ## States
 
 - `phase`: reconnecting / warning
 - `log`: closed / entries / loading / empty / failed
 
-The board shows one notice at the bottom center in both phases: `reconnecting` has a spinner and no button, `warning` one sentence, one line and `Reconnect`. In code `connected` and `grace` render nothing, `reconnecting` renders a compact capsule, and `warning` still renders the older recovery card with `Retry`, `Use another socket` and the footer. `log` is the connection log dialog behind `View connection log`; `failed` offers `Try again`.
+`reconnecting` has a spinner and no button. `warning` has one sentence, one line that says how old the view is, `View connection log` and `Reconnect`. In code `connected` and `grace` render nothing. `failed` offers `Try again`.
 
 ## Props mapping
 
@@ -35,26 +33,24 @@ The board shows one notice at the bottom center in both phases: `reconnecting` h
 
 ## Tokens
 
-- `surface-popover`: reconnecting capsule surface
-- `surface-float`: warning recovery card and connection log dialog surface
-- `line-hair`: card and capsule hairline border, footer divider
-- `fg`: warning title, `hc ls` and log entries
-- `fg-muted`: status, guidance and log entry times
-- `fg-subtle`: note about the dimmed view
-- `danger`: alert icon tint
-- `accent`: `View connection log`
-- `radius-card`: warning card corner radius
-- `radius-capsule`: reconnecting capsule corner radius
-- `radius-panel`: connection log dialog corner radius
+- `surface-popover`: notice and connection log dialog surface
+- `line-overlay`: notice border
+- `fg-on-popover`: notice sentence
+- `fg-muted`: notice line, dialog description and entry times
+- `fg`: `View connection log` and log entries
+- `fill-regular`: `Reconnect`
+- `radius-card`: notice corner radius
+- `radius-capsule`: `Reconnect`
+- `radius-panel`: dialog corner radius
 
 ## Accessibility
 
+- `reconnecting` is a `status`, `warning` an `alert`.
 - The connection log is a modal `dialog` labeled `Connection log`; Escape, a press outside it and `Close` close it. Loading is a `status`, a failure an `alert`.
-- `reconnecting` pill uses `role="status"` with `accessibilityLabel="Reconnecting to local core"`.
-- `warning` card uses `role="region"` with `accessibilityLabel="Can't reach local core"`, and `Retry` / `Use another socket` buttons carry explicit `accessibilityLabel` values.
 
 ## Do not
 
-- Do not block or dim the 264px Sidebar or 44px TitleBar when the local core disconnects.
-- Do not show disconnect banners during planned Host daemon restarts (`plannedRestartInFlight`).
+- Do not block or dim the 264px sidebar while the terminals do not answer.
+- Do not show the notice during planned Host daemon restarts (`plannedRestartInFlight`).
+- Do not name internal parts (`core`, `socket`, `daemon`) in the notice.
 - Do not hardcode hex colors or raw pixel font sizes outside `apps/desktop/src/ui/`.

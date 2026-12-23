@@ -53,10 +53,10 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // The terminals of this computer stopped answering. The first second shows nothing. reconnecting = Sigo tries by itself; warning = it did not work for 10 seconds.
-    // Reconnect also starts again what runs the terminals, if that has stopped, and never ends an agent that is still running. Nothing else is asked: details are in Settings
+    // Reconnect also starts again what runs the terminals, if that has stopped, and never ends an agent that is still running. Nothing else is asked. What was tried is in the connection log; choosing what runs the terminals is in Settings
     const phase = this.props.phase ?? 'reconnecting';
     const notice = phase === 'reconnecting' ? { title: 'Reconnecting to your terminals…', neutral: true }
-      : { title: 'Your terminals do not answer', detail: 'Your agents may still be running. What you see is from a minute ago.', primary: 'Reconnect' };
+      : { title: 'Your terminals do not answer', detail: 'Your agents may still be running. What you see is from a minute ago.', primary: 'Reconnect', link: 'View connection log' };
     // For whoever looks into a connection that keeps failing: what was tried, and how it ended
     const log = phase === 'warning' ? this.props.log ?? 'closed' : 'closed';
     const theme = this.props.theme ?? 'dark';

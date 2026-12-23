@@ -5,21 +5,20 @@
  * 1. `>= 1080px`: Sidebar docked inline (user-collapsible); right rail docked inline while
  *    `windowWidth - sidebarInlineWidth - railWidth >= 480`, otherwise degrades to overlay.
  * 2. `820px..1079px`: Sidebar docked inline (user-collapsible); right rail always degrades
- *    to a right-anchored overlay drawer (`min(railWidth, max(240, windowWidth - 48))`).
+ *    to a card over the panes.
  * 3. `< 820px` (down to `640px` min window width): Sidebar auto-collapses so the main stage
  *    retains full window width; manual toggle reveals sidebar as an overlay drawer; widening
  *    back to `>= 820px` auto-restores the sidebar if it was not explicitly collapsed by user.
  */
 
 export const SIDEBAR_OPEN_WIDTH = 264;
-export const DEFAULT_RIGHT_RAIL_WIDTH = 340;
-export const MIN_RIGHT_RAIL_WIDTH = 280;
-export const MAX_RIGHT_RAIL_WIDTH = 480;
+/** Space around and between the cards of the work area (decision 0168). */
+export const CARD_GAP = 8;
+/** The Files card and the gap at its left. */
+export const RIGHT_RAIL_WIDTH = 264 + CARD_GAP;
 export const MIN_STAGE_WIDTH_FOR_PUSH = 480;
 export const RIGHT_RAIL_INLINE_BREAKPOINT = 1080;
 export const SIDEBAR_AUTO_COLLAPSE_BREAKPOINT = 820;
-export const OVERLAY_RAIL_MIN_WIDTH = 240;
-export const OVERLAY_RAIL_VIEWPORT_MARGIN = 48;
 
 export type SidebarPresentation = "inline" | "overlay" | "collapsed";
 export type RightRailPresentation = "inline" | "overlay" | "closed";
@@ -29,7 +28,6 @@ export interface NarrowWindowInput {
   readonly sidebarUserCollapsed: boolean;
   readonly sidebarManualOverlayOpen: boolean;
   readonly rightRailOpen: boolean;
-  readonly rightRailWidth?: number;
 }
 
 export interface NarrowWindowLayout {
@@ -38,18 +36,11 @@ export interface NarrowWindowLayout {
   readonly sidebarInlineWidth: number;
   readonly rightRailMode: RightRailPresentation;
   readonly rightRailInlineWidth: number;
-  readonly rightRailOverlayWidth: number;
   readonly stageWidth: number;
-}
-
-export function clampRightRailWidth(width: number): number {
-  if (!Number.isFinite(width)) return DEFAULT_RIGHT_RAIL_WIDTH;
-  return Math.max(MIN_RIGHT_RAIL_WIDTH, Math.min(MAX_RIGHT_RAIL_WIDTH, Math.round(width)));
 }
 
 export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindowLayout {
   const width = Math.max(0, Math.round(input.windowWidth));
-  const railWidth = clampRightRailWidth(input.rightRailWidth ?? DEFAULT_RIGHT_RAIL_WIDTH);
 
   const sidebarAutoCollapsed = width < SIDEBAR_AUTO_COLLAPSE_BREAKPOINT;
   let sidebarMode: SidebarPresentation;
@@ -66,17 +57,13 @@ export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindo
     rightRailMode = "closed";
   } else if (width < RIGHT_RAIL_INLINE_BREAKPOINT) {
     rightRailMode = "overlay";
-  } else if (width - sidebarInlineWidth - railWidth >= MIN_STAGE_WIDTH_FOR_PUSH) {
+  } else if (width - sidebarInlineWidth - RIGHT_RAIL_WIDTH >= MIN_STAGE_WIDTH_FOR_PUSH) {
     rightRailMode = "inline";
   } else {
     rightRailMode = "overlay";
   }
 
-  const rightRailInlineWidth = rightRailMode === "inline" ? railWidth : 0;
-  const rightRailOverlayWidth = Math.min(
-    railWidth,
-    Math.max(OVERLAY_RAIL_MIN_WIDTH, width - OVERLAY_RAIL_VIEWPORT_MARGIN),
-  );
+  const rightRailInlineWidth = rightRailMode === "inline" ? RIGHT_RAIL_WIDTH : 0;
   const stageWidth = Math.max(0, width - sidebarInlineWidth - rightRailInlineWidth);
 
   return {
@@ -85,7 +72,19 @@ export function resolveNarrowWindowLayout(input: NarrowWindowInput): NarrowWindo
     sidebarInlineWidth,
     rightRailMode,
     rightRailInlineWidth,
-    rightRailOverlayWidth,
     stageWidth,
   };
+}
+
+/** The area of the panes or the page, in window points: the cards and the gaps between them. */
+export function resolveWorkArea(input: {
+  readonly width: number;
+  readonly height: number;
+  readonly sidebarInline: boolean;
+  readonly rightRailInlineWidth?: number;
+}): { x: number; y: number; width: number; height: number } | undefined {
+  const x = input.sidebarInline ? SIDEBAR_OPEN_WIDTH : CARD_GAP;
+  const width = input.width - x - (input.rightRailInlineWidth ?? 0) - CARD_GAP;
+  const height = input.height - CARD_GAP * 2;
+  return width > 0 && height > 0 ? { x, y: CARD_GAP, width, height } : undefined;
 }

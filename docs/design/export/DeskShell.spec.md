@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:ca0231f15021e55b`
+- Source hash: `sha256:473c53cf7d427465`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -56,16 +56,16 @@ Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 4 |
+| focus=claude / zsh / dev, claudeView=terminal, requestMode=options / terminal, bots=signedOut, platform=desktop, fullScreen=false, sidebarCollapsed=false / true | desktop | partial | 3 |
 | platform=desktop, fullScreen=true, sidebarCollapsed=false / true | desktop | partial | 0 |
 | platform=desktop | desktop | partial | 2 |
-| claudeView=chat, platform=desktop | desktop | not-started | 0 |
+| claudeView=chat, platform=desktop | desktop | partial | 0 |
 | claudeView=changes, platform=desktop | desktop | not-started | 0 |
 | tabCreateOpen=true / false, platform=desktop | desktop | partial | 1 |
 | bots=empty / populated / localOffline / quotaExhausted, platform=desktop, workspaces=off | desktop | partial | 0 |
 | workspaces=solo / shared, bots=populated, platform=desktop | desktop | partial | 0 |
 | bots=signedOut, platform=desktop | desktop | partial | 0 |
-| tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | not-started | 0 |
+| tucked=true / false, platform=desktop, width=wide, sidebarOver=false, keys=none | desktop | partial | 0 |
 | platform=web | web | not-started | 1 |
 | width=medium / narrow, platform=desktop | desktop | not-started | 0 |
 | width=narrow, sidebarOver=true, platform=desktop | desktop | not-started | 0 |
@@ -259,6 +259,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - “{{notice.text}}”
       - if `{{notice.detail}}` “{{notice.detail}}”
+      - if `{{notice.link}}`
+        - button type=“button” “{{notice.link}}”
       - if `{{notice.action}}`
         - button type=“button”
           - “{{notice.action}}”

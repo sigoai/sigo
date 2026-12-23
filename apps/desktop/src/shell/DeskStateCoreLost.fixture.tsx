@@ -7,7 +7,6 @@ import type {
   ShellSnapshot,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
-  TabBarSliceVm,
   WindowChromeSliceVm,
 } from "sigo-native";
 
@@ -168,14 +167,12 @@ const windowChrome = signal<WindowChromeSliceVm>({
   viewerPresence: "",
   reducedMotion: true,
   signedIn: false,
-  computerFilter: "this",
   themePreference: "system",
   theme: "dark",
   density: "comfortable",
 });
 
 const sidebarSpaces = signal<SidebarSpacesSliceVm>({
-  filter: "this",
   signedIn: false,
   activeEnvironmentId: "local",
   activeSpaceId: "space-1",
@@ -206,6 +203,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           linked: false,
           highestAgentState: "In progress",
           tabCount: 1,
+          terminals: [],
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
@@ -226,30 +224,6 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
   entries: [],
   approvals: [],
   handoff: null,
-});
-
-const tabBar = signal<TabBarSliceVm>({
-  environmentId: "local",
-  spaceId: "space-1",
-  spaceName: "sigo",
-  activeTabId: "tab-1",
-  viewerPresence: "",
-  directoryFreshness: "fresh",
-  tabs: [
-    {
-      id: "tab-1",
-      title: "claude",
-      explicitName: null,
-      paneCount: 1,
-      active: true,
-      zoomed: false,
-      available: true,
-      programKey: "claude",
-      programName: "Claude Code",
-      isAgent: true,
-      agentState: "In progress",
-    },
-  ],
 });
 
 const layoutSnap = signal<LayoutShellSnapshot>({
@@ -369,7 +343,7 @@ mount(() => (
   <Window
     id={FIXTURE_WINDOW_ID}
     title="Sigo"
-    titleBar={{ style: "hidden", height: 44, controlsOffset: { x: 18, y: 15 } }}
+    titleBar={{ style: "hidden", height: 60, controlsOffset: { x: 18, y: 23 } }}
     defaultSize={{ width: 1440, height: 900 }}
   >
     {() => (
@@ -378,7 +352,6 @@ mount(() => (
         windowChrome={windowChrome}
         sidebarSpaces={sidebarSpaces}
         sidebarInbox={sidebarInbox}
-        tabBar={tabBar}
         layout={layoutSnap}
         computerSnapshot={computerSnap}
         slots={{
@@ -389,14 +362,12 @@ mount(() => (
               </View>
             ),
             // With a log state the dialog starts open over the board's entries; without one the
-            // shell's own card reads the log through `SigoComputer`.
+            // shell's own notice reads the log through `SigoComputer`.
             ...(log && {
               coreLost: () => (
                 <DeskStateCoreLostView
                   phase={phase}
-                  socketPath={computerSnap().coreSocket}
-                  onRetry={() => {}}
-                  onUseAnotherSocket={() => {}}
+                  onReconnect={() => {}}
                   onLoadCoreLog={log}
                   defaultLogOpen
                 />

@@ -4,12 +4,12 @@ use super::{
     EditLayoutResponse, HERDR_APP_DOC_NAME, HERDR_SPACE_LABEL, HERDR_TAB_LABEL,
     IDLE_CHECK_INTERVAL, IDLE_CHECKS, LayoutEditConflict, LayoutEditRejected, LayoutEditSettled,
     LayoutIntent, LayoutManager, LayoutReleaseFailure, LayoutTerminalCreated, MAX_CLOSED_SPACE_LEN,
-    MAX_COMMAND_LEN, MAX_ID_LEN, MAX_NAME_LEN, MAX_PATH_LEN, MAX_REORDER_SPACES, MAX_SPLIT_SIZES,
-    MAX_SPLIT_WEIGHT, METHOD_DOC_GET, METHOD_DOC_SET, MovePaneTarget, MovePaneZone, Path,
-    ProtoAgentPreset, ProtoMovePaneZone, ProtoSplitDirection, RECLAIM_TIMEOUT, RestoreClosedIntent,
-    SplitChildSize, SplitDirection, StatusCode, TERMINAL_NAME_LABEL, TerminalPosition,
-    TerminalRunParams, TerminalState, Trailer, Uuid, Value, VersionedSnapshot, codes,
-    collect_node_terminals, edit_layout_request, edit_layout_response, find_block_by_id,
+    MAX_COMMAND_LEN, MAX_ID_LEN, MAX_NAME_LEN, MAX_PATH_LEN, MAX_PROMPT_LEN, MAX_REORDER_SPACES,
+    MAX_SPLIT_SIZES, MAX_SPLIT_WEIGHT, METHOD_DOC_GET, METHOD_DOC_SET, MovePaneTarget,
+    MovePaneZone, Path, ProtoAgentPreset, ProtoMovePaneZone, ProtoSplitDirection, RECLAIM_TIMEOUT,
+    RestoreClosedIntent, SplitChildSize, SplitDirection, StatusCode, TERMINAL_NAME_LABEL,
+    TerminalPosition, TerminalRunParams, TerminalState, Trailer, Uuid, Value, VersionedSnapshot,
+    codes, collect_node_terminals, edit_layout_request, edit_layout_response, find_block_by_id,
     layout_ids, layout_shows_terminal, terminal_launch, terminal_placement,
     validate_layout_document,
 };
@@ -388,13 +388,23 @@ impl ParsedAgentPreset {
             Self::Antigravity => "agy",
         }
     }
+
+    /// What comes before the first message on the agent's interactive command line.
+    const fn prompt_flag(self) -> &'static str {
+        match self {
+            Self::Claude | Self::Codex => "--",
+            Self::OpenCode => "--prompt",
+            Self::Antigravity => "--prompt-interactive",
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum ParsedTerminalLaunch {
     Shell,
     Command(String),
-    AgentPreset(ParsedAgentPreset),
+    /// An agent and its first message, which may be empty.
+    AgentPreset(ParsedAgentPreset, String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -507,34 +517,46 @@ impl LayoutManager {
                     cmd.clone(),
                 ]
             }
-            ParsedTerminalLaunch::AgentPreset(preset) => {
-                if agent_extra_args.is_empty() {
-                    target_login_argv(&format!("{} <&3 >&4 2>&5 3<&- 4>&- 5>&-", preset.program()))
-                } else {
-                    let quoted_args: Vec<String> = agent_extra_args
+            ParsedTerminalLaunch::AgentPreset(preset, prompt) => {
+                let mut command = vec![preset.program().to_owned()];
+                command.extend(
+                    agent_extra_args
                         .iter()
-                        .map(|arg| self.config.agent_launch_hooks.shell_quote(arg))
-                        .collect();
-                    target_login_argv(&format!(
-                        "{} {} <&3 >&4 2>&5 3<&- 4>&- 5>&-",
-                        preset.program(),
-                        quoted_args.join(" ")
-                    ))
+                        .map(|arg| self.config.agent_launch_hooks.shell_quote(arg)),
+                );
+                if !prompt.is_empty() {
+                    command.push(format!("{} \"${AGENT_PROMPT_ENV}\"", preset.prompt_flag()));
                 }
+                target_login_argv(
+                    &format!("{} <&3 >&4 2>&5 3<&- 4>&- 5>&-", command.join(" ")),
+                    prompt,
+                )
             }
         }
     }
 }
 
-pub(super) fn target_login_argv(command: &str) -> Vec<String> {
-    vec![
+/// Carries an agent's first message past the login shell. Shells quote text in different ways, but
+/// all of them read a quoted variable as one word, so no message can end up being run.
+const AGENT_PROMPT_ENV: &str = "SIGO_AGENT_PROMPT";
+
+pub(super) fn target_login_argv(command: &str, prompt: &str) -> Vec<String> {
+    let login = r#"exec "${SHELL:-/bin/sh}" -l -c "$1" </dev/null >/dev/null 2>&1"#;
+    let mut argv = vec![
         "/bin/sh".to_owned(),
         "-c".to_owned(),
-        r#"exec 3<&0 4>&1 5>&2; exec "${SHELL:-/bin/sh}" -l -c "$1" </dev/null >/dev/null 2>&1"#
-            .to_owned(),
+        if prompt.is_empty() {
+            format!("exec 3<&0 4>&1 5>&2; {login}")
+        } else {
+            format!("exec 3<&0 4>&1 5>&2; export {AGENT_PROMPT_ENV}=\"$2\"; {login}")
+        },
         "sigo-agent".to_owned(),
         command.to_owned(),
-    ]
+    ];
+    if !prompt.is_empty() {
+        argv.push(prompt.to_owned());
+    }
+    argv
 }
 
 pub(super) fn invalid_req(msg: impl Into<String>) -> Trailer {
@@ -730,7 +752,11 @@ pub(super) fn parse_proto_intent(
                         Ok(ProtoAgentPreset::Antigravity) => ParsedAgentPreset::Antigravity,
                         _ => return Err(invalid_req("Invalid agent preset.")),
                     };
-                    ParsedTerminalLaunch::AgentPreset(preset)
+                    let prompt = ap.prompt.trim();
+                    if prompt.chars().count() > MAX_PROMPT_LEN || prompt.contains('\0') {
+                        return Err(invalid_req("Invalid agent message."));
+                    }
+                    ParsedTerminalLaunch::AgentPreset(preset, prompt.to_owned())
                 }
                 None => return Err(invalid_req("Missing create_terminal.run.")),
             };
@@ -1041,4 +1067,34 @@ fn is_interactive_shell_argv(argv: &[String]) -> bool {
             None => arg.len() > 1 && arg.starts_with('-') && !arg.contains('c'),
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_agent_gets_its_first_message_as_one_word_whatever_it_contains() {
+        let message = r#"fix 'this'\'; touch /tmp/sigo-never "$HOME" `id`"#;
+        let argv = target_login_argv(
+            &format!("printf '<%s>' \"${AGENT_PROMPT_ENV}\" <&3 >&4 2>&5 3<&- 4>&- 5>&-"),
+            message,
+        );
+        for shell in ["/bin/sh", "/bin/zsh", "/bin/bash"] {
+            if !Path::new(shell).exists() {
+                continue;
+            }
+            let output = std::process::Command::new(&argv[0])
+                .args(&argv[1..])
+                .env("SHELL", shell)
+                .output()
+                .unwrap();
+            assert_eq!(
+                String::from_utf8_lossy(&output.stdout),
+                format!("<{message}>"),
+                "{shell}"
+            );
+        }
+        assert_eq!(target_login_argv("claude", "").len(), 5);
+    }
 }

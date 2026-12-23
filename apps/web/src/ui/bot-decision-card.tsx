@@ -317,7 +317,7 @@ export function BotDecisionCard({
             type="button"
             disabled={draft.trim().length === 0}
             onClick={submitInlineCompose}
-            className={cn(BTN_BASE, "bg-accent text-fg-on-accent hover:opacity-90")}
+            className={cn(BTN_BASE, "bg-fill-primary text-fg-on-primary hover:opacity-90")}
           >
             Send
           </button>

@@ -47,7 +47,7 @@ export function DocumentEmptyState({
           type="button"
           data-slot="documents-empty-create"
           onClick={onCreateDocument}
-          className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-accent pr-4 pl-3.5 text-body font-semibold text-fg-on-accent outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
+          className="inline-flex h-8.5 cursor-pointer items-center gap-1.5 rounded-capsule border-0 bg-fill-primary pr-4 pl-3.5 text-body font-semibold text-fg-on-primary outline-none hover:opacity-90 focus-visible:ring-2 focus-visible:ring-line-focus"
         >
           <Plus aria-hidden="true" className="size-3" strokeWidth={2} />
           <span>New Document</span>

@@ -3,7 +3,7 @@
 # Desktop · Can't reach core (DeskStateCoreLost)
 
 - Source: [DeskStateCoreLost.dc.html](../DeskStateCoreLost.dc.html)
-- Source hash: `sha256:c9c6f0f5ad6a4d52`
+- Source hash: `sha256:8aad6f62fbaf272c`
 - Page title: Sigo workbench connection
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -24,7 +24,7 @@ Manifest records (`docs/design/manifest.json`):
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
 | phase=reconnecting | desktop | partial | 0 |
-| phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 3 |
+| phase=warning, log=closed / entries / loading / empty / failed | desktop | partial | 0 |
 
 State screenshots (run `pnpm design:render DeskStateCoreLost` into `docs/design/export/DeskStateCoreLost/`, 2×, not committed):
 
@@ -97,6 +97,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Your terminals do not answer”
 - “Your agents may still be running. What you see is from a minute ago.”
 - “Reconnect”
+- “View connection log”
 - “Local core · Connect · Connection failed · Failed · 2 ms”
 - “Local core · Connect · Connection failed · Failed · 3 ms”
 - “Terminal Host · Close · Terminal Host disconnected · Reconnecting · Retry #1”

@@ -10,7 +10,7 @@ Detached floating Explainer Peek overlay positioned above the pane stage without
 ## Structure
 
 - Absolute floating container over the pane stage (`top-[48px]`, `bottom-[6px]`, `left-[272px]` or `left-[6px]`, `right-[6px]`), `bg-surface-modal`, `border-line-overlay`, `rounded-(--radius-card) corner-squircle`.
-- 40px header with `book-open` icon, Explainer title, route subtitle, `Open as tab` pill button, and `Close peek` icon button.
+- 40px header with `book-open` icon, Explainer title, route subtitle, `Open` pill button, and `Close peek` icon button.
 
 ## Variants
 
@@ -32,7 +32,7 @@ Detached floating Explainer Peek overlay positioned above the pane stage without
 
 ## Accessibility
 
-- `role="dialog"` with `accessibilityLabel="<title> peek"`, focusable `Open as tab` and `Close peek` buttons, and `Escape` key dismissal restoring pane focus.
+- `role="dialog"` with `accessibilityLabel="<title> peek"`, focusable `Open` and `Close peek` buttons, and `Escape` key dismissal restoring pane focus.
 
 ## Do not
 

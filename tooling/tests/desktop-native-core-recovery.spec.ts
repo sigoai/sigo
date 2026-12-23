@@ -143,7 +143,7 @@ test.describe("native NSH desktop local core recovery & management @desktop-nati
     expect((await core.probe()).keys).not.toContain(hex("GATED"));
   });
 
-  test("SIGO-1208: a core that stays stopped shows the warning card, whose footer opens the connection log", async () => {
+  test("SIGO-1208: a core that stays stopped shows the notice, whose link opens the connection log", async () => {
     const sigoBin = resolveSigoBin();
     test.skip(!hc || !sigoBin, "Requires SIGO_TEST_HC and compiled Rust sigo binary.");
     test.setTimeout(120_000);

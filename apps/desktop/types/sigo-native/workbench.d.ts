@@ -1,5 +1,14 @@
 import type { Accessor } from "../nsh/index.d.ts";
-import type { AgentAvailabilityVm } from "./tab-bar.d.ts";
+
+/** Which coding agents this computer has (`SigoLayout.agentAvailability()`). */
+export type AgentPresetAvailability = "available" | "missing" | "unspecified";
+
+export interface AgentAvailabilityVm {
+  readonly claude: AgentPresetAvailability | (string & {});
+  readonly codex: AgentPresetAvailability | (string & {});
+  readonly opencode: AgentPresetAvailability | (string & {});
+  readonly antigravity: AgentPresetAvailability | (string & {});
+}
 
 export interface PaneSummarySnapshot {
   readonly paneId: string;
@@ -62,6 +71,8 @@ export interface SigoShellModule {
   runtimeReady(): boolean;
   automationEnabled(): boolean;
   reduceTransparency(): boolean;
+  /** Asks for files or folders and returns their paths, empty when the person cancels. */
+  choosePaths(): Promise<string[]>;
 }
 
 export interface SpaceSummaryVm {
@@ -216,6 +227,8 @@ export interface LayoutShellSnapshot {
 export interface SigoLayoutModule {
   snapshot(): Promise<Accessor<LayoutShellSnapshot>>;
   dispatch(intentJson: string): Promise<LayoutShellSnapshot>;
+  /** Goes to a terminal of the Space in front, by its place from 1; 0 is the last one. */
+  focusTerminalAt(position: number): Promise<void>;
   resolveDropZone(queryJson: string): string;
   agentAvailability(): Promise<AgentAvailabilityVm>;
 }
@@ -248,79 +261,6 @@ export interface SigoChatModule {
   retry(sessionId: string): boolean;
   close(sessionId: string): boolean;
   nowMs(): number;
-}
-
-export interface InboxEntryVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly group: string;
-  readonly state: string;
-  readonly title: string;
-  readonly agent: string;
-  readonly kind: string;
-  readonly cwd: string;
-  readonly parentTerminalId: string;
-  readonly depth: number;
-  readonly unread: boolean;
-  readonly muted: boolean;
-  readonly snoozed: boolean;
-  readonly pinned: boolean;
-  readonly since: number;
-  readonly turn: number;
-}
-
-export interface InboxGroupVm {
-  readonly label: string;
-  readonly count: number;
-  readonly collapsed: boolean;
-}
-
-export interface InboxFallbackVm {
-  readonly environmentId: string;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly title: string;
-}
-
-export interface InboxJumpResultVm {
-  readonly jumped: boolean;
-  readonly coreId: string;
-  readonly terminalId: string;
-  readonly paneId: string;
-  readonly isPeek: boolean;
-}
-
-export interface InboxSnapshotVm {
-  readonly connected: boolean;
-  readonly inboxCollapsed: boolean;
-  readonly needsYouCount: number;
-  readonly hasFallback: boolean;
-  readonly fallback: readonly InboxFallbackVm[];
-  readonly groups: readonly InboxGroupVm[];
-  readonly entries: readonly InboxEntryVm[];
-  readonly handoffActive: boolean;
-  readonly handoffTerminalId: string;
-  readonly handoffTitle: string;
-  readonly handoffLeftAt: number;
-  readonly handoffExpiresAt: number;
-  readonly revision: number;
-}
-
-export interface HandoffStateVm {
-  readonly phase: string;
-  readonly away: boolean;
-  readonly focusedCoreId: string;
-  readonly focusedTerminalId: string;
-  readonly focusedSinceMs: number;
-  readonly handoffActive: boolean;
-  readonly handoffTerminalId: string;
-  readonly handoffTitle: string;
-  readonly handoffLeftAt: number;
-  readonly handoffExpiresAt: number;
-  readonly focusReportsSent: number;
-  readonly presenceReportsSent: number;
-  readonly revision: number;
 }
 
 export interface ScratchSnapshot {
@@ -389,29 +329,4 @@ export interface SigoScratchModule {
   setStageGeometry(width: number, height: number): ScratchSnapshot;
   setSheetHeight(height: number): ScratchSnapshot;
   setSheetSize(width: number, height: number): ScratchSnapshot;
-}
-
-export interface InboxDeviceApproval {
-  readonly environmentId: string;
-  readonly deviceId: string;
-  readonly name: string;
-  readonly code: string;
-  readonly expiresAtMs: number;
-}
-
-export interface SigoInboxModule {
-  deviceApprovals(): Promise<readonly InboxDeviceApproval[]>;
-  approveDevice(
-    environmentId: string,
-    deviceId: string,
-    code: string,
-    expiresAtMs: number,
-  ): Promise<boolean>;
-  refresh(): Promise<InboxSnapshotVm>;
-  nextNeedsYou(): Promise<InboxJumpResultVm>;
-  openEntry(coreId: string, terminalId: string): Promise<InboxJumpResultVm>;
-  markEntry(coreId: string, terminalId: string, action: string): Promise<InboxSnapshotVm>;
-  toggleCollapsed(): Promise<InboxSnapshotVm>;
-  toggleGroup(group: string): Promise<InboxSnapshotVm>;
-  handoffState(): Promise<HandoffStateVm>;
 }

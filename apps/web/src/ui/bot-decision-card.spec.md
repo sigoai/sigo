@@ -54,13 +54,14 @@ Unified interactive DecisionCard rendered inside Bot conversations, Inbox attent
 - `fg-muted`: secondary metadata and body labels
 - `fg-subtle`: tertiary timestamps and task tags
 - `fg-disabled`: muted text on stale/expired cards
-- `fg-on-accent`: primary action button label
+- `fg-on-primary`: primary action button label
 - `fg-terminal`: command code text inside terminal well
 - `fg-terminal-dim`: prompt glyph inside terminal well
 - `status-attention`: amber icon and Guardrail header accent
 - `status-done`: settled confirmation check and passed check indicators
 - `danger`: failed header and destructive action accent
-- `accent`: primary action capsule fill and focus/link accent; text actions (`Open terminal`, `N more files`, question `Back` / `Next` / `Send`) are underlined at rest (decision 0176)
+- `fill-primary`: primary action capsule fill (decision 0170)
+- `accent`: picked option key and links; text actions (`Open terminal`, `N more files`, question `Back` / `Next` / `Send`) are underlined at rest (decision 0176)
 - `radius-card`: outer card radius
 - `radius-inner`: nested rule/command/stale banner radius
 - `radius-capsule`: action pill and chip radius

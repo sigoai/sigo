@@ -85,8 +85,8 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
 
   const insetClass = computed(() =>
     props.sidebarCollapsed?.()
-      ? "absolute top-[48px] bottom-[6px] left-[6px]"
-      : "absolute top-[48px] bottom-[6px] left-[270px]",
+      ? "absolute top-[8px] bottom-[8px] left-[8px]"
+      : "absolute top-[8px] bottom-[8px] left-[264px]",
   );
 
   return (
@@ -107,7 +107,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
             style={{
               opacity: opacityAnim,
               pointerEvents: "box-none",
-              right: 6 + (props.rightRailInlineWidth?.() ?? 0),
+              right: 8 + (props.rightRailInlineWidth?.() ?? 0),
             }}
           >
             <View
@@ -139,7 +139,7 @@ export function ExplainerPeek(props: ExplainerPeekProps) {
                 class="h-[28px] shrink-0 flex-row items-center gap-1.5 px-3 rounded-(--radius-capsule) bg-fill-regular hover:bg-fill-hover cursor-default select-none"
                 onPress={handlePin}
               >
-                <Text class="text-(--text-body-sm) font-medium text-fg">Open as tab</Text>
+                <Text class="text-(--text-body-sm) font-medium text-fg">Open</Text>
               </View>
 
               <IconButton

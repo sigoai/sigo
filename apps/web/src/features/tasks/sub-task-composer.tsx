@@ -232,7 +232,7 @@ export function SubTaskComposer({
           Cancel
         </Button>
         <Button
-          variant="accent"
+          variant="primary"
           size="small"
           disabled={paste ? !canCreateBatch : !title}
           onClick={paste ? submitPaste : () => submit(false)}

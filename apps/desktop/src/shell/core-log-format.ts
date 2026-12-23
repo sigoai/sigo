@@ -74,3 +74,12 @@ export function formatCoreLogEntry(entry: CoreLogEntryVm): string {
   if (entry.attempt) parts.push(`Retry #${entry.attempt}`);
   return parts.join(" · ");
 }
+
+/** How old the frozen view is, written out for a sentence. */
+export function formatLostAge(ms: number): string {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 2) return "a minute ago";
+  if (minutes < 60) return `${minutes} minutes ago`;
+  const hours = Math.floor(minutes / 60);
+  return hours === 1 ? "an hour ago" : `${hours} hours ago`;
+}

@@ -41,7 +41,7 @@ export function ProjectDeletedSlot({ project, workspaceContext }: ProjectDetailS
         </p>
         {canRestore && (
           <Button
-            variant="accent"
+            variant="primary"
             size="small"
             className="h-7.5 px-3.5 font-semibold"
             onClick={() => restoreProject(project.id)}

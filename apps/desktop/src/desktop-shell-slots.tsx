@@ -1,4 +1,4 @@
-import type { Accessor } from "nsh";
+import type { Accessor, JSX } from "nsh";
 import { View } from "nsh";
 import {
   type AccountSnapshot,
@@ -15,143 +15,27 @@ import {
   type SidebarInboxSliceVm,
   type SidebarSpacesSliceVm,
   SigoComputer,
-  type TabBarSliceVm,
   type UpdaterSnapshot,
   type WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { FilePeekOverlay, FilesRail } from "./files/index.ts";
-import { InboxPanel } from "./inbox/index.ts";
 import { CommandPaletteOverlay } from "./palette/index.ts";
 import {
   type CoreLostPhase,
   type DeskShellMainStageSlots,
   type DeskShellOverlaySlots,
   type DeskShellRightRailSlot,
-  type DeskShellSidebarSlots,
-  type DeskShellTitleBarSlots,
   DeskStateCoreLostView,
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
-import { createDefaultSidebarBotsSlots } from "./sidebar-bots/index.ts";
-import { SpacesSection } from "./sidebar/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WebSurfaceView } from "./web-surface/index.ts";
+import type { PaneFiles } from "./workbench/chrome/PaneTitleRow.tsx";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
 import type { ScratchStageBounds } from "./workbench/scratch/scratch-sheet-model.ts";
 import { SplitTree } from "./workbench/split/SplitTree.tsx";
-import { CollapsedSpaceChip, TabBar, TitleBarHints } from "./workbench/tabs/index.ts";
-
-export interface ResolveTitleBarSlotsInput {
-  readonly customSlots?: DeskShellTitleBarSlots | undefined;
-  readonly activeSpaceId: Accessor<string>;
-  readonly activeSpaceName: Accessor<string>;
-  readonly viewerPresence: Accessor<string>;
-  readonly directoryFreshness: Accessor<string>;
-  readonly tabBar?: Accessor<TabBarSliceVm> | undefined;
-  readonly layout?: Accessor<LayoutShellSnapshot> | undefined;
-  readonly scratch?: Accessor<ScratchSnapshot> | undefined;
-  readonly onOpenNewTerminal: () => void;
-}
-
-export function resolveTitleBarSlots(input: ResolveTitleBarSlotsInput): DeskShellTitleBarSlots {
-  return {
-    leading:
-      input.customSlots?.leading ??
-      (() => (
-        <CollapsedSpaceChip spaceId={input.activeSpaceId} spaceName={input.activeSpaceName} />
-      )),
-    tabs:
-      input.customSlots?.tabs ??
-      (() =>
-        input.tabBar || input.layout ? (
-          <TabBar
-            onOpenNewTerminal={input.onOpenNewTerminal}
-            {...(input.tabBar ? { tabBar: input.tabBar } : {})}
-            {...(input.layout ? { layout: input.layout } : {})}
-            {...(input.scratch ? { scratch: input.scratch } : {})}
-          />
-        ) : null),
-    trailing:
-      input.customSlots?.trailing ??
-      (() => (
-        <TitleBarHints
-          viewerPresence={input.viewerPresence}
-          directoryFreshness={input.directoryFreshness}
-        />
-      )),
-  };
-}
-
-export interface ResolveSidebarSlotsInput {
-  readonly customSlots?: DeskShellSidebarSlots | undefined;
-  readonly sidebarBots?: Accessor<SidebarBotsSliceVm> | undefined;
-  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
-  readonly sidebarInbox?: Accessor<SidebarInboxSliceVm> | undefined;
-  readonly computers?: Accessor<ComputersSnapshot> | undefined;
-  readonly activeWebRoute: Accessor<string>;
-  readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
-  readonly resolvedTheme: Accessor<"dark" | "light">;
-  readonly onOpenSettings: () => void;
-  readonly computerNotice?: Accessor<boolean>;
-  readonly onOpenComputer?: () => void;
-  readonly onOpenAddPhone: () => void;
-  readonly onOpenAccountAndDevices: () => void;
-}
-
-export function resolveSidebarSlots(input: ResolveSidebarSlotsInput): DeskShellSidebarSlots {
-  const defaultBotsSlots = input.sidebarBots
-    ? createDefaultSidebarBotsSlots({
-        slice: input.sidebarBots,
-        activeWebRoute: input.activeWebRoute,
-        ...(input.webSurface ? { webSurface: input.webSurface } : {}),
-        onOpenSettings: input.onOpenSettings,
-        ...(input.computerNotice ? { computerNotice: input.computerNotice } : {}),
-        ...(input.onOpenComputer ? { onOpenComputer: input.onOpenComputer } : {}),
-        onOpenAddPhone: input.onOpenAddPhone,
-        onOpenAccountAndDevices: input.onOpenAccountAndDevices,
-      })
-    : {};
-
-  return {
-    ...(input.customSlots?.search ? { search: input.customSlots.search } : {}),
-    ...(input.customSlots?.bots
-      ? { bots: input.customSlots.bots }
-      : defaultBotsSlots.bots
-        ? { bots: defaultBotsSlots.bots }
-        : {}),
-    spaces:
-      input.customSlots?.spaces ??
-      (() =>
-        input.sidebarSpaces ? (
-          <SpacesSection
-            spaces={input.sidebarSpaces}
-            {...(input.computers ? { computers: input.computers } : {})}
-          />
-        ) : null),
-    inbox:
-      input.customSlots?.inbox ??
-      (() =>
-        input.sidebarInbox ? (
-          <InboxPanel
-            inbox={input.sidebarInbox}
-            theme={input.resolvedTheme()}
-            localDeviceApprovals
-          />
-        ) : null),
-    ...(input.customSlots?.explainers
-      ? { explainers: input.customSlots.explainers }
-      : defaultBotsSlots.explainers
-        ? { explainers: defaultBotsSlots.explainers }
-        : {}),
-    ...(input.customSlots?.footer
-      ? { footer: input.customSlots.footer }
-      : defaultBotsSlots.footer
-        ? { footer: defaultBotsSlots.footer }
-        : {}),
-  };
-}
 
 export interface ResolveMainStageSlotsInput {
   readonly customSlots?: DeskShellMainStageSlots | undefined;
@@ -161,7 +45,9 @@ export interface ResolveMainStageSlotsInput {
   readonly webSurface?: Accessor<WebSurfaceSnapshot> | undefined;
   readonly emptyWorkKind: Accessor<EmptyWorkKind>;
   readonly corePhase: Accessor<CoreLostPhase>;
-  readonly onNewTerminal: () => void;
+  readonly sidebarSpaces?: Accessor<SidebarSpacesSliceVm> | undefined;
+  readonly files?: PaneFiles | undefined;
+  readonly home?: (() => JSX.Element) | undefined;
   readonly onOpenSettings: () => void;
 }
 
@@ -169,12 +55,15 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
   return {
     workbench:
       input.customSlots?.workbench ??
-      ((stageProps: { readonly hidden: Accessor<boolean> }) =>
+      ((stageProps) =>
         input.layout ? (
           <SplitTree
             layout={input.layout}
             snapshot={input.snapshot}
             stageHidden={stageProps.hidden}
+            leadInset={stageProps.leadInset}
+            {...(input.sidebarSpaces ? { spaces: input.sidebarSpaces } : {})}
+            {...(input.files ? { files: input.files } : {})}
           />
         ) : null),
     emptyWork:
@@ -182,7 +71,6 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
       (() => (
         <DeskStateEmptyWorkView
           kind={input.emptyWorkKind}
-          onNewTerminal={input.onNewTerminal}
           onFindAgain={() => {
             void SigoComputer.retry();
           }}
@@ -194,14 +82,17 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
       (() => (
         <DeskStateCoreLostView
           phase={input.corePhase}
-          socketPath={() => input.computerSnapshot?.().coreSocket ?? ""}
-          onRetry={() => {
+          onReconnect={() => {
             void SigoComputer.retry();
           }}
-          onUseAnotherSocket={input.onOpenSettings}
           onLoadCoreLog={() => SigoComputer.coreLog()}
         />
       )),
+    ...(input.customSlots?.home
+      ? { home: input.customSlots.home }
+      : input.home
+        ? { home: input.home }
+        : {}),
     webSurface:
       input.customSlots?.webSurface ??
       ((surfaceProps) =>
@@ -218,8 +109,6 @@ export function resolveMainStageSlots(input: ResolveMainStageSlotsInput): DeskSh
 export interface ResolveRightRailSlotInput {
   readonly customSlot?: DeskShellRightRailSlot | undefined;
   readonly filesRail?: Accessor<FilesRailSliceVm> | undefined;
-  readonly width: Accessor<number>;
-  readonly onWidthChange: (nextWidth: number) => void;
 }
 
 export function resolveRightRailSlot(
@@ -229,15 +118,7 @@ export function resolveRightRailSlot(
   if (!input.filesRail) return undefined;
   const slice = input.filesRail;
   return {
-    content: (railProps) => (
-      <FilesRail
-        slice={slice}
-        mode={railProps.mode}
-        width={input.width}
-        onWidthChange={input.onWidthChange}
-        onClose={railProps.onClose}
-      />
-    ),
+    content: () => <FilesRail slice={slice} />,
   };
 }
 

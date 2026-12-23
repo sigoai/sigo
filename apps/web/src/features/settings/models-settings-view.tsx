@@ -118,7 +118,7 @@ function ModelsEmptyState({
       </div>
       <Button
         type="button"
-        variant="accent"
+        variant="primary"
         size="small"
         aria-haspopup="dialog"
         data-slot="models-empty-add-provider"
