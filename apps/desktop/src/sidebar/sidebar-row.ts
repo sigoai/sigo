@@ -52,6 +52,8 @@ export interface SidebarRow {
   readonly expanded: boolean | null;
   /** Name of the `+` button; empty when the row has none. */
   readonly addLabel: string;
+  /** The `+` cannot be used; its name says why. */
+  readonly addOff: boolean;
   /** Last row of a branch, followed by a little room. */
   readonly last: boolean;
   readonly tip: string;

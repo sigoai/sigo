@@ -20,6 +20,7 @@ import {
   Tooltip,
 } from "../ui/index.ts";
 import { nativeSidebarActions, type SidebarActions } from "./sidebar-actions.ts";
+import { unseenResultOf } from "./sidebar-bot-rows.ts";
 import { agentMenu, computerMenu, createInSpaceMenu, spaceMenu } from "./sidebar-menus.ts";
 import { computerKey, type SidebarRow, spaceKey } from "./sidebar-row.ts";
 import { buildSidebarTree } from "./sidebar-tree.ts";
@@ -115,9 +116,13 @@ export function DeskSidebar(props: DeskSidebarProps) {
       case "newBot":
         newBot();
         return;
-      case "bot":
-        actions.openPage(`bot:${target.bot.botId}`, target.bot.route, target.bot.name);
+      case "bot": {
+        const { bot } = target;
+        const result = unseenResultOf(bot, props.inbox?.()?.entries ?? []);
+        if (result) actions.openTarget(result);
+        else actions.openPage(`bot:${bot.botId}`, bot.route, bot.name);
         return;
+      }
       case "agent":
         actions.openTarget({
           kind: "terminal",

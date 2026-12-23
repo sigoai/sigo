@@ -78,8 +78,8 @@ function branchEntry(
 
 /** Why `Resize pane` is off, or `null` when a divider can move. */
 function resizeUnavailable({ split }: PaneMenuContext): string | null {
-  if (split === "none") return "no split";
-  return split === "hidden" ? "show split first" : null;
+  if (split === "none") return "No split";
+  return split === "hidden" ? "Show split first" : null;
 }
 
 function chatViewEntries(
@@ -115,7 +115,7 @@ function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly D
     ...(ctx.chatView ? chatViewEntries(ctx.chatView, actions.setChatView) : []),
     {
       id: "resize-pane",
-      label: unavailable ? `Resize pane (${unavailable})` : "Resize pane",
+      label: menuLabel("Resize pane", unavailable),
       disabled: unavailable !== null,
       onSelect: actions.resize,
     },

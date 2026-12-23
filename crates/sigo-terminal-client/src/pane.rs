@@ -1123,6 +1123,18 @@ impl TerminalPane {
         Ok(snap)
     }
 
+    /// Closes the search if it is open. Returns `false` when there is none, so the key that asked
+    /// can go to the program.
+    pub fn dismiss_search(&self) -> bool {
+        if !self.search_snapshot().open {
+            return false;
+        }
+        if let Err(error) = self.close_search() {
+            tracing::warn!(%error, "terminal search did not clear");
+        }
+        true
+    }
+
     /// Runs `sigo-vt` search across scrollback + viewport and scrolls the first match into view.
     pub fn set_search_query(
         &self,

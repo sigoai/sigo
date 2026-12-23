@@ -29,6 +29,8 @@ export interface SidebarSpaceSliceVm {
   readonly active: boolean;
   readonly folder: string;
   readonly checkoutPath: string | null;
+  /** Its layout belongs to a Remote machine, so `folder` is not on this computer's disk. */
+  readonly isRemoteMachine: boolean;
   readonly terminals: readonly SidebarTerminalSliceVm[];
 }
 

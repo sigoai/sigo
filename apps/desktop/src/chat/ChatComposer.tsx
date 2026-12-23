@@ -351,6 +351,7 @@ export function ChatComposer(props: ChatComposerProps) {
           configOptions={props.configOptions}
           detailMode={props.detailMode}
           uploadingCount={uploadingCount}
+          sendWaiting={props.sending}
           onSelectConfig={props.onSelectConfig}
           onToggleDetailMode={props.onToggleDetailMode}
           onOpenTerminal={props.onOpenTerminal}

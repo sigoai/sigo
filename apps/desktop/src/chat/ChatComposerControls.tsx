@@ -73,6 +73,8 @@ export interface ChatComposerSettingsBarProps {
   readonly configOptions: Accessor<readonly AgentConfigOptionVm[]>;
   readonly detailMode: Accessor<ChatDetailMode>;
   readonly uploadingCount: Accessor<number>;
+  /** Send was pressed, and the message waits for its images. */
+  readonly sendWaiting: Accessor<boolean>;
   readonly onSelectConfig: (configId: string, value: string) => void;
   readonly onToggleDetailMode: () => void;
   readonly onOpenTerminal: () => void;
@@ -225,9 +227,10 @@ export function ChatComposerSettingsBar(props: ChatComposerSettingsBarProps) {
         {() => {
           const count = props.uploadingCount();
           if (count === 0) return null;
+          const uploading = `Uploading ${count} ${count === 1 ? "image" : "images"}`;
           return (
             <Text role="status" class="text-(--text-caption) text-fg-subtle">
-              {`Uploading ${count} ${count === 1 ? "image" : "images"}. It is sent when that is done.`}
+              {props.sendWaiting() ? `${uploading}. It is sent when that is done.` : uploading}
             </Text>
           );
         }}

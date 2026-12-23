@@ -62,13 +62,13 @@ function hasTarget(action: NativeDesktopCommandId, layout: LayoutShellSnapshot):
     case "split-left":
     case "split-up":
     case "rename-pane":
-    case "terminal-search":
     case "redraw-terminal":
     case "scroll-page-up":
     case "scroll-page-down":
     case "scroll-top":
     case "scroll-bottom":
       return inTerminal;
+    case "terminal-search":
     case "copy-terminal-id":
       return layout.peek.open || inTerminal;
     case "close-pane":

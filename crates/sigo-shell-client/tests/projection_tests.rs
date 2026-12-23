@@ -208,7 +208,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
         },
     );
 
-    projection.set_layout("env-mac", scene);
+    projection.set_layout("env-mac", scene.clone());
     projection.set_directory(
         "env-mac",
         EnvironmentDirectoryInfo {
@@ -290,6 +290,18 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
     assert_eq!(mac.remote_machines[0].name, "gpu-box");
     assert!(mac.remote_machines[0].online);
     assert_eq!(mac.remote_machines[0].terminal_count, 1);
+
+    // The Spaces come from one core: this Computer's own, or the Remote machine that is open.
+    assert!(mac.spaces.iter().all(|space| !space.is_remote_machine));
+    scene.core_id = String::from("core-gpu");
+    projection.set_layout("env-mac", scene);
+    let spaces_slice = projection.sidebar_spaces();
+    assert!(
+        spaces_slice.computers[0]
+            .spaces
+            .iter()
+            .all(|space| space.is_remote_machine)
+    );
 }
 
 #[test]

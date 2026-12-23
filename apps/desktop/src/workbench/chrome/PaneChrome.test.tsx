@@ -33,7 +33,7 @@ test("the title row names the pane, opens its menu, and updates alone", async ()
 
   // Rename happens in place, and Escape keeps the old name.
   await app.press("id:pane-title-button-p1");
-  await app.press("id:btn-select-rename-menu");
+  await app.press("id:btn-select-rename-pane");
   await app.waitFor("id:pane-rename-input-p1");
   await app.keyboard.press("Escape");
   expect(app.shows("id:pane-rename-input-p1")).toBe(false);
@@ -190,6 +190,21 @@ test("Resize mode puts Cancel and Save in the title row of its pane alone", asyn
   await app.press("id:btn-p1-resizing");
   expect(app.shows("id:pane-resize-save-p1")).toBe(false);
   expect(app.shows("id:pane-view-toggle-p1")).toBe(true);
+});
+
+test("a worktree list that cannot be read says so", async () => {
+  const app = await open("./PaneChrome.fixture.tsx", {
+    width: 1120,
+    height: 560,
+    modules: {
+      "sigo-native": {
+        "SigoLayout.dispatch": () => Promise.reject(new Error("not a repository")),
+      },
+    },
+  });
+  await app.press("id:pane-title-button-p1");
+  await app.press("id:btn-select-new-worktree");
+  await app.waitFor("Could not list the worktrees of this Space. Check its folder and try again.");
 });
 
 test("the top of terminal history says whether older output was dropped, clear of the other overlays", async () => {

@@ -18,7 +18,7 @@
         },
         {
           "state": {},
-          "what": "The reason a row is off follows its label (New worktree… - Not a Git repository), and a footer is a disabled row.",
+          "what": "The reason a row is off follows its label (New worktree… (not a Git repository)), and a footer is a disabled row.",
           "reason": "A native macOS menu has no note at the right of a row and no footer (decision 0156).",
           "ticket": "SIGO-1205"
         },
@@ -778,7 +778,7 @@
     {
       "board": "PaneCard",
       "state": {
-        "resize": "none|on|tight"
+        "resize": "none|on|tight|below"
       },
       "platform": "desktop",
       "target": {
@@ -1204,6 +1204,19 @@
       "state": {
         "agent": "claude",
         "state": "image"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/chat/ChatComposer.tsx#ChatComposer"
+      },
+      "fixture": "desktop-native:apps/desktop/src/chat/fixtures/ChatComposer.fixture.tsx",
+      "status": "partial"
+    },
+    {
+      "board": "ChatComposer",
+      "state": {
+        "agent": "claude",
+        "state": "imageWaiting"
       },
       "platform": "desktop",
       "target": {

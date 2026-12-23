@@ -29,7 +29,7 @@ One pane as a card ([PaneCard.dc.html](../../../../../docs/design/PaneCard.dc.ht
 - `view`: terminal / chat / summary / changes
 - `chatAvailable`: true / false
 - `requestMode`: options / question / terminal
-- `resize`: none / on / tight (Decision 0180; tight below 260px, where only the keys fit)
+- `resize`: none / on / tight / below (Decision 0180; tight below 260px, or 350px beside the window controls, where only the keys fit; below under 186px beside the window controls, where the keys sit under the title row)
 - `agent`: claude / codex / agy / shell
 - `drag`: none / grip / gripHover / dragSource / ghost / dropLeft / dropRight / dropTop / dropBottom / dropSwap / dropOuter
 

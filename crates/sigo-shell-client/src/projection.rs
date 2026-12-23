@@ -376,6 +376,18 @@ impl ComputerRecord {
     }
 
     /// Terminals by id. Terminal ids repeat across cores, so those of `scene_core_id` win.
+    /// Whether `core_id` is a Remote machine. One that went offline is known by its machine alone,
+    /// whose ID is also the ID of its core.
+    fn is_remote_machine(&self, core_id: &str) -> bool {
+        self.machines.contains_key(core_id)
+            || self.directory.as_ref().is_some_and(|directory| {
+                directory
+                    .cores
+                    .iter()
+                    .any(|core| core.core_id == core_id && core.machine.is_some())
+            })
+    }
+
     fn terminal_lookup(
         &self,
         scene_core_id: &str,
@@ -1365,6 +1377,7 @@ fn project_computer_spaces(
         .map(|s| (s.id.as_str(), s))
         .collect();
     let terminal_lookup = record.terminal_lookup(&layout.core_id);
+    let is_remote_machine = record.is_remote_machine(&layout.core_id);
 
     let mut space_name_by_id = BTreeMap::new();
     let mut terminal_space_by_id = BTreeMap::new();
@@ -1432,6 +1445,7 @@ fn project_computer_spaces(
                 && entry.space_id == active_space_id,
             folder,
             checkout_path,
+            is_remote_machine,
             terminals,
         });
     }

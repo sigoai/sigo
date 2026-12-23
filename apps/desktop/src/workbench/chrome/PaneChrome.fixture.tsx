@@ -12,7 +12,12 @@ import {
   makeFixtureLayoutSnapshot,
   makeFixtureShellSnapshot,
 } from "../../shell/fixture-snapshots.ts";
-import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
+import {
+  Button,
+  getLastPopupMenuSnapshot,
+  selectLastPopupMenuItem,
+  ToastViewport,
+} from "../../ui/index.ts";
 import {
   DEFAULT_PANE_FIXTURE_BOOT,
   makeFixtureLivePane,
@@ -82,7 +87,12 @@ async function readBoot(): Promise<PaneFixtureBoot> {
 const boot = await readBoot();
 const filesOpen = signal(false);
 const around: PaneSurroundings = {
-  space: () => ({ ...NO_PANE_SPACE, name: "sigo", branch: "main" }),
+  space: () => ({
+    ...NO_PANE_SPACE,
+    name: "sigo",
+    branch: "main",
+    worktrees: [{ spaceId: "space-1", label: "main", current: true }],
+  }),
   leadInset: () => 0,
   split: () => boot.interactive,
   tucked: () => [],
@@ -341,12 +351,13 @@ mount(() => (
                 menuEndFlag.set(ids.has("end-terminal") ? "end:yes" : "end:no");
               }}
             />
-            <Button
-              testID="btn-select-rename-menu"
-              size="sm"
-              label="Select Rename"
-              onPress={() => selectLastPopupMenuItem("rename-pane")}
-            />
+            {["rename-pane", "new-worktree"].map((id) => (
+              <Button
+                testID={`btn-select-${id}`}
+                label={`Select ${id}`}
+                onPress={() => selectLastPopupMenuItem(id)}
+              />
+            ))}
           </View>
           <View class="flex-row items-center gap-3 px-1">
             <Text testID="pane-menu-id" class="text-(--text-caption) text-fg-muted">
@@ -379,6 +390,7 @@ mount(() => (
               skipNativeMenuPopup={true}
             />
           </View>
+          <ToastViewport />
         </View>
       ) : (
         <View class="flex-1 p-1.5 bg-surface-ground">

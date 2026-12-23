@@ -283,9 +283,11 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
   );
   const specs = computed(() => buildNshKeymapSpecs(effective()));
 
-  const webContentVisible = computed(
-    () => (props.webSurface?.().presentation.kind ?? "workbench") !== "workbench",
-  );
+  // Home is native: the Web surface stays hidden under it (decision 0169).
+  const webContentVisible = computed(() => {
+    const kind = props.webSurface?.().presentation.kind;
+    return kind === "page" || kind === "peek";
+  });
 
   const recording = computed(() => props.shortcuts().diagnosticFocused);
 
@@ -330,12 +332,8 @@ export function DesktopShortcutsBootstrap(props: DesktopShortcutsBootstrapProps)
     const menuItems = buildDesktopMenuItems(effective(), {
       sidebarCollapsed: layoutSnap?.sidebarCollapsed ?? false,
       paletteOpen: snap.paletteOpen,
-      hasActiveSpace: Boolean(layoutSnap?.activeSpaceId),
-      hasFocusedPane: Boolean(layoutSnap?.focusedPaneId),
-      hasFocusedTerminal:
-        layoutSnap?.panes.some(
-          (pane) => pane.paneId === layoutSnap.focusedPaneId && pane.terminalId.length > 0,
-        ) ?? false,
+      layout: layoutSnap,
+      scratchFocused: Boolean(scratchSnap?.open && scratchOwnsFocus(scratchSnap.focusTarget)),
       activeSpaceId: layoutSnap?.activeSpaceId ?? "",
       menuGeneration: snap.menuGeneration,
       ...(scratchSnap ? { scratch: scratchMenuStateFromSnapshot(scratchSnap) } : {}),

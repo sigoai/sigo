@@ -60,6 +60,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
+          isRemoteMachine: false,
         },
       ],
       remoteMachines: [],

@@ -138,3 +138,21 @@ test("draws a waiting Bot task on its Bot, and never as an agent", () => {
   ]);
   expect(tree.home.extra).toBe("2");
 });
+
+test("another computer keeps its +, which says why it is off", () => {
+  const slice = makeFixtureSidebarSpaces();
+  const [self] = slice.computers;
+  if (!self) throw new Error("the fixture has one computer");
+  const other = { ...self, environmentId: "tokyo", name: "vps-tokyo", isSelf: false, spaces: [] };
+  const rowOf = (computer: ComputerGroupSliceVm) => {
+    const { computers } = build([], [], { spaces: { ...slice, computers: [self, computer] } });
+    const row = computers.find((item) => item.key === "computer:tokyo");
+    return { label: row?.addLabel, off: row?.addOff };
+  };
+  expect(rowOf(other)).toEqual({
+    label: "New Space on vps-tokyo (only available on this computer)",
+    off: true,
+  });
+  // An offline computer says so in its row.
+  expect(rowOf({ ...other, status: "offline", online: false })).toEqual({ label: "", off: false });
+});

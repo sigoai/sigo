@@ -164,8 +164,12 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await press(KEY.zoomIn, "webview");
     await expect.poll(pageZoom).toBeCloseTo(1.1);
 
-    // The sidebar has the keyboard while the page covers the terminal.
-    await client().call("test.window.clickElement", { testId: "sidebar-group-computers" });
+    // The sidebar has the keyboard while the page covers the terminal. The row of the computer only
+    // folds; a Space or an agent under it would leave the page.
+    const environmentId = (await client().daemonHello()).daemon?.environmentId ?? "";
+    await client().call("test.window.clickElement", {
+      testId: `sidebar-row-computer:${environmentId}`,
+    });
     await press(KEY.zoomIn, "shell");
     await expect.poll(pageZoom).toBeCloseTo(1.2);
     expect(await fontSize()).toBe(initialFont);
@@ -186,9 +190,9 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     await press(KEY.reset, "webview");
     await expect.poll(pageZoom).toBe(1);
     await expect.poll(reservedWidth).toBeGreaterThan(60);
-    // The page fills the window once the sidebar has finished sliding away.
+    // The page is a card that fills the window once the sidebar has finished sliding away.
     const windowWidth = (await client().windowPlacement()).bounds?.width ?? 0;
-    await expect.poll(innerWidth).toBe(windowWidth);
+    await expect.poll(innerWidth).toBeGreaterThan(windowWidth - 24);
     const controlsWidth = await reservedWidth();
     for (const [key, limit] of [
       [KEY.zoomIn, 2],
@@ -229,7 +233,10 @@ test.describe("native Desktop page zoom @desktop-native", () => {
     expect(await pageZoom()).toBeCloseTo(0.6);
 
     // With a Peek open, a focused terminal owns the same keys and changes its font once.
-    await client().call("test.window.clickTerminal", { paneId: PANE });
+    // The Peek covers the pane, so no click reaches the terminal.
+    await expect
+      .poll(async () => (await client().webviewFocus({ target: "pane", paneId: PANE })).focused)
+      .toBe(true);
     await press(KEY.zoomIn, PANE);
     // The font steps through 14, 16, 18: a second run of the command would reach 18.
     await expect.poll(fontSize).toBe(16);

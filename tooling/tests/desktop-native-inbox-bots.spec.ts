@@ -113,7 +113,17 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
         .poll(() => client.call("test.window.clickElement", { testId }), { timeout: 25_000 })
         .toEqual({ clicked: true });
     const sidebar = async () => sidebarSchema.parse(await client.call("inbox.sidebar"));
-    const next = () => client.call("shortcuts.invokeMenuItem", { id: "next-attention" });
+    // The window runs this Command, so choose the real item once the window knows who waits.
+    const next = async (waiting: number) => {
+      const home = { testId: "sidebar-row-home" };
+      await expect
+        .poll(async () => JSON.stringify(await client.call("test.window.elementLabel", home)), {
+          timeout: 25_000,
+        })
+        .toContain(`${waiting} waiting`);
+      const item = ["Terminal", "Navigation", "Next needing you  ⇧⌘J"];
+      expect(await client.applicationMenuItem(item, true)).toBe(true);
+    };
     const mainArea = async () => {
       const web = await client.webviewState();
       const { peek } = await client.layoutSnapshot();
@@ -160,6 +170,31 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
       .toEqual(["In progress"]);
 
+    // The sidebar row of the Bot does the same for a result that finished meanwhile.
+    await click("sidebar-row-home");
+    await expect.poll(mainArea).toEqual({ page: null, home: true, peek: null });
+    await withLocalDaemon(join(root, "state"), async ({ rpc }) => {
+      const { task } = await createBotTask(rpc, {
+        botId: bot.id,
+        title: "Monthly report",
+        startSession: false,
+      });
+      await updateBotTask(rpc, {
+        botId: bot.id,
+        taskId: task.id,
+        action: "set_status",
+        status: "done",
+      });
+    });
+    await expect
+      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
+      .toEqual(["Done", "In progress"]);
+    await click(`sidebar-row-bot:${bot.id}`);
+    await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
+    await expect
+      .poll(async () => (await sidebar()).entries.map(({ group }) => group), { timeout: 25_000 })
+      .toEqual(["In progress"]);
+
     // Only the Bot waits: Next opens it.
     await click("sidebar-row-home");
     await expect.poll(mainArea).toEqual({ page: null, home: true, peek: null });
@@ -172,7 +207,7 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
       }),
     );
     await expect.poll(async () => (await sidebar()).needsYouCount, { timeout: 25_000 }).toBe(1);
-    await next();
+    await next(1);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
 
     // An agent waits too: Next moves from the Bot to the agent, then back to the Bot.
@@ -209,11 +244,11 @@ test.describe("native NSH desktop Bot tasks @desktop-native", () => {
     const agent = (await sidebar()).entries
       .map(({ target }) => target)
       .find((target) => target.kind === "terminal");
-    await next();
+    await next(2);
     await expect
       .poll(mainArea, { timeout: 25_000 })
       .toEqual({ page: null, home: false, peek: agent?.terminalId });
-    await next();
+    await next(2);
     await expect.poll(mainArea, { timeout: 25_000 }).toEqual(botPage);
   });
 });

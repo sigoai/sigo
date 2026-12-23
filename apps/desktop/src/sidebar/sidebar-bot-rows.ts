@@ -1,4 +1,9 @@
-import type { InboxEntrySliceVm, SidebarBotItemSliceVm, SidebarBotsSliceVm } from "sigo-native";
+import type {
+  InboxEntrySliceVm,
+  InboxTargetVm,
+  SidebarBotItemSliceVm,
+  SidebarBotsSliceVm,
+} from "sigo-native";
 
 import { markOf, rollUp, type SidebarRow } from "./sidebar-row.ts";
 import type { SidebarCurrent } from "./sidebar-tree.ts";
@@ -10,6 +15,7 @@ const BOT_ROW = {
   unread: false,
   expanded: null,
   addLabel: "",
+  addOff: false,
   last: false,
 } as const;
 
@@ -38,6 +44,23 @@ export function buildBotRows(
   ];
 }
 
+function tasksOf(bot: SidebarBotItemSliceVm, entries: readonly InboxEntrySliceVm[]) {
+  return entries.filter(
+    ({ target }) =>
+      target.kind === "botTask" &&
+      target.botId === bot.botId &&
+      target.environmentId === bot.environmentId,
+  );
+}
+
+/** The newest result of a Bot that nobody has seen. Opening it marks it read, as on Home. */
+export function unseenResultOf(
+  bot: SidebarBotItemSliceVm,
+  entries: readonly InboxEntrySliceVm[],
+): InboxTargetVm | undefined {
+  return tasksOf(bot, entries).find((entry) => entry.state === "Done" && entry.unread)?.target;
+}
+
 function botRow(
   bot: SidebarBotItemSliceVm,
   current: SidebarCurrent,
@@ -46,12 +69,7 @@ function botRow(
   const offline = bot.offlineComputerName !== null;
   const paused = bot.quotaExhausted || bot.paused;
   const off = offline || paused;
-  const tasks = entries.filter(
-    ({ target }) =>
-      target.kind === "botTask" &&
-      target.botId === bot.botId &&
-      target.environmentId === bot.environmentId,
-  );
+  const tasks = tasksOf(bot, entries);
   return {
     ...BOT_ROW,
     key: `bot:${bot.botId}`,

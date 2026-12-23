@@ -93,6 +93,7 @@ pub struct SidebarSpaceSliceVm {
     pub active: bool,
     pub folder: String,
     pub checkout_path: Option<String>,
+    pub is_remote_machine: bool,
     pub terminals: Vec<SidebarTerminalSliceVm>,
 }
 
@@ -137,6 +138,7 @@ impl From<sigo_shell_client::SidebarSpaceSlice> for SidebarSpaceSliceVm {
             active: s.active,
             folder: s.folder,
             checkout_path: s.checkout_path,
+            is_remote_machine: s.is_remote_machine,
             terminals: s.terminals.into_iter().map(Into::into).collect(),
         }
     }

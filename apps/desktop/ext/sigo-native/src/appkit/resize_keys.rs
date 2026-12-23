@@ -19,6 +19,10 @@ use sigo_layout_client::{
 
 /// Height of a pane's title row (`PaneTitleRow`, `h-11`), where Cancel and Save are.
 const TITLE_ROW_HEIGHT: f64 = 44.0;
+/// A first card narrower than this may have no room for them beside the window controls. They are
+/// then under its title row, at the right (`PaneResize.fit` in `pane-resize.ts`).
+const ACTIONS_BELOW_MAX_WIDTH: f64 = 186.0;
+const ACTIONS_BELOW: (f64, f64) = (76.0, 30.0);
 
 /// Lets every key press outside the mode through without looking at the layout.
 static ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -175,8 +179,19 @@ fn target_at(geometry: &SolvedLayoutGeometry, pane_id: &str, x: f64, y: f64) -> 
         return ClickTarget::Divider;
     }
     match hit_test_pane(geometry, x, y) {
-        Some(pane) if pane.pane_id == pane_id && y - pane.rect.y <= TITLE_ROW_HEIGHT => {
-            ClickTarget::TitleRow
+        Some(pane) if pane.pane_id == pane_id => {
+            let rect = pane.rect;
+            let (width, height) = ACTIONS_BELOW;
+            let below = rect.x <= 0.0
+                && rect.y <= 0.0
+                && rect.width < ACTIONS_BELOW_MAX_WIDTH
+                && x >= rect.x + rect.width - width
+                && y <= TITLE_ROW_HEIGHT + height;
+            if y - rect.y <= TITLE_ROW_HEIGHT || below {
+                ClickTarget::TitleRow
+            } else {
+                ClickTarget::Elsewhere
+            }
         }
         _ => ClickTarget::Elsewhere,
     }
@@ -221,6 +236,30 @@ mod tests {
         assert_eq!(at(380.0, 60.0), ClickTarget::Elsewhere);
         assert_eq!(at(404.0, 22.0), ClickTarget::Divider);
         assert_eq!(at(500.0, 22.0), ClickTarget::Elsewhere);
+
+        // The window controls fill the title row of a narrow first card, so Cancel and Save are
+        // under it at the right.
+        let narrow = sigo_layout_client::solve_layout_geometry(
+            &tab.root,
+            StageSize::new(208.0, 600.0),
+            None,
+        );
+        assert_eq!(
+            target_at(&narrow, "left", 60.0, 60.0),
+            ClickTarget::TitleRow
+        );
+        assert_eq!(
+            target_at(&narrow, "left", 10.0, 60.0),
+            ClickTarget::Elsewhere
+        );
+        assert_eq!(
+            target_at(&narrow, "left", 60.0, 90.0),
+            ClickTarget::Elsewhere
+        );
+        assert_eq!(
+            target_at(&narrow, "right", 180.0, 60.0),
+            ClickTarget::Elsewhere
+        );
     }
 
     #[test]

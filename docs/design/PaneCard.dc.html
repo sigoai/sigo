@@ -67,6 +67,11 @@ body{margin:0}
     <sc-for list="{{tools}}" as="to" hint-placeholder-count="2"><button type="button" class="pane-tool" aria-label="{{to.label}}" title="{{to.label}}" aria-pressed="{{to.pressed}}" onClick="{{to.on}}" style="{{to.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{to.icon}}"></path></svg></button></sc-for>
     <!-- Resize mode (decision 0180): the tools give their place to the two ways out, each with its key. The smallest pane keeps the keys only -->
     <sc-for list="{{resizeActions}}" as="ra" hint-placeholder-count="0"><button type="button" class="pane-tool" aria-label="{{ra.label}}" style="{{ra.style}}">{{ra.text}}<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{ra.kbd}}</kbd></button></sc-for>
+    <sc-if value="{{resizeBelow}}" hint-placeholder-val="{{ false }}">
+      <span style="position: absolute; z-index: 2; top: 46px; right: 8px; display: flex; gap: 4px; border-radius: var(--radius-capsule); background: var(--surface-popover)">
+        <sc-for list="{{resizeBelow}}" as="ra" hint-placeholder-count="0"><button type="button" class="pane-tool" aria-label="{{ra.label}}" style="{{ra.style}}">{{ra.text}}<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{ra.kbd}}</kbd></button></sc-for>
+      </span>
+    </sc-if>
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
@@ -233,7 +238,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"rowFocus":{"editor":null},"menu":{"editor":null},"more":{"editor":null},"resize":{"editor":"enum","options":["none","on","tight"],"default":"none"},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"rowFocus":{"editor":null},"menu":{"editor":null},"more":{"editor":null},"resize":{"editor":"enum","options":["none","on","tight","below"],"default":"none"},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -296,7 +301,8 @@ class Component extends DCLogic {
     const menu = this.props.menu ?? null;
     // more: the open More submenu { chat: 'normal' | 'detailed' | '' without Chat, font: px, on: highlighted item key, noResize: why Resize pane is off }
     const more = this.props.more ?? null;
-    // resize: this pane is in Resize mode (decision 0180); tight = at its smallest width, only the keys fit
+    // resize: this pane is in Resize mode (decision 0180); tight = at its smallest width, only the keys fit;
+    // below = a narrow first card whose title row the window controls fill, so the keys sit under it (with lead)
     const resize = this.props.resize ?? 'none', resizing = resize !== 'none';
     // terminalId: shown beside "Copy terminal ID"; a terminal on a Remote machine reads <machine>/<id> (decision 0144)
     const terminalId = this.props.terminalId ?? 't7';
@@ -422,8 +428,9 @@ class Component extends DCLogic {
     // The first row of the submenu is level with the More row: rows are 28px, rules 9px
     const moreAt = menuItems.slice(0, menuItems.findIndex((m) => m.label === 'More')).reduce((y, m) => y + (m.divider ? 9 : 28), 40);
     const menus = [{ label: title, style: menuBox(menuLeft, 40, 264), items: menuItems }, ...(more ? [{ label: 'More', style: menuBox(menuLeft + 262, moreAt, 232), items: moreItems }] : [])];
-    const resizeActions = !resizing ? [] : [['Cancel', 'esc'], ['Save', '↵']].map(([label, kbd], i) => ({ label, kbd, text: resize === 'tight' ? '' : label,
-      style: 'height: 26px; min-width: 28px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (resize === 'tight' ? 6 : 10) + 'px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (i ? 'font-weight: 500; background: var(--fill-strong); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));
+    const resizeKeysOnly = resize === 'tight' || resize === 'below';
+    const resizeActions = !resizing ? [] : [['Cancel', 'esc'], ['Save', '↵']].map(([label, kbd], i) => ({ label, kbd, text: resizeKeysOnly ? '' : label,
+      style: 'height: 26px; min-width: 28px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (resizeKeysOnly ? 6 : 10) + 'px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (i ? 'font-weight: 500; background: var(--fill-strong); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));
     // Tools of the focused pane, in one fixed order: phone, only this one, Terminal or Chat, Files
     const tool = (label, icon, o = {}) => ({ label, icon, pressed: o.pressed === undefined ? null : String(o.pressed), on: o.on ?? (() => {}),
       style: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: ' + (o.pressed ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (o.pressed ? 'var(--fg)' : 'var(--fg-subtle)') + ';' });
@@ -470,7 +477,7 @@ class Component extends DCLogic {
       // The 155px reserve is for the name field only; at rest the red dot follows the name
       titleGroupClass: renaming ? 'pane-name-title-group' : '',
       titleButtonStyle: 'grid-area: 1 / 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (menu || dragState === 'grip' || dragState === 'gripHover' ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; color: inherit; text-align: left;' + (dragState === 'grip' || dragState === 'gripHover' ? ' cursor: grab;' : ''),
-      titleStyle: 'min-width: 0; font-weight: ' + (focused || isSummary ? 500 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (focused && !muted ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (renaming ? ' visibility: hidden;' : '') + (resize === 'tight' ? ' display: none;' : ''),
+      titleStyle: 'min-width: 0; font-weight: ' + (focused || isSummary ? 500 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (focused && !muted ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (renaming ? ' visibility: hidden;' : '') + (resizeKeysOnly ? ' display: none;' : ''),
       isRenaming: !!renaming, titleHint: (this.props.meta ? this.props.meta + '\n' : '') + 'Double-click to rename', place: renaming || resizing ? '' : place, tucked, tools, hasNeedsDot: attention && !focused,
       renameText: renaming ? renaming.text : '', renameLabel: 'Rename pane ' + title, hasRenameCaret: !!(renaming && !renaming.selected),
       renameTextStyle: 'min-width: 0; font-weight: 400; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
@@ -484,7 +491,7 @@ class Component extends DCLogic {
       isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,
       diffReadable: !unpreviewable, diffUnreadable: unpreviewable,
       unreadableTitle: unreadable.title, unreadableDetail: unreadable.detail,
-      hasMenu: !!menu, menus, resizeActions, resizeWord: resize === 'on' ? 'Resizing' : '', menuExpanded: menu ? 'true' : 'false',
+      hasMenu: !!menu, menus, resizeActions: resize === 'below' ? [] : resizeActions, resizeBelow: resize === 'below' ? resizeActions : null, resizeWord: resize === 'on' ? 'Resizing' : '', menuExpanded: menu ? 'true' : 'false',
       hasDrop: !!drop, drop: drop ?? { title: '', detail: '' },
       // Pane drag-to-rearrange (decision 0082): the name is the grip; dimmed source, ghost label and drop zone overlays
       hasDragDim: dragState === 'dragSource' || dragState === 'ghost',

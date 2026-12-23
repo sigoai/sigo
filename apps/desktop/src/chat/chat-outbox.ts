@@ -144,7 +144,6 @@ export function createChatOutbox(input: ChatOutboxInput): ChatOutbox {
       deliver(message, replaceDraft);
       return;
     }
-    actions.dismissNotice();
     waiting.set({ message, replaceDraft });
   };
 

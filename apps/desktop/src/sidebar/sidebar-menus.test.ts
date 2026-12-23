@@ -60,19 +60,19 @@ test("a computer menu: this computer, another online, offline, and not reachable
     "Computer settings…",
   ]);
   expect(computerRows(other)).toEqual([
-    "New Space - Only available on this computer (off)",
+    "New Space (only available on this computer) (off)",
     "---",
     "Show in My computers",
   ]);
   expect(computerRows({ ...other, ...off })).toEqual([
-    "New Space - Offline (off)",
+    "New Space (offline) (off)",
     "---",
     "Show in My computers",
     "---",
     "Offline 12 min (off)",
   ]);
   expect(computerRows({ ...other, status: "refused", online: false })).toEqual([
-    "New Space - Unable to access (off)",
+    "New Space (unable to access) (off)",
     "---",
     "Show in My computers",
   ]);
@@ -98,16 +98,16 @@ test("a Space menu: Git, behind remote, not Git, and this computer offline", () 
     "Open in Finder",
     "Copy path",
     "---",
-    "New worktree… - Not a Git repository (off)",
-    "Open worktree… - Not a Git repository (off)",
+    "New worktree… (not a Git repository) (off)",
+    "Open worktree… (not a Git repository) (off)",
   ]);
   expect(spaceRows(git, { ...local, ...off })).toEqual([
-    "Rename - Offline (off)",
+    "Rename (offline) (off)",
     "Open in Finder",
     "Copy path",
     "---",
-    "New worktree… - Offline (off)",
-    "Open worktree… - Offline (off)",
+    "New worktree… (offline) (off)",
+    "Open worktree… (offline) (off)",
     "---",
     "main (off)",
   ]);
@@ -122,12 +122,16 @@ test("a Space on another computer has no Finder and no footer", () => {
     "Open worktree…",
   ]);
   expect(spaceRows(git, { ...other, ...off })).toEqual([
-    "Rename - Offline (off)",
+    "Rename (offline) (off)",
     "Copy path",
     "---",
-    "New worktree… - Offline (off)",
-    "Open worktree… - Offline (off)",
+    "New worktree… (offline) (off)",
+    "Open worktree… (offline) (off)",
   ]);
+});
+
+test("a Space of a Remote machine has no Finder, because its folder is not on this disk", () => {
+  expect(spaceRows({ ...git, isRemoteMachine: true }, local)).not.toContain("Open in Finder");
 });
 
 test("a worktree action opens the picker on the clicked Space without going there", () => {

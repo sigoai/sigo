@@ -71,6 +71,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: true,
           folder: "/Users/dev/sigo",
           checkoutPath: "/Users/dev/sigo",
+          isRemoteMachine: false,
         },
         {
           environmentId: "local",
@@ -88,6 +89,7 @@ const sidebarSpaces = signal<SidebarSpacesSliceVm>({
           active: false,
           folder: "/Users/dev/payments",
           checkoutPath: "/Users/dev/payments",
+          isRemoteMachine: false,
         },
       ],
       remoteMachines: [],

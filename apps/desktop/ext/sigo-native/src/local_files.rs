@@ -42,7 +42,7 @@ pub enum LocalFileError {
 }
 
 impl LocalFileError {
-    /// Stable code read by TSX (`LocalFileFailure` in `types/sigo-native/files.d.ts`).
+    /// Stable code read by TSX (`LocalFileFailure` in `src/files/local-file-actions.ts`).
     #[must_use]
     pub const fn code(self) -> &'static str {
         match self {
