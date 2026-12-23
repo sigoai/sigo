@@ -16,6 +16,7 @@ import { registerComponentCommand } from "../../shortcuts/index.ts";
 import type { PaneSurfaceHandle } from "../../terminal/index.ts";
 import { CARD_CLASS, confirmAlert, popupMenu } from "../../ui/index.ts";
 import { activePaneDrag, type PaneDragPayload, PaneDragSourceDim } from "../drag/index.ts";
+import { openWorktreePicker } from "../worktree/open-worktree-picker.ts";
 import {
   fallbackPaneSliceFromLegacy,
   formatCopyTerminalId,
@@ -27,7 +28,7 @@ import { NO_PANE_SPACE } from "./pane-space.ts";
 import { buildPaneTitleMenu } from "./pane-title-menu.ts";
 import { PaneChromeBody } from "./PaneChromeBody.tsx";
 import { PaneBottomBar, PaneObservingBar, PaneUploadBar } from "./PaneInPaneBars.tsx";
-import { type PaneSurroundings, PaneTitleRow } from "./PaneTitleRow.tsx";
+import { type PaneSurroundings, PaneTitleRow, ResizeActions } from "./PaneTitleRow.tsx";
 
 /**
  * How long a pane observes before it says so. One that opens observes until it is measured, then takes
@@ -325,7 +326,7 @@ export function PaneChrome(props: PaneChromeProps) {
         split: (direction) =>
           dispatchLayout({ type: "createSplit", paneId: props.paneId, direction }),
         openWorktree: (spaceId) => dispatchLayout({ type: "selectSpace", spaceId }),
-        pickWorktree: (mode) => dispatchLayout({ type: "openWorktreePicker", mode }),
+        pickWorktree: openWorktreePicker,
         showChanges: () => around.files?.showChanges(),
         copyTerminalId: () => dispatchLayout({ type: "copyTerminalId" }),
         setChatView: (view) => chatDetailMode.set(view),
@@ -429,7 +430,6 @@ export function PaneChrome(props: PaneChromeProps) {
         onClosePane={handleClosePane}
       />
 
-      <PaneDragSourceDim paneId={props.paneId} active={isDragSource} />
       {() =>
         resize.active() && resize.fit() === "below" ? (
           // `sigo-native` lets clicks through here as it does in the title row.
@@ -447,6 +447,7 @@ export function PaneChrome(props: PaneChromeProps) {
         ) : null
       }
 
+      <PaneDragSourceDim paneId={props.paneId} active={isDragSource} />
     </View>
   );
 }
