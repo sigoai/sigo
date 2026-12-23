@@ -251,11 +251,6 @@ pub enum ShellIntent {
         /// Local filesystem path to reveal.
         path: String,
     },
-    /// Update login-item auto-launch preference.
-    SetLoginItem {
-        /// Whether Sigo opens at login.
-        open_at_login: bool,
-    },
     /// Request quitting the app (captured by quit dialog stub in test mode).
     RequestQuit {
         /// Optional reason describing why quit confirmation was triggered.
@@ -712,9 +707,6 @@ impl ShellStore {
                         .arg(normalized)
                         .spawn();
                 }
-            }
-            ShellIntent::SetLoginItem { open_at_login } => {
-                guard.snapshot.open_at_login = open_at_login;
             }
             ShellIntent::RequestQuit { reason } => {
                 guard.hooks.next_quit_dialog_id = guard.hooks.next_quit_dialog_id.saturating_add(1);

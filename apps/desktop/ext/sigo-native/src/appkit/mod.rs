@@ -5,6 +5,7 @@
 
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
+pub(crate) mod login_item;
 pub(crate) mod open_panel;
 pub(crate) mod pane;
 pub(crate) mod pane_edit;
@@ -30,8 +31,10 @@ pub(crate) fn require_main_thread() -> MainThreadMarker {
     MainThreadMarker::new().expect("AppKit view must be constructed on the main thread")
 }
 
-/// Registers Sigo-owned native AppKit components with the NSH macOS backend.
+/// Registers Sigo-owned native AppKit components with the NSH macOS backend. NSH calls it on the main
+/// thread before the app runs, which is also the last moment to listen for the launch.
 pub(crate) fn register(components: &Components) {
+    login_item::observe_launch();
     pane::register(components);
     pane_edit::register(components);
     divider::register(components);

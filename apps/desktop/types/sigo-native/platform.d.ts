@@ -90,6 +90,13 @@ export interface DegradedModuleSnapshot {
   readonly recoveryAction: string;
 }
 
+export type LoginItemIssue =
+  | "none"
+  | "needsApproval"
+  | "turnOnFailed"
+  | "turnOffFailed"
+  | "legacyItemKept";
+
 export interface ComputerSnapshot {
   readonly servicePhase: string;
   readonly startupRecovery: boolean;
@@ -118,6 +125,8 @@ export interface ComputerSnapshot {
   readonly degradedModules: readonly DegradedModuleSnapshot[];
   readonly openAtLogin: boolean;
   readonly loginItemPolicy: string;
+  /** What keeps "Start at login" from being what the user chose. */
+  readonly loginItemIssue: LoginItemIssue;
   readonly startedHidden: boolean;
   readonly windowOpen: boolean;
   readonly trayStatus: string;
@@ -156,6 +165,8 @@ export interface SigoComputerModule {
   updateComputer(): Promise<ComputerSnapshot>;
   removeSigo(): Promise<ComputerSnapshot>;
   setOpenAtLogin(enabled: boolean): Promise<ComputerSnapshot>;
+  /** Opens Login Items in System Settings. */
+  openLoginItemsSettings(): Promise<void>;
   selectCore(socket: string): Promise<ComputerSnapshot>;
   trayProjection(): Promise<Accessor<TrayProjection>>;
   clickTrayItem(itemId: string): Promise<void>;

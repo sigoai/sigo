@@ -95,7 +95,8 @@
     {
       "board": "DeskComputerService",
       "state": {
-        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop"
+        "state": "running|degraded|offline|starting|attention|startFailed|updateDesktop",
+        "login": "chosen|needsApproval|turnOnFailed|turnOffFailed|legacyItemKept"
       },
       "platform": "desktop",
       "target": {

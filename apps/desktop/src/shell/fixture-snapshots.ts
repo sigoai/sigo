@@ -328,6 +328,7 @@ export function makeFixtureComputerSnapshot(corePhase = "connected"): ComputerSn
     degradedModules: [],
     openAtLogin: false,
     loginItemPolicy: "autoFollow",
+    loginItemIssue: "none",
     startedHidden: false,
     windowOpen: true,
     trayStatus: corePhase === "connected" ? "Online" : "Offline",

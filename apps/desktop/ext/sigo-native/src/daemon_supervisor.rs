@@ -39,7 +39,7 @@ use tokio_util::task::TaskTracker;
 
 use crate::account::AccountController;
 use crate::layout::LayoutController;
-use crate::login_item::{LoginItemSnapshot, LoginItemStore};
+use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 use crate::menu_bar::{MenuBarController, QuitOutcome};
 use crate::power::PowerMonitor;
 use crate::runtime::{RuntimeSpawner, ShellRuntime};
@@ -116,6 +116,8 @@ pub struct ComputerSnapshot {
     pub open_at_login: bool,
     /// Login-item policy (`autoFollow` or `manualOverride`).
     pub login_item_policy: String,
+    /// What keeps launch-at-login from the user's choice, for Settings to explain.
+    pub login_item_issue: LoginItemIssue,
     /// Whether Desktop launched hidden at login (`DP-021`).
     pub started_hidden: bool,
     /// Whether the main window is currently open (`DP-016`, `DP-021`).
@@ -158,6 +160,7 @@ impl Default for ComputerSnapshot {
             degraded_modules: Vec::new(),
             open_at_login: false,
             login_item_policy: String::from("autoFollow"),
+            login_item_issue: LoginItemIssue::None,
             started_hidden: false,
             window_open: true,
             tray_status: String::from("Signed out"),
@@ -403,6 +406,7 @@ impl ComputerController {
         let initial = ComputerSnapshot {
             open_at_login: login_snap.open_at_login,
             login_item_policy: login_snap.policy,
+            login_item_issue: login_snap.issue,
             started_hidden: login_snap.started_hidden,
             window_open,
             ..ComputerSnapshot::default()
@@ -443,6 +447,7 @@ impl ComputerController {
         self.spawn_account_watcher(runtime);
         self.spawn_supervisor_loop(runtime, layout, scratch);
         self.spawn_power_observer(runtime);
+        self.spawn_login_item_observer(runtime);
         self.spawn_window_demand_watcher(runtime);
     }
 
@@ -1188,6 +1193,7 @@ impl ComputerController {
         snap.power_state = power_state;
         snap.open_at_login = login.open_at_login;
         snap.login_item_policy = login.policy;
+        snap.login_item_issue = login.issue;
         snap.started_hidden = login.started_hidden;
         snap.window_open = self.workbench.window_demand().is_open();
         if let Some(tray_snap) = tray {
@@ -1280,11 +1286,13 @@ impl ComputerController {
                         let now_signed_in = rx.borrow_and_update().phase == "signedIn";
                         if now_signed_in != last_signed_in {
                             last_signed_in = now_signed_in;
-                            if now_signed_in {
-                                let _ = controller.login_item.on_account_signed_in();
-                            } else {
-                                let _ = controller.login_item.on_account_signed_out();
-                            }
+                            let _ = tokio::task::block_in_place(|| {
+                                if now_signed_in {
+                                    controller.login_item.on_account_signed_in()
+                                } else {
+                                    controller.login_item.on_account_signed_out()
+                                }
+                            });
                             let _ = controller.refresh_projection();
                         }
                     }
@@ -1623,6 +1631,36 @@ impl ComputerController {
                     },
                 };
                 let _ = controller.report_power(event, None).await;
+                let _ = controller.refresh_projection();
+            }
+        });
+    }
+
+    /// Reads the login item at launch and each time the app becomes active, because the user can
+    /// change it in System Settings meanwhile. The old login item is removed on its own thread: it
+    /// may wait for the user to answer macOS.
+    fn spawn_login_item_observer(&self, runtime: &ShellRuntime) {
+        let controller = self.clone();
+        runtime.spawn_blocking_tracked(move || {
+            let _ = controller.login_item.remove_legacy_item();
+            let _ = controller.refresh_projection();
+        });
+        let controller = self.clone();
+        let shutdown = runtime.shutdown_token();
+        runtime.spawn_tracked(async move {
+            let (tx, mut rx) = mpsc::unbounded_channel();
+            #[cfg(target_os = "macos")]
+            crate::appkit::login_item::observe_activation(tx.clone());
+            let _ = tx.send(());
+            drop(tx);
+            loop {
+                tokio::select! {
+                    () = shutdown.cancelled() => break,
+                    active = rx.recv() => if active.is_none() {
+                        break;
+                    },
+                }
+                let _ = tokio::task::block_in_place(|| controller.login_item.refresh());
                 let _ = controller.refresh_projection();
             }
         });
