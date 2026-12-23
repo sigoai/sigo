@@ -12,18 +12,19 @@ const uploaded = (path: string) => JSON.stringify({ status: "uploaded", path });
 const FAILED = JSON.stringify({ status: "failed", reason: "failed", message: NOT_UPLOADED });
 const SENT = JSON.stringify({ status: "sent" });
 
-interface Upload {
-  readonly id: string;
-  readonly type: string;
-  readonly finish: (outcome: string) => void;
-}
-
-/** Opens a live Chat pane whose uploads finish when the test says so. */
+/**
+ * Opens a live Chat pane. A step waits for the replies to the calls it causes, so what happens
+ * during an upload runs inside `replies.upload`.
+ */
 async function openChat(snapshot: Record<string, unknown> = {}) {
-  const uploads: Upload[] = [];
+  const uploads: { readonly id: string; readonly type: string }[] = [];
   const cancelled: string[] = [];
   const sent: unknown[][] = [];
-  const replies = { send: SENT, stop: JSON.stringify({ status: "stopped", handedBack: null }) };
+  const replies = {
+    send: SENT,
+    stop: JSON.stringify({ status: "stopped", handedBack: null }),
+    upload: (nth: number): string | Promise<string> => uploaded(`'/tmp/${nth}.png'`),
+  };
   const app = await open("./ChatPane.actions.fixture.tsx", {
     width: 900,
     height: 800,
@@ -42,7 +43,7 @@ async function openChat(snapshot: Record<string, unknown> = {}) {
         "SigoChat.nextSnapshot": "",
         "SigoChat.uploadImage": (session: string, id: string, type: string) => {
           expect(session).toBe("chat-1");
-          return new Promise<string>((finish) => uploads.push({ id, type, finish }));
+          return replies.upload(uploads.push({ id, type }));
         },
         "SigoChat.cancelImage": (_session: string, id: string) => {
           cancelled.push(id);
@@ -72,42 +73,39 @@ async function pick(app: App, files: PickFile[]) {
 const pasteScreenshot = (app: App) => app.paste(INPUT, { files: [PASTED.pathname] });
 
 test("picked images upload, and go ahead of the text in the order they were attached", async () => {
-  const { app, uploads, sent } = await openChat();
+  const { app, uploads, sent, replies } = await openChat();
+  replies.upload = async (nth) => {
+    // The second image finishes first.
+    if (nth === 1) await app.waitFor(UPLOADING_ONE);
+    return uploaded(`'/tmp/${nth}.png'`);
+  };
   await pick(app, [PNG, { name: "b.jpg", type: "image/jpeg", data: new Uint8Array([4]) }]);
-  await app.waitUntil(() => uploads.length === 2);
+  await app.waitFor("label:Image 2");
   expect(app.picks()[0]?.filters[0]?.extensions).toEqual(["png", "jpg", "jpeg", "gif", "webp"]);
   expect(uploads.map((each) => each.type)).toEqual(["image/png", "image/jpeg"]);
-  expect(app.shows("Uploading 2 images · sends when it finishes")).toBe(true);
-
-  uploads[1]?.finish(uploaded("'/tmp/b.jpg'"));
-  await app.waitFor(UPLOADING_ONE);
-  uploads[0]?.finish(uploaded("'/tmp/a.png'"));
-  await app.waitUntil(() => !app.shows(UPLOADING_ONE));
+  expect(app.shows(UPLOADING_ONE)).toBe(false);
   await app.type(INPUT, "compare these");
   // Decision D3: a path never shows in the draft.
   expect(app.value(INPUT)).toBe("compare these");
   await app.press(SEND);
-  await app.waitUntil(() => sent.length === 1);
-  expect(sent).toEqual([["chat-1", "'/tmp/a.png' '/tmp/b.jpg' compare these", false]]);
   await app.waitUntil(() => app.value(INPUT) === "" && !app.shows(FIRST));
+  expect(sent).toEqual([["chat-1", "'/tmp/1.png' '/tmp/2.png' compare these", false]]);
 });
 
 test("a pasted screenshot can be sent on its own", async () => {
   const { app, uploads, sent } = await openChat();
   await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 1);
-  expect(uploads[0]?.type).toBe("image/png");
-  uploads[0]?.finish(uploaded("'/tmp/a.png'"));
   await app.waitFor("label:Image 1");
+  expect(uploads[0]?.type).toBe("image/png");
   await app.press(SEND);
-  await app.waitUntil(() => sent.length === 1);
-  expect(sent[0]?.[1]).toBe("'/tmp/a.png'");
+  await app.waitUntil(() => !app.shows(FIRST));
+  expect(sent).toEqual([["chat-1", "'/tmp/1.png'", false]]);
 });
 
 test("an image file copied in Finder attaches instead of typing its name", async () => {
   const { app, uploads } = await openChat();
   await app.paste(INPUT, { text: "pasted-image.png", uris: [PASTED.href] });
-  await app.waitUntil(() => uploads.length === 1);
+  await app.waitFor("label:Image 1");
   expect(uploads[0]?.type).toBe("image/png");
   expect(app.value(INPUT)).toBe("");
 });
@@ -123,15 +121,15 @@ test("pasted text, and other files' names, still go into the field", async () =>
 });
 
 test("removing an uploading image cancels it", async () => {
-  const { app, uploads, cancelled } = await openChat();
+  const { app, uploads, cancelled, replies } = await openChat();
+  replies.upload = async () => {
+    await app.press("Remove image 1");
+    expect(app.shows(FIRST)).toBe(false);
+    return JSON.stringify({ status: "cancelled" });
+  };
   await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 1);
-  await app.press("Remove image 1");
-  expect(app.shows(FIRST)).toBe(false);
   await app.waitUntil(() => cancelled.length === 1);
   expect(cancelled).toEqual([uploads[0]?.id]);
-  uploads[0]?.finish(JSON.stringify({ status: "cancelled" }));
-  await app.wait(50);
   expect(app.shows("id:toast-item-chat-image-failed")).toBe(false);
 });
 
@@ -144,11 +142,10 @@ test("an image over the size limit is not attached and says why", async () => {
 });
 
 test("a failed upload leaves the composer with a toast", async () => {
-  const { app, uploads } = await openChat();
+  const { app, replies } = await openChat();
+  replies.upload = () => FAILED;
   await app.type(INPUT, "look");
   await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 1);
-  uploads[0]?.finish(FAILED);
   await app.waitFor("id:toast-item-chat-image-failed");
   expect(app.shows(NOT_UPLOADED)).toBe(true);
   expect(app.shows("id:chat-notice")).toBe(false);
@@ -157,63 +154,61 @@ test("a failed upload leaves the composer with a toast", async () => {
 });
 
 test("Send during an upload waits, then sends once and keeps what was typed since", async () => {
-  const { app, uploads, sent } = await openChat();
+  const { app, sent, replies } = await openChat();
+  let sentDuringUpload = -1;
+  replies.upload = async () => {
+    await app.press(SEND);
+    await app.press(SEND);
+    expect(app.shows(UPLOADING_ONE)).toBe(true);
+    await app.type(INPUT, " and then the footer");
+    sentDuringUpload = sent.length;
+    return uploaded("'/tmp/a.png'");
+  };
   await app.type(INPUT, "fix this");
   await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 1);
-  await app.press(SEND);
-  await app.press(SEND);
-  expect(app.shows(UPLOADING_ONE)).toBe(true);
-  expect(sent.length).toBe(0);
-  await app.type(INPUT, " and then the footer");
-
-  uploads[0]?.finish(uploaded("'/tmp/a.png'"));
-  await app.waitUntil(() => sent.length > 0);
   await app.waitUntil(() => app.value(INPUT) === "and then the footer");
+  expect(sentDuringUpload).toBe(0);
   expect(sent).toEqual([["chat-1", "'/tmp/a.png' fix this", false]]);
 });
 
 test("an upload that fails after Send calls the message off and keeps the rest", async () => {
-  const { app, uploads, sent } = await openChat();
+  const { app, sent, replies } = await openChat();
+  replies.upload = async (nth) => {
+    if (nth !== 1) return uploaded("'/tmp/b.png'");
+    await app.press(SEND);
+    return FAILED;
+  };
   await app.type(INPUT, "compare");
-  await pasteScreenshot(app);
-  await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 2);
-  await app.press(SEND);
-  uploads[0]?.finish(FAILED);
+  await pick(app, [PNG, PNG]);
   await app.waitFor(`Your message was not sent. ${NOT_UPLOADED}`);
   expect(app.shows("id:toast-item-chat-image-failed")).toBe(false);
-  uploads[1]?.finish(uploaded("'/tmp/b.png'"));
   await app.waitFor("label:Image 1");
-  expect(app.count("Remove image 1")).toBe(1);
   expect(app.shows("Remove image 2")).toBe(false);
   expect(app.value(INPUT)).toBe("compare");
   expect(sent.length).toBe(0);
 
   await app.press(SEND);
-  await app.waitUntil(() => sent.length === 1);
-  expect(sent[0]?.[1]).toBe("'/tmp/b.png' compare");
   await app.waitUntil(() => !app.shows("id:chat-notice"));
+  expect(sent).toEqual([["chat-1", "'/tmp/b.png' compare", false]]);
 });
 
 test("Replace and send repeats the message with its images", async () => {
-  const { app, uploads, sent, replies } = await openChat({ draftConflict: "typed in terminal" });
+  const { app, sent, replies } = await openChat({ draftConflict: "typed in terminal" });
   replies.send = JSON.stringify({ status: "has_draft", draft: "typed in terminal" });
   await app.type(INPUT, "look");
   await pasteScreenshot(app);
-  await app.waitUntil(() => uploads.length === 1);
-  uploads[0]?.finish(uploaded("'/tmp/a.png'"));
   await app.waitFor("label:Image 1");
   await app.press(SEND);
-  await app.waitUntil(() => sent.length === 1);
   expect(app.shows(FIRST)).toBe(true);
   expect(app.value(INPUT)).toBe("look");
 
   replies.send = SENT;
   await app.press("Replace and send");
-  await app.waitUntil(() => sent.length === 2);
-  expect(sent[1]).toEqual(["chat-1", "'/tmp/a.png' look", true]);
   await app.waitUntil(() => !app.shows(FIRST));
+  expect(sent).toEqual([
+    ["chat-1", "'/tmp/1.png' look", false],
+    ["chat-1", "'/tmp/1.png' look", true],
+  ]);
 });
 
 test("a sent message shows image labels instead of paths", async () => {
@@ -224,9 +219,7 @@ test("a sent message shows image labels instead of paths", async () => {
       { id: "a1", kind: "message", role: "assistant", text: "Ready when you are" },
     ],
   });
-  expect(app.shows("compare")).toBe(true);
-  expect(app.count("Image 1")).toBe(2);
-  expect(app.count("Image 2")).toBe(1);
+  expect(app.texts().slice(0, 4)).toEqual(["Image 1", "Image 2", "compare", "Image 1"]);
   expect(app.texts().some((text) => text.includes("/tmp/"))).toBe(false);
 });
 

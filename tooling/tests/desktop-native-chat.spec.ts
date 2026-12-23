@@ -750,7 +750,6 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       )
       .toBe(true);
     await client.call("chat.setViewMode", { paneId: "pane-claude", mode: "chat" });
-    await expect.poll(() => clicked("chat-composer-input"), { timeout: 25_000 }).toBe(true);
 
     // A screenshot, then an image file copied in Finder.
     const images = [noisePng(), noisePng()];
@@ -760,7 +759,7 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       expect(bytes.length).toBeGreaterThan(6 * 32 * 1024);
       return path;
     });
-    expect(await paste({ pngPath: files[0]! })).toBe(true);
+    await expect.poll(() => paste({ pngPath: files[0]! }), { timeout: 25_000 }).toBe(true);
     await expect.poll(() => labelOf("chat-attachment-1"), { timeout: 20_000 }).toBe("Image 1");
     expect(await paste({ filePath: files[1]! })).toBe(true);
     await expect.poll(() => labelOf("chat-attachment-2"), { timeout: 20_000 }).toBe("Image 2");

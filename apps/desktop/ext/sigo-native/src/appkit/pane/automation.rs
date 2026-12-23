@@ -6,7 +6,7 @@ use nsh_platform_macos::objc2::runtime::ProtocolObject;
 use nsh_platform_macos::objc2::sel;
 use nsh_platform_macos::objc2_app_kit::{
     NSAccessibility, NSApplication, NSEvent, NSEventModifierFlags, NSEventType, NSPasteboard,
-    NSPasteboardItem, NSPasteboardWriting, NSResponder, NSView,
+    NSPasteboardItem, NSPasteboardWriting, NSResponder, NSTextView, NSView,
 };
 use nsh_platform_macos::objc2_foundation::{
     NSArray, NSData, NSPoint, NSProcessInfo, NSString, NSURL,
@@ -202,20 +202,23 @@ pub(crate) enum PasteContent {
     File(String),
 }
 
-/// Pastes `content` into the window of the element with this `testID`, where the user's paste
-/// would go. The general pasteboard is the only one an input reads, so its items are put back
-/// before this main-thread turn ends.
+/// Pastes `content` into the text input with this `testID`, focused as the user's paste finds it.
+/// A click would not do: a text view's `mouseDown:` keeps the main thread until the mouse is up.
+/// The general pasteboard is the only one an input reads, so its items are put back before this
+/// main-thread turn ends.
 pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
     let (tx, rx) = oneshot::channel();
     DispatchQueue::main().exec_async(move || {
         let pasted = (|| {
             let app = NSApplication::sharedApplication(crate::appkit::require_main_thread());
-            let window = app
+            let input = app
                 .windows()
                 .iter()
-                .find_map(|window| find_element(window.contentView()?, &test_id))?
-                .window()?;
-            let responder = window.firstResponder()?;
+                .find_map(|window| find_element(window.contentView()?, &test_id))
+                .and_then(find_text_view)?;
+            if !input.window()?.makeFirstResponder(Some(&input)) {
+                return None;
+            }
             let item = NSPasteboardItem::new();
             match content {
                 PasteContent::Text(text) => item.setString_forType(
@@ -234,9 +237,9 @@ pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
             let board = NSPasteboard::generalPasteboard();
             let saved = copy_items(&board);
             write_items(&board, &[item]);
-            // SAFETY: `paste:` takes an optional sender, and `responder` is this window's live
-            // first responder on the main thread.
-            let handled = unsafe { app.sendAction_to_from(sel!(paste:), Some(&responder), None) };
+            // SAFETY: `paste:` takes an optional sender, and `input` is a live view on the main
+            // thread.
+            let handled = unsafe { app.sendAction_to_from(sel!(paste:), Some(&input), None) };
             write_items(&board, &saved);
             handled.then_some(())
         })()
@@ -244,6 +247,14 @@ pub(crate) async fn paste(test_id: String, content: PasteContent) -> bool {
         let _ = tx.send(pasted);
     });
     rx.await.unwrap_or(false)
+}
+
+/// The text view that edits `view`, an input or one of the views around it.
+fn find_text_view(view: Retained<NSView>) -> Option<Retained<NSTextView>> {
+    match view.downcast::<NSTextView>() {
+        Ok(text_view) => Some(text_view),
+        Err(view) => view.subviews().iter().find_map(find_text_view),
+    }
 }
 
 /// Copies of the items on `board`: AppKit does not take an item back once it was written.
