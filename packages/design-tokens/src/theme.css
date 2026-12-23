@@ -339,6 +339,7 @@
   --color-fg-on-tooltip: var(--fg-on-tooltip);
   --color-line-card: var(--line-card);
   --color-line-overlay: var(--line-overlay);
+  --color-line-overlay-divider: var(--line-overlay-divider);
   --color-fill-strong: var(--fill-strong);
   --color-fill-regular: var(--fill-regular);
   --color-fill-faint: var(--fill-faint);
