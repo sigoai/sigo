@@ -157,7 +157,7 @@ test("Files entry points read the pane's own core without the rail @desktop-nati
         environmentId,
         highlightLine: 2,
       });
-      expect(await read("file-peek-code")).toContain("fn edited_in_worktree() {}");
+      await expect.poll(() => read("file-peek-code")).toContain("fn edited_in_worktree() {}");
       await press("file-peek-close");
       await expect.poll(() => read("file-peek-code")).toBe("");
     });
