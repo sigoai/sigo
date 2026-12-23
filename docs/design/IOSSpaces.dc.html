@@ -2,9 +2,10 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo iOS Spaces</title>
+<title>Phone · Computers</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/ac89ee6a7617090e6d77624dbae58c37">
+<link rel="stylesheet" href="/_blob/a8cdb692c3806a7b8ee1766d363767c4">
 </head>
 <body>
 <x-dc>
@@ -13,138 +14,157 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
-a{color:var(--accent)}a:hover{opacity:.8}
-.t-dark{--surface-canvas:#000;--surface-card:#1C1C1E;--fg:#FFF;--fg-muted:rgba(235,235,245,.62);--fg-subtle:rgba(235,235,245,.48);--line-hair:rgba(84,84,88,.55);--surface-glass:rgba(38,38,42,.62);--line-glass:rgba(255,255,255,.16);--line-glass-highlight:rgba(255,255,255,.08);--accent:#8B93FF;--fill-badge:#FF453A;--fill-selected:rgba(255,255,255,.1);--fill-map-cell:rgba(255,255,255,.16);--tile-1:rgba(48,209,88,.18);--fg-on-tile-1:#7EE29A;--tile-2:rgba(10,132,255,.2);--fg-on-tile-2:#8CC2FF;--tile-3:rgba(255,55,95,.18);--fg-on-tile-3:#FF8FA6;--tile-4:rgba(255,159,10,.18);--fg-on-tile-4:#FFC66B}
-.t-light{--surface-canvas:#F2F2F7;--surface-card:#FFFFFF;--fg:#000;--fg-muted:rgba(60,60,67,.72);--fg-subtle:rgba(60,60,67,.62);--line-hair:rgba(60,60,67,.22);--surface-glass:rgba(250,250,252,.72);--line-glass:rgba(0,0,0,.08);--line-glass-highlight:rgba(255,255,255,.9);--accent:#4F57D9;--fill-badge:#D70015;--fill-selected:rgba(0,0,0,.06);--fill-map-cell:rgba(0,0,0,.12);--tile-1:rgba(36,138,61,.12);--fg-on-tile-1:#1B6B2F;--tile-2:rgba(0,122,255,.12);--fg-on-tile-2:#0058B8;--tile-3:rgba(215,0,72,.1);--fg-on-tile-3:#A0003A;--tile-4:rgba(194,65,12,.12);--fg-on-tile-4:#9A3412}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-canvas); color: var(--fg); font-family: -apple-system, 'SF Pro Text', Inter, system-ui, sans-serif; -webkit-font-smoothing: antialiased">
-  <!-- Decision 0126: the scroll content runs under the pinned native navigation bar; large title and system search field are the first rows -->
-  <div style="{{scrollContent}}">
-  <div style="height: 106px"></div>
-  <h1 style="margin: 0; padding: 6px 20px 4px; font-size: 34px; line-height: 41px; font-weight: 700">Spaces</h1>
-  <!-- System navigation bar search field (UISearchController); it collapses together with the large title when scrolled -->
-  <div role="search" style="padding: 6px 16px 4px">
-    <label style="height: 44px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg-subtle); font-size: 17px">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-      <span>Search</span>
-    </label>
-  </div>
+<!-- Computers (decision 0175): the same tree as the Desktop sidebar, at touch size. A computer is a heading, a Space a row, and an open Space shows its agents with their last line. The file keeps the name the code knows it by -->
+<div class="{{themeClass}}" style="{{s.page}}">
+  <main aria-label="Computers" style="{{content}}">
+    <h1 style="{{s.title}}">Computers</h1>
+    <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p role="status" style="{{s.note}}">{{note}}</p></sc-if>
+    <sc-if value="{{retry}}" hint-placeholder-val="{{ false }}"><button type="button" style="{{s.plain}} margin: 14px 16px 0">Try again</button></sc-if>
 
-  <sc-for list="{{machines}}" as="m" hint-placeholder-count="2">
-    <section style="padding: 0 16px">
-      <div style="display: flex; align-items: center; gap: 8px; padding: 18px 4px 8px; font-size: 13px; color: var(--fg-muted)">
-        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="2.5" y="3" width="11" height="7.5" rx="1.2"></rect><path d="M1 13h14"></path></svg>
-        <span style="font-weight: 600">{{m.name}}</span>
-        <span style="{{m.dotStyle}}"></span>
-        <span>{{m.via}}</span>
-      </div>
-      <div style="display: flex; flex-direction: column; gap: 10px">
-        <sc-for list="{{m.spaces}}" as="s" hint-placeholder-count="2">
-          <div style="border-radius: 22px; background: var(--surface-card); overflow: hidden">
-            <a href="#" style="min-height: 52px; display: flex; align-items: center; gap: 12px; padding: 0 16px; text-decoration: none; color: var(--fg)">
-              <span style="{{s.tileStyle}}">{{s.letter}}</span>
-              <span style="flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px">
-                <span style="font-size: 17px; font-weight: 600">{{s.name}}</span>
-                <span style="min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 13px; color: var(--fg-subtle)">{{s.branch}}</span>
-              </span>
-              <sc-if value="{{s.hasSync}}" hint-placeholder-val="{{ false }}">
-                <span style="font-family: 'JetBrains Mono', monospace; font-size: 13px; color: var(--fg-muted)">{{s.sync}}</span>
-              </sc-if>
-            </a>
-            <sc-for list="{{s.worktrees}}" as="w" hint-placeholder-count="2">
-              <a href="#" style="min-height: 50px; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 24px; text-decoration: none; color: var(--fg); border-top: 0.5px solid var(--line-hair)">
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="var(--fg-subtle)" stroke-width="1.4" stroke-linecap="round" aria-hidden="true" style="flex: none"><circle cx="4.5" cy="3.5" r="1.5"></circle><circle cx="4.5" cy="12.5" r="1.5"></circle><circle cx="11.5" cy="5.5" r="1.5"></circle><path d="M4.5 5v6M11.5 7c0 2.5-2 3.5-7 4"></path></svg>
-                <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; padding: 7px 0">
-                  <span style="font-size: 15px; line-height: 20px">{{w.name}}</span>
-                  <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{w.branch}}</span>
-                </span>
-                <span role="img" aria-label="{{w.tabsLabel}}" style="display: flex; gap: 4px">
-                  <sc-for list="{{w.tabs}}" as="t" hint-placeholder-count="1">
-                    <span style="{{t.mapStyle}}">
-                      <sc-for list="{{t.cells}}" as="c" hint-placeholder-count="2">
-                        <span style="{{c.style}}"></span>
-                      </sc-for>
-                    </span>
-                  </sc-for>
-                </span>
-              </a>
-            </sc-for>
-          </div>
-        </sc-for>
-      </div>
-    </section>
-  </sc-for>
-
-  </div>
-
-  <!-- System scroll edge effect (automatic) once content is under the bar; illustrative only, never a custom bar background -->
-  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-    <div aria-hidden="true" style="position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 130px; pointer-events: none; background: linear-gradient(var(--surface-canvas) 62%, transparent)"></div>
-  </sc-if>
-
-  <!-- Native navigation bar (decision 0126): pinned, transparent; the large title collapses into the inline title -->
-  <header aria-label="Spaces navigation bar" style="position: absolute; left: 0; right: 0; top: 54px; z-index: 3; height: 52px; display: flex; align-items: center; justify-content: flex-end; padding: 0 16px">
-    <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}">
-      <span style="position: absolute; left: 50%; transform: translateX(-50%); font-size: 17px; line-height: 22px; font-weight: 600">Spaces</span>
+    <sc-if value="{{loading}}" hint-placeholder-val="{{ false }}">
+      <!-- The page's own shape, after 300 ms (rule M10) -->
+      <sc-for list="{{shapes}}" as="b" hint-placeholder-count="2"><div aria-hidden="true"><div style="{{b.head}}"></div><div style="{{s.list}}"><sc-for list="{{b.rows}}" as="w" hint-placeholder-count="3"><div style="height: 52px; display: flex; align-items: center; padding: 0 16px"><span style="{{w}}"></span></div></sc-for></div></div></sc-for>
     </sc-if>
-    <div style="height: 44px; display: flex; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight)">
-      <button type="button" aria-label="Settings" style="width: 48px; height: 44px; border: 0; background: transparent; color: var(--fg); display: grid; place-items: center">
-        <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"></path><circle cx="12" cy="12" r="3"></circle></svg>
-      </button>
-    </div>
-  </header>
 
-  <nav aria-label="Main navigation" style="position: absolute; left: 0; right: 0; bottom: 30px; display: flex; gap: 12px; align-items: center; justify-content: center; padding: 0 16px">
-    <div style="height: 62px; display: flex; align-items: center; padding: 4px; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); box-sizing: border-box">
-      <a href="IOSInbox.dc.html" style="position: relative; width: 104px; height: 54px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--fg); font-size: 10px; font-weight: 500">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 13.5l2.6-7.2A2 2 0 0 1 8 5h8a2 2 0 0 1 1.9 1.3l2.6 7.2V18a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 18z"></path><path d="M3.5 13.5H8l1.5 2.5h5l1.5-2.5h4.5"></path></svg>
-        Inbox
-        <span aria-label="2 needs you" style="position: absolute; top: 4px; left: 60px; min-width: 18px; height: 18px; padding: 0 5px; box-sizing: border-box; border-radius: 999px; background: var(--fill-badge); color: #fff; font-size: 12px; line-height: 18px; font-weight: 600; text-align: center">2</span>
-      </a>
-      <a href="#" aria-current="page" style="width: 104px; height: 54px; border-radius: 999px; background: var(--fill-selected); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; text-decoration: none; color: var(--accent); font-size: 10px; font-weight: 600">
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M12 4.5v15M12 12h8.5"></path></svg>
-        Spaces
-      </a>
-    </div>
-    <button type="button" aria-label="Jump to terminal" style="width: 62px; height: 62px; flex: none; border-radius: 999px; border: 0.5px solid var(--line-glass); background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight), 0 8px 30px rgba(0,0,0,.25); color: var(--fg); display: grid; place-items: center">
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"></circle><path d="M15.5 15.5L20 20"></path></svg>
-    </button>
-  </nav>
+    <sc-for list="{{computers}}" as="c" hint-placeholder-count="3">
+      <section aria-label="{{c.name}}">
+        <h2 style="{{c.head}}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="{{c.icon}}"></path></svg><span style="{{c.nameStyle}}">{{c.name}}</span><span style="flex: none; font-weight: 400; color: var(--fg-muted)">{{c.note}}</span></h2>
+        <sc-if value="{{c.foot}}" hint-placeholder-val="{{ false }}"><p style="margin: -4px 20px 10px; font-size: 13px; line-height: 18px; color: var(--fg-muted)">{{c.foot}}</p></sc-if>
+        <div style="{{s.list}}">
+          <sc-if value="{{c.empty}}" hint-placeholder-val="{{ false }}">
+            <div style="display: flex; flex-direction: column; gap: 4px; padding: 18px 18px 18px">
+              <span style="font-size: 17px; line-height: 22px; font-weight: 600">Nothing runs here yet</span>
+              <span style="font-size: 15px; line-height: 20px; color: var(--fg-muted)">Hand something off and it starts on this computer. You can also open a terminal yourself.</span>
+              <button type="button" style="{{s.plain}} margin-top: 14px">New terminal</button>
+            </div>
+          </sc-if>
+          <sc-for list="{{c.spaces}}" as="p" hint-placeholder-count="3">
+            <div style="display: flex; align-items: center">
+              <!-- The arrow opens the Space here; its name goes to the Space (IOSSpaceDetail) -->
+              <sc-if value="{{p.fold}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="{{p.foldLabel}}" aria-expanded="{{p.open}}" style="width: 48px; height: 52px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg-subtle)"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{p.arrow}}"><path d="m9 6 6 6-6 6"></path></svg></button></sc-if>
+              <sc-if value="{{p.bare}}" hint-placeholder-val="{{ false }}"><span style="width: 48px; flex: none; display: grid; place-items: center; color: var(--fg-subtle)"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.500h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg></span></sc-if>
+              <button type="button" aria-label="{{p.label}}" style="{{p.style}}"><span style="{{p.nameStyle}}">{{p.name}}</span><sc-if value="{{p.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if><sc-if value="{{p.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if></button>
+            </div>
+            <sc-for list="{{p.rows}}" as="r" hint-placeholder-count="0">
+          <button type="button" aria-label="{{r.label}}" style="{{r.style}}">
+            <sc-if value="{{r.who}}" hint-placeholder-val="{{ true }}"><dc-import name="MarkIcon" theme="{{theme}}" platform="{{platform}}" who="{{r.who}}" letter="{{r.letter}}" quiet="{{r.off}}" size="24" hint-size="24px,24px"></dc-import></sc-if>
+            <sc-if value="{{r.icon}}" hint-placeholder-val="{{ false }}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="{{r.icon}}"></path></svg></sc-if>
+            <span style="{{r.body}}">
+              <span style="display: flex; align-items: center; gap: 8px">
+                <span style="{{r.nameStyle}}">{{r.name}}</span>
+                <sc-if value="{{r.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 8px; height: 8px; flex: none; border-radius: 999px; background: var(--status-attention)"></span></sc-if>
+                <sc-if value="{{r.runs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="In progress" style="flex: none; color: var(--fg-subtle); font-family: 'JetBrains Mono', monospace; font-size: 15px; line-height: 16px">&#x2839;</span></sc-if>
+                <sc-if value="{{r.time}}" hint-placeholder-val="{{ false }}"><time style="flex: none; font-size: 13px; line-height: 18px; color: var(--fg-muted); font-variant-numeric: tabular-nums">{{r.time}}</time></sc-if>
+              </span>
+              <span style="{{r.lineStyle}}">{{r.line}}</span>
+            </span>
+          </button>
+            </sc-for>
+          </sc-for>
+        </div>
+      </section>
+    </sc-for>
+  </main>
+
+  <!-- The system's bar (rule T7): transparent, pinned, one action for this page. Android keeps Search here (rule T1) -->
+  <header aria-label="Computers bar" style="{{s.bar}}">
+    <span style="flex: 1; font-size: 17px; line-height: 22px; font-weight: 600; text-align: center; padding-left: 44px">{{inline}}</span>
+    <sc-if value="{{android}}" hint-placeholder-val="{{ false }}"><button type="button" aria-label="Search" style="{{s.barButton}}"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.500 4a6.500 6.500 0 1 0 0 13 6.500 6.500 0 1 0 0-13zM15.500 15.500 20 20"></path></svg></button></sc-if>
+    <sc-if value="{{canAdd}}" hint-placeholder-val="{{ true }}"><button type="button" aria-label="Add computer" style="{{s.barButton}}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></button></sc-if>
+  </header>
+  <sc-if value="{{scrolled}}" hint-placeholder-val="{{ false }}"><div aria-hidden="true" style="{{s.edge}}"></div></sc-if>
+
+  <div style="position: absolute; left: 0; right: 0; bottom: 0; z-index: 3">
+    <dc-import name="PhoneTabs" theme="{{theme}}" platform="{{platform}}" tab="computers" badge="{{badge}}" hint-size="100%,170px"></dc-import>
+  </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"scroll":{"editor":"enum","options":["top","scrolled"],"default":"top"},"$preview":{"width":390,"height":844}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["ios","android"],"default":"ios"},"state":{"editor":"enum","options":["open","scrolled","offline","noConnection","nothingRuns","loading","waitingLong","long"],"default":"open"},"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
-    const dot = (c) => 'width: 7px; height: 7px; border-radius: 999px; background: ' + c + ';';
-    const tile = (k) => 'width: 30px; height: 30px; flex: none; border-radius: 9px; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: var(--tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + '); color: var(--fg-on-tile-' + ({ h: 1, e: 2, b: 3, s: 4 })[k] + ');';
-    const cell = (c, span) => ({ style: 'border-radius: 2px; background: ' + c + ';' + (span ? ' grid-row: span 2;' : '') });
-    const map = (cols, cells) => ({ mapStyle: 'width: 30px; height: 22px; display: grid; grid-template-columns: ' + cols + '; grid-template-rows: 1fr 1fr; gap: 2px;', cells });
-    const N = 'var(--status-attention)', W = 'var(--status-active)', I = 'var(--fill-map-cell)', D = 'var(--status-done)';
-    const wt = (name, branch, tabs) => ({ name, branch, tabs, tabsLabel: tabs.length + ' tabs' });
-    const space = (k, letter, name, branch, sync, worktrees) => ({ letter, name, branch, sync: sync || '', hasSync: !!sync, tileStyle: tile(k), worktrees });
-    const machines = [
-      { name: 'MacBook Pro', via: 'local direct', dotStyle: dot('var(--status-done)'), spaces: [
-        space('h', 'H', 'sigo', 'main', '', [
-          wt('sigo-13', 'feat/sigo-13-component-library', [map('1.4fr 1fr', [cell(N, true), cell(I), cell(W)]), map('1fr', [cell(W, true)])]),
-          wt('desktop-fix', 'fix/desktop-white-screen', [map('1fr 1fr', [cell(N, true), cell(I, true)])])
-        ]),
-        space('e', 'E', 'edgex-web', 'main', '↓4', [
-          wt('security-hardening', 'feat/15498481-private-key-storage', [map('1fr 1fr', [cell(W, true), cell(D, true)])]),
-          wt('copy-trading', 'feat/15479560-copy-trading', [map('1fr', [cell(I, true)])])
-        ])
-      ]},
-      { name: 'vps-tokyo', via: 'cross-network relay', dotStyle: dot('var(--status-done)'), spaces: [
-        space('s', 'S', 'service-api', 'main', '', [
-          wt('metrics', 'feat/metrics-endpoint', [map('1fr', [cell(W, true)])])
-        ])
-      ]}
+    const platform = this.props.platform ?? 'ios';
+    // open = the Space used last is open, all others are folded; offline = one computer cannot be reached; noConnection = the phone itself has none, so the page says how old it is;
+    // nothingRuns = the first computer was just added; waitingLong = after 10 seconds; long = many rows and long names
+    const state = this.props.state ?? 'open';
+    const ios = platform === 'ios';
+    const font = ios ? "-apple-system, 'SF Pro Text', Inter, system-ui, sans-serif" : 'Roboto, system-ui, sans-serif';
+    const radius = ios ? 26 : 24, med = ios ? 600 : 500;
+    const one = 'min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;';
+    // The same row as on Home: the name is 600 while it needs you or was not opened yet; the separator starts at the text
+    const row = (r, i, all) => {
+      const off = !!r.off;
+      return { who: '', icon: '', letter: '', time: '', needs: false, runs: false, ...r, off,
+        label: [r.name, r.needs ? 'Needs you' : r.runs ? 'In progress' : r.time ? 'Done ' + r.time + ' ago' : '', r.line].filter(Boolean).join(', '),
+        style: 'width: 100%; min-height: 66px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 16px 0 48px; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;',
+        body: 'flex: 1; min-width: 0; align-self: stretch; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 11px 16px 11px 0; margin-right: -16px;' + (i < all.length - 1 ? ' box-shadow: inset 0 -.5px 0 var(--line-hair);' : ''),
+        nameStyle: 'flex: 1; ' + one + ' font-size: 17px; line-height: 22px; font-weight: ' + (r.needs || r.time ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
+        lineStyle: one + ' font-size: 15px; line-height: 20px; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';' };
+    };
+    const icons = { laptop: 'M5 5h14a1 1 0 0 1 1 1v10H4V6a1 1 0 0 1 1-1zM2 19h20', mini: 'M4 8h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM17.500 12.500h.01', server: 'M4 4h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 13h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 7.500h.01M7 16.500h.01' };
+    const still = state === 'noConnection';
+    const longSpace = 'edgex-web-checkout-redesign-with-apple-pay-and-instant-payouts';
+    const agents = {
+      sigo: [
+        { who: 'claude', name: 'SIGO-13 wrap-up', line: 'Mark the Android items as unverified and move on to done?', needs: true },
+        { who: 'agy', name: 'Computer slowdown check', line: 'Reading powermetrics needs sudo.', needs: true },
+        { who: 'claude', name: 'Audit terminal shortcuts', line: 'Two wrong shortcuts are fixed', time: '1h' },
+        { who: 'shell', name: 'pnpm dev:web', line: 'Local: http://localhost:5173', runs: !still }
+      ],
+      'edgex-web': [{ who: 'codex', name: 'Review MR 769', line: 'Reading src/routes/orders.ts', runs: !still }],
+      'service-api': [{ who: 'agy', name: 'Metrics API', line: 'Running cargo test --package api', runs: !still }]
+    };
+    if (state === 'long') agents.sigo.splice(2, 0,
+      { who: 'codex', name: 'Translate every checkout error and check that no language wraps badly', line: 'Update the English text at the same time?', needs: true },
+      { who: 'claude', name: 'Move the pairing page to the new design system without changing the protocol', line: 'Writing the second half of the tests', runs: true });
+    agents[longSpace] = agents['edgex-web'];
+    const open = { offline: ['service-api'], scrolled: ['sigo', 'edgex-web', 'service-api'], long: ['sigo'] }[state] ?? ['sigo'];
+    const all = state === 'nothingRuns' ? [['MacBook Pro', 'laptop', []]] : ['loading', 'waitingLong'].includes(state) ? [] : [
+      ['MacBook Pro', 'laptop', state === 'long' ? ['sigo', longSpace, 'acme-app'] : ['sigo', 'edgex-web', 'acme-app']],
+      ['Mac mini', 'mini', ['explainers', 'media']],
+      ['vps-tokyo', 'server', ['service-api', 'relay']]
     ];
-    // Native pinned navigation bar (decision 0126): top = large title and search field at rest; scrolled = both collapsed, content under the bar
-    const scrolled = (this.props.scroll ?? 'top') === 'scrolled';
-    return { themeClass: theme === 'light' ? 't-light si-light' : 't-dark si-dark', machines, scrolled,
-      scrollContent: 'position: absolute; left: 0; right: 0; top: 0;' + (scrolled ? ' transform: translateY(-136px);' : '') };
+    const computers = all.map(([name, icon, spaces]) => {
+      const off = state === 'offline' && name === 'vps-tokyo';
+      return { name, icon: icons[icon], note: off ? 'Offline 12 min' : '', empty: !spaces.length, foot: off ? 'Its agents keep running. What they do shows up here when it is back.' : '',
+        head: 'margin: 0; display: flex; align-items: center; gap: 8px; padding: 24px 20px 8px; font-size: ' + (ios ? 15 : 14) + 'px; line-height: 20px; font-weight: ' + med + '; color: ' + (off ? 'var(--fg-muted)' : 'var(--fg-muted)') + ';', nameStyle: 'flex: 1; ' + one,
+        spaces: spaces.map((space, i) => {
+          const inside = (agents[space] ?? [])
+            // The offline day is calm, as in the same state of Home
+            .map((a) => state === 'offline' && !off ? { ...a, needs: false } : a).map((a) => off ? { ...a, off, needs: false, runs: false, time: '', line: 'Was running cargo test 12 minutes ago' } : a), isOpen = inside.length > 0 && open.includes(space);
+          // A folded Space says what it hides: a red dot first, otherwise the spinner (rule M4)
+          const needs = !isOpen && inside.some((a) => a.needs), runs = !isOpen && !needs && inside.some((a) => a.runs), last = i === spaces.length - 1;
+          return { name: space, needs, runs, fold: inside.length > 0, bare: !inside.length, open: String(isOpen), foldLabel: (isOpen ? 'Fold ' : 'Show agents in ') + space, label: [space, needs ? 'Needs you' : runs ? 'In progress' : ''].filter(Boolean).join(', '),
+            arrow: isOpen ? 'transform: rotate(90deg);' : '',
+            style: 'flex: 1; min-width: 0; height: 52px; display: flex; align-items: center; gap: 8px; padding: 0 16px 0 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left;' + (last || isOpen ? '' : ' box-shadow: inset 0 -.5px 0 var(--line-hair);'),
+            nameStyle: 'flex: 1; ' + one + ' font-size: ' + (ios ? 17 : 16) + 'px; line-height: 22px; font-weight: ' + (isOpen || needs ? med : 400) + ';' + (off ? ' color: var(--fg-muted);' : ''),
+            // The last agent of a Space keeps its line, because the next Space follows it
+            rows: isOpen ? inside.map((a, j) => row(a, j, last ? inside : [...inside, null])) : [] };
+        }) };
+    });
+    const loading = state === 'loading' || state === 'waitingLong';
+    const bar = (w, h) => 'display: block; width: ' + w + 'px; height: ' + h + 'px; border-radius: 999px; background: var(--fill-strong);';
+    const scrolled = state === 'scrolled';
+    return {
+      theme, platform, android: !ios, themeClass: (ios ? 'si-' : 'sa-') + (theme === 'light' ? 'light' : 'dark'), computers, loading, scrolled, inline: scrolled ? 'Computers' : '', canAdd: true,
+      shapes: [[104, [120, 156, 96]], [84, [140, 88]]].map(([h, rows]) => ({ head: bar(h, 14) + ' margin: 27px 20px 11px;', rows: rows.map((w) => bar(w, 14)) })),
+      note: still ? 'No connection. This is from 2 minutes ago.' : state === 'waitingLong' ? 'Your computers have not answered yet. Sigo keeps trying.' : '', retry: state === 'waitingLong',
+      badge: ['offline', 'nothingRuns', 'loading', 'waitingLong'].includes(state) ? '0' : state === 'long' ? '4' : '3',
+      content: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 108 : 100) + 'px; padding-bottom: 190px;' + (scrolled ? ' transform: translateY(-190px);' : ''),
+      s: {
+        page: 'position: relative; width: 390px; height: 844px; overflow: hidden; background: var(--surface-grouped); color: var(--fg); font-family: ' + font + '; -webkit-font-smoothing: antialiased;',
+        bar: 'position: absolute; left: 0; right: 0; top: ' + (ios ? 54 : 40) + 'px; z-index: 3; height: ' + (ios ? 52 : 56) + 'px; box-sizing: border-box; display: flex; align-items: center; padding: 0 ' + (ios ? 16 : 4) + 'px;',
+        barButton: ios ? "width: 44px; height: 44px; flex: none; box-sizing: border-box; display: grid; place-items: center; padding: 0; border: .5px solid var(--line-glass); border-radius: 999px; background: var(--surface-glass); backdrop-filter: blur(24px) saturate(180%); box-shadow: inset 0 1px 0 var(--line-glass-highlight); color: var(--fg);" : 'width: 48px; height: 48px; flex: none; display: grid; place-items: center; padding: 0; border: 0; background: transparent; color: var(--fg);',
+        edge: 'position: absolute; left: 0; right: 0; top: 0; z-index: 2; height: 124px; pointer-events: none; background: linear-gradient(var(--surface-grouped) 70%, transparent);',
+        title: 'margin: 0; ' + (ios ? 'padding: 4px 20px 0; font-size: 34px; line-height: 41px; font-weight: 700; letter-spacing: .004em;' : 'padding: 4px 20px 0; font-size: 28px; line-height: 36px; font-weight: 400;'),
+        note: 'margin: 4px 20px 0; font-size: 15px; line-height: 20px; color: var(--fg-muted);',
+        list: 'margin: 0 16px; overflow: hidden; border-radius: ' + radius + 'px; background: var(--surface-card);',
+        plain: 'min-height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fill-strong); color: var(--fg); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
+        filled: 'min-height: ' + (ios ? 50 : 48) + 'px; padding: 0 20px; border: 0; border-radius: 999px; background: var(--fill-primary); color: var(--fg-on-primary); font: inherit; font-size: ' + (ios ? 17 : 14) + 'px; line-height: 22px; font-weight: ' + med + ';',
+      }
+    };
   }
 }
 </script>

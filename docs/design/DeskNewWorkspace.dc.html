@@ -13,121 +13,71 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* One dialog (rules D1 to D8): a title, at most one sentence, fields with their label above, and two buttons at the bottom right */
+.dlg-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font:13px/20px var(--font-sans);-webkit-font-smoothing:antialiased}
+.dlg-behind{position:absolute;inset:0;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);pointer-events:none;isolation:isolate}
+.dlg-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.dlg{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:480px;box-sizing:border-box;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dlg.ask{width:400px}
+.dlg h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.dlg p{margin:6px 0 0;color:var(--fg-muted)}
+.dlg button{margin:0;border:0;font:inherit}
+.dlg-field{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.dlg-field label,.dlg-field .lab{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.dlg-input{height:36px;box-sizing:border-box;display:flex;align-items:center;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.dlg-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.dlg-input.wrong{box-shadow:0 0 0 2px var(--danger)}
+.dlg-input.off{color:var(--fg-muted)}
+.dlg-input .ph{color:var(--fg-subtle)}
+.dlg-caret{width:1.5px;height:16px;flex:none;background:var(--accent)}
+.dlg-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.dlg-help.bad{color:var(--danger)}
+.dlg-choice{display:flex;gap:2px}
+.dlg-choice button{height:32px;padding:0 12px;border-radius:var(--radius-row);background:transparent;color:var(--fg-muted)}
+.dlg-choice button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.dlg-row{width:100%;height:38px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 10px;border-radius:var(--radius-row);background:transparent;color:var(--fg);text-align:left}
+.dlg-row[aria-checked=true]{background:var(--fill-selected)}
+.dlg-cut{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.dlg-x{width:26px;height:26px;flex:none;display:grid;place-items:center;padding:0;border-radius:var(--radius-capsule);background:transparent;color:var(--fg-subtle)}
+.dlg-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.dlg-btn{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px;border-radius:var(--radius-capsule);background:transparent;color:var(--fg);white-space:nowrap}
+.dlg-btn.lead{margin:0 auto 0 -14px;color:var(--fg-muted)}
+.dlg-btn.main{min-width:104px;justify-content:center;background:var(--fill-primary);color:var(--fg-on-primary);font-weight:500}
+.dlg-btn.main[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.dlg-btn kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.dlg-toast{position:absolute;z-index:4;left:calc(50% + 128px);bottom:22px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.dlg-toast b{display:block;font-weight:500}
+.dlg-toast button{height:28px;margin:0;padding:0 12px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font:inherit;font-weight:500}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Overlay board (DeskNewTask pattern): opened from New Workspace… in the Workspace switcher, so the Task list sits underneath, ignores the pointer, with a fill-scrim layer on top -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
-  </div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <!-- New Workspace dialog (decision 0087, ADR-0045): name, suggested Workspace key, color. The new Workspace is private (only its Owner) until someone is invited; Create opens its Task list -->
-  <section role="dialog" aria-modal="true" aria-labelledby="new-workspace-title" aria-busy="{{busy}}" style="position: absolute; left: 50%; top: 160px; width: min(480px, calc(100% - 32px)); transform: translateX(-50%); display: flex; flex-direction: column; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair)">
-    <header style="display: flex; align-items: center; gap: 8px; padding: 14px 14px 0 20px">
-      <h2 id="new-workspace-title" style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">New Workspace</h2>
-      <button type="button" aria-label="Close" aria-disabled="{{busy}}" style="width: 28px; height: 28px; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle); display: grid; place-items: center">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"></path></svg>
-      </button>
-    </header>
-
-    <div style="display: flex; flex-direction: column; gap: 16px; padding: 16px 20px 20px">
-      <!-- Name: required, trimmed, focused on open; Create stays disabled while it is empty -->
-      <label style="display: flex; flex-direction: column; gap: 6px">
-        <span style="font-weight: 500">Name</span>
-        <span role="textbox" aria-label="Workspace name" aria-required="true" aria-disabled="{{busy}}" style="{{nameInput}}">{{nameText}}</span>
-      </label>
-
-      <!-- Workspace key: suggested from the name until the person edits it, then it stops following the name. Input is uppercased as typed. Suggestion: initials of 2-5 words, otherwise the first 3 letters of a one-word name; non-letters dropped; if the suggestion is taken among your Workspaces (including deleted Workspaces and former keys) the next letter of the name is appended. Format and conflict errors show inline under the field and disable Create -->
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span style="display: flex; align-items: baseline; gap: 8px">
-          <span id="workspace-key-label" style="font-weight: 500">Workspace key</span>
-          <sc-if value="{{suggested}}" hint-placeholder-val="{{ false }}">
-            <span style="font-size: 12px; color: var(--fg-subtle)">Suggested from the name</span>
-          </sc-if>
-        </span>
-        <span style="display: flex; align-items: center; gap: 10px">
-          <span role="textbox" aria-labelledby="workspace-key-label" aria-invalid="{{keyInvalidAttr}}" aria-describedby="workspace-key-help" aria-disabled="{{busy}}" style="{{keyInput}}">{{keyText}}</span>
-          <span style="font-size: 12px; color: var(--fg-subtle)">{{example}}</span>
-        </span>
-        <span id="workspace-key-help" role="{{helpRole}}" style="font-size: 12px; line-height: 16px; color: {{helpColor}}">{{keyHelp}}</span>
-      </div>
-
-      <!-- Color: the four Workspace tile tones; the first tone none of your Workspaces use is preselected (here Payments 1, Personal 2 and Platform 3 are taken, so 4). If all four are used, tone 1 is preselected -->
-      <div style="display: flex; flex-direction: column; gap: 6px">
-        <span id="workspace-color-label" style="font-weight: 500">Color</span>
-        <div role="radiogroup" aria-labelledby="workspace-color-label" style="display: flex; gap: 4px">
-          <sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
-            <button type="button" role="radio" aria-checked="{{t.checked}}" aria-label="{{t.name}}" aria-disabled="{{busy}}" style="{{t.style}}">
-              <span aria-hidden="true" style="{{t.swatch}}"></span>
-            </button>
-          </sc-for>
-        </div>
-      </div>
-    </div>
-
-    <footer style="display: flex; align-items: center; gap: 8px; padding: 12px 14px 14px 20px; border-top: .5px solid var(--line-hair)">
-      <span style="flex: 1; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--fg-subtle)">
-        <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
-        Only you until you invite people
-      </span>
-      <button type="button" aria-disabled="{{busy}}" style="{{ghostBtn}}">Cancel</button>
-      <button type="button" aria-disabled="{{createDisabled}}" style="{{createBtn}}">
-        <sc-if value="{{submitting}}" hint-placeholder-val="{{ false }}">
-          <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M8 2a6 6 0 1 1-6 6"></path></svg>
-        </sc-if>
-        {{createLabel}}
-      </button>
-    </footer>
-  </section>
+<!-- New Workspace: a name is all it needs. Sigo picks a free key and a color; both change later in its settings (rules D7 and D8) -->
+<div class="{{themeClass}} dlg-scene">
+  <div class="dlg-behind" aria-hidden="true"><dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import></div>
+  <div class="dlg-scrim" aria-hidden="true"></div>
+  <sc-if value="{{form}}" hint-placeholder-val="{{ true }}"><form class="dlg" role="dialog" aria-modal="true" aria-labelledby="new-title" aria-describedby="new-body">
+    <h2 id="new-title">New Workspace</h2>
+    <p id="new-body">Only you see it until you invite people.</p>
+    <div class="dlg-field"><label for="new-name">Name</label><div class="{{inputCls}}"><sc-if value="{{name}}" hint-placeholder-val="{{ false }}"><span id="new-name" role="textbox">{{name}}</span></sc-if><sc-if value="{{typing}}" hint-placeholder-val="{{ true }}"><span class="dlg-caret" aria-hidden="true"></span></sc-if><sc-if value="{{blank}}" hint-placeholder-val="{{ true }}"><span class="ph">Mobile app</span></sc-if></div><span class="dlg-help">{{hint}}</span></div>
+    <sc-if value="{{problem}}" hint-placeholder-val="{{ false }}"><p role="alert" style="color: var(--danger); margin-top: 18px">{{problem}}</p></sc-if>
+    <div class="dlg-actions"><button type="button" class="dlg-btn">Cancel</button><button type="submit" class="dlg-btn main" style="min-width: 178px" aria-disabled="{{blankText}}"><sc-if value="{{busy}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="8" cy="8" r="6" opacity=".25"></circle><path d="M8 2a6 6 0 0 1 6 6"></path></svg>Creating…</sc-if><sc-if value="{{idle}}" hint-placeholder-val="{{ true }}">Create Workspace<kbd aria-hidden="true">⌘⏎</kbd></sc-if></button></div>
+  </form></sc-if>
+  <sc-if value="{{limit}}" hint-placeholder-val="{{ false }}"><div class="dlg ask" role="alertdialog" aria-modal="true" aria-labelledby="limit-title" aria-describedby="limit-body">
+    <h2 id="limit-title">Free includes one Workspace</h2>
+    <p id="limit-body">You already own one. With Pro you can own as many as you like.</p>
+    <div class="dlg-actions"><button type="button" class="dlg-btn">Cancel</button><button type="button" class="dlg-btn main">See Pro<kbd aria-hidden="true">⌘⏎</kbd></button></div>
+  </div></sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","suggested","keyTaken","keyInvalid","submitting"],"default":"suggested"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["blank","named","creating","failed","limit"],"default":"blank"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
-    const state = this.props.state ?? 'suggested';
-    const blank = state === 'blank';
-    const submitting = state === 'submitting';
-    const keyTaken = state === 'keyTaken';
-    const keyInvalid = state === 'keyInvalid';
-    const keyError = keyTaken || keyInvalid;
-
-    // While submitting, fields, swatches, Cancel and Close are disabled; on success the dialog closes and the new Workspace's Task list opens; a server key conflict returns to keyTaken. blank: empty form; suggested: "Mobile app" -> MA suggested; keyTaken: the person typed PLT, used by Platform; keyInvalid: the person typed MOBILE (6 letters); submitting: valid form after Create
-    const name = blank ? '' : keyTaken ? 'Platform tools' : 'Mobile app';
-    const key = blank ? '' : keyTaken ? 'PLT' : keyInvalid ? 'MOBILE' : 'MA';
-    const suggested = state === 'suggested' || submitting;
-
-    const field = 'height: 32px; box-sizing: border-box; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); font-size: 13px;';
-    const ring = (on, err) => err ? ' box-shadow: inset 0 0 0 1.5px var(--danger);' : on ? ' box-shadow: inset 0 0 0 1px var(--line-well-focus);' : ' box-shadow: inset 0 0 0 1px var(--line-well);';
-    const nameFocused = blank || state === 'suggested';
-    const keyFocused = keyError;
-
-    const tiles = [1, 2, 3, 4].map((n) => { const on = n === 4;
-      return { name: 'Color ' + n + (n === 4 ? ', unused' : ''), checked: String(on),
-        swatch: 'display: block; width: 14px; height: 14px; border-radius: var(--radius-tile); background: var(--fg-on-tile-' + n + ');',
-        style: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-selected)' : 'transparent') + ';' + (on ? ' box-shadow: inset 0 0 0 1.5px var(--line-control);' : '') }; });
-
-    const capsule = 'height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 14px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 13px; flex: none;';
-    const createDisabled = blank || keyError || submitting;
-    return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      busy: String(submitting), submitting, suggested,
-      nameText: blank ? 'e.g. Mobile app' : name,
-      nameInput: field + ring(nameFocused, false) + (blank ? ' color: var(--fg-subtle);' : submitting ? ' color: var(--fg-muted);' : ''),
-      keyText: blank ? 'KEY' : key,
-      keyInput: field + ring(keyFocused, keyError) + ' width: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;' + (blank ? ' color: var(--fg-subtle);' : submitting ? ' color: var(--fg-muted);' : ''),
-      keyInvalidAttr: String(keyError),
-      example: blank || keyError ? '' : 'Tasks: ' + key + '-1, ' + key + '-2',
-      keyHelp: keyTaken ? 'You already use PLT for another Workspace or as a former key.' : keyInvalid ? 'Use 2–5 letters, A–Z.' : '2–5 letters, A–Z. Unique among your Workspaces. You can change it later.',
-      helpColor: keyError ? 'var(--danger)' : 'var(--fg-subtle)',
-      helpRole: keyError ? 'alert' : 'note',
-      tiles,
-      ghostBtn: capsule + ' background: var(--fill-strong); font-weight: 500; color: ' + (submitting ? 'var(--fg-subtle);' : 'var(--fg);'),
-      createDisabled: String(createDisabled),
-      createLabel: submitting ? 'Creating…' : 'Create Workspace',
-      createBtn: capsule + ' font-weight: 600; ' + (createDisabled && !submitting ? 'background: var(--fill-regular); color: var(--fg-subtle); cursor: not-allowed;' : 'background: var(--fill-primary); color: var(--fg-on-primary);' + (submitting ? ' cursor: progress;' : ''))
-    };
+    const state = this.props.state ?? 'blank';
+    const is = (...names) => names.includes(state);
+    const blank = is('blank'), busy = is('creating');
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
+      form: !is('limit'), hint: blank ? 'You can change it later' : 'Its Tasks are numbered MA-1, MA-2 and so on', limit: is('limit'), blank, blankText: String(blank), name: blank ? '' : 'Mobile app', typing: !busy, busy, idle: !busy, inputCls: 'dlg-input ' + (busy ? 'off' : 'focus'),
+      problem: is('failed') ? 'Not created. Sigo could not be reached. Try again in a moment.' : '' };
   }
 }
 </script>

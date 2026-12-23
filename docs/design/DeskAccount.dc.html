@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,45 +47,56 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
 .set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 .who{display:flex;align-items:center;gap:14px;padding:4px 0 2px}
 .who b{display:block;font-size:15px;line-height:20px;font-weight:600}
 .face{width:44px;height:44px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);background:var(--fill-strong);font-size:17px;font-weight:600}
 .set-actions.start{justify-content:flex-start;margin-left:58px}
 .set-actions.flush{margin-left:0}
-.set-kit .set-actions .lead{margin-left:-9px}
+.set-kit .set-actions .lead{margin-left:-10px}
 </style>
 </helmet>
 <!-- Account (decision 0167): who you are, and the three things that belong to you. Opened from your name at the bottom of the sidebar -->
@@ -105,20 +117,20 @@ body{margin:0}
         <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
           <!-- Rare, so out of sight (decision 0167). macOS confirms it -->
           <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{menu}}" hint-placeholder-val="{{ true }}">
-            <div class="set-menu" role="menu" aria-label="More" style="right: -9px; top: 30px"><button type="button" role="menuitem">Delete account…</button></div>
+            <div class="set-menu" role="menu" aria-label="More" style="right: -6px; top: 32px"><button type="button" role="menuitem">Delete account…</button></div>
           </sc-if></span>
         </sc-if>
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
       <main class="set-page">
         <sc-if value="{{signedIn}}" hint-placeholder-val="{{ true }}">
-          <div class="who"><span aria-hidden="true" class="face">Z</span><span class="set-text"><b>zio-314</b><span class="set-value">{{provider}}</span></span><button type="button" class="set-btn">Sign out</button></div>
+          <div class="who"><span aria-hidden="true" class="face">Z</span><span class="set-text"><b>zio-314</b><span class="set-value">zio@example.com{{provider}}</span></span><button type="button" class="set-btn">Sign out</button></div>
           <sc-if value="{{newDevice}}" hint-placeholder-val="{{ true }}">
-            <!-- Not me acts at once, without asking again; Devices keeps the way back (owner, 2026-12-15) -->
-            <div class="set-note" role="status"><span class="set-text">Pixel 8 just connected. Was that you?</span><button type="button" class="set-btn">Yes</button><button type="button" class="set-btn main">No, revoke</button></div>
+            <!-- Disconnect acts at once, without asking again; Devices keeps the way back (owner, 2026-12-15). Neither answer stands out: Sigo cannot know which one is right -->
+            <div class="set-note" role="status"><span class="set-text">iPhone just connected. Was that you?<span class="set-sub">It can open this computer now.</span></span><button type="button" class="set-btn soft">It was me</button><button type="button" class="set-btn soft">Disconnect it</button></div>
           </sc-if>
           <sc-if value="{{linkProblem}}" hint-placeholder-val="{{ true }}">
-            <div class="set-note" role="alert"><span class="set-text">{{linkProblem}}<span class="set-sub">{{linkFix}}</span></span></div>
+            <div class="set-note" role="alert"><span class="set-text">{{linkProblem}}<span class="set-sub">{{linkFix}}</span></span><button type="button" class="set-btn main">{{linkAction}}</button></div>
           </sc-if>
           <div class="set-group">
           <a class="set-row go" href="DeskPlanUsage.dc.html"><span class="set-text">Plan</span><span class="set-value">Pro</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
@@ -128,18 +140,18 @@ body{margin:0}
         </sc-if>
         <sc-if value="{{signedOut}}" hint-placeholder-val="{{ true }}">
           <!-- Signed out (decision 0080): the only place to sign in. GitHub or Google is chosen in the browser -->
-          <div class="who"><span aria-hidden="true" class="face"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0"></path></svg></span><span class="set-text"><b>{{stateTitle}}</b><span class="set-value {{stateTone}}">{{stateBody}}</span></span></div>
+          <div class="who"><span aria-hidden="true" class="face"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2M16 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0"></path></svg></span><span class="set-text"><b>{{stateTitle}}</b><span class="set-value">{{stateBody}}</span></span></div>
           <sc-if value="{{chooseWay}}" hint-placeholder-val="{{ true }}"><div class="set-actions start"><sc-if value="{{canSignIn}}" hint-placeholder-val="{{ true }}">
             <button type="button" class="set-btn main">{{signInLabel}}</button>
           </sc-if><sc-if value="{{signingIn}}" hint-placeholder-val="{{ true }}">
-            <button type="button" class="set-btn lead">Open the browser again</button>
+            <button type="button" class="set-btn soft">Open browser again</button>
             <button type="button" class="set-btn">Cancel</button>
           </sc-if><sc-if value="{{offerServer}}" hint-placeholder-val="{{ true }}">
             <button type="button" class="set-btn">Use your own server</button>
           </sc-if></div></sc-if>
           <sc-if value="{{ownServer}}" hint-placeholder-val="{{ true }}">
             <!-- Opens on this page, never as a second window (decision 0039) -->
-            <div class="set-field"><label class="set-label" style="margin: 0" for="server">Server address</label><div class="set-input focus"><input id="server" type="url" aria-describedby="server-help" value="https://sigo.example.com"></div><p id="server-help" class="set-help">Starts with https:// and has no path</p></div>
+            <div class="set-field"><label class="set-label" style="margin: 0" for="server">Server address</label><div class="set-input focus"><input id="server" type="url" aria-describedby="server-help" value="https://sigo.example.com"></div><p id="server-help" class="set-help">Starts with https:// and ends after the name.</p></div>
             <div class="set-actions start flush"><button type="button" class="set-btn main">Continue</button><button type="button" class="set-btn">Use the official server</button></div>
           </sc-if>
         </sc-if>
@@ -159,21 +171,21 @@ class Component extends DCLogic {
     const notice = this.props.notice ?? 'none';
     const ownServer = this.props.selfHost === true || this.props.selfHost === 'true';
     const [stateTitle, stateBody] = {
-      signedOut: ['Not signed in', 'Sign in to use Bots and reach your computers from anywhere'],
-      cliLinked: ['Not signed in', 'This computer is already linked to zio-314'],
-      signingIn: ['Finish in your browser', "Come back here when you're done"],
-      failed: ['Not signed in', "The browser didn't come back to Sigo"]
+      signedOut: ['Not signed in', 'Sign in to use Bots, and to reach your computers from anywhere.'],
+      cliLinked: ['Not signed in', 'This computer already belongs to zio-314.'],
+      signingIn: ['Finish in your browser', "This page goes on by itself."],
+      failed: ['Sign-in didn\'t finish', "The browser never finished signing you in."]
     }[account] ?? ['', ''];
     // Decision 0103: names the other account when it is known
-    const [linkProblem, linkFix] = {
-      environmentTaken: ['This computer belongs to ada-lab', 'Sign in as ada-lab, or remove it from that account first'],
-      keyChanged: ['Your account has an old record of this computer', 'Remove it in Devices, and this computer links again']
-    }[notice] ?? ['', ''];
+    const [linkProblem, linkFix, linkAction] = {
+      environmentTaken: ['This computer belongs to mei', 'Sign in as mei, or remove it from that account first.', 'Switch account'],
+      keyChanged: ['Your other devices can\'t reach this computer', 'Your account still has its old entry. Remove that in Devices, and the new one takes its place.', 'Open Devices']
+    }[notice] ?? ['', '', ''];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
-      signedIn, signedOut: !signedIn, menu: this.props.menu === true || this.props.menu === 'true', provider: ownServer ? 'GitHub · sigo.example.com' : 'GitHub', shellBots: signedIn ? 'populated' : 'signedOut',
-      newDevice: notice === 'newDevice', linkProblem, linkFix,
-      stateTitle, stateBody, stateTone: account === 'failed' ? 'bad' : '', signingIn: account === 'signingIn',
+      signedIn, signedOut: !signedIn, menu: this.props.menu === true || this.props.menu === 'true', provider: ownServer ? ' · sigo.example.com' : '', shellBots: signedIn ? 'populated' : 'signedOut',
+      newDevice: notice === 'newDevice', linkProblem, linkFix, linkAction,
+      stateTitle, stateBody, signingIn: account === 'signingIn',
       canSignIn: account !== 'signingIn' && !ownServer, signInLabel: account === 'failed' ? 'Try again' : 'Sign in',
       chooseWay: account === 'signingIn' || !ownServer, offerServer: account !== 'signingIn' && !ownServer, ownServer: ownServer && account !== 'signingIn'
     };

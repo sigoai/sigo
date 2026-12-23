@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,44 +47,58 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
 .set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 .bar{height:8px;border-radius:var(--radius-capsule);background:var(--fill-regular)}
+.set-kit .soon{color:var(--fg)}
 .set-actions.start{justify-content:flex-start}
-.set-dialog.wide{width:460px}
+.set-dialog.wide{width:480px}
 .token{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-.set-dialog .set-label{margin-bottom:0}
+.none h2{font-size:15px;line-height:20px;font-weight:600}
+.none p{margin-top:4px;color:var(--fg-muted)}
+.none .set-actions{margin-top:16px}
 </style>
 </helmet>
 <!-- Personal access tokens, inside Account (decisions 0100, 0167): one row per script or server, and one word about it. The start of the token, its dates and Revoke are behind the dots. Deleting an expired one needs no question -->
@@ -109,8 +124,7 @@ body{margin:0}
       </header>
       <main class="set-page">
         <sc-if value="{{isEmpty}}" hint-placeholder-val="{{ true }}">
-          <p>Let a script or a server sign in as you, without a browser</p>
-          <div class="set-actions start"><button type="button" class="set-btn main" aria-haspopup="dialog">Create token</button></div>
+          <div class="none"><h2>No tokens yet</h2><p>A token lets a script or a server sign in as you, without a browser.</p><div class="set-actions start"><button type="button" class="set-btn main" aria-haspopup="dialog">Create token</button></div></div>
         </sc-if>
         <sc-if value="{{isLoading}}" hint-placeholder-val="{{ true }}">
           <section class="set-group" aria-label="Loading tokens" aria-busy="true">
@@ -120,13 +134,13 @@ body{margin:0}
           </section>
         </sc-if>
         <sc-if value="{{isError}}" hint-placeholder-val="{{ true }}">
-          <div class="set-note" role="alert"><span class="set-text">Couldn't load your tokens<span class="set-sub">Check your network</span></span><button type="button" class="set-btn fix">Try again</button></div>
+          <div class="set-note" role="alert"><span class="set-text">Your tokens could not be loaded<span class="set-sub">Check your network. They keep working.</span></span><button type="button" class="set-btn soft">Try again</button></div>
         </sc-if>
         <sc-if value="{{hasList}}" hint-placeholder-val="{{ true }}">
           <ul class="set-group" aria-label="Personal access tokens">
           <sc-for list="{{tokens}}" as="t" hint-placeholder-count="3">
             <li class="set-row"><span class="set-text">{{t.name}}</span><span class="set-value {{t.tone}}">{{t.word}}</span><span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{t.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{t.menu}}" hint-placeholder-val="{{ true }}">
-              <div class="set-menu" role="menu" aria-label="{{t.name}}" style="right: -9px; top: 30px; min-width: 232px"><p><span class="set-mono">sigo_pat_Ab3x…</span><br>Created Nov 12, expires Feb 10</p><button type="button" role="menuitem">Revoke…</button></div>
+              <div class="set-menu" role="menu" aria-label="{{t.name}}" style="right: -6px; top: 32px; min-width: 232px"><p><span class="set-mono">sigo_pat_Ab3x…</span><br>Created Nov 12, expires Feb 10</p><button type="button" role="menuitem">Revoke…</button></div>
             </sc-if></span></li>
           </sc-for>
           </ul>
@@ -137,33 +151,33 @@ body{margin:0}
       <div class="set-scrim" aria-hidden="true"></div>
       <form class="set-dialog" role="dialog" aria-modal="true" aria-labelledby="create-title">
         <h2 id="create-title">Create token</h2>
-        <div class="set-field"><label class="set-label" for="token-name">What will use it</label><div class="set-input focus"><input id="token-name" type="text" maxlength="64" value="GitHub Actions deploy"></div></div>
-        <div class="set-row"><span class="set-text"><span id="expires">Expires</span></span><span class="set-value">{{expiryHelp}}</span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="expires">{{expiry}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
-        <p class="set-help"><sc-if value="{{noExpiry}}" hint-placeholder-val="{{ true }}">
-        <span class="warn">If it leaks, it works until you revoke it.</span>
-      </sc-if>It signs in as you, so treat it like a password. It can't manage tokens or your account</p>
+        <p>It signs in as you, so treat it like a password.</p>
+        <div class="set-field"><label class="set-label" for="token-name">Name</label><div class="set-input focus"><input id="token-name" type="text" maxlength="64" value="GitHub Actions deploy"></div></div>
+        <div class="set-row"><span class="set-text"><span id="expires">Expires</span></span><button type="button" class="set-btn" aria-haspopup="menu" aria-labelledby="expires">{{expiry}}<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"></path></svg></button></div>
+        <p class="set-help">{{expiryNote}}</p>
         <sc-if value="{{atLimit}}" hint-placeholder-val="{{ true }}">
-          <p role="alert" class="set-help bad">You have 50 tokens, the most an account can have. Revoke one first</p>
+          <p role="alert" class="bad" style="color: var(--danger)">You have 50 tokens, the most an account can have. Revoke one first.</p>
         </sc-if>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="submit" class="set-btn main">Create</button></div>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="submit" class="set-btn main" aria-disabled="{{atLimit}}">Create token<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </form>
     </sc-if>
     <sc-if value="{{created}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog wide" role="dialog" aria-modal="true" aria-labelledby="created-title" aria-describedby="created-once">
+        <!-- One press takes it and goes on, so nobody closes this without having it. Esc does nothing here -->
         <h2 id="created-title">Copy your token now</h2>
-        <p id="created-once">You won't be able to see it again.</p>
-        <div class="set-input"><code class="set-mono token" aria-label="Personal access token">{{fullToken}}</code><button type="button" class="set-btn fix">Copy</button></div>
-        <div class="set-group"><div class="set-row two"><span class="set-text">Link a computer<span class="set-sub"><span class="set-mono">{{linkCommand}}</span></span></span><button type="button" class="set-btn">Copy command</button></div><div class="set-row two"><span class="set-text">Scripts and CI<span class="set-sub"><span class="set-mono">SIGO_TOKEN=…</span></span></span><button type="button" class="set-btn">Copy line</button></div></div>
-        <div class="set-actions"><button type="button" class="set-btn main">Done</button></div>
+        <p id="created-once">Sigo shows it only this once.</p>
+        <div class="set-input"><code class="set-mono token" aria-label="Personal access token">{{fullToken}}</code></div>
+        <p class="set-help">A script finds it when you put it in <span class="set-mono">SIGO_TOKEN</span>.</p>
+        <div class="set-actions"><button type="button" class="set-btn main">Copy and close<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
     <sc-if value="{{revoking}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body">
         <h2 id="revoke-title">Revoke GitHub Actions deploy?</h2>
-        <p id="revoke-body">Scripts and apps using this token stop working immediately. This can't be undone.</p>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Revoke token</button></div>
+        <p id="revoke-body">Whatever uses it stops working now. This can't be undone.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Revoke token<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
   </section>
@@ -182,12 +196,12 @@ class Component extends DCLogic {
     const fullToken = ['sigo', 'pat', 'Ab3xK9mQ2vLr7TzW4nYp8sHc1dFg6j' + '0eXq2B'].join('_');
     // One word per token: when it was last used, or that it is about to end
     const t = (name, word, tone = '') => ({ name, word, tone, menu: view === 'menu' && name === 'GitHub Actions deploy' });
-    const tokens = [t('GitHub Actions deploy', 'Used today'), t('staging agent', 'Used today'), t('nightly backup', 'Expires in 3 days', 'warn'), t('vps-tokyo setup', 'Never used'), t('old laptop CI', 'Expired')];
+    const tokens = [t('GitHub Actions deploy', 'Used today'), t('Nightly backup', 'Expires in 3 days', 'soon'), t('vps-tokyo setup', 'Never used'), t('Old laptop', 'Expired')];
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
       isEmpty: view === 'empty', isLoading: view === 'loading', isError: view === 'error', hasList, bars: ['38%', '30%', '44%'], tokens,
-      creating, noExpiry, expiry: noExpiry ? 'Never' : 'In 90 days', expiryHelp: noExpiry ? '' : 'Mar 22, 2027', atLimit: view === 'limit',
-      created: view === 'created', fullToken, linkCommand: 'sigo computer link --token …', revoking: view === 'revoke'
+      creating, expiryNote: noExpiry ? 'If someone else gets it, it works until you revoke it.' : 'After Mar 22, 2027, whatever uses it stops working.', expiry: noExpiry ? 'Never' : 'In 90 days', atLimit: view === 'limit',
+      created: view === 'created', fullToken, revoking: view === 'revoke'
     };
   }
 }

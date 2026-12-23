@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Sigo Workbench · File peek (wide window)</title>
+<title>Desktop · File preview in a wide window</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
@@ -23,7 +23,7 @@ body{margin:0}
 class Component extends DCLogic {
   renderVals() {
     // Wide window (decision 0081): the peek is 100 columns wide and anchored to the Files rail; the rest of the pane grid stays visible, and a click there closes the peek.
-    // peek: diff = changes against HEAD / selection = the send target pane shows the dashed frame while the Send button is hovered or focused.
+    // peek: diff = what differs from the last commit / selection = the send target pane shows the dashed frame while the Send button is hovered or focused.
     return { theme: this.props.theme ?? 'dark', peek: this.props.peek ?? 'diff', wide: true };
   }
 }

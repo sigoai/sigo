@@ -3,8 +3,8 @@
 # iOS · Bots (IOSBotsList)
 
 - Source: [IOSBotsList.dc.html](../IOSBotsList.dc.html)
-- Source hash: `sha256:48905121a96cbadd`
-- Page title: iOS · Bots
+- Source hash: `sha256:89feee930c9dcbd6`
+- Page title: Phone · Bots
 - Group: iOS
 - Preview size: 390 × 844
 - Theme: dark / light
@@ -17,116 +17,130 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | ios / android | "ios" |
-| `bots` | enum | empty / populated / localOffline / quotaExhausted | "populated" |
-| `scroll` | enum | top / scrolled | "top" |
+| `state` | enum | populated / empty / localOffline / quotaExhausted / noConnection / loading / long | "populated" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| platform=ios, bots=empty / populated / localOffline / quotaExhausted, scroll=top | ios | implemented | 0 |
-| platform=android, bots=empty / populated, scroll=top | android | implemented | 0 |
-| platform=ios, scroll=scrolled | ios | partial | 1 |
-| platform=android, scroll=scrolled | android | partial | 1 |
+| platform=ios, state=populated / empty / localOffline / quotaExhausted / noConnection / loading / long | ios | not-started | 0 |
+| platform=android, state=populated / empty | android | not-started | 0 |
 
 State screenshots (run `pnpm design:render IOSBotsList` into `docs/design/export/IOSBotsList/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| platform=ios, bots=empty, scroll=top | dark | `IOSBotsList/platform-ios__bots-empty__scroll-top.dark.png` |
-| platform=ios, bots=empty, scroll=top | light | `IOSBotsList/platform-ios__bots-empty__scroll-top.light.png` |
-| platform=ios, bots=populated, scroll=top | dark | `IOSBotsList/platform-ios__bots-populated__scroll-top.dark.png` |
-| platform=ios, bots=populated, scroll=top | light | `IOSBotsList/platform-ios__bots-populated__scroll-top.light.png` |
-| platform=ios, bots=localOffline, scroll=top | dark | `IOSBotsList/platform-ios__bots-localOffline__scroll-top.dark.png` |
-| platform=ios, bots=localOffline, scroll=top | light | `IOSBotsList/platform-ios__bots-localOffline__scroll-top.light.png` |
-| platform=ios, bots=quotaExhausted, scroll=top | dark | `IOSBotsList/platform-ios__bots-quotaExhausted__scroll-top.dark.png` |
-| platform=ios, bots=quotaExhausted, scroll=top | light | `IOSBotsList/platform-ios__bots-quotaExhausted__scroll-top.light.png` |
-| platform=android, bots=empty, scroll=top | dark | `IOSBotsList/platform-android__bots-empty__scroll-top.dark.png` |
-| platform=android, bots=empty, scroll=top | light | `IOSBotsList/platform-android__bots-empty__scroll-top.light.png` |
-| platform=android, bots=populated, scroll=top | dark | `IOSBotsList/platform-android__bots-populated__scroll-top.dark.png` |
-| platform=android, bots=populated, scroll=top | light | `IOSBotsList/platform-android__bots-populated__scroll-top.light.png` |
-| platform=ios, scroll=scrolled | dark | `IOSBotsList/platform-ios__scroll-scrolled.dark.png` |
-| platform=ios, scroll=scrolled | light | `IOSBotsList/platform-ios__scroll-scrolled.light.png` |
-| platform=android, scroll=scrolled | dark | `IOSBotsList/platform-android__scroll-scrolled.dark.png` |
-| platform=android, scroll=scrolled | light | `IOSBotsList/platform-android__scroll-scrolled.light.png` |
+| platform=ios, state=populated | dark | `IOSBotsList/platform-ios__state-populated.dark.png` |
+| platform=ios, state=populated | light | `IOSBotsList/platform-ios__state-populated.light.png` |
+| platform=ios, state=empty | dark | `IOSBotsList/platform-ios__state-empty.dark.png` |
+| platform=ios, state=empty | light | `IOSBotsList/platform-ios__state-empty.light.png` |
+| platform=ios, state=localOffline | dark | `IOSBotsList/platform-ios__state-localOffline.dark.png` |
+| platform=ios, state=localOffline | light | `IOSBotsList/platform-ios__state-localOffline.light.png` |
+| platform=ios, state=quotaExhausted | dark | `IOSBotsList/platform-ios__state-quotaExhausted.dark.png` |
+| platform=ios, state=quotaExhausted | light | `IOSBotsList/platform-ios__state-quotaExhausted.light.png` |
+| platform=ios, state=noConnection | dark | `IOSBotsList/platform-ios__state-noConnection.dark.png` |
+| platform=ios, state=noConnection | light | `IOSBotsList/platform-ios__state-noConnection.light.png` |
+| platform=ios, state=loading | dark | `IOSBotsList/platform-ios__state-loading.dark.png` |
+| platform=ios, state=loading | light | `IOSBotsList/platform-ios__state-loading.light.png` |
+| platform=ios, state=long | dark | `IOSBotsList/platform-ios__state-long.dark.png` |
+| platform=ios, state=long | light | `IOSBotsList/platform-ios__state-long.light.png` |
+| platform=android, state=populated | dark | `IOSBotsList/platform-android__state-populated.dark.png` |
+| platform=android, state=populated | light | `IOSBotsList/platform-android__state-populated.light.png` |
+| platform=android, state=empty | dark | `IOSBotsList/platform-android__state-empty.dark.png` |
+| platform=android, state=empty | light | `IOSBotsList/platform-android__state-empty.light.png` |
 
 ## Shared components
 
-Does not reference shared components.
+- **MarkIcon** (theme={{theme}}, platform={{platform}}, who={{r.who}}, letter={{r.letter}}, quiet={{r.off}}, size=40)
+- **PhoneTabs** (theme={{theme}}, platform={{platform}}, tab=bots, badge={{badge}})
 
 ## Token
 
-`--accent`, `--accent-dim`, `--danger`, `--elevation-floating`, `--fg`, `--fg-bot-1`, `--fg-bot-2`, `--fg-bot-3`, `--fg-bot-4`, `--fg-bot-5`, `--fg-muted`, `--fg-on-danger`, `--fg-subtle`, `--fill-badge`, `--fill-selected`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-canvas`, `--surface-card`, `--surface-glass`, `--surface-grouped`
+`--fg`, `--fg-muted`, `--fg-on-primary`, `--fg-subtle`, `--fill-primary`, `--fill-strong`, `--line-glass`, `--line-glass-highlight`, `--line-hair`, `--status-attention`, `--surface-card`, `--surface-glass`, `--surface-grouped`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
-- if `{{isIos}}`
+- main aria-label=“Bots”
   - h1 “Bots”
-- if `{{isEmpty}}`
-  - “No Bots yet”
-  - a “New Bot”
-- if `{{hasList}}`
-  - ul aria-label=“Bot list”
-    - each `{{bots}}` as `b`
-      - li
-        - a aria-label=“{{b.label}}” → IOSBotChat
+  - if `{{note}}`
+    - p role=“status” “{{note}}”
+  - if `{{limit}}`
+    - section aria-label=“Cloud time”
+      - h2 “Today’s cloud time is used up”
+      - p “Iris goes on tomorrow. With more cloud time it goes on now.”
+      - button type=“button” “See plans”
+  - if `{{rows}}`
+    - each `{{rows}}` as `r`
+      - button aria-label=“{{r.label}}” type=“button”
+        - if `{{r.who}}`
+          - component **MarkIcon**
+        - if `{{r.icon}}`
           - svg
-          - “{{b.name}}”
-          - “{{b.time}}”
-          - “{{b.last}}”
-          - if `{{b.hasCount}}`
-            - span aria-label=“{{b.countLabel}}” “{{b.count}}”
-- if `{{edgeOn}}`
-- header aria-label=“Bots navigation bar”
-  - if `{{barTitle}}` “Bots”
-  - button aria-label=“New Bot” type=“button”
-    - svg
-- nav aria-label=“Main navigation”
-  - each `{{tabs}}` as `t`
-    - a aria-current=“{{t.current}}”
-      - if `{{t.isInbox}}`
-        - svg
-      - if `{{t.isBots}}`
-        - svg
-      - if `{{t.isSpaces}}`
-        - svg
-      - if `{{t.hasBadge}}`
-        - span aria-label=“{{t.badgeLabel}}” “{{t.badge}}”
-      - “{{t.label}}”
-  - if `{{isIos}}`
-    - button aria-label=“Go to terminal” type=“button”
+        - “{{r.name}}”
+        - if `{{r.needs}}`
+          - span role=“img” aria-label=“Needs you”
+        - if `{{r.runs}}`
+          - span role=“img” aria-label=“In progress” “⠹”
+        - if `{{r.time}}` “{{r.time}}”
+        - “{{r.line}}”
+  - if `{{loading}}`
+    - each `{{shapes}}` as `b`
+- if `{{empty}}`
+  - h2 “A Bot watches something for you”
+  - p “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
+  - button type=“button” “New Bot”
+- header aria-label=“Bots bar”
+  - “{{inline}}”
+  - if `{{android}}`
+    - button aria-label=“Search” type=“button”
       - svg
+  - if `{{canAdd}}`
+    - button aria-label=“New Bot” type=“button”
+      - svg
+- if `{{scrolled}}`
+- component **PhoneTabs**
 
 ## Copy
 
 ### Template
 
 - “Bots”
-- “No Bots yet”
+- “Cloud time”
+- “Today’s cloud time is used up”
+- “Iris goes on tomorrow. With more cloud time it goes on now.”
+- “See plans”
+- “Needs you”
+- “In progress”
+- “⠹”
+- “A Bot watches something for you”
+- “New errors, pull requests or a nightly check. It does the work and tells you when it needs you.”
 - “New Bot”
-- “Bot list”
-- “Bots navigation bar”
-- “Main navigation”
-- “Go to terminal”
+- “Bots bar”
+- “Search”
 
 ### Script (default data and state-switched copy)
 
-- “M”
-- “items need you”
+- “Needs you”
+- “In progress”
+- “Done”
 - “Iris”
-- “#43 guardrail awaiting your approval”
+- “Paused until tomorrow”
+- “Add an index to the orders table?”
 - “Sentry on-call”
-- “Checking Sentry #88213”
+- “Mac mini is offline · 2 errors wait”
+- “Tracing checkout error 8F21”
 - “PR acceptance”
-- “MacBook offline · 2 queued”
-- “Dependency sweep”
-- “Paused”
-- “Yesterday”
-- “MacBook offline · 1 queued”
-- “Paused · cloud time used up today”
-- “PR #10806 verified, all good”
-- “Inbox”
-- “Bots”
-- “Spaces”
+- “Nothing new to check”
+- “Nightly dependency updates for every package in the repository”
+- “Updated 14 packages, two wait for a new major version”
+- “Release notes”
+- “The draft for 0.2.0 is ready to read”
+- “Docs link check”
+- “All 312 links work”
+- “Flaky test watch”
+- “Running the suite for the fourth time”
+- “Weekly summary for Payments”
+- “Next one on Friday”
+- “No connection. This is from 2 minutes ago.”

@@ -1,0 +1,104 @@
+# Sample data
+
+All boards show **one** person's day, so two boards can be put side by side and still agree (checklist section 5). Take names, numbers and words from here. If a board needs something new, add it here first.
+
+`pnpm design:check` (`sample-data`) fails on names that were used before and are not in this world.
+
+## People and account
+
+- The person: `zio-314`, `zio@example.com`; at work `zio@work.example`. Plan: Pro. Devices: `iPhone`, `iPad` and `Chrome`. In a Workspace: letter `Z`.
+- Workspace members of `Payments` (key `PAY`): `Leen` (owner), `Mei`, `Ana`, `Ken` and `zio-314` as members, `Sam` as guest. A second Workspace: `Design Crit`, owned by Ana. Of their own: `Side project` (`SIDE`) and `Home lab` (`LAB`). A new Bot is called `Nova`. `Dana` (`dana@example.com`) is invited to Payments and `Priya` (`priya@example.com`) asks to join. What only an owner sees is seen as Leen.
+
+## Computers, Spaces and work
+
+| Computer                 | Spaces                          | Work                                                                                                                                                                                                                                                                           |
+| ------------------------ | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `MacBook Pro` (this one) | `sigo`, `edgex-web`, `acme-app` | In `sigo`, branch `feat/sigo-13`: `SIGO-13 wrap-up` (Claude Code, needs you, 12m), `Computer slowdown check` (Antigravity, needs you, 4m), `Audit terminal shortcuts` (Claude Code, done, 1h), `pnpm dev:web` (terminal). In `edgex-web`: `Review MR 769` (Codex, in progress) |
+| `Mac mini`               | `explainers`, `media`           | `Sentry on-call` works here                                                                                                                                                                                                                                                    |
+| `vps-tokyo` (server)     | `service-api`, `relay`          | In `service-api`: `Metrics API` (Antigravity, in progress). This is the computer that is offline when a board needs one                                                                                                                                                        |
+
+- Only where a board has to show a lot: the computers `Mac Studio`, `vps-berlin` and `build-linux` as well, 30 things that need you, and first `Move the workspace sync contract to version 3 and migrate old data` (Codex, `edgex-web`, 2h).
+- Bots: `Iris` (Cloud computer, needs you, 9m), `Sentry on-call` (Mac mini, in progress), `PR acceptance` (MacBook Pro, idle). Besides `PAY-41`, Iris works on Tasks of `Side project`: `SIDE-12 Add an index to the orders table`, `SIDE-13 Make the checkout page open faster`, `SIDE-11 Let two coupons work together`, `SIDE-14 Remove the old payment code`. Iris uses DeepSeek, Sentry on-call OpenRouter, PR acceptance Anthropic.
+- The terminal of SIGO-13 wrap-up lists `SIGO-19 mobile forms`, `SIGO-20 mobile overlays`, `SIGO-21 mobile display` and `SIGO-22 completeness`, and `pnpm check` with `412 passed`.
+- **Three things need you**: SIGO-13 wrap-up, Iris, Computer slowdown check, in this order. One result to look at: Audit terminal shortcuts.
+
+## The questions, word for word
+
+| Who                      | Question                                                                                            | Options                                                                                                                                                                                                      |
+| ------------------------ | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| SIGO-13 wrap-up          | `Mark the Android items as unverified and move on to done?`                                         | `Mark as unverified`, `Wait for Android`. In a terminal or chat also `Other reply…`                                                                                                                          |
+| Its context              | `All four sub-tickets are merged and check passes. Android was only tested up to the pairing page.` |                                                                                                                                                                                                              |
+| Iris, guardrail          | `Add an index to the orders table?`                                                                 | `Approve`, `Decline with note…`. Rule: `Production writes need your approval.` Will run: `psql "$PROD_DATABASE_URL" -f migrations/0312_orders_idx.sql`. Facts: `Lock under 2 s expected · passed on staging` |
+| Iris, delivery           | `The Safari pay click is fixed`                                                                     | `Accept`, `Request changes…`. 6 files, `+142 −38`                                                                                                                                                            |
+| Computer slowdown check  | `Reading powermetrics needs sudo.`                                                                  | Only in the terminal                                                                                                                                                                                         |
+| Long options             | `Two shortcuts differ from the keymap. Which one is right?`                                         | `Change the app to match the keymap, as the docs say`, `Change the keymap to match the app, because people already use it`                                                                                   |
+| Audit terminal shortcuts | Result: `Two wrong shortcuts are fixed`                                                             | `Open a pull request`, `Explain it to me`. 2 files, `+38 −12`                                                                                                                                                |
+
+## Explainers
+
+`How a terminal reaches your phone` (Claude Code, 29m), `Why the build takes 9 minutes` (Codex, 1h), `What happens when you sign in` (Claude Code, Dec 12), `Which agent answers your question` (Claude Code, Dec 11). Their own text may speak of Sigo's parts.
+
+## Tasks and Projects of Payments
+
+15 open, 16 finished. Owners: `zio-314` is "you". Due is empty when not set.
+
+### Open
+
+| Key    | Title                                           | Status            | Owner   | Due              | Project         | Bot and more                                       |
+| ------ | ----------------------------------------------- | ----------------- | ------- | ---------------- | --------------- | -------------------------------------------------- |
+| PAY-43 | Move invoices to the new PDF renderer           | Staging           | Mei     |                  |                 |                                                    |
+| PAY-73 | Rotate webhook signing secrets                  | Staging           | Leen    |                  |                 |                                                    |
+| PAY-74 | Send payout receipts in the merchant’s language | Staging           | zio-314 |                  | Instant payouts |                                                    |
+| PAY-75 | Show 3-D Secure errors next to the card field   | Staging           | Mei     |                  | Payments v2     |                                                    |
+| PAY-38 | Update pricing copy                             | Changes requested | zio-314 | Dec 18 (overdue) |                 |                                                    |
+| PAY-36 | Retry webhook deliveries with backoff           | In review         | Leen    |                  |                 | PR acceptance; urgent                              |
+| PAY-41 | Fix Safari pay click                            | In review         | zio-314 | Dec 29           | Payments v2     | Iris; its result waits for you; sub-task of PAY-40 |
+| PAY-40 | Safari checkout fixes                           | In progress       | Mei     |                  | Payments v2     | 2 of 4 sub-tasks done                              |
+| PAY-39 | Refund flow for partial captures                | In progress       | Leen    |                  | Payments v2     | Sentry on-call works on it                         |
+| PAY-46 | Apple Pay on web checkout                       | Next up           | zio-314 | Jan 8            | Payments v2     |                                                    |
+| PAY-45 | Safari 16 Apple Pay sheet fallback              | Next up           | Mei     |                  | Payments v2     | sub-task of PAY-40                                 |
+| PAY-44 | Reconcile failed payouts                        | Planned           | Mei     |                  | Instant payouts | waits for PAY-39                                   |
+| PAY-42 | Remove the legacy coupon table                  | Planned           | Mei     |                  |                 |                                                    |
+| PAY-49 | Audit payout CSV export                         | Backlog           | zio-314 |                  | Instant payouts |                                                    |
+| PAY-48 | Saved cards for returning customers             | Backlog           | nobody  |                  | Payments v2     |                                                    |
+
+### Finished
+
+| Key    | Title                                       | Status    | Owner   | Project                          |
+| ------ | ------------------------------------------- | --------- | ------- | -------------------------------- |
+| PAY-37 | Checkout button redesign                    | Accepted  | zio-314 | Payments v2                      |
+| PAY-35 | Read the saved card aloud in the card menu  | Accepted  | zio-314 | Payments v2                      |
+| PAY-34 | Check the pay window with pop-ups blocked   | Accepted  | Mei     | Payments v2 (sub-task of PAY-40) |
+| PAY-33 | Reproduce the reports on Safari 16 and 17   | Accepted  | Mei     | Payments v2 (sub-task of PAY-40) |
+| PAY-50 | Reproduce in Safari 17 with a WebKit trace  | Accepted  | Mei     | Payments v2                      |
+| PAY-59 | Refund a whole order                        | Accepted  | Leen    | Payments v2 (sub-task of PAY-39) |
+| PAY-29 | Pay button text wraps in German             | Accepted  | zio-314 | Payments v2                      |
+| PAY-30 | Download the payout report by month         | Accepted  | Mei     | Instant payouts                  |
+| PAY-32 | Move webhooks to the new queue              | Accepted  | zio-314 | Webhook queue                    |
+| PAY-28 | Receipts arrive twice after a webhook retry | Accepted  | Leen    | Webhook queue                    |
+| PAY-31 | Remove the old deploy script                | Accepted  | zio-314 |                                  |
+| PAY-27 | Archive the 2024 invoices                   | Accepted  | Mei     |                                  |
+| PAY-47 | Support Safari 15                           | Canceled  | nobody  | (sub-task of PAY-40)             |
+| PAY-62 | Try the headless browser renderer           | Canceled  | Mei     |                                  |
+| PAY-63 | Keep both renderers behind a switch         | Canceled  | Mei     |                                  |
+| PAY-26 | Refund fails when two cards paid            | Duplicate | Leen    |                                  |
+
+Two more are used only where a Task mentions an Explainer: `PAY-80 Answer an agent from the lock screen` and `PAY-81 Terminal link in alerts`.
+
+### Projects
+
+| Project             | Status           | Lead    | Target           | Tasks done |
+| ------------------- | ---------------- | ------- | ---------------- | ---------- |
+| Payments v2         | In progress      | zio-314 | Jan 16           | 7 of 14    |
+| Instant payouts     | In progress      | Mei     | Dec 18 (overdue) | 1 of 4     |
+| Fraud rules         | Planned          | Leen    | Feb 27           | no Tasks   |
+| Invoice archive     | Planned          | Mei     |                  | no Tasks   |
+| Merchant onboarding | Paused           | Ken     | Mar 13           | no Tasks   |
+| Webhook queue       | Completed Dec 11 | Leen    |                  | 2 of 2     |
+
+Design Crit has the key `CRIT`; Ana owns it, Leen and zio-314 are members.
+
+## Codes, dates and versions
+
+- Changes in `sigo` that are not committed: 5 files, `+46 −12`: `workbench-layout.tsx` +18 −4, `pane-drop.ts` new +11, `pane-frame.tsx` +12 −3, `pane-legacy.tsx` deleted −5, `package.json` +5.
+- Today is Wednesday, December 23, 2026, 9:41. Verification code: `K7QM-2XFD`. Sigo `0.2.0`.

@@ -62,7 +62,7 @@ body{margin:0}
       <span style="flex: none; margin-right: 6px; font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{note}}</span>
     </sc-if>
     <!-- Only this one: the other panes keep running and wait here by name; a click brings the split back -->
-    <sc-for list="{{tucked}}" as="tk" hint-placeholder-count="0"><button type="button" class="pane-tool" title="Show beside" style="height: 24px; padding: 0 9px; flex: none; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">{{tk}}</button></sc-for>
+    <sc-for list="{{tucked}}" as="tk" hint-placeholder-count="0"><button type="button" class="pane-tool" title="Show {{tk}}" style="height: 24px; padding: 0 9px; flex: none; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">{{tk}}</button></sc-for>
     <sc-for list="{{tools}}" as="to" hint-placeholder-count="2"><button type="button" class="pane-tool" aria-label="{{to.label}}" title="{{to.label}}" aria-pressed="{{to.pressed}}" onClick="{{to.on}}" style="{{to.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{to.icon}}"></path></svg></button></sc-for>
   </div>
 
@@ -77,7 +77,8 @@ body{margin:0}
           <button type="button" role="{{mi.role}}" aria-checked="{{mi.checked}}" aria-haspopup="{{mi.sub}}" style="{{mi.style}}">
             <sc-if value="{{mi.img}}" hint-placeholder-val="{{ false }}"><img src="{{mi.img}}" alt="" aria-hidden="true" width="14" height="14" style="width: 14px; height: 14px; display: block; flex: none"></sc-if>
             <sc-if value="{{mi.shell}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 19h8M4 17l6-6-6-6"></path></svg></sc-if>
-            <span style="flex: 1; white-space: nowrap">{{mi.label}}</span>
+            <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{mi.label}}</span>
+            <sc-if value="{{mi.needs}}" hint-placeholder-val="{{ false }}"><span role="img" aria-label="Needs you" style="width: 7px; height: 7px; flex: none; border-radius: var(--radius-capsule); background: var(--status-attention)"></span></sc-if>
             <sc-if value="{{mi.hasId}}" hint-placeholder-val="{{ false }}">
               <!-- Terminal ID (decision 0144): readable without copying. A long machine name truncates; the ID after the slash never does -->
               <span style="min-width: 0; display: flex; font-family: var(--font-mono); font-size: 11px; color: var(--fg-muted); white-space: nowrap"><span style="min-width: 0; overflow: hidden; text-overflow: ellipsis">{{mi.idMachine}}</span><span style="flex: none">{{mi.idTail}}</span></span>
@@ -88,37 +89,6 @@ body{margin:0}
           </button>
         </sc-if>
       </sc-for>
-    </div>
-  </sc-if>
-
-  <sc-if value="{{hasTransfer}}" hint-placeholder-val="{{ false }}">
-    <div role="status" aria-live="polite" style="flex: none; display: flex; align-items: center; gap: 10px; margin: 6px; padding: 8px 8px 8px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="{{transferIconColor}}" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true" style="flex: none"><path d="M4 1.5h5l3.5 3.5v9.5h-8.5z"></path><path d="M9 1.5V5h3.5"></path></svg>
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px">
-        <span style="display: flex; gap: 8px; align-items: baseline; min-width: 0">
-          <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{transfer.title}}</span>
-          <span style="flex: none; font-size: 12px; color: var(--fg-subtle)">{{transfer.meta}}</span>
-        </span>
-        <sc-if value="{{hasTransferProgress}}" hint-placeholder-val="{{ false }}">
-          <span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{transfer.progress}}" style="height: 3px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden"><span style="{{transferBarStyle}}"></span></span>
-        </sc-if>
-        <sc-if value="{{hasTransferDetail}}" hint-placeholder-val="{{ false }}">
-          <span style="font-size: 12px; line-height: 16px; color: var(--fg-muted)">{{transfer.detail}}</span>
-        </sc-if>
-      </span>
-      <sc-for list="{{transferActions}}" as="ta" hint-placeholder-count="1">
-        <button type="button" style="{{ta.style}}">{{ta.label}}</button>
-      </sc-for>
-    </div>
-  </sc-if>
-
-  <sc-if value="{{hasNotice}}" hint-placeholder-val="{{ false }}">
-    <div role="alert" style="flex: none; display: flex; align-items: flex-start; gap: 10px; margin: 6px; padding: 10px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--fg-muted)" stroke-width="1.4" aria-hidden="true" style="flex: none; margin-top: 1px"><rect x="4.5" y="1.5" width="7" height="13" rx="1.6"></rect><path d="M7 12.5h2"></path></svg>
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-        <span style="font-weight: 500">{{noticeTitle}}</span>
-        <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)"><sc-for list="{{noticeSegs}}" as="n" hint-placeholder-count="1"><span style="{{n.style}}">{{n.t}}</span></sc-for></span>
-      </span>
     </div>
   </sc-if>
 
@@ -137,21 +107,20 @@ body{margin:0}
     </div>
   </sc-if>
   <sc-if value="{{isChangesMessage}}" hint-placeholder-val="{{ false }}">
-    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 24px; text-align: center">
-      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="{{changesMsg.iconColor}}" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="5" r="2"></circle><circle cx="6" cy="19" r="2"></circle><circle cx="18" cy="8" r="2"></circle><path d="M6 7v10M18 10c0 4-4 6-12 7"></path></svg>
-      <span style="font-weight: 500">{{changesMsg.title}}</span>
-      <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{changesMsg.detail}}</span>
+    <div role="status" style="flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 24px 24px 72px; text-align: center">
+      <span style="font-size: 15px; line-height: 22px; font-weight: 600">{{changesMsg.title}}</span>
+      <span style="line-height: 20px; color: var(--fg-muted)">{{changesMsg.detail}}</span>
       <sc-if value="{{changesMsg.retry}}" hint-placeholder-val="{{ false }}">
-        <button type="button" style="margin-top: 6px; height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; background: var(--fill-regular); color: var(--fg)">Retry</button>
+        <button type="button" style="margin-top: 16px; height: 32px; padding: 0 16px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary)">Try again</button>
       </sc-if>
     </div>
   </sc-if>
   <sc-if value="{{isChangesList}}" hint-placeholder-val="{{ false }}">
-    <div style="flex: 1; min-height: 0; display: flex; background: var(--surface-terminal); overflow: hidden">
+    <div style="flex: 1; min-height: 0; display: flex; overflow: hidden">
       <nav aria-label="Changed files" style="width: 232px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-hair)">
-        <div style="height: 30px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 12px; font-size: 11px; color: var(--fg-subtle)">
-          <span style="flex: 1">{{fileCount}} files · relative to HEAD</span>
-          <span style="font-family: var(--font-mono)"><span style="color: var(--fg-diff-added)">+{{diffAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{diffRemoved}}</span></span>
+        <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 6px; padding: 0 14px 0 24px; font-size: 12px; color: var(--fg-muted)">
+          <span style="flex: 1">{{fileCount}}</span>
+          <span style="font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">+{{totalAdded}}</span> <span style="color: var(--fg-diff-removed)">−{{totalRemoved}}</span></span>
         </div>
         <sc-for list="{{files}}" as="f" hint-placeholder-count="4">
           <button type="button" aria-current="{{f.current}}" style="{{f.rowStyle}}">
@@ -160,25 +129,23 @@ body{margin:0}
               <span style="font-size: 11px; line-height: 14px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{f.dir}}</span>
             </span>
             <sc-if value="{{f.hasTag}}" hint-placeholder-val="{{ false }}">
-              <span style="flex: none; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-chip); color: var(--fg-muted); font-size: 11px; line-height: 16px">{{f.tag}}</span>
+              <span style="flex: none; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font-size: 11px; line-height: 16px">{{f.tag}}</span>
             </sc-if>
             <span style="flex: none; font-family: var(--font-mono); font-size: 11px"><span style="color: var(--fg-diff-added)">{{f.add}}</span> <span style="color: var(--fg-diff-removed)">{{f.del}}</span></span>
           </button>
         </sc-for>
-        <span style="flex: 1"></span>
-        <p style="margin: 0; padding: 10px 12px; font-size: 11px; line-height: 16px; color: var(--fg-subtle)">View only. Make code changes with the agent or in the terminal.</p>
       </nav>
       <section aria-label="{{diffPath}} changes" style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <div style="height: 30px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--line-hair)">
-          <span style="flex: 1; min-width: 0; font-family: var(--font-mono); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{diffPath}}</span>
-          <button type="button" style="height: 22px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 11px">Open in editor</button>
+        <div style="height: 40px; flex: none; display: flex; align-items: center; gap: 8px; padding: 0 8px 0 16px">
+          <span title="{{diffPath}}" style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"><span style="font-weight: 500">{{diffName}}</span> <span style="margin-left: 4px; font-size: 12px; color: var(--fg-subtle)">{{diffDir}}</span></span>
+          <button type="button" style="height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Open in editor</button>
         </div>
         <sc-if value="{{diffReadable}}" hint-placeholder-val="{{ true }}">
         <div role="table" aria-label="Unified diff" style="flex: 1; min-height: 0; overflow: hidden; padding: 6px 0; font-family: var(--font-mono); font-size: 12px; line-height: 19px; color: var(--fg-terminal)">
           <sc-for list="{{diffLines}}" as="d" hint-placeholder-count="12">
             <div role="row" style="{{d.rowStyle}}">
-              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-subtle)">{{d.old}}</span>
-              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-subtle)">{{d.new}}</span>
+              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-muted)">{{d.old}}</span>
+              <span style="width: 36px; flex: none; text-align: right; color: var(--fg-muted)">{{d.new}}</span>
               <span style="{{d.markStyle}}">{{d.mark}}</span>
               <span style="{{d.textStyle}}">{{d.text}}</span>
             </div>
@@ -220,47 +187,26 @@ body{margin:0}
         </div>
       </sc-if>
       <sc-if value="{{hasDrop}}" hint-placeholder-val="{{ false }}">
-        <div role="region" aria-label="Release to send file" style="position: absolute; inset: 8px; border-radius: var(--radius-row); border: 1.5px dashed var(--accent); background: var(--accent-dim); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center">
+        <div role="region" aria-label="Release to send file" style="position: absolute; inset: 8px; border-radius: var(--radius-row); background: linear-gradient(var(--accent-dim), var(--accent-dim)), var(--surface-pane); box-shadow: inset 0 0 0 1.5px var(--accent); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center">
           <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M4 15v4h16v-4"></path></svg>
           <span style="font-weight: 600; color: var(--fg)">{{drop.title}}</span>
-          <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{drop.detail}}</span>
+          <span style="line-height: 20px; color: var(--fg-muted)">{{drop.detail}}</span>
         </div>
       </sc-if>
     </div>
   </sc-if>
 
-  <sc-if value="{{hasExit}}" hint-placeholder-val="{{ false }}">
-    <div style="{{barStyle}}">
-      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg)">{{exit}}</span>
-      <button type="button" style="{{barBtn}}">Rerun</button>
-      <button type="button" style="{{barBtnQuiet}}">Close pane</button>
+  <sc-for list="{{messages}}" as="ms" hint-placeholder-count="0">
+    <!-- What this pane has to say, always here and always the same: one sentence, what it means, then the buttons (rule M7) -->
+    <div role="status" aria-live="polite" style="flex: none; display: flex; flex-direction: column; gap: 2px; margin: 0 8px 8px; padding: 14px 16px; border-radius: var(--radius-row); background: var(--fill-faint)">
+      <span style="display: flex; align-items: baseline; gap: 8px"><span style="min-width: 0; font-weight: 600; line-height: 20px">{{ms.title}}</span><sc-if value="{{ms.meta}}" hint-placeholder-val="{{ false }}"><span style="margin-left: auto; flex: none; font-size: 12px; color: var(--fg-subtle); font-variant-numeric: tabular-nums">{{ms.meta}}</span></sc-if></span>
+      <sc-if value="{{ms.hasProgress}}" hint-placeholder-val="{{ false }}"><span role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ms.progress}}" style="height: 4px; margin: 8px 0 2px; border-radius: var(--radius-capsule); background: var(--fill-strong); overflow: hidden"><span style="{{ms.barStyle}}"></span></span></sc-if>
+      <sc-if value="{{ms.detail}}" hint-placeholder-val="{{ true }}"><span style="line-height: 20px; color: var(--fg-muted); overflow-wrap: anywhere">{{ms.detail}}</span></sc-if>
+      <sc-if value="{{ms.hasButtons}}" hint-placeholder-val="{{ true }}">
+        <span style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px"><sc-for list="{{ms.buttons}}" as="mb" hint-placeholder-count="2"><button type="button" style="{{mb.style}}">{{mb.label}}</button></sc-for></span>
+      </sc-if>
     </div>
-  </sc-if>
-  <sc-if value="{{hasInterrupted}}" hint-placeholder-val="{{ false }}">
-    <div role="status" style="flex: none; display: flex; align-items: flex-start; gap: 12px; margin: 6px; padding: 12px 10px 12px 12px; border-radius: var(--radius-row); background: var(--fill-regular)">
-      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="var(--status-attention)" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; margin-top: 1px"><path d="M5 2.5v11M11 2.5v11"></path></svg>
-      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-        <span style="font-weight: 600">{{interrupted.title}}</span>
-        <span style="font-size: 12px; line-height: 18px; color: var(--fg-muted)">{{interrupted.detail}}</span>
-        <sc-if value="{{hasInterruptedNote}}" hint-placeholder-val="{{ false }}">
-          <span style="font-size: 12px; line-height: 18px; color: var(--fg-subtle)">{{interrupted.note}}</span>
-        </sc-if>
-        <span style="display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px">
-          <button type="button" style="{{barBtnPrimary}}">{{interrupted.primary}}</button>
-          <sc-if value="{{hasInterruptedSecondary}}" hint-placeholder-val="{{ false }}">
-            <button type="button" style="{{barBtn}}">{{interrupted.secondary}}</button>
-          </sc-if>
-          <button type="button" style="{{barBtnQuiet}}">Close pane</button>
-        </span>
-      </span>
-    </div>
-  </sc-if>
-  <sc-if value="{{hasOffline}}" hint-placeholder-val="{{ false }}">
-    <div role="status" style="{{barStyle}}">
-      <span style="flex: 1; min-width: 0; font-size: 12px; color: var(--fg)">{{offline}}</span>
-      <button type="button" style="{{barBtn}}">Retry</button>
-    </div>
-  </sc-if>
+  </sc-for>
   <sc-if value="{{hasDragDim}}" hint-placeholder-val="{{ false }}">
     <div aria-hidden="true" style="position: absolute; inset: 0; z-index: 4; pointer-events: none; background: color-mix(in oklch, transparent, var(--surface-ground) 55%)"></div>
   </sc-if>
@@ -279,7 +225,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"rowFocus":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -300,9 +246,10 @@ class Component extends DCLogic {
       path: 'apps/web/src/features/workbench/workbench-layout.tsx',
       files: [
         ['apps/web/src/features/workbench/workbench-layout.tsx', 18, 4, true],
-        ['apps/web/src/ui/pane-frame.tsx', 21, 6],
-        ['apps/web/src/ui/pane-frame.spec.md', 5, 2],
-        ['docs/design/manifest.json', 2, 0]
+        ['apps/web/src/features/workbench/pane-drop.ts', 11, 0, false, 'New'],
+        ['apps/web/src/ui/pane-frame.tsx', 12, 3],
+        ['apps/web/src/ui/pane-legacy.tsx', 0, 5, false, 'Deleted'],
+        ['package.json', 5, 0]
       ],
       lines: [
         ['@@', '', '', '@@ -42,9 +42,23 @@ export function Workbench({ layout }: WorkbenchProps) {'],
@@ -323,17 +270,17 @@ class Component extends DCLogic {
         [' ', 50, 53, '      ))}']
       ]
     };
-    const sum = this.props.summary ?? { text: 'Mark them as "unverified items" and advance to done?', elapsed: 'Waiting for reply · 4 min', worktree: 'sigo-13' };
+    const sum = this.props.summary ?? { text: 'Mark the Android items as unverified and move on to done?', elapsed: 'Waiting for reply · 12 min', worktree: 'feat/sigo-13' };
     const attention = status === 'attention';
     const exited = status === 'exited';
 
     // Exception-state slots, all off by default to keep today's look
     const note = this.props.note ?? '';           // Secondary color on the right of the title bar, e.g. "iPhone just typed"
     const ptySize = this.props.ptySize ?? '';     // PTY columns×rows when following the peer's size, e.g. "46×31"
-    const notice = this.props.notice ?? null;     // Notice bar after input from another device { title, missed, body }
+    const notice = this.props.notice ?? null;     // Another device typed here { title, detail, action }
     const fitCols = this.props.fitCols ?? 0;      // Lay out to the peer's column count, leaving margins on both sides
-    const exit = this.props.exit ?? '';           // Process-exited bar
-    const offline = this.props.offline ?? '';     // Computer offline bar (Web only); body dimmed and desaturated
+    const exit = this.props.exit ?? '';           // The program ended { title, detail }
+    const offline = this.props.offline ?? '';     // Its computer cannot be reached { title, detail } (Web only); the last picture stays, dimmed
     // Slots below are all off by default to keep today's look
     // changesState: ready / empty / noRepo / unpreviewable / failed (decision 0038 added states, SIGO-277)
     const changesState = this.props.changesState ?? 'ready';
@@ -345,7 +292,7 @@ class Component extends DCLogic {
     const renaming = this.props.renaming ?? null;
     // drop: receiving state when a file is dragged into the pane { title, detail } (SIGO-281)
     const drop = this.props.drop ?? null;
-    // transfer: feedback bar for an inserted file { state: uploading|done|failed|unknown, title, meta, progress, detail } (SIGO-281)
+    // transfer: what happened to an inserted file { state: uploading|done|partial|failed|unknown, title, meta, progress, detail } (SIGO-281)
     const transfer = this.props.transfer ?? null;
     // marks: command positions { ticks: [0..1], current: line number, hint, hintKbd }; when unavailable only the hint is shown (SIGO-279 prompt jump)
     const marks = this.props.marks ?? null;
@@ -364,7 +311,7 @@ class Component extends DCLogic {
 
     // Focus is background alone (decision 0138): no outline, no dimming. The workbench gives the pane its card: corner, line and the 8px around it (decision 0168)
     const surface = focused || solo ? 'var(--surface-pane)' : 'var(--surface-pane-dim)';
-    const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: ' + surface + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
+    const cardStyle = 'height: 100%; box-sizing: border-box; position: relative; display: flex; flex-direction: column; min-height: 0; ' + (menu ? 'border-radius: var(--radius-card);' : 'overflow: hidden;') + ' background: ' + surface + '; color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased;';
     // Agent mark (decision 0062, aligned with herdr-app): bare 16px brand SVG matching DeskShell sidebar rows; plain terminals show the shell stroke icon.
     const AGENT_ICONS = {
       claude: { name: 'Claude Code', img: "data:image/svg+xml;base64,PHN2ZyBoZWlnaHQ9IjFlbSIgc3R5bGU9ImZsZXg6bm9uZTtsaW5lLWhlaWdodDoxIiB2aWV3Qm94PSIwIDAgMjQgMjQiIHdpZHRoPSIxZW0iIHhtbG5zPSJodHRwOi8vd3d3LnczLm9yZy8yMDAwL3N2ZyI+PHRpdGxlPkNsYXVkZSBDb2RlPC90aXRsZT48cGF0aCBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0yMC45OTggMTAuOTQ5SDI0djMuMTAyaC0zdjMuMDI4aC0xLjQ4N1YyMEgxOHYtMi45MjFoLTEuNDg3VjIwSDE1di0yLjkyMUg5VjIwSDcuNDg4di0yLjkyMUg2VjIwSDQuNDg3di0yLjkyMUgzVjE0LjA1SDBWMTAuOTVoM1Y1aDE3Ljk5OHY1Ljk0OXpNNiAxMC45NDloMS40ODhWOC4xMDJINnYyLjg0N3ptMTAuNTEgMEgxOFY4LjEwMmgtMS40OXYyLjg0N3oiIGZpbGw9IiNEOTc3NTciIGZpbGwtcnVsZT0iZXZlbm9kZCI+PC9wYXRoPjwvc3ZnPg==" },
@@ -382,54 +329,61 @@ class Component extends DCLogic {
       ? 'display: inline-block; width: 7px; height: 14px; vertical-align: -2px; background: var(--fg-terminal);'
       : (TONE[tone] ? 'color: ' + TONE[tone] + ';' : '');
     const lines = (this.props.lines ?? [
-      [['SIGO-22 merged into integration branch '], ['5a993123', 'accent'], ['.']],
-      [['Standards and Spec reviews running in parallel.']],
+      [['SIGO-22 is merged into feat/sigo-13 as '], ['5a993123', 'accent'], ['.']],
       [],
       [['●', 'done'], [' pnpm check']],
       [['  lint ✓   types ✓   boundaries ✓', 'dim']],
       [],
-      [['?', 'attention'], [' Mark them as "unverified items" and advance to done?']],
+      [['?', 'attention'], [' Mark the Android items as unverified and move on to done?']],
       [],
-      [['  ❯ 1  Mark as unverified, advance to done', 'fg']],
-      [['    2  Wait for me to finish testing on Android', 'dim']]
+      [['  ❯ 1  Mark as unverified', 'fg']],
+      [['    2  Wait for Android', 'dim']],
+      [['    3  Other reply…', 'dim']]
     ]).map((l, i) => ({ segs: l.map((g) => ({ t: g[0], style: segStyle(g[1]) })),
-      // Command line briefly highlighted after jumping to it: weak accent background, 2px accent bar on the left
-      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -24px; padding: 0 24px; background: var(--accent-dim); box-shadow: inset 2px 0 0 var(--accent);' : '') }));
+      // Command line briefly highlighted after jumping to it: a weak accent background
+      style: 'min-height: 19px; white-space: pre-wrap;' + (marks && marks.current === i ? ' margin: 0 -24px; padding: 0 24px; background: var(--accent-dim);' : '') }));
 
     // Offline: screen dimmed and desaturated, no pointer input (README · pane exception states); interrupted keeps the last frame, dimmed
-    const dim = offline ? ' opacity: .4; filter: saturate(0); pointer-events: none;' : (interrupted ? ' opacity: .5;' : '');
+    const dim = offline ? ' opacity: .6; filter: saturate(0); pointer-events: none;' : (interrupted ? ' opacity: .6;' : '');
     const termFont = "font-family: var(--font-mono); font-size: 13px; line-height: 19px; color: var(--fg-terminal);";
     // Terminal area fills the pane; its text lines up with the title
     const termOuterStyle = 'flex: 1; min-height: 0; position: relative; display: flex; overflow: hidden; background: '
-      + (fitCols ? 'repeating-linear-gradient(135deg, var(--fill-hover) 0 6px, transparent 6px 12px), ' + surface : surface) + ';' + dim;
+      + surface + ';' + dim;
     const termInnerStyle = (fitCols
-      ? 'flex: none; width: calc(' + fitCols + 'ch + 24px); margin: 0 auto; background: var(--surface-terminal); box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
+      ? 'flex: none; width: calc(' + fitCols + 'ch + 24px); margin: 0 auto; box-shadow: inset 1px 0 0 var(--line-hair), inset -1px 0 0 var(--line-hair);'
       : 'flex: 1; min-width: 0;') + ' box-sizing: border-box; overflow: hidden; padding: ' + '4px 24px 20px' + '; ' + termFont;
 
-    const keySeg = 'font-family: var(--font-mono); color: var(--fg); padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-regular);';
-    const noticeSegs = notice
-      ? (notice.missed ? [{ t: 'Your last keypress ', style: '' }, { t: notice.missed, style: keySeg }, { t: ' was not delivered. ', style: '' }] : []).concat([{ t: notice.body ?? '', style: '' }])
-      : [];
-
-    const barBase = 'height: 26px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
+    // Every message of the pane in one shape. exit and offline were a line of text before and may still be one
+    const mBtn = (label, first) => ({ label, style: 'height: 28px; flex: none; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; ' + (first ? 'font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);' : 'font-weight: 500; background: var(--fill-regular); color: var(--fg);') });
+    const message = (o, buttons) => ({ title: o.title ?? '', detail: o.detail ?? '', meta: o.meta ?? '', hasProgress: o.progress !== undefined, progress: o.progress ?? 0,
+      barStyle: 'display: block; height: 100%; border-radius: var(--radius-capsule); background: var(--fg-muted); width: ' + (o.progress ?? 0) + '%;', buttons: buttons.filter(Boolean), hasButtons: buttons.some(Boolean) });
+    const said = (v) => typeof v === 'string' ? { title: v } : v;
+    const TRANSFER = { uploading: [mBtn('Cancel')], done: [], partial: [mBtn('Choose again…')], failed: [mBtn('Choose again…', true)], unknown: [] };
+    const messages = [
+      transfer && message(transfer, TRANSFER[transfer.state] ?? []),
+      notice && message(notice, [mBtn(notice.action ?? 'Continue here', true)]),
+      exit && message(said(exit), [mBtn('Run again', true), mBtn('Close')]),
+      interrupted && message(interrupted, [mBtn(interrupted.primary, true), interrupted.secondary && mBtn(interrupted.secondary)]),
+      offline && message(said(offline), [mBtn('Try again', true)])
+    ].filter(Boolean);
     const title = this.props.title ?? 'SIGO-13 wrap-up';
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null,
+    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
       role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.on ? 'M20 6 9 17l-5-5' : o.sub ? 'm9 6 6 6-6 6' : '',
       hasId: !!o.id, idMachine: o.id && o.id.includes('/') ? o.id.slice(0, o.id.lastIndexOf('/')) : '', idTail: o.id ? o.id.slice(Math.max(o.id.lastIndexOf('/'), 0)) : '',
       style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (menuKey === key ? 'var(--fill-strong)' : 'transparent') + ';' });
     const rule = { isItem: false, divider: true, label: '', kbd: '', style: '' };
     const menuItems = [
-      ...siblings.map((o, i) => menuItem('go' + i, o.name, { img: o.img, shell: !o.img, on: o.on })), ...(siblings.length ? [rule] : []),
+      ...siblings.map((o, i) => menuItem('go' + i, o.name, { img: AGENT_ICONS[o.agent]?.img, shell: !AGENT_ICONS[o.agent]?.img, on: o.on, needs: o.needs, kbd: '⌘' + (i + 1) })), ...(siblings.length ? [rule] : []),
       menuItem('rename', 'Rename'),
       menuItem('splitRight', 'Split right', { kbd: '⌘D' }),
       menuItem('splitDown', 'Split down', { kbd: '⇧⌘D' }),
       rule,
       menuItem('branch', this.props.branch ?? 'feat/sigo-13', { sub: true }),
       menuItem('changes', 'Changes', { diff: diffStat }),
-      menuItem('insertFile', 'Insert file…', { kbd: '⌘⇧O' }),
+      menuItem('insertFile', 'Insert file…', { kbd: '⇧⌘O' }),
       rule,
       // Identity (decision 0144): the name is for people, the ID is for agents
       menuItem('copyId', 'Copy terminal ID', { kbd: '⌘.', id: terminalId }),
@@ -451,26 +405,18 @@ class Component extends DCLogic {
       ...(files ? [tool('Files', 'M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM15 5v14', { pressed: files === 'open' })] : [])
     ];
 
-    const btnBase = 'height: 24px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
-    const tState = transfer ? transfer.state : '';
-    const transferActions = !transfer ? [] : (
-      tState === 'uploading' ? [{ label: 'Cancel', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
-      : (tState === 'failed' || tState === 'partial') ? [{ label: 'Choose again…', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
-      : tState === 'unknown' ? [{ label: 'View terminal', style: btnBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);' }, { label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]
-      : [{ label: 'Close', style: btnBase + ' background: transparent; color: var(--fg-muted);' }]);
-
     const changesMsgs = {
-      empty: { title: 'No uncommitted changes', detail: 'Relative to HEAD · feat/sigo-13', iconColor: 'var(--fg-subtle)', retry: false },
-      noRepo: { title: 'This terminal is not in a git repository', detail: 'Current directory ~/Downloads; changes will appear here after you enter a repository', iconColor: 'var(--fg-subtle)', retry: false },
-      failed: { title: 'Reading changes timed out', detail: 'git did not respond within 2 seconds; the terminal is unaffected', iconColor: 'var(--danger)', retry: true }
+      empty: { title: 'Nothing has changed', detail: 'Everything on feat/sigo-13 is committed. New changes show up here.', retry: false },
+      noRepo: { title: 'No changes to show here', detail: 'Changes are read from git, and ~/Downloads is not a git repository.', retry: false },
+      failed: { title: 'The changes could not be read', detail: 'git took too long to answer. The terminal is not affected.', retry: true }
     };
-    const changesMsg = changesMsgs[changesState] ?? { title: '', detail: '', iconColor: 'var(--fg-subtle)', retry: false };
+    const changesMsg = changesMsgs[changesState] ?? { title: '', detail: '', retry: false };
     const unpreviewable = changesState === 'unpreviewable';
-    const unreadable = ch.unreadable ?? { title: 'Binary file, no preview', detail: 'docs/design/export/MainCards/default.dark.png · Shows changed line count only' };
+    const unreadable = ch.unreadable ?? { title: 'No preview for this file', detail: 'It is not text. Open it in its own app to see it.' };
 
     // Pane drag-to-rearrange (decision 0082). Zones draw the area the dragged pane would take after the drop.
     const dragState = this.props.drag ?? 'none';
-    const dragLabel = this.props.dragLabel ?? { title: 'Codex review', img: (AGENT_ICONS.codex ?? agentInfo).img || agentInfo.img };
+    const dragLabel = this.props.dragLabel ?? { title: 'Review MR 769', img: (AGENT_ICONS.codex ?? agentInfo).img || agentInfo.img };
     const ZONE_BASE = 'position: absolute; z-index: 5; box-sizing: border-box; pointer-events: none; display: grid; place-items: center; background: var(--accent-dim); box-shadow: inset 0 0 0 1.5px var(--accent); border-radius: var(--radius-row);';
     const ZONES = {
       dropLeft: ['Drop to the left of this pane', 'top: 6px; bottom: 6px; left: 6px; width: calc(50% - 9px);'],
@@ -518,34 +464,26 @@ class Component extends DCLogic {
       hasDropZone: !!zone, isDropSwap: dragState === 'dropSwap',
       dropZoneLabel: zone ? zone.label : '',
       dropZoneStyle: zone ? zone.style : '',
-      hasTransfer: !!transfer,
-      transfer: transfer ? { title: transfer.title ?? '', meta: transfer.meta ?? '', progress: transfer.progress ?? 0, detail: transfer.detail ?? '' } : { title: '', meta: '', progress: 0, detail: '' },
-      hasTransferProgress: tState === 'uploading', hasTransferDetail: !!(transfer && transfer.detail),
-      transferBarStyle: 'display: block; height: 100%; border-radius: var(--radius-capsule); background: var(--accent); width: ' + (transfer ? (transfer.progress ?? 0) : 0) + '%;',
-      transferIconColor: tState === 'failed' ? 'var(--danger)' : tState === 'unknown' ? 'var(--status-attention)' : (tState === 'done' || tState === 'partial') ? 'var(--status-done)' : 'var(--fg-muted)',
-      transferActions,
+      messages,
       hasMarks: !!(marks && marks.ticks && marks.ticks.length),
       markTicks: ((marks && marks.ticks) || []).map((t, i) => ({ style: 'position: absolute; left: 1px; right: 1px; height: 2px; border-radius: var(--radius-capsule); top: ' + (t * 100).toFixed(1) + '%; background: ' + (marks.currentTick === i ? 'var(--accent)' : 'var(--fg-subtle)') + ';' })),
       hasMarkHint: !!(marks && marks.hint), markHint: (marks && marks.hint) || '', markHintKbd: (marks && marks.hintKbd) || '',
-      hasInterrupted: !!interrupted,
-      interrupted: interrupted ?? { title: '', detail: '', note: '', primary: '', secondary: '' },
-      hasInterruptedNote: !!(interrupted && interrupted.note), hasInterruptedSecondary: !!(interrupted && interrupted.secondary),
-      barBtnPrimary: barBase + ' font-weight: 600; background: var(--fill-primary); color: var(--fg-on-primary);',
       hasDiffStat: !!diffStat, diffAdded: diffStat ? diffStat.added : 0, diffRemoved: diffStat ? diffStat.removed : 0,
-      fileCount: ch.files.length, diffPath: ch.path,
-      files: ch.files.map((f) => {
+      // Always the sum of the rows below it
+      fileCount: ch.files.length + (ch.files.length === 1 ? ' file' : ' files') + ' not committed', totalAdded: ch.files.reduce((n, f) => n + (f[1] ?? 0), 0), totalRemoved: ch.files.reduce((n, f) => n + (f[2] ?? 0), 0), diffPath: ch.path, diffName: ch.path.slice(ch.path.lastIndexOf('/') + 1), diffDir: ch.path.slice(0, ch.path.lastIndexOf('/')),
+      files: ch.files.map((f, at) => {
         const i = f[0].lastIndexOf('/');
-        return { name: f[0].slice(i + 1), dir: f[0].slice(0, i), add: f[1] == null ? '' : '+' + f[1], del: f[2] == null ? '' : '−' + f[2], current: f[3] ? 'true' : 'false',
+        return { name: f[0].slice(i + 1), dir: i < 0 ? 'sigo' : f[0].slice(0, i), add: f[1] ? '+' + f[1] : '', del: f[2] ? '−' + f[2] : '', current: f[3] ? 'true' : 'false',
           tag: f[4] || '', hasTag: !!f[4],
-          rowStyle: 'margin: 0 6px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 8px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; line-height: 16px; color: var(--fg);' + (f[3] ? ' background: var(--fill-selected);' : ' background: transparent;') };
+          rowStyle: 'margin: 0 8px; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 16px; border: 0; border-radius: var(--radius-row); font: inherit; font-size: 12px; line-height: 16px; color: var(--fg);' + (f[3] ? ' background: var(--fill-selected);' : ' background: transparent;') + (this.props.rowFocus === at ? ' box-shadow: inset 0 0 0 2px var(--line-focus);' : '') };
       }),
       diffLines: ch.lines.map((l) => {
         const k = l[0];
         const tint = k === '+' ? 'var(--fill-diff-added)' : k === '-' ? 'var(--fill-diff-removed)' : k === '@@' ? 'var(--fill-segment)' : 'transparent';
         return { old: l[1], new: l[2], mark: k === '@@' ? '' : (k === '-' ? '−' : k === '+' ? '+' : ''), text: l[3],
-          rowStyle: 'display: flex; gap: 8px; padding: 0 14px 0 4px; white-space: pre; background: ' + tint + ';',
+          rowStyle: 'display: flex; gap: 8px; padding: 0 14px 0 4px; white-space: pre-wrap; overflow-wrap: anywhere; background: ' + tint + ';',
           markStyle: 'width: 10px; flex: none; color: ' + (k === '+' ? 'var(--fg-diff-added)' : k === '-' ? 'var(--fg-diff-removed)' : 'var(--fg-subtle)') + ';',
-          textStyle: 'min-width: 0; overflow: hidden; text-overflow: ellipsis;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
+          textStyle: 'flex: 1; min-width: 0;' + (k === '@@' ? ' color: var(--fg-subtle);' : '') };
       }),
       sumText: sum.text, sumElapsed: sum.elapsed, sumWorktree: sum.worktree,
       sumBodyStyle: 'flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; padding: 2px 20px 14px 24px;' + dim,
@@ -555,11 +493,6 @@ class Component extends DCLogic {
       termOuterStyle, termInnerStyle,
       lines,
       note, hasNote: !!note,
-      hasNotice: !!notice, noticeTitle: notice ? notice.title : '', noticeSegs,
-      exit, hasExit: !!exit, offline, hasOffline: !!offline,
-      barStyle: 'height: 40px; flex: none; display: flex; align-items: center; gap: 8px; margin: 6px; padding: 0 7px 0 12px; border-radius: var(--radius-row); background: var(--fill-regular);',
-      barBtn: barBase + ' font-weight: 500; background: var(--surface-float); box-shadow: var(--elevation-rest); color: var(--fg);',
-      barBtnQuiet: barBase + ' background: transparent; color: var(--fg-muted);',
     };
   }
 }

@@ -3,7 +3,7 @@
 # Desktop · Add phone (DeskAddPhone)
 
 - Source: [DeskAddPhone.dc.html](../DeskAddPhone.dc.html)
-- Source hash: `sha256:f7c2836ea6c15470`
+- Source hash: `sha256:90f5b1451778fa86`
 - Page title: Desktop · Add phone
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,20 +16,19 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | ready / waiting / approval / connected / problem | "waiting" |
+| `state` | enum | waiting / approval / connected / problem / denied / offline | "waiting" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / waiting / approval / connected / problem | desktop | partial | 2 |
+| state=waiting / approval / connected / problem | desktop | partial | 2 |
+| state=denied / offline | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/export/DeskAddPhone/`, 2×, not committed):
 
 | State | Theme | File |
 | --- | --- | --- |
-| state=ready | dark | `DeskAddPhone/state-ready.dark.png` |
-| state=ready | light | `DeskAddPhone/state-ready.light.png` |
 | state=waiting | dark | `DeskAddPhone/state-waiting.dark.png` |
 | state=waiting | light | `DeskAddPhone/state-waiting.light.png` |
 | state=approval | dark | `DeskAddPhone/state-approval.dark.png` |
@@ -38,6 +37,10 @@ State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/expor
 | state=connected | light | `DeskAddPhone/state-connected.light.png` |
 | state=problem | dark | `DeskAddPhone/state-problem.dark.png` |
 | state=problem | light | `DeskAddPhone/state-problem.light.png` |
+| state=denied | dark | `DeskAddPhone/state-denied.dark.png` |
+| state=denied | light | `DeskAddPhone/state-denied.light.png` |
+| state=offline | dark | `DeskAddPhone/state-offline.dark.png` |
+| state=offline | light | `DeskAddPhone/state-offline.light.png` |
 
 ## Shared components
 
@@ -46,7 +49,7 @@ State screenshots (run `pnpm design:render DeskAddPhone` into `docs/design/expor
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -65,30 +68,30 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - h1 “Add phone”
   - main
-    - if `{{isReady}}`
-      - h2 “Add a phone to MacBook Pro”
-      - p “It signs in as zio-314 on api.sigo.sh”
-      - button type=“button” “Create QR code”
     - if `{{isWaiting}}`
       - div role=“img” aria-label=“QR code for adding a phone”
         - each `{{cells}}` as `c`
-      - h2 “Scan this with Sigo on your phone”
-      - p “Expires in 4:52”
-      - p “No Sigo on it yet? Get it from the App Store or Google Play first”
+      - h2 “Scan this with your phone's camera”
+      - p “It opens Sigo, or the store if Sigo is not on it yet, and signs in as zio-314.”
+      - p “Works for 4:52 · What you see on the phone is encrypted, so only your devices can read it”
     - if `{{isApproval}}`
-      - “ABCD-EFGH”
-      - h2 “iPhone 17 Pro wants to connect”
-      - p “Its screen should show the same code”
+      - h2 “iPhone wants to connect”
+      - p “Approve only if its screen shows this code.”
+      - “K7QM-2XFD”
       - button type=“button” “Deny”
-      - button type=“button” “Approve”
+      - button type=“button”
+        - “Approve”
+        - “⌘⏎”
     - if `{{isDone}}`
       - svg
-      - h2 “iPhone 17 Pro is connected”
+      - h2 “iPhone is connected”
+      - p “What needs you now reaches you there too.”
       - button type=“button” “Add another”
-      - button type=“button” “Done”
-    - if `{{isProblem}}`
-      - h2 “This code expired”
-      - button type=“button” “Get a new code”
+      - button type=“button” “Show devices”
+    - if `{{problem}}`
+      - h2 “{{problem}}”
+      - p “{{problemWhy}}”
+      - button type=“button” “{{problemFix}}”
 
 ## Copy
 
@@ -101,24 +104,28 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Zoom”
 - “Back to Devices”
 - “Add phone”
-- “Add a phone to MacBook Pro”
-- “It signs in as zio-314 on api.sigo.sh”
-- “Create QR code”
 - “QR code for adding a phone”
-- “Scan this with Sigo on your phone”
-- “Expires in 4:52”
-- “No Sigo on it yet? Get it from the App Store or Google Play first”
-- “ABCD-EFGH”
-- “iPhone 17 Pro wants to connect”
-- “Its screen should show the same code”
+- “Scan this with your phone's camera”
+- “It opens Sigo, or the store if Sigo is not on it yet, and signs in as zio-314.”
+- “Works for 4:52 · What you see on the phone is encrypted, so only your devices can read it”
+- “iPhone wants to connect”
+- “Approve only if its screen shows this code.”
+- “K7QM-2XFD”
 - “Deny”
 - “Approve”
-- “iPhone 17 Pro is connected”
+- “⌘⏎”
+- “iPhone is connected”
+- “What needs you now reaches you there too.”
 - “Add another”
-- “Done”
-- “This code expired”
-- “Get a new code”
+- “Show devices”
 
 ### Script (default data and state-switched copy)
 
-The script has no copy.
+- “This code no longer works”
+- “A code works once, for five minutes.”
+- “Get a new code”
+- “iPhone was not connected”
+- “You pressed Deny. If that was a mistake, scan again.”
+- “This computer is offline”
+- “A phone can find it as soon as the network is back.”
+- “Try again”

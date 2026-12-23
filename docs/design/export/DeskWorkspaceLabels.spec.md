@@ -3,7 +3,7 @@
 # Desktop · Workspace settings · Labels (DeskWorkspaceLabels)
 
 - Source: [DeskWorkspaceLabels.dc.html](../DeskWorkspaceLabels.dc.html)
-- Source hash: `sha256:75a85a999d0a0bc2`
+- Source hash: `sha256:7f8ff9cedc0a26fd`
 - Page title: Desktop · Workspace settings · Labels
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,18 +17,18 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | active / filter / no-match / create / edit / name-taken / color / menu / move-to-group / merge / group-menu / new-group / archived / deleted / restore-name / empty / merged / label-archived / label-deleted / group-one / group-deleted / undo-refused | "active" |
+| `state` | enum | active / filter / no-match / create / edit / name-taken / menu / move-to-group / merge / group-menu / new-group / archived / deleted / restore-name / empty / merged / label-archived / label-deleted / group-one / group-deleted / undo-refused | "active" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=active / filter / no-match / create / edit / color / menu, platform=desktop | desktop | partial | 2 |
+| state=active / filter / no-match / create / edit / menu, platform=desktop | desktop | partial | 2 |
 | state=name-taken, platform=desktop | desktop | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=desktop | desktop | partial | 1 |
 | state=archived / deleted / restore-name / label-archived / label-deleted, platform=desktop | desktop | partial | 1 |
 | state=merge / merged / undo-refused, platform=desktop | desktop | partial | 1 |
-| state=active / filter / no-match / create / edit / color / menu, platform=web | web | partial | 2 |
+| state=active / filter / no-match / create / edit / menu, platform=web | web | partial | 2 |
 | state=name-taken, platform=web | web | partial | 1 |
 | state=empty / move-to-group / group-menu / new-group / group-one / group-deleted, platform=web | web | partial | 1 |
 | state=archived / deleted / restore-name / label-archived / label-deleted, platform=web | web | partial | 1 |
@@ -48,8 +48,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=desktop, state=create | light | `DeskWorkspaceLabels/platform-desktop__state-create.light.png` |
 | platform=desktop, state=edit | dark | `DeskWorkspaceLabels/platform-desktop__state-edit.dark.png` |
 | platform=desktop, state=edit | light | `DeskWorkspaceLabels/platform-desktop__state-edit.light.png` |
-| platform=desktop, state=color | dark | `DeskWorkspaceLabels/platform-desktop__state-color.dark.png` |
-| platform=desktop, state=color | light | `DeskWorkspaceLabels/platform-desktop__state-color.light.png` |
 | platform=desktop, state=menu | dark | `DeskWorkspaceLabels/platform-desktop__state-menu.dark.png` |
 | platform=desktop, state=menu | light | `DeskWorkspaceLabels/platform-desktop__state-menu.light.png` |
 | platform=desktop, state=name-taken | dark | `DeskWorkspaceLabels/platform-desktop__state-name-taken.dark.png` |
@@ -92,8 +90,6 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 | platform=web, state=create | light | `DeskWorkspaceLabels/platform-web__state-create.light.png` |
 | platform=web, state=edit | dark | `DeskWorkspaceLabels/platform-web__state-edit.dark.png` |
 | platform=web, state=edit | light | `DeskWorkspaceLabels/platform-web__state-edit.light.png` |
-| platform=web, state=color | dark | `DeskWorkspaceLabels/platform-web__state-color.dark.png` |
-| platform=web, state=color | light | `DeskWorkspaceLabels/platform-web__state-color.light.png` |
 | platform=web, state=menu | dark | `DeskWorkspaceLabels/platform-web__state-menu.dark.png` |
 | platform=web, state=menu | light | `DeskWorkspaceLabels/platform-web__state-menu.light.png` |
 | platform=web, state=name-taken | dark | `DeskWorkspaceLabels/platform-web__state-name-taken.dark.png` |
@@ -129,364 +125,319 @@ State screenshots (run `pnpm design:render DeskWorkspaceLabels` into `docs/desig
 
 ## Shared components
 
-- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state={{taskState}})
+- **DeskTaskList** (theme={{theme}}, platform={{platform}}, state=all)
 - **LabelPicker** (theme={{theme}}, state=merge, placed=true)
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-segment-on`, `--fill-selected`, `--fill-strong`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-focus`, `--line-hair`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-card`, `--surface-card-dim`, `--surface-float`, `--surface-ground`, `--surface-group`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--label-blue`, `--label-gray`, `--label-green`, `--label-orange`, `--label-red`, `--label-teal`, `--label-violet`, `--label-yellow`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-overlay-divider`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`, `--tile-1`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskTaskList**
-- section role=“dialog” aria-label=“Workspace settings: {{workspace}}” aria-modal=“true”
+- section role=“dialog” aria-label=“Payments settings” aria-modal=“{{modal}}”
   - aside
-    - h2 “{{workspace}}”
-    - “Workspace settings”
+    - if `{{isDesktop}}`
+      - div role=“group” aria-label=“Window controls”
+        - button aria-label=“Close Workspace settings” type=“button”
+        - button aria-label=“Minimize” type=“button”
+        - button aria-label=“Zoom” type=“button”
+    - if `{{isWeb}}` “Workspace”
+    - “P”
+    - “Payments”
     - nav aria-label=“Workspace settings”
-      - each `{{nav}}` as `n`
-        - a aria-current=“{{n.current}}” “{{n.name}}”
-  - header
-    - h3 “Labels”
-    - button aria-label=“Close Workspace settings” type=“button”
-      - svg
-  - if `{{hasLabels}}`
-    - div role=“toolbar” aria-label=“Labels”
-      - div role=“radiogroup” aria-label=“Show”
-        - each `{{views}}` as `v`
-          - button role=“radio” aria-checked=“{{v.checked}}” type=“button”
-            - “{{v.name}}”
-            - “{{v.count}}”
-      - div role=“searchbox” aria-label=“Filter labels”
+      - a → DeskWorkspaceGeneral
         - svg
-        - if `{{noQuery}}` “Filter labels”
-        - if `{{hasQuery}}`
-          - “{{query}}”
-          - button aria-label=“Clear filter” type=“button”
-            - svg
-      - if `{{isActive}}`
-        - button type=“button” “New group”
-        - button type=“button”
-          - svg
-          - “New label”
+        - “General”
+      - a → DeskWorkspaceMembers
+        - svg
+        - “Members”
+      - a → DeskWorkspaceStatuses
+        - svg
+        - “Statuses”
+      - a aria-current=“page” → DeskWorkspaceLabels
+        - svg
+        - “Labels”
+  - header
+    - if `{{onPast}}`
+      - button aria-label=“Back to Labels” type=“button”
+        - svg
+    - h1 “{{title}}”
+    - if `{{searchable}}`
+      - div role=“search”
+        - svg
+        - span role=“searchbox” aria-label=“Find a label” “{{searchText}}”
+        - if `{{query}}`
+      - button type=“button”
+        - svg
+        - “New label”
+    - if `{{isWeb}}`
+      - button aria-label=“Close Workspace settings” type=“button”
+        - svg
   - main
-    - if `{{showGroups}}`
-      - “Tasks”
-      - “Last changed”
-      - if `{{creating}}`
-        - form aria-label=“{{editor.title}}”
-          - span role=“textbox” aria-label=“Name” “{{editor.name}}”
-          - if `{{editor.isTaken}}`
-            - span role=“alert”
-              - “Bug already exists.”
-              - button type=“button” “Merge into Bug”
-          - button aria-label=“Group: {{editor.group}}” type=“button”
-            - “{{editor.group}}”
-            - svg
-          - “When to use it”
-          - span role=“textbox” “{{editor.about}}”
-          - “Shown in the picker and read by agents.”
-          - div role=“radiogroup” aria-label=“Color”
-            - each `{{palette}}` as `p`
-              - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
-          - button type=“button” “Cancel”
-          - button type=“submit” “{{editor.save}}”
-      - if `{{creatingGroup}}`
-        - form aria-label=“New group”
-          - span role=“textbox” aria-label=“Group name” “Customer”
-          - div role=“radiogroup” aria-label=“Labels per Task”
-            - each `{{selectionModes}}` as `v`
-              - button role=“radio” aria-checked=“{{v.checked}}” type=“button” “{{v.name}}”
-          - button type=“button” “Cancel”
-          - button type=“submit” “Create group”
+    - if `{{onList}}`
       - each `{{groups}}` as `g`
         - section aria-label=“{{g.name}}”
-          - h4
+          - h2
             - “{{g.name}}”
-            - “{{g.count}}”
-            - “{{g.mode}}”
-            - if `{{g.isGroup}}`
-              - button aria-label=“Actions for the group {{g.name}}” aria-expanded=“{{g.menuOpen}}” type=“button”
+            - if `{{g.mode}}`
+              - “{{g.mode}}”
+              - button aria-label=“More for {{g.name}}” type=“button”
                 - svg
-          - if `{{g.menuOpen}}`
-            - div role=“menu” aria-label=“Actions for the group Area”
-              - each `{{groupMenu}}` as `m`
-                - if `{{m.isSep}}`
-                  - div role=“separator”
-                - if `{{m.isItem}}`
-                  - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
-                    - if `{{m.hasLead}}`
-                      - if `{{m.isOn}}`
-                        - svg
-                    - “{{m.label}}”
-                    - if `{{m.hasHint}}` “{{m.hint}}”
-                    - if `{{m.onTrail}}`
-                      - svg
-                    - if `{{m.isSub}}`
-                      - svg
-          - ul
-            - each `{{g.rows}}` as `l`
-              - li aria-label=“{{l.aria}}”
-                - if `{{l.isEditing}}`
-                  - form aria-label=“{{editor.title}}”
-                    - span role=“textbox” aria-label=“Name” “{{editor.name}}”
-                    - if `{{editor.isTaken}}`
-                      - span role=“alert”
-                        - “Bug already exists.”
-                        - button type=“button” “Merge into Bug”
-                    - button aria-label=“Group: {{editor.group}}” type=“button”
-                      - “{{editor.group}}”
-                      - svg
-                    - “When to use it”
-                    - span role=“textbox” “{{editor.about}}”
-                    - “Shown in the picker and read by agents.”
-                    - div role=“radiogroup” aria-label=“Color”
-                      - each `{{palette}}` as `p`
-                        - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
-                    - button type=“button” “Cancel”
-                    - button type=“submit” “{{editor.save}}”
-                - if `{{l.isRow}}`
-                  - button aria-label=“Color of {{l.name}}: {{l.color}}” aria-expanded=“{{l.colorOpen}}” type=“button”
-                  - button type=“button” title=“{{l.name}}”
-                    - “{{l.pre}}”
-                    - “{{l.hit}}”
-                    - “{{l.post}}”
-                  - button type=“button” title=“{{l.about}}”
-                    - “{{l.aboutPre}}”
-                    - “{{l.aboutHit}}”
-                    - “{{l.aboutPost}}”
-                  - a aria-label=“{{l.countLabel}}” “{{l.count}}”
-                  - “{{l.changed}}”
-                  - button aria-label=“Actions for {{l.name}}” aria-expanded=“{{l.menuOpen}}” type=“button”
+              - if `{{g.menu}}`
+                - div role=“menu” aria-label=“{{g.name}}”
+                  - button role=“menuitem” type=“button” “Rename…”
+                  - button role=“menuitemradio” aria-checked=“false” type=“button” “One per Task”
+                  - button role=“menuitemradio” aria-checked=“true” type=“button”
+                    - “Several per Task”
                     - svg
-                - if `{{l.colorOpen}}`
-                  - div role=“dialog” aria-label=“Color of {{l.name}}”
-                    - div role=“radiogroup” aria-label=“Color”
-                      - each `{{palette}}` as `p`
-                        - button role=“radio” aria-label=“{{p.name}}” aria-checked=“{{p.checked}}” type=“button” title=“{{p.name}}”
-                - if `{{l.menuOpen}}`
-                  - div role=“menu” aria-label=“Actions for Bugs”
-                    - each `{{rowMenu}}` as `m`
-                      - if `{{m.isSep}}`
-                        - div role=“separator”
-                      - if `{{m.isItem}}`
-                        - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
-                          - if `{{m.hasLead}}`
-                            - if `{{m.isOn}}`
-                              - svg
-                          - “{{m.label}}”
-                          - if `{{m.hasHint}}` “{{m.hint}}”
-                          - if `{{m.onTrail}}`
-                            - svg
-                          - if `{{m.isSub}}`
-                            - svg
-                - if `{{l.moveOpen}}`
-                  - div role=“menu” aria-label=“Move to group”
-                    - each `{{moveMenu}}` as `m`
-                      - if `{{m.isSep}}`
-                        - div role=“separator”
-                      - if `{{m.isItem}}`
-                        - button role=“{{m.role}}” aria-checked=“{{m.checked}}” type=“button”
-                          - if `{{m.hasLead}}`
-                            - if `{{m.isOn}}`
-                              - svg
-                          - “{{m.label}}”
-                          - if `{{m.hasHint}}` “{{m.hint}}”
-                          - if `{{m.onTrail}}`
-                            - svg
-                          - if `{{m.isSub}}`
-                            - svg
-                - if `{{l.mergeOpen}}`
-                  - component **LabelPicker**
-    - if `{{showPast}}`
-      - p “{{pastHint}}”
-      - ul
-        - each `{{past}}` as `l`
-          - li
-            - “{{l.name}}”
-            - “{{l.about}}”
-            - “{{l.when}}”
-            - button type=“button” “Restore”
-            - if `{{l.isRenaming}}`
-              - form aria-label=“Restore Safari under another name”
-                - “Another label is named Safari now. Restore this one under a new name.”
-                - span role=“textbox” “Safari 16”
-                - button type=“button” “Cancel”
-                - button type=“submit” “Restore”
-    - if `{{isNoMatch}}`
-      - section aria-label=“No matching labels”
-        - p “No active label matches "{{query}}".”
-        - button type=“button” “Create "{{query}}"”
-    - if `{{isEmpty}}`
-      - section aria-label=“No labels”
-        - h4 “No labels yet”
-        - p “Labels sort Tasks across statuses and Projects. Start with a Type group, or make your own.”
-        - “Type”
-        - “One per Task”
-        - each `{{starters}}` as `l`
-          - “{{l.name}}”
-          - “{{l.about}}”
-        - button type=“button” “New label”
-        - button type=“button” “Add starter labels”
-  - if `{{hasToast}}`
+                  - button role=“menuitem” type=“button”
+                    - “Delete group”
+                    - “Its 3 labels stay”
+          - each `{{g.rows}}` as `r`
+            - “{{r.name}}”
+            - “{{r.about}}”
+            - a aria-label=“{{r.count}} Tasks with {{r.name}}” → DeskTaskList “{{r.count}}”
+            - button aria-label=“More for {{r.name}}” type=“button”
+              - svg
+            - if `{{r.menu}}`
+              - div role=“menu” aria-label=“{{r.name}}”
+                - button role=“menuitem” type=“button” “Edit…”
+                - button role=“menuitem” type=“button”
+                  - “Move to group”
+                  - svg
+                - button role=“menuitem” type=“button” “Merge into…”
+                - button role=“menuitem” type=“button” “Archive”
+                - button role=“menuitem” type=“button” “Delete”
+              - if `{{r.move}}`
+                - div role=“menu” aria-label=“Move to group”
+                  - button role=“menuitemradio” aria-checked=“false” type=“button” “Area”
+                  - button role=“menuitemradio” aria-checked=“false” type=“button” “Type”
+                  - button role=“menuitemradio” aria-checked=“true” type=“button”
+                    - “No group”
+                    - svg
+                  - button role=“menuitem” type=“button” “New group…”
+            - if `{{r.merge}}`
+              - component **LabelPicker**
+    - if `{{noMatch}}`
+      - “No label is called “Onboarding””
+      - p “It may be under Archived or Deleted.”
+      - button type=“button” “Create “Onboarding””
+    - if `{{empty}}`
+      - “No labels yet”
+      - p “Labels sort Tasks across statuses and Projects. Most teams start with Bug, Feature and Improvement.”
+      - button type=“button” “New label”
+      - button type=“button” “Add these three”
+    - if `{{links}}`
+      - section aria-label=“Out of use”
+        - a
+          - “Archived”
+          - “{{archivedCount}}”
+          - svg
+        - a
+          - “Deleted”
+          - “{{deletedCount}}”
+          - svg
+    - if `{{onPast}}`
+      - section aria-label=“{{title}}”
+        - each `{{past}}` as `r`
+          - “{{r.name}}”
+          - “{{r.fact}}”
+          - button type=“button” “Restore”
+        - p “{{pastHelp}}”
+  - if `{{form}}`
+    - form role=“dialog” aria-modal=“true”
+      - h2 “{{form.title}}”
+      - label “Name”
+      - span role=“textbox” “{{form.name}}”
+      - if `{{form.isTaken}}`
+        - span role=“alert”
+          - “There is already a Bug.”
+          - button type=“button” “Merge Bugs into it”
+          - “or use another name.”
+      - label “When to use it”
+      - textarea placeholder=“Say when a Task should have it” “{{form.about}}”
+      - “Agents read this too”
+      - “Color”
+      - div role=“radiogroup”
+        - each `{{form.colors}}` as `c`
+          - button role=“radio” aria-label=“{{c.name}}” aria-checked=“{{c.on}}” type=“button”
+      - “Group”
+      - button aria-label=“Group: {{form.group}}” type=“button”
+        - “{{form.group}}”
+        - svg
+      - button type=“button” “Cancel”
+      - button type=“submit”
+        - “{{form.save}}”
+        - kbd “⌘⏎”
+  - if `{{newGroup}}`
+    - form role=“dialog” aria-modal=“true”
+      - h2 “New group”
+      - label “Name”
+      - span role=“textbox” “Customer”
+      - “How many on one Task”
+      - div role=“radiogroup”
+        - button role=“radio” aria-checked=“true” type=“button” “One”
+        - button role=“radio” aria-checked=“false” type=“button” “Several”
+      - button type=“button” “Cancel”
+      - button type=“submit”
+        - “Create group”
+        - kbd “⌘⏎”
+  - if `{{restoring}}`
+    - form role=“dialog” aria-modal=“true”
+      - h2 “Restore Safari?”
+      - p “Another label is called Safari now, so this one needs a new name.”
+      - label “Name”
+      - span role=“textbox” “Safari on Mac”
+      - button type=“button” “Cancel”
+      - button type=“submit”
+        - “Restore”
+        - kbd “⌘⏎”
+  - if `{{toast}}`
     - div role=“status”
-      - “{{toastText}}”
-      - “{{toastDetail}}”
-      - if `{{toastUndo}}`
+      - “{{toast.text}}”
+      - “{{toast.more}}”
+      - if `{{toast.undo}}`
         - button type=“button”
           - “Undo”
-          - kbd “⌘Z”
-      - button aria-label=“Dismiss notice” type=“button”
-        - svg
+          - “⌘Z”
 
 ## Copy
 
 ### Template
 
-- “Workspace settings: {{workspace}}”
-- “Workspace settings”
-- “Labels”
+- “Payments settings”
+- “Window controls”
 - “Close Workspace settings”
-- “Show”
-- “Filter labels”
-- “Clear filter”
-- “New group”
+- “Minimize”
+- “Zoom”
+- “Workspace”
+- “P”
+- “Payments”
+- “Workspace settings”
+- “General”
+- “Members”
+- “Statuses”
+- “Labels”
+- “Back to Labels”
+- “Find a label”
 - “New label”
-- “Tasks”
-- “Last changed”
-- “Name”
-- “Bug already exists.”
-- “Merge into Bug”
-- “Group: {{editor.group}}”
-- “When to use it”
-- “Shown in the picker and read by agents.”
-- “Color”
-- “Cancel”
-- “Group name”
-- “Customer”
-- “Labels per Task”
-- “Create group”
-- “Actions for the group {{g.name}}”
-- “Actions for the group Area”
-- “Color of {{l.name}}: {{l.color}}”
-- “Actions for {{l.name}}”
-- “Color of {{l.name}}”
-- “Actions for Bugs”
-- “Move to group”
-- “Restore”
-- “Restore Safari under another name”
-- “Another label is named Safari now. Restore this one under a new name.”
-- “Safari 16”
-- “No matching labels”
-- “No active label matches "{{query}}".”
-- “Create "{{query}}"”
-- “No labels”
-- “No labels yet”
-- “Labels sort Tasks across statuses and Projects. Start with a Type group, or make your own.”
-- “Type”
+- “More for {{g.name}}”
+- “Rename…”
 - “One per Task”
-- “Add starter labels”
+- “Several per Task”
+- “Delete group”
+- “Its 3 labels stay”
+- “{{r.count}} Tasks with {{r.name}}”
+- “More for {{r.name}}”
+- “Edit…”
+- “Move to group”
+- “Merge into…”
+- “Archive”
+- “Delete”
+- “Area”
+- “Type”
+- “No group”
+- “New group…”
+- “No label is called “Onboarding””
+- “It may be under Archived or Deleted.”
+- “Create “Onboarding””
+- “No labels yet”
+- “Labels sort Tasks across statuses and Projects. Most teams start with Bug, Feature and Improvement.”
+- “Add these three”
+- “Out of use”
+- “Archived”
+- “Deleted”
+- “Restore”
+- “Name”
+- “There is already a Bug.”
+- “Merge Bugs into it”
+- “or use another name.”
+- “When to use it”
+- “Say when a Task should have it”
+- “Agents read this too”
+- “Color”
+- “Group”
+- “Group: {{form.group}}”
+- “Cancel”
+- “⌘⏎”
+- “New group”
+- “Customer”
+- “How many on one Task”
+- “One”
+- “Several”
+- “Create group”
+- “Restore Safari?”
+- “Another label is called Safari now, so this one needs a new name.”
+- “Safari on Mac”
 - “Undo”
 - “⌘Z”
-- “Dismiss notice”
 
 ### Script (default data and state-switched copy)
 
 - “Checkout”
 - “Area”
 - “The cart, the payment form, and the pay button.”
-- “Mei, Oct 2”
 - “Infra”
 - “Webhooks, queues, renderers, and deploys.”
-- “Leen, Oct 3”
 - “Payouts”
 - “Money sent to merchants, and the reports they download.”
-- “You, Oct 12”
 - “Bug”
 - “Type”
 - “Something that should work does not.”
-- “Mei, Nov 20”
 - “Feature”
 - “Something people could not do before.”
 - “Improvement”
 - “Makes something that already works better.”
 - “Accessibility”
 - “Keyboard, screen reader, or contrast problems.”
-- “You, Nov 6”
 - “Bugs”
-- “Leen, Nov 30”
 - “Copy”
 - “Words people read in the product or in email.”
-- “You, Oct 9”
 - “Needs reproduction on a physical iPhone or iPad”
 - “Someone has to see it happen on real hardware before work starts. Say which device and system version in a comment.”
-- “Mei, Nov 24”
 - “Refund”
 - “Money going back to a customer, in part or in full.”
-- “Leen, Nov 12”
 - “Safari”
 - “Only happens in Safari, including the Apple Pay sheet.”
-- “Mei, Nov 18”
 - “Tech debt”
 - “Nothing visible changes, but later work gets easier.”
-- “Leen, Nov 2”
 - “Triage”
 - “Nobody has looked at this yet. Remove it once someone has.”
-- “You, Oct 28”
-- “Leen, Dec 7”
-- “Refunds”
-- “Money returned after a captured payment.”
-- “Stripe v2”
-- “Only on the old Stripe integration.”
-- “Leen, Nov 3”
-- “Performance”
-- “Slow pages and slow jobs.”
-- “Safari on the Mac.”
 - “Onboarding”
-- “Add when to use it”
-- “Task”
-- “Tasks”
-- “, open in the Task list”
 - “Several per Task”
 - “One per Task”
 - “Other labels”
-- “Rename”
-- “Change color”
-- “Move to group”
-- “Merge into…”
-- “Archive”
-- “Delete”
-- “No group”
-- “New group…”
-- “Delete group”
-- “Its 3 labels stay, without a group”
-- “Subscriptions”
+- “ws-icon end”
+- “Refunds”
+- “On 3 Tasks”
+- “Stripe v2”
+- “On 4 Tasks”
+- “Performance”
+- “Was on 5 Tasks, 25 days left”
+- “Was on 3 Tasks, 10 days left”
 - “New label”
-- “Edit”
-- “For example: plans, renewals, and failed renewals.”
-- “Say when a Task should have this label.”
+- “Edit Bugs”
+- “Edit Checkout”
+- “Subscriptions”
+- “No group”
 - “Create label”
 - “Save”
 - “Archived”
 - “Deleted”
-- “Active”
-- “Bugs merged into Bug”
-- “Triage archived”
-- “Tasks that have it keep it.”
-- “Triage deleted”
-- “Removed from 12 Tasks. Restore it within 30 days.”
-- “Type now allows one label per Task”
-- “Area deleted”
-- “Its 3 labels are now without a group.”
-- “Could not undo”
-- “Another label is named Bugs now. Nothing was changed.”
-- “General”
-- “Members”
-- “Statuses”
 - “Labels”
-- “Personal”
-- “Payments”
-- “Tasks keep archived labels and filters still find them. The picker no longer offers them.”
-- “Deleted labels can be restored for 30 days, with the Tasks they were on.”
+- “Find”
+- “Tasks keep an archived label. It is only no longer offered.”
+- “A deleted label can come back for 30 days, with the Tasks it was on.”
+- “Bugs is merged into Bug”
+- “Triage is archived”
+- “Tasks that have it keep it”
+- “Triage is deleted”
+- “It was on 12 Tasks. It can come back for 30 days”
+- “Type allows one label per Task now”
+- “Area is deleted”
+- “Its 3 labels are under Other labels”
+- “Bugs could not come back”
+- “Leen has made a new label with this name. Nothing was changed”

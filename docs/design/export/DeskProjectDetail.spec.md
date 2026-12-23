@@ -3,8 +3,8 @@
 # Desktop · Project (DeskProjectDetail)
 
 - Source: [DeskProjectDetail.dc.html](../DeskProjectDetail.dc.html)
-- Source hash: `sha256:4671ef1214200334`
-- Page title: Desktop · Workspace · Project
+- Source hash: `sha256:c19b70339bd32a9c`
+- Page title: Desktop · Project detail
 - Group: Desktop / Web
 - Preview size: 1440 × 900
 - Theme: dark / light
@@ -17,8 +17,8 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "light" |
 | `platform` | enum | desktop / web | "desktop" |
-| `state` | enum | overview / tasks / documents / all-done / all-done-member / deleted / guest / drag-manual | "overview" |
-| `width` | enum | wide / narrow | "wide" |
+| `state` | enum | overview / empty / document-menu / all-done / all-done-member / deleted / guest | "overview" |
+| `width` | enum | wide / narrow / small | "wide" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -26,18 +26,16 @@ Manifest records (`docs/design/manifest.json`):
 | --- | --- | --- | --- |
 | state=overview, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=guest, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=tasks, width=wide / narrow, platform=desktop | desktop | partial | 0 |
-| state=documents, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=all-done / all-done-member, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=deleted, width=wide / narrow, platform=desktop | desktop | partial | 0 |
 | state=overview, width=wide / narrow, platform=web | web | partial | 0 |
 | state=guest, width=wide / narrow, platform=web | web | partial | 0 |
-| state=tasks, width=wide / narrow, platform=web | web | partial | 0 |
-| state=documents, width=wide / narrow, platform=web | web | partial | 0 |
 | state=all-done / all-done-member, width=wide / narrow, platform=web | web | partial | 0 |
 | state=deleted, width=wide / narrow, platform=web | web | partial | 0 |
-| state=drag-manual, width=wide, platform=desktop | desktop | partial | 0 |
-| state=drag-manual, width=wide, platform=web | web | partial | 0 |
+| state=empty / document-menu, platform=desktop, width=wide | desktop | not-started | 0 |
+| state=empty / document-menu, platform=web, width=wide | web | not-started | 0 |
+| state=overview, platform=desktop, width=small | desktop | not-started | 0 |
+| state=overview, platform=web, width=small | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/export/DeskProjectDetail/`, 2×, not committed):
 
@@ -51,14 +49,6 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=desktop, state=guest, width=wide | light | `DeskProjectDetail/platform-desktop__state-guest__width-wide.light.png` |
 | platform=desktop, state=guest, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.dark.png` |
 | platform=desktop, state=guest, width=narrow | light | `DeskProjectDetail/platform-desktop__state-guest__width-narrow.light.png` |
-| platform=desktop, state=tasks, width=wide | dark | `DeskProjectDetail/platform-desktop__state-tasks__width-wide.dark.png` |
-| platform=desktop, state=tasks, width=wide | light | `DeskProjectDetail/platform-desktop__state-tasks__width-wide.light.png` |
-| platform=desktop, state=tasks, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-tasks__width-narrow.dark.png` |
-| platform=desktop, state=tasks, width=narrow | light | `DeskProjectDetail/platform-desktop__state-tasks__width-narrow.light.png` |
-| platform=desktop, state=documents, width=wide | dark | `DeskProjectDetail/platform-desktop__state-documents__width-wide.dark.png` |
-| platform=desktop, state=documents, width=wide | light | `DeskProjectDetail/platform-desktop__state-documents__width-wide.light.png` |
-| platform=desktop, state=documents, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-documents__width-narrow.dark.png` |
-| platform=desktop, state=documents, width=narrow | light | `DeskProjectDetail/platform-desktop__state-documents__width-narrow.light.png` |
 | platform=desktop, state=all-done, width=wide | dark | `DeskProjectDetail/platform-desktop__state-all-done__width-wide.dark.png` |
 | platform=desktop, state=all-done, width=wide | light | `DeskProjectDetail/platform-desktop__state-all-done__width-wide.light.png` |
 | platform=desktop, state=all-done, width=narrow | dark | `DeskProjectDetail/platform-desktop__state-all-done__width-narrow.dark.png` |
@@ -79,14 +69,6 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=web, state=guest, width=wide | light | `DeskProjectDetail/platform-web__state-guest__width-wide.light.png` |
 | platform=web, state=guest, width=narrow | dark | `DeskProjectDetail/platform-web__state-guest__width-narrow.dark.png` |
 | platform=web, state=guest, width=narrow | light | `DeskProjectDetail/platform-web__state-guest__width-narrow.light.png` |
-| platform=web, state=tasks, width=wide | dark | `DeskProjectDetail/platform-web__state-tasks__width-wide.dark.png` |
-| platform=web, state=tasks, width=wide | light | `DeskProjectDetail/platform-web__state-tasks__width-wide.light.png` |
-| platform=web, state=tasks, width=narrow | dark | `DeskProjectDetail/platform-web__state-tasks__width-narrow.dark.png` |
-| platform=web, state=tasks, width=narrow | light | `DeskProjectDetail/platform-web__state-tasks__width-narrow.light.png` |
-| platform=web, state=documents, width=wide | dark | `DeskProjectDetail/platform-web__state-documents__width-wide.dark.png` |
-| platform=web, state=documents, width=wide | light | `DeskProjectDetail/platform-web__state-documents__width-wide.light.png` |
-| platform=web, state=documents, width=narrow | dark | `DeskProjectDetail/platform-web__state-documents__width-narrow.dark.png` |
-| platform=web, state=documents, width=narrow | light | `DeskProjectDetail/platform-web__state-documents__width-narrow.light.png` |
 | platform=web, state=all-done, width=wide | dark | `DeskProjectDetail/platform-web__state-all-done__width-wide.dark.png` |
 | platform=web, state=all-done, width=wide | light | `DeskProjectDetail/platform-web__state-all-done__width-wide.light.png` |
 | platform=web, state=all-done, width=narrow | dark | `DeskProjectDetail/platform-web__state-all-done__width-narrow.dark.png` |
@@ -99,229 +81,168 @@ State screenshots (run `pnpm design:render DeskProjectDetail` into `docs/design/
 | platform=web, state=deleted, width=wide | light | `DeskProjectDetail/platform-web__state-deleted__width-wide.light.png` |
 | platform=web, state=deleted, width=narrow | dark | `DeskProjectDetail/platform-web__state-deleted__width-narrow.dark.png` |
 | platform=web, state=deleted, width=narrow | light | `DeskProjectDetail/platform-web__state-deleted__width-narrow.light.png` |
-| platform=desktop, state=drag-manual, width=wide | dark | `DeskProjectDetail/platform-desktop__state-drag-manual__width-wide.dark.png` |
-| platform=desktop, state=drag-manual, width=wide | light | `DeskProjectDetail/platform-desktop__state-drag-manual__width-wide.light.png` |
-| platform=web, state=drag-manual, width=wide | dark | `DeskProjectDetail/platform-web__state-drag-manual__width-wide.dark.png` |
-| platform=web, state=drag-manual, width=wide | light | `DeskProjectDetail/platform-web__state-drag-manual__width-wide.light.png` |
+| platform=desktop, state=empty, width=wide | dark | `DeskProjectDetail/platform-desktop__state-empty__width-wide.dark.png` |
+| platform=desktop, state=empty, width=wide | light | `DeskProjectDetail/platform-desktop__state-empty__width-wide.light.png` |
+| platform=desktop, state=document-menu, width=wide | dark | `DeskProjectDetail/platform-desktop__state-document-menu__width-wide.dark.png` |
+| platform=desktop, state=document-menu, width=wide | light | `DeskProjectDetail/platform-desktop__state-document-menu__width-wide.light.png` |
+| platform=web, state=empty, width=wide | dark | `DeskProjectDetail/platform-web__state-empty__width-wide.dark.png` |
+| platform=web, state=empty, width=wide | light | `DeskProjectDetail/platform-web__state-empty__width-wide.light.png` |
+| platform=web, state=document-menu, width=wide | dark | `DeskProjectDetail/platform-web__state-document-menu__width-wide.dark.png` |
+| platform=web, state=document-menu, width=wide | light | `DeskProjectDetail/platform-web__state-document-menu__width-wide.light.png` |
+| platform=desktop, state=overview, width=small | dark | `DeskProjectDetail/platform-desktop__state-overview__width-small.dark.png` |
+| platform=desktop, state=overview, width=small | light | `DeskProjectDetail/platform-desktop__state-overview__width-small.light.png` |
+| platform=web, state=overview, width=small | dark | `DeskProjectDetail/platform-web__state-overview__width-small.dark.png` |
+| platform=web, state=overview, width=small | light | `DeskProjectDetail/platform-web__state-overview__width-small.light.png` |
 
 ## Shared components
 
-- **DeskShell** (theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true)
-- **DeskWorkspaceBar** (theme={{theme}}, platform={{platform}}, tab=projects, menu=closed, workspace=payments, primary=false, guest={{guest}})
+- **DeskShell** (width={{shellWidth}}, theme={{theme}}, platform={{platform}}, bots=populated, workspaces=shared, workspaces-active=true, inbox={{inbox}})
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.bot.who}}, letter={{r.bot.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{r.owner.who}}, letter={{r.owner.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{a.who.who}}, letter={{a.who.letter}}, size=18)
+- **MarkIcon** (theme={{theme}}, platform=desk, who={{f.who.who}}, letter={{f.who.letter}}, size=18)
 
 ## Token
 
-`--accent`, `--accent-dim`, `--elevation-lift`, `--elevation-modal`, `--elevation-rest`, `--fg`, `--fg-bot-5`, `--fg-muted`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-subtle`, `--fill-faint`, `--fill-primary`, `--fill-regular`, `--fill-segment-on`, `--fill-strong`, `--font-mono`, `--font-sans`, `--label-green`, `--line`, `--line-control`, `--line-hair`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-row`, `--radius-tile`, `--status-active`, `--status-done`, `--status-done-dim`, `--surface-card`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--tile-1`
+`--elevation-composer`, `--elevation-modal`, `--elevation-overlay`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-strong`, `--font-sans`, `--line`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--radius-tile`, `--status-attention`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--tile-`
 
 ## Structure
 
 Only semantic elements, control flow (if / each) and component references are kept; pure layout div and span are omitted, and icons only record svg.
 
 - component **DeskShell**
-- component **DeskWorkspaceBar**
-- main aria-label=“Project Payments v2”
-  - if `{{deleted}}`
-    - section aria-label=“Deleted Project”
+- main aria-label=“{{name}}”
+  - header
+    - button aria-label=“All Projects of Payments” type=“button”
+      - svg
+      - “Projects”
+    - “/”
+    - “{{name}}”
+    - if `{{page}}`
+      - button aria-label=“More” type=“button”
+        - svg
+  - if `{{page}}`
+    - h1
+      - svg
+      - “{{name}}”
+    - p “{{about}}”
+    - if `{{line}}`
+      - each `{{line}}` as `f`
+        - if `{{f.s}}`
+          - svg
+        - if `{{f.who}}`
+          - component **MarkIcon**
+        - “{{f.value}}”
+    - each `{{brief}}` as `b`
+      - p
+        - “{{b.head}}”
+        - “{{b.text}}”
+    - if `{{noBrief}}`
+      - p “Write a brief: the goal, what to know, and what is left out. Bots read it before every Task.”
+    - if `{{tasks}}`
+      - section aria-label=“Tasks”
+        - h2
+          - “Tasks”
+          - “{{tasks.done}}”
+          - button type=“button” “Open in Tasks”
+          - if `{{canEdit}}`
+            - button aria-label=“New Task in {{name}}” type=“button” title=“New Task”
+              - svg
+        - ul
+          - each `{{tasks.rows}}` as `r`
+            - li
+              - a aria-label=“{{r.key}} {{r.name}}” → DeskTaskDetail
+              - svg
+              - “{{r.key}}”
+              - “{{r.name}}”
+              - “{{r.due}}”
+              - if `{{r.bot}}`
+                - component **MarkIcon**
+              - if `{{r.owner}}`
+                - component **MarkIcon**
+              - if `{{r.asks}}`
+                - span role=“img” aria-label=“Needs you” title=“Needs you”
+              - if `{{r.runs}}`
+                - svg role=“img” aria-label=“In progress”
+        - button aria-expanded=“false” type=“button”
+          - “{{tasks.rest}}”
+          - svg
+    - if `{{docs}}`
+      - section aria-label=“Documents”
+        - h2
+          - “Documents”
+          - if `{{canEdit}}`
+            - button aria-label=“Add a Document” aria-expanded=“{{addOpen}}” type=“button”
+              - svg
+            - if `{{adding}}`
+              - div role=“menu” aria-label=“Add a Document”
+                - button role=“menuitem” type=“button” “New Document”
+                - button role=“menuitem” type=“button” “Add an existing one…”
+        - ul
+          - each `{{docs}}` as `d`
+            - li
+              - a aria-label=“{{d.name}}” → DeskWorkspaceDocuments
+              - svg
+              - “{{d.name}}”
+              - “{{d.by}}”
+    - section aria-label=“Activity”
+      - h2 “Activity”
+      - each `{{activity}}` as `a`
+        - component **MarkIcon**
+        - “{{a.who.name}}”
+        - “{{a.did}}”
+        - “{{a.time}}”
+    - if `{{next}}`
+      - section aria-label=“Next step”
+        - h2 “{{next.title}}”
+        - p “{{next.text}}”
+        - button type=“button”
+          - “{{next.button}}”
+          - if `{{next.keys}}` “⌘⏎”
+    - if `{{facts}}`
+      - aside aria-label=“Facts”
+        - each `{{facts}}` as `f`
+          - “{{f.name}}”
+          - button aria-label=“{{f.name}}: {{f.value}}” type=“button”
+            - if `{{f.s}}`
+              - svg
+            - if `{{f.who}}`
+              - component **MarkIcon**
+            - “{{f.value}}”
+  - if `{{gone}}`
+    - section aria-label=“Payments v2 was deleted”
       - h1 “Payments v2 was deleted”
-      - p “Deleted by Mei on Dec 12. It can be restored for 30 days.”
+      - p “Mei deleted it on Dec 22. Its Tasks and Documents are still there. It can be restored until Jan 21.”
       - button type=“button” “Restore”
-      - a “Back to Projects”
-  - if `{{active}}`
-    - header
-      - nav aria-label=“Breadcrumb”
-        - a “Projects”
-        - svg
-        - “Payments v2”
-        - button aria-label=“Project actions” type=“button”
-          - svg
-        - if `{{canCreateTask}}`
-          - button type=“button”
-            - svg
-            - “New Task”
-      - if `{{canEdit}}`
-        - button aria-label=“Change icon” type=“button”
-          - svg
-      - if `{{guest}}`
-        - svg
-      - if `{{canEdit}}`
-        - h1
-          - input aria-label=“Project name” type=“text”
-        - input aria-label=“Project summary” type=“text”
-      - if `{{guest}}`
-        - h1 “Payments v2”
-        - p “Move card checkout to the new ledger and 3DS2”
-      - div role=“group” aria-label=“Project properties”
-        - each `{{props}}` as `p`
-          - if `{{p.editable}}`
-            - button aria-label=“{{p.aria}}” type=“button”
-              - if `{{p.isStatus}}`
-                - svg
-              - if `{{p.isLead}}` “Z”
-              - if `{{p.isDate}}`
-                - svg
-              - if `{{p.isRepo}}`
-                - svg
-              - “{{p.value}}”
-              - if `{{p.hasMore}}` “{{p.more}}”
-          - if `{{p.readable}}`
-            - span role=“group” aria-label=“{{p.aria}}”
-              - if `{{p.isProgress}}`
-                - svg
-              - “{{p.value}}”
-              - if `{{p.hasMore}}` “{{p.more}}”
-      - if `{{done}}`
-        - div role=“status”
-          - svg
-          - “All tasks are done.”
-          - if `{{canComplete}}`
-            - button type=“button” “Complete project”
-      - div role=“tablist” aria-label=“Payments v2 tabs”
-        - each `{{tabs}}` as `t`
-          - button role=“tab” aria-selected=“{{t.selected}}” type=“button”
-            - “{{t.name}}”
-            - “{{t.count}}”
-    - if `{{isOverview}}`
-      - article aria-label=“Project brief”
-        - “Brief”
-        - div aria-label=“{{briefLabel}}”
-          - h2 “Goal”
-          - p “Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect. The old checkout is switched off by Dec 19.”
-          - h2 “Context”
-          - ul
-            - li
-              - “Ledger writes go through”
-              - code “LedgerClient.post”
-              - “; never write balances directly.”
-            - li “3DS2 challenges must open in the checkout sheet, not a new tab.”
-            - li
-              - “Keep Apple Pay on the old path until”
-              - a “PAY-46”
-              - “lands.”
-          - h2 “Out of scope”
-          - p “Refunds and disputes stay on the old ledger for now.”
-        - svg
-        - “Bots working this Project's Tasks read this brief.”
-      - aside aria-label=“Activity”
-        - “Activity”
-        - each `{{activity}}` as `a`
-          - “{{a.text}}”
-          - “{{a.when}}”
-    - if `{{isTasks}}`
-      - div role=“radiogroup” aria-label=“Layout”
-        - button role=“radio” aria-checked=“{{listChecked}}” type=“button” “List”
-        - button role=“radio” aria-checked=“{{kanbanChecked}}” type=“button” “Kanban”
-      - button type=“button”
-        - svg
-        - “Filter”
-      - if `{{isKanban}}`
-        - section aria-label=“Kanban”
-          - each `{{kanban}}` as `c`
-            - section aria-label=“{{c.label}}”
-              - h2
-                - svg
-                - “{{c.label}}”
-                - “{{c.count}}”
-              - if `{{c.hasSlot}}` “{{c.slot}}”
-              - ul
-                - each `{{c.cards}}` as `r`
-                  - li
-                    - if `{{r.isGap}}`
-                    - a aria-label=“{{r.aria}}”
-                    - span role=“img” aria-label=“{{r.p.label}}”
-                      - svg
-                    - “{{r.id}}”
-                    - if `{{r.hasBot}}`
-                      - svg role=“img” aria-label=“Bot: {{r.bot}}”
-                    - span role=“img” aria-label=“{{r.ownerLabel}}” “{{r.owner}}”
-                    - if `{{r.hasParent}}` “{{r.parentTitle}}”
-                    - “{{r.title}}”
-                    - if `{{r.hasLabels}}`
-                      - each `{{r.labels}}` as `l` “{{l.name}}”
-                      - if `{{r.hasMore}}` “{{r.more}}”
-                    - if `{{r.hasMeta}}`
-                      - if `{{r.hasSubs}}`
-                        - svg
-                        - “{{r.subs}}”
-                      - if `{{r.hasDue}}`
-                        - svg
-                        - “{{r.due}}”
-      - if `{{isList}}`
-        - div role=“list” aria-label=“Tasks in Payments v2”
-          - each `{{taskGroups}}` as `g`
-            - svg
-            - “{{g.name}}”
-            - “{{g.count}}”
-            - each `{{g.rows}}` as `r`
-              - a role=“listitem” aria-label=“{{r.aria}}”
-                - svg
-                - “{{r.id}}”
-                - “{{r.title}}”
-                - if `{{r.hasBot}}` “{{r.bot}}”
-                - “{{r.owner}}”
-                - “{{r.when}}”
-    - if `{{isDocuments}}`
-      - “Documents in this Project”
-      - button type=“button” “Add existing…”
-      - button type=“button”
-        - svg
-        - “New Document”
-      - div role=“list” aria-label=“Documents in Payments v2”
-        - each `{{docs}}` as `d`
-          - a role=“listitem” aria-label=“{{d.aria}}”
-            - svg
-            - “{{d.title}}”
-            - “{{d.meta}}”
 
 ## Copy
 
 ### Template
 
-- “Project Payments v2”
-- “Deleted Project”
-- “Payments v2 was deleted”
-- “Deleted by Mei on Dec 12. It can be restored for 30 days.”
-- “Restore”
-- “Back to Projects”
-- “Breadcrumb”
+- “All Projects of Payments”
 - “Projects”
-- “Payments v2”
-- “Project actions”
+- “/”
+- “More”
+- “Write a brief: the goal, what to know, and what is left out. Bots read it before every Task.”
+- “Tasks”
+- “Open in Tasks”
+- “New Task in {{name}}”
 - “New Task”
-- “Change icon”
-- “Project name”
-- “Project summary”
-- “Move card checkout to the new ledger and 3DS2”
-- “Project properties”
-- “Z”
-- “All tasks are done.”
-- “Complete project”
-- “Payments v2 tabs”
-- “Project brief”
-- “Brief”
-- “Goal”
-- “Every card payment settles through the new ledger, and EU cards pass 3DS2 without a second redirect. The old checkout is switched off by Dec 19.”
-- “Context”
-- “Ledger writes go through”
-- “LedgerClient.post”
-- “; never write balances directly.”
-- “3DS2 challenges must open in the checkout sheet, not a new tab.”
-- “Keep Apple Pay on the old path until”
-- “PAY-46”
-- “lands.”
-- “Out of scope”
-- “Refunds and disputes stay on the old ledger for now.”
-- “Bots working this Project's Tasks read this brief.”
-- “Activity”
-- “Layout”
-- “List”
-- “Kanban”
-- “Filter”
-- “Bot: {{r.bot}}”
-- “Tasks in Payments v2”
-- “Documents in this Project”
-- “Add existing…”
+- “Needs you”
+- “In progress”
+- “Documents”
+- “Add a Document”
 - “New Document”
-- “Documents in Payments v2”
+- “Add an existing one…”
+- “Activity”
+- “Next step”
+- “⌘⏎”
+- “Facts”
+- “{{f.name}}: {{f.value}}”
+- “Payments v2 was deleted”
+- “Mei deleted it on Dec 22. Its Tasks and Documents are still there. It can be restored until Jan 21.”
+- “Restore”
 
 ### Script (default data and state-switched copy)
 
@@ -330,90 +251,82 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M8 8L8”
 - “A”
 - “Z”
-- “In progress”
-- “Status: In progress”
-- “Lead: zio-314”
-- “Dec 19”
-- “Target date: Dec 19”
-- “Tasks done”
-- “Repositories: github.com/acme/pay (default), github.com/acme/ledger”
-- “M5.2 8.3l1.9 1.9 3.7-4.1”
 - “Backlog”
 - “Planned”
 - “Next up”
+- “In progress”
 - “In review”
 - “Changes requested”
 - “Staging”
-- “High”
-- “Medium”
-- “No priority”
-- “Needs reproduction on a physical iPhone or iPad”
-- “L”
+- “Accepted”
+- “Canceled”
+- “Duplicate”
+- “M5.2 8.3l1.9 1.9 3.7-4.1”
+- “M5.9 5.9l4.2 4.2M10.1 5.9l-4.2 4.2”
+- “You”
+- “Sentry on-call”
+- “PR acceptance”
+- “M2.500 4.500h11v7h-11zM2.500 7h11”
+- “M9 1.750L4 9h4l-1 5.250L12 7H8z”
+- “M8 2l5 2v4c0 3-2 5-5 6-3-1-5-3-5-6V4z”
+- “M4 1.750h5l3 3v9.500H4zM9 1.750v3h3”
+- “M4 14V2.500M4 3h8l-2 2.750L12 8.500H4”
+- “M3 4h10M3 8h10M3 12h10”
 - “PAY-”
-- “Unassigned”
-- “Fix Safari pay click”
+- “Show 3-D Secure errors next to the card field”
 - “Mei”
-- “Ada”
+- “Fix Safari pay click”
+- “Iris”
+- “Dec 29”
 - “Safari checkout fixes”
-- “Bug”
-- “Safari”
-- “Dec 12”
-- “Checkout”
 - “Refund flow for partial captures”
 - “Leen”
-- “Feature”
-- “Payouts”
-- “Refund”
-- “Show 3-D Secure errors next to the card field”
 - “Apple Pay on web checkout”
-- “You”
-- “Dec 8”
+- “Jan 8”
 - “Safari 16 Apple Pay sheet fallback”
 - “Saved cards for returning customers”
-- “Status → In review”
-- “Accepted”
-- “PAY-41”
-- “PAY-37”
-- “Checkout button redesign”
-- “PAY-34”
-- “Check the pay window with pop-ups blocked”
-- “PAY-50”
-- “Reproduce in Safari 17 with a WebKit trace”
-- “PAY-33”
-- “Reproduce the reports on Safari 16 and 17”
-- “PAY-59”
-- “Refund a whole order”
-- “PAY-35”
-- “Read the saved card aloud in the card menu”
-- “PAY-29”
-- “Pay button text wraps in German”
-- “, delegated to”
-- “PAY-41 was accepted by zio-314”
-- “4m ago”
-- “Ada sent a delivery for PAY-41”
-- “8m ago”
-- “Mei set the lead to zio-314”
-- “10h ago”
-- “Mei added github.com/acme/ledger”
-- “Yesterday”
-- “PAY-37 was accepted by zio-314”
-- “Dec 17”
-- “Lead cleared: Rui was removed from the Workspace”
-- “Dec 5”
-- “Sigo moved to In progress”
-- “Dec 2”
-- “zio-314 created the Project”
+- “Add”
+- “Status”
+- “Lead”
+- “Target”
+- “Jan 16”
+- “Works in”
+- “Fix Safari pay click waits for your review”
+- “Iris finished it 18 minutes ago.”
+- “Review PAY-41”
+- “Add the first Task”
+- “Say what has to be done first. You can hand it off at once.”
+- “New Task”
+- “All 14 Tasks are done”
+- “Finishing takes the Project off the open list. You can open it again.”
+- “Finish Project”
+- “Leen leads this Project and can finish it.”
+- “Remind Leen”
+- “Add an index to the orders table”
+- “Tap to Pay”
+- “Payments v2”
+- “Shops take cards on an iPhone, without a reader”
+- “All card payments run on the new ledger”
+- “Goal.”
+- “Every card payment settles through the new ledger, and European cards pass 3-D Secure without a second redirect. The old checkout is switched off on January 16.”
+- “Good to know.”
+- “Write to the ledger only through its client, never to a balance. Apple Pay stays on the old path until PAY-46 is done.”
+- “Left out.”
+- “Refunds and disputes stay on the old ledger for now.”
+- “Show 7 more”
+- “Show 7 finished”
+- “Checkout runbook”
+- “Mei, 5m”
+- “Refund policy”
+- “Leen, Dec 18”
+- “Incident log”
+- “zio-314, Dec 9”
+- “created the Project”
+- “accepted PAY-48”
+- “finished PAY-41”
+- “added acme/ledger”
+- “took the lead from zio-314”
+- “gave the lead to zio-314”
+- “Dec 14”
 - “Nov 28”
-- “3DS2 challenge flow”
-- “Mei · 2h ago”
-- “Ledger posting rules”
-- “Leen · Dec 4”
-- “Rollout plan”
-- “zio-314 · Nov 30”
-- “Document”
-- “, edited by”
-- “Overview”
-- “Tasks”
-- “Documents”
-- “Project brief”
-- “Project brief editor”
+- “Meta+Enter”

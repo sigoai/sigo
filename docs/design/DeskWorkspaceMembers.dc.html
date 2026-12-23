@@ -13,448 +13,240 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .bad{color:var(--danger)}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
+.set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
+.set-mono{font-family:var(--font-mono);font-size:12px}
+/* What the Workspace pages add to the kit: wider lists, a name at the top of the pages, forms and questions after rules D1 to D8 */
+.set-behind>.set-veil{z-index:60}
+.set-window.wide{width:880px}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{height:28px;border-radius:var(--radius-capsule)}
+.set-kit .set-btn.quiet{height:28px;margin:0;padding:0 12px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font-weight:500}
+.ws-name{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;margin-bottom:6px;color:var(--fg);font-weight:600;white-space:nowrap}
+.ws-tile{width:18px;height:18px;margin:0 -1px;flex:none;display:grid;place-items:center;border-radius:var(--radius-tile);background:var(--tile-1);color:var(--fg-on-tile-1);font-size:10px;line-height:1;font-weight:700}
+.ws-nav{display:flex;flex-direction:column;gap:2px}
+.set-kit .ws-item{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:var(--radius-row);color:var(--fg-muted)}
+.ws-item svg{color:var(--fg-subtle)}
+.set-kit .ws-item[aria-current=page]{background:var(--fill-selected);color:var(--fg)}
+.ws-item[aria-current=page] svg{color:var(--fg)}
+.ws-col{width:148px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ws-cut{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.set-kit .ws-num{flex:none;color:var(--fg-subtle);font-variant-numeric:tabular-nums}
+.set-kit .ws-icon{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-subtle)}
+.set-kit .ws-icon.end{margin-right:-5px}
+.set-kit .ws-icon.on{background:var(--fill-selected);color:var(--fg)}
+.set-row.on{margin:0 -10px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-hover)}
+.set-kit .set-row.on{width:auto}
+.set-kit .set-menu button.on{background:var(--fill-strong)}
+.set-kit .set-menu button[aria-disabled=true]{color:var(--fg-disabled)}
+.set-kit .set-menu button.bad{color:var(--danger)}
+.set-kit .set-menu button svg{color:var(--fg-subtle)}
+.set-kit .set-menu button .set-sub{line-height:15px}
+.set-kit .set-menu button.tall{height:auto;padding:6px 8px;align-items:flex-start}
+.set-menu hr{height:1px;margin:4px;border:0;background:var(--line-overlay-divider)}
+.set-kit .set-dialog{width:400px;gap:0;padding:24px;background:var(--surface-float)}
+.set-kit .set-dialog.form{width:480px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2+p{margin-top:6px;line-height:20px;color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{gap:8px;margin-top:24px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;margin:0;padding:0 14px;gap:8px;border-radius:var(--radius-capsule);color:var(--fg)}
+.set-kit .set-dialog .set-actions .main{color:var(--fg-on-primary)}
+.set-kit .set-dialog .set-actions .danger{color:var(--fg-on-danger)}
+.set-kit .set-dialog .set-actions .main[aria-disabled=true]{opacity:1;background:var(--fill-regular);color:var(--fg-disabled)}
+.set-actions kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.ws-field{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.ws-field label,.ws-field .lab{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ws-field .set-input{height:36px;padding:0 12px;box-shadow:inset 0 0 0 1px var(--line-well)}
+.ws-field .set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.ws-field .set-input.wrong{box-shadow:0 0 0 2px var(--danger)}
+.ws-field textarea{display:block;width:100%;height:60px;padding:8px 12px;border:0;outline:0;resize:none;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);font:inherit;line-height:20px}
+.ws-field textarea::placeholder{color:var(--fg-subtle)}
+.ws-caret{width:1.5px;height:16px;flex:none;margin-left:-7px;background:var(--accent)}
+.set-label .set-menu{font-size:13px;line-height:18px}
+.set-label .set-menu span{margin-left:0}
+.ws-pick{display:flex;gap:2px;margin-left:-5px}
+.set-kit .ws-swatch{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:var(--radius-row)}
+.set-kit .ws-swatch[aria-checked=true]{background:var(--fill-strong)}
+.ws-choice{display:flex;gap:2px}
+.set-kit .ws-choice button{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);color:var(--fg-muted);white-space:nowrap}
+.set-kit .ws-choice button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.ws-search{height:28px;width:176px;flex:none;display:flex;align-items:center;gap:7px;padding:0 9px;margin-right:6px;border-radius:var(--radius-row);background:var(--fill-faint);color:var(--fg-subtle)}
+.ws-search.focus{box-shadow:0 0 0 2px var(--line-focus);color:var(--fg)}
+.ws-search svg{color:var(--fg-subtle)}
+.ws-toast{position:absolute;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.ws-toast b{display:block;font-weight:500}
+.ws-toast.only{padding-right:16px}
+.ws-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding-bottom:52px;text-align:center}
+.ws-empty b{font-size:15px;line-height:22px;font-weight:600}
+.set-kit .ws-empty p{max-width:44ch;margin:0 0 12px;line-height:20px;color:var(--fg-muted)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Workspace settings overlays the Workspaces view (decision 0074): DeskShell with the footer Workspaces entry active, window ground over its main area, plus fill-scrim -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+<!-- Workspace settings, Members (rules D9 and D11): a name, an address and a role; when someone joined is behind the dots -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Workspace settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
-          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
-          <span style="display: flex; flex-direction: column">
-            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Workspace settings</span>
-          </span>
-        </div>
-        <nav aria-label="Workspace settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
-          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
-            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
-          </sc-for>
-        </nav>
-      </aside>
-
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">Members</h3>
-          <button type="button" aria-label="Close Workspace settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <!-- The page scrolls; the history state shows it scrolled to Membership history -->
-          <div style="{{contentStyle}}">
-            <p style="margin: 0 0 -4px 0; font-size: 12px; line-height: 18px; color: var(--fg-muted)">Members create and edit. Guests view, comment, and review, but can’t edit.</p>
-
-            <!-- Header (decision 0105): filter, segmented filter with counts, Invite people (opens the share popover's invite row as a dialog) -->
-            <section aria-label="People" style="display: flex; flex-direction: column; gap: 8px">
-              <div style="height: 28px; display: flex; align-items: center; gap: 8px">
-                <span role="searchbox" aria-label="{{filterLabel}}" style="width: 172px; height: 28px; box-sizing: border-box; flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 12px; color: var(--fg-subtle)">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="4.5"></circle><path d="M10.5 10.5L14 14"></path></svg>
-                  {{filterLabel}}
-                </span>
-                <div role="tablist" aria-label="Show" style="height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: var(--radius-capsule); background: var(--fill-segment)">
-                  <sc-for list="{{segments}}" as="g" hint-placeholder-count="4">
-                    <button type="button" role="tab" aria-selected="{{g.selected}}" style="{{g.style}}">{{g.name}}<span style="color: var(--fg-subtle); font-weight: 500">{{g.count}}</span></button>
-                  </sc-for>
-                </div>
-                <span style="flex: 1"></span>
-                <button type="button" aria-haspopup="dialog" style="{{primaryBtn}}">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-                  Invite people
-                </button>
-              </div>
-
-              <!-- All: Owner first, then you, then everyone by name. The Owner gets a role select and a row menu per row; others read the role -->
-              <sc-if value="{{showPeople}}" hint-placeholder-val="{{ true }}">
-                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
-                  <sc-for list="{{members}}" as="m" hint-placeholder-count="5">
-                    <li aria-label="{{m.aria}}" style="{{m.style}}">
-                      <span aria-hidden="true" style="{{avatar}}">{{m.letter}}</span>
-                      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
-                        <span style="display: flex; align-items: center; gap: 6px; min-width: 0">
-                          <span style="font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.name}}</span>
-                          <sc-if value="{{m.isYou}}" hint-placeholder-val="{{ false }}">
-                            <span style="{{tag}}">You</span>
-                          </sc-if>
-                        </span>
-                        <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.sub}}</span>
-                      </span>
-                      <sc-if value="{{m.hasSelect}}" hint-placeholder-val="{{ true }}">
-                        <button type="button" aria-haspopup="listbox" aria-expanded="{{m.selectOpen}}" aria-label="Role for {{m.name}}: {{m.role}}" style="{{m.selectStyle}}">
-                          {{m.role}}
-                          <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-                        </button>
-                      </sc-if>
-                      <sc-if value="{{m.roleText}}" hint-placeholder-val="{{ false }}">
-                        <span style="width: 92px; flex: none; padding-left: 10px; box-sizing: border-box; font-size: 12px; color: var(--fg-muted)">{{m.role}}</span>
-                      </sc-if>
-                      <span style="width: 196px; flex: none; font-size: 12px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{m.joined}}</span>
-                      <sc-if value="{{isOwner}}" hint-placeholder-val="{{ true }}">
-                        <sc-if value="{{m.hasMenu}}" hint-placeholder-val="{{ true }}">
-                          <button type="button" aria-haspopup="menu" aria-expanded="{{m.menuOpen}}" aria-label="Actions for {{m.name}}" style="{{m.moreStyle}}">
-                            <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-                          </button>
-                        </sc-if>
-                        <sc-if value="{{m.noMenu}}" hint-placeholder-val="{{ false }}">
-                          <span aria-hidden="true" style="width: 26px; flex: none"></span>
-                        </sc-if>
-                      </sc-if>
-
-                      <!-- Row menu: Make Owner… (Members only, opens DeskWorkspaceTransfer send) and Remove from Workspace… -->
-                      <sc-if value="{{m.menuShown}}" hint-placeholder-val="{{ false }}">
-                        <div role="menu" aria-label="Actions for {{m.name}}" style="{{menuStyle}} right: 0; top: 44px; width: 200px;">
-                          <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}}">Make Owner…</button>
-                          <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
-                          <button type="button" role="menuitem" aria-haspopup="dialog" style="{{menuItem}} color: var(--danger);">Remove from Workspace…</button>
-                        </div>
-                      </sc-if>
-
-                      <!-- Member to Guest confirms in a small popover under the role select -->
-                      <sc-if value="{{m.confirmShown}}" hint-placeholder-val="{{ false }}">
-                        <div role="alertdialog" aria-label="Make {{m.name}} a Guest?" style="{{menuStyle}} right: 234px; top: 44px; width: 280px; display: flex; flex-direction: column; gap: 10px; padding: 12px;">
-                          <span style="font-weight: 600">Make {{m.name}} a Guest?</span>
-                          <span style="font-size: 12px; line-height: 17px">{{m.name}} will no longer edit, and their 2 Bots leave this Workspace.</span>
-                          <span style="display: flex; justify-content: flex-end; gap: 6px">
-                            <button type="button" style="{{ghostBtn}}">Cancel</button>
-                            <button type="button" style="{{primaryBtn}}">Make Guest</button>
-                          </span>
-                        </div>
-                      </sc-if>
-                    </li>
-                  </sc-for>
-                </ul>
-              </sc-if>
-
-              <!-- Pending: invitations (invitee, inviter, role, expiry, Resend, Revoke), then Access requests (Approve / Decline) -->
-              <sc-if value="{{showPending}}" hint-placeholder-val="{{ false }}">
-                <h2 style="{{subTitle}}">Invitations</h2>
-                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
-                  <sc-for list="{{invites}}" as="v" hint-placeholder-count="2">
-                    <li aria-label="{{v.aria}}" style="{{v.style}}">
-                      <span aria-hidden="true" style="{{avatar}} background: transparent; box-shadow: none; outline: 1px dashed var(--line-control); outline-offset: -1px; color: var(--fg-subtle);">
-                        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="2.5" y="4" width="11" height="8.5" rx="1.5"></rect><path d="M3 5l5 4 5-4" stroke-linecap="round"></path></svg>
-                      </span>
-                      <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
-                        <span style="font-weight: 500">{{v.email}}</span>
-                        <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Invited by {{v.by}} · {{v.role}}</span>
-                      </span>
-                      <span style="{{v.expiresStyle}}">{{v.expires}}</span>
-                      <button type="button" style="{{ghostBtn}}">Resend</button>
-                      <button type="button" style="{{ghostBtn}}">Revoke</button>
-                    </li>
-                  </sc-for>
-                </ul>
-                <h2 style="{{subTitle}} margin-top: 10px;">Access requests</h2>
-                <ul style="{{group}} margin: 0; padding: 0; list-style: none">
-                  <li aria-label="Priya Shah, Access request, 2 hours ago" style="{{row}}">
-                    <span aria-hidden="true" style="{{avatar}}">P</span>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
-                      <span style="font-weight: 500">Priya Shah</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">priya@example.com · asked 2 hours ago</span>
-                    </span>
-                    <button type="button" aria-haspopup="listbox" aria-label="Role for Priya Shah: Member" style="{{selectBtn}}">
-                      Member
-                      <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-                    </button>
-                    <button type="button" style="{{ghostBtn}}">Decline</button>
-                    <button type="button" style="{{primaryBtn}}">Approve</button>
-                  </li>
-                </ul>
-              </sc-if>
-
-              <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
-                <p style="margin: 2px 0 0 0; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
-                  Only Leen, the Owner, can change roles or remove people.
-                </p>
-              </sc-if>
-            </section>
-
-            <!-- Invitations (Owner only): Members can invite, then the Invite link row, the same as in the share popover -->
-            <sc-if value="{{isOwner}}" hint-placeholder-val="{{ true }}">
-              <section aria-label="Invitations" style="display: flex; flex-direction: column; gap: 6px">
-                <h2 style="{{sectionTitle}}">Invitations</h2>
-                <div style="{{group}}">
-                  <div style="{{row}} min-height: 56px;">
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                      <span style="font-weight: 500">Members can invite</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Members can invite people and approve requests</span>
-                    </span>
-                    <button type="button" role="switch" aria-checked="true" aria-label="Members can invite" style="{{trackOn}}"><span style="{{thumbOn}}"></span></button>
-                  </div>
-                  <div style="{{row}} {{sep}} min-height: 56px;">
-                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M6.5 9.5l3-3"></path><path d="M7.25 4.75l1.1-1.1a2.6 2.6 0 0 1 3.7 3.7l-1.1 1.1"></path><path d="M8.75 11.25l-1.1 1.1a2.6 2.6 0 0 1-3.7-3.7l1.1-1.1"></path></svg>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                      <span style="font-weight: 500">Invite link</span>
-                      <span style="display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">
-                        Anyone with the link joins as a
-                        <button type="button" aria-haspopup="listbox" aria-label="Invite link role: Member" style="height: 20px; display: inline-flex; align-items: center; gap: 3px; padding: 0 6px; border: 0; border-radius: var(--radius-inner); background: var(--fill-regular); color: var(--fg); font: inherit; font-size: 12px; font-weight: 500">Member<svg width="9" height="9" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg></button>
-                        · Never expires
-                      </span>
-                    </span>
-                    <button type="button" style="{{ghostBtn}}">Copy link</button>
-                    <button type="button" aria-haspopup="menu" aria-label="Invite link options" style="{{moreBtn}}">
-                      <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><circle cx="3.5" cy="8" r="1.2"></circle><circle cx="8" cy="8" r="1.2"></circle><circle cx="12.5" cy="8" r="1.2"></circle></svg>
-                    </button>
-                    <button type="button" role="switch" aria-checked="true" aria-label="Invite link" style="{{trackOn}}"><span style="{{thumbOn}}"></span></button>
-                  </div>
-                </div>
-              </section>
-            </sc-if>
-
-            <!-- Your Bots on this Workspace (ADR-0033, unchanged from decision 0074): every member manages their own Bots; Guests never add Bots -->
-            <section aria-label="Your Bots on this Workspace" style="display: flex; flex-direction: column; gap: 6px">
-              <div style="position: relative; height: 28px; display: flex; align-items: center; gap: 8px">
-                <h2 style="margin: 0; flex: 1; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle)">Your Bots on this Workspace</h2>
-                <button type="button" aria-haspopup="menu" aria-expanded="{{addOpenText}}" style="{{addBtn}}">
-                  <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M8 3v10M3 8h10"></path></svg>
-                  Add Bot
-                </button>
-                <!-- Add Bot menu: the account's Bots not yet on this Workspace -->
-                <sc-if value="{{addOpen}}" hint-placeholder-val="{{ false }}">
-                  <div role="menu" aria-label="Add Bot to Payments" style="{{menuStyle}} right: 0; top: 34px; width: 256px;">
-                    <sc-for list="{{addable}}" as="a" hint-placeholder-count="1">
-                      <button type="button" role="menuitem" style="width: 100%; display: flex; align-items: center; gap: 8px; padding: 5px 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; text-align: left">
-                        <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{a.dots}}" style="{{a.fill}}"></path></svg>
-                        <span style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-                          <span style="font-size: 13px; line-height: 18px; font-weight: 400">{{a.name}}</span>
-                          <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{a.where}}</span>
-                        </span>
-                      </button>
-                    </sc-for>
-                  </div>
-                </sc-if>
-              </div>
-              <div style="{{group}}">
-                <!-- Per-Workspace switch, default off: a delegation from another member becomes a Needs you request unless this is on -->
-                <div style="{{row}} min-height: 56px;">
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                    <span style="font-weight: 500">Accept delegations automatically</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{autoHint}}</span>
-                  </span>
-                  <button type="button" role="switch" aria-checked="{{autoText}}" aria-label="Accept delegations automatically" style="{{trackStyle}}"><span style="{{thumbStyle}}"></span></button>
-                </div>
-                <sc-for list="{{bots}}" as="b" hint-placeholder-count="1">
-                  <div aria-label="{{b.aria}}" style="{{row}} {{sep}} min-height: 48px;">
-                    <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true" style="flex: none"><path d="{{b.dots}}" style="{{b.fill}}"></path></svg>
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px">
-                      <span style="font-weight: 500">{{b.name}}</span>
-                      <span style="display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span aria-hidden="true" style="{{b.dot}}"></span>{{b.where}}</span>
-                    </span>
-                    <span style="font-size: 12px; color: var(--fg-subtle)">{{b.tasks}}</span>
-                    <button type="button" style="{{ghostBtn}}">Remove</button>
-                  </div>
-                </sc-for>
-              </div>
-              <p style="margin: 2px 0 0 0; font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Members see your Bots in the delegation picker with their computer and online state. Removing a Bot stops its in-progress work here and clears its delegations.</p>
-            </section>
-
-            <!-- Membership history (Owner only): the last 20 events, collapsed by default -->
-            <sc-if value="{{isOwner}}" hint-placeholder-val="{{ true }}">
-              <section aria-label="Membership history" style="display: flex; flex-direction: column; gap: 6px">
-                <div style="{{group}}">
-                  <button type="button" aria-expanded="{{historyText}}" aria-controls="member-history" style="width: 100%; min-height: 40px; display: flex; align-items: center; gap: 8px; padding: 0; border: 0; background: transparent; color: var(--fg); font: inherit; text-align: left">
-                    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="{{chevronStyle}}"><path d="M6 4l4 4-4 4"></path></svg>
-                    <span style="flex: 1; font-weight: 500">Membership history</span>
-                    <span style="font-size: 12px; color: var(--fg-subtle)">Last 20 events</span>
-                  </button>
-                  <sc-if value="{{historyOpen}}" hint-placeholder-val="{{ false }}">
-                    <ol id="member-history" style="margin: 0; padding: 0 0 0 20px; list-style: none">
-                      <sc-for list="{{history}}" as="h" hint-placeholder-count="6">
-                        <li style="{{h.style}}">
-                          <span aria-hidden="true" style="{{h.avatar}}">{{h.letter}}</span>
-                          <span style="flex: 1; min-width: 0">{{h.text}}</span>
-                          <span style="font-size: 12px; color: var(--fg-subtle); white-space: nowrap">{{h.date}}</span>
-                        </li>
-                      </sc-for>
-                    </ol>
-                  </sc-if>
-                </div>
-              </section>
-            </sc-if>
-          </div>
-        </main>
+  <section class="set-window set-kit wide" role="dialog" aria-modal="{{modal}}" aria-label="Payments settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Workspace settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="set-corner">Workspace</div></sc-if>
+      <div class="ws-name"><span class="ws-tile" aria-hidden="true">P</span>Payments</div>
+      <nav class="ws-nav" aria-label="Workspace settings">
+          <a href="DeskWorkspaceGeneral.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"></path></svg>General</a>
+          <a href="DeskWorkspaceMembers.dc.html" aria-current="page" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Members</a>
+          <a href="DeskWorkspaceStatuses.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2"></path></svg>Statuses</a>
+          <a href="DeskWorkspaceLabels.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42zM7.5 7.5h.01"></path></svg>Labels</a>
+      </nav>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <sc-if value="{{onHistory}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-back" aria-label="Back to Members"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button></sc-if><h1>{{title}}</h1>
+        <sc-if value="{{canInvite}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn" aria-haspopup="dialog"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Invite</button></sc-if>
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-icon end" style="margin-left: 9px" aria-label="Close Workspace settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+      <main class="set-page">
+        <sc-if value="{{onHistory}}" hint-placeholder-val="{{ false }}">
+        <!-- Who came and went, newest first. Rarely needed, so it is a page of its own -->
+        <section class="set-group" aria-label="History"><sc-for list="{{history}}" as="h" hint-placeholder-count="8"><div class="set-row"><span class="set-text">{{h.text}}</span><span class="set-value">{{h.date}}</span></div></sc-for></section></sc-if>
+        <sc-if value="{{onMembers}}" hint-placeholder-val="{{ true }}">
+        <sc-if value="{{offline}}" hint-placeholder-val="{{ false }}"><p class="set-help" role="status">You are offline. You can change these when you are back.</p></sc-if>
+        <sc-if value="{{request}}" hint-placeholder-val="{{ false }}"><div class="set-note" role="status" style="gap: 14px"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="person" letter="P" size="22" hint-size="22px,22px"></dc-import><span class="set-text">Priya asks to join<span class="set-sub">priya@example.com, 2 hours ago. Joins as a Member</span></span><button type="button" class="set-btn">Decline</button><button type="button" class="set-btn main">Approve</button></div></sc-if>
+        <section class="set-group" aria-label="People">
+          <sc-if value="{{many}}" hint-placeholder-val="{{ false }}"><div class="ws-search" style="width: auto; height: 36px; margin: 0 0 8px"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0M20 20l-4-4"></path></svg>Find a person</div></sc-if>
+          <sc-for list="{{people}}" as="p" hint-placeholder-count="6"><div class="{{p.cls}}"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="person" letter="{{p.letter}}" size="22" hint-size="22px,22px"></dc-import><span class="ws-col">{{p.name}}<sc-if value="{{p.you}}" hint-placeholder-val="{{ false }}"><span class="set-value">&nbsp; You</span></sc-if></span><span class="ws-cut">{{p.email}}</span><sc-if value="{{p.fixed}}" hint-placeholder-val="{{ false }}"><span class="set-value">{{p.role}}</span></sc-if><sc-if value="{{p.canChange}}" hint-placeholder-val="{{ true }}"><span class="set-at"><button type="button" class="set-btn" style="margin: 0 -4px 0 0" aria-haspopup="menu" aria-label="Role of {{p.name}}: {{p.role}}">{{p.role}}<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg></button><sc-if value="{{p.roleMenu}}" hint-placeholder-val="{{ false }}"><div class="set-menu" role="menu" aria-label="Role of {{p.name}}" style="right: 0; top: 28px; width: 232px"><button type="button" role="menuitemradio" aria-checked="true" class="tall on"><span class="set-text">Member<span class="set-sub">Creates and changes things</span></span><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg></button><button type="button" role="menuitemradio" aria-checked="false" class="tall"><span class="set-text">Guest<span class="set-sub">Reads, comments and reviews</span></span></button></div></sc-if></span></sc-if><sc-if value="{{p.canChange}}" hint-placeholder-val="{{ true }}"><span class="set-at"><button type="button" class="ws-icon end" aria-label="More for {{p.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{p.menu}}" hint-placeholder-val="{{ false }}"><div class="set-menu" role="menu" aria-label="{{p.name}}" style="right: 0; top: 30px; width: 232px"><p>Joined Nov 12, 2 Bots work here</p><button type="button" role="menuitem">Make Owner…</button><button type="button" role="menuitem" class="bad">Remove…</button></div></sc-if></span></sc-if></div></sc-for>
+          <sc-if value="{{many}}" hint-placeholder-val="{{ false }}"><button type="button" class="set-row go"><span class="set-value" style="padding-left: 36px">Show 18 more</span></button></sc-if>
+        </section>
+        <sc-if value="{{changes}}" hint-placeholder-val="{{ true }}"><section class="set-group" aria-labelledby="invited-label">
+          <h2 class="set-label" id="invited-label">Invited</h2>
+          <div class="set-row"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="person" letter="D" size="22" hint-size="22px,22px"></dc-import><span class="ws-cut" style="color: var(--fg)">dana@example.com</span><span class="set-value">Ends in 6 days</span><span class="set-at"><button type="button" class="ws-icon end" aria-label="More for dana@example.com" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></span></div>
+        </section>
+        <section class="set-group" aria-labelledby="inviting-label">
+          <h2 class="set-label" id="inviting-label">Inviting</h2>
+          <div class="set-row"><span class="set-text"><label for="may-invite">Members can invite</label></span><button type="button" id="may-invite" class="set-sw" role="switch" aria-checked="true"></button></div>
+          <div class="set-row two"><span class="set-text"><label for="invite-link">Invite link</label><span class="set-sub">Anyone who has it joins as a Member</span></span><button type="button" class="set-btn" style="margin: 0">Copy link</button><button type="button" class="ws-icon" style="margin: 0 -6px" aria-label="More for the invite link" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><button type="button" id="invite-link" class="set-sw" role="switch" aria-checked="true"></button></div>
+        </section></sc-if>
+        <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}"><!-- Your own Bots that take Tasks here. Everyone manages their own -->
+        <section class="set-group" aria-labelledby="bots-label">
+          <h2 class="set-label" id="bots-label" style="align-items: center">Your Bots here<span class="set-at"><button type="button" class="ws-icon end" style="height: 20px" aria-label="Add a Bot" aria-haspopup="menu"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg></button><sc-if value="{{adding}}" hint-placeholder-val="{{ false }}"><div class="set-menu" role="menu" aria-label="Add a Bot" style="right: 0; top: 24px; width: 200px"><button type="button" role="menuitem" class="on"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="sentry" letter="" size="14" hint-size="14px,14px"></dc-import>Sentry on-call</button><button type="button" role="menuitem"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>New Bot…</button></div></sc-if></span></h2>
+          <div class="set-row"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="iris" letter="" size="22" hint-size="22px,22px"></dc-import><span class="ws-col">Iris</span><span class="ws-cut">Cloud computer</span><span class="set-value">3 Tasks</span><span class="set-at"><button type="button" class="ws-icon end" aria-label="More for Iris" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></span></div>
+          <div class="set-row"><dc-import name="MarkIcon" theme="{{theme}}" platform="desk" who="acceptance" letter="" size="22" hint-size="22px,22px"></dc-import><span class="ws-col">PR acceptance</span><span class="ws-cut">MacBook Pro</span><span class="set-value">1 Task</span><span class="set-at"><button type="button" class="ws-icon end" aria-label="More for PR acceptance" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></span></div>
+          <div class="set-row two"><span class="set-text"><label for="auto-start">Start without asking me</label><span class="set-sub">When someone hands them a Task. They use your models</span></span><button type="button" id="auto-start" class="set-sw" role="switch" aria-checked="false"></button></div>
+        </section></sc-if>
+        <section class="set-group"><a class="set-row go" href="#"><span class="set-text">History</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a></section></sc-if>
+      </main>
+    </div>
+<sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
+        <h2 id="remove-title">Remove Ken from Payments?</h2>
+        <p id="remove-body">Ken loses access now, and the 2 Bots Ken brought stop working in it. Ken’s 4 open Tasks and all comments stay.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Remove<kbd aria-hidden="true">⌘⏎</kbd></button></div>
       </div>
-
-      <!-- Remove dialog (decision 0105): lists only the consequences that apply, then reassigns open Tasks -->
-      <sc-if value="{{removing}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-        <div role="alertdialog" aria-modal="true" aria-labelledby="remove-title" style="{{dialog}}">
-          <h2 id="remove-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Remove Ken from Payments?</h2>
-          <ul style="margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px">
-            <sc-for list="{{consequences}}" as="c" hint-placeholder-count="5">
-              <li style="display: flex; gap: 8px; color: var(--fg-muted); line-height: 19px"><span aria-hidden="true" style="width: 4px; height: 4px; flex: none; margin-top: 8px; border-radius: var(--radius-capsule); background: var(--fg-subtle)"></span>{{c}}</li>
-            </sc-for>
-          </ul>
-          <div style="display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: var(--radius-card); background: var(--fill-regular)">
-            <span style="flex: 1; font-weight: 500">Ken’s 4 open Tasks</span>
-            <button type="button" aria-haspopup="listbox" aria-label="Ken’s 4 open Tasks: Leave without owner" style="{{selectBtn}} width: 176px; background: var(--surface-card);">
-              Leave without owner
-              <svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="color: var(--fg-subtle)"><path d="M4 6l4 4 4-4"></path></svg>
-            </button>
-          </div>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 2px">
-            <button type="button" style="{{ghostBtn}}">Cancel</button>
-            <button type="button" style="{{dangerBtn}}">Remove</button>
-          </div>
-        </div>
-      </sc-if>
-    </section>
-  </div>
+    </sc-if>
+    <!-- What can be undone happens at once and says so here (rule D10) -->
+    <sc-if value="{{toast}}" hint-placeholder-val="{{ false }}"><div class="{{toast.cls}}" role="status" aria-live="polite"><span><b>{{toast.text}}</b><span class="set-sub">{{toast.more}}</span></span><sc-if value="{{toast.undo}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn quiet" aria-keyshortcuts="Meta+Z">Undo<span class="set-value">⌘Z</span></button></sc-if></div></sc-if>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","pending","remove","roleChange","bots","history"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","pending","menu","roleMenu","roleChange","remove","bots","history","many","offline"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
     const state = this.props.state ?? 'owner';
-    // Leen is the Owner; in the member state you are Mei, a Member (ADR-0052: exactly one Owner)
-    const isOwner = state !== 'member';
-    const botsState = state === 'bots';
-    const pending = state === 'pending';
-    const historyOpen = state === 'history';
-
-    // Flat list: no fill, no radius; hairlines between rows (hover shows the row fill in the product)
-    const group = 'background: transparent; border-top: .5px solid var(--line-hair);';
-    const sep = 'border-top: .5px solid var(--line-hair);';
-    const row = 'min-height: 52px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0;';
-    const sepRow = (i) => row + (i ? ' ' + sep : '');
-
-    // Halftone Bot avatar (decision 0052), same generator and seeds as DeskShell
-    const botDots = (seed) => {
-      const R = 10, N = 9, st = (2 * R) / (N - 1), f = (v) => v.toFixed(2), out = [];
-      const a = seed * 2.39996, fx = Math.cos(a), fy = Math.sin(a);
-      const cx = 12 + 4 * Math.cos(seed * 1.9), cy = 12 + 4 * Math.sin(seed * 1.3), freq = 0.5 + 0.12 * (seed % 3);
-      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
-        const x = 12 - R + i * st, y = 12 - R + j * st, dc = Math.hypot(x - 12, y - 12);
-        if (dc > 10.6) continue;
-        const wave = 0.5 + 0.5 * Math.sin(((x - 12) * fx + (y - 12) * fy) * freq + seed);
-        const blob = Math.max(0, 1 - Math.hypot(x - cx, y - cy) / 10);
-        const r = Math.min(st * (0.14 + 0.36 * (0.5 * wave + 0.5 * blob)), 11 - dc);
-        if (r > 0.12) out.push('M' + f(x - r) + ' ' + f(y) + ' a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(2 * r) + ' 0 a' + f(r) + ' ' + f(r) + ' 0 1 0 ' + f(-2 * r) + ' 0 Z');
-      }
-      return out.join(' ');
-    };
-    const statusDot = (c) => 'width: 6px; height: 6px; flex: none; border-radius: var(--radius-capsule); background: var(--' + c + ');';
-
-    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'Members';
-      return { name, current: on ? 'page' : 'false',
-        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
-
-    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none; white-space: nowrap;';
-    const ghostBtn = capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;';
-    const selectBtn = capsule + ' width: 92px; justify-content: space-between; padding: 0 10px; background: var(--fill-strong); color: var(--fg); font-weight: 500;';
-    const avatarBase = 'width: 28px; height: 28px; flex: none; box-sizing: border-box; border-radius: var(--radius-capsule); display: grid; place-items: center; font-size: 12px; font-weight: 600; background: var(--fill-strong); color: var(--fg);';
-
-    // Segmented filter with counts: 5 people (4 with edit rights incl. the Owner, 1 Guest), 3 pending (2 invitations + 1 Access request)
-    const segments = [['All', '5'], ['Members', '4'], ['Guests', '1'], ['Pending', '3']].map(([name, count]) => { const on = pending ? name === 'Pending' : name === 'All';
-      return { name, count, selected: String(on),
-        style: 'height: 24px; display: inline-flex; align-items: center; gap: 5px; padding: 0 10px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; font-weight: 500; color: var(--fg); ' + (on ? 'background: var(--fill-segment-on); box-shadow: var(--elevation-rest);' : 'background: transparent;') }; });
-
-    // People: Owner first, then you, then everyone by name. Emails are Owner-only; Guests have no Bots
-    const people = [
-      { name: 'Leen', letter: 'L', email: 'leen@example.com', bots: '2 Bots here', role: 'Owner', joined: 'Joined Oct 2 · created the Workspace', owner: true },
-      { name: 'Mei', letter: 'M', email: 'mei@example.com', bots: '1 Bot here', role: 'Member', joined: 'Joined Oct 3 · via invitation' },
-      { name: 'Ana', letter: 'A', email: 'ana@example.com', bots: 'No Bots here', role: 'Member', joined: 'Joined Dec 3 · via invite link' },
-      { name: 'Ken', letter: 'K', email: 'ken@example.com', bots: '2 Bots here', role: 'Member', joined: 'Joined Nov 12 · via request' },
-      { name: 'Sam', letter: 'S', email: 'sam@studio.dev', bots: '', role: 'Guest', joined: 'Joined Dec 5 · via invitation' }
-    ];
-    // In the member state Mei is you, so Mei moves right after the Owner (already second)
-    const youName = isOwner ? 'Leen' : 'Mei';
-    const members = people.map((p, i) => {
-      const subParts = isOwner ? [p.email] : [];
-      if (p.bots) subParts.push(p.bots);
-      if (!subParts.length) subParts.push('Guest');
-      const hasSelect = isOwner && !p.owner;
-      const menuShown = state === 'owner' && p.name === 'Mei';
-      const confirmShown = state === 'roleChange' && p.name === 'Ken';
-      return {
-        name: p.name, letter: p.letter, role: p.role, joined: p.joined, isYou: p.name === youName,
-        sub: subParts.join(' · '),
-        aria: p.name + ', ' + p.role + ', ' + p.joined.toLowerCase(),
-        style: sepRow(i) + ' position: relative;' + (menuShown || confirmShown ? ' z-index: 2;' : ''),
-        hasSelect, roleText: !hasSelect, selectOpen: String(confirmShown),
-        selectStyle: selectBtn + (confirmShown ? ' background: var(--fill-selected);' : ''),
-        hasMenu: !p.owner, noMenu: !!p.owner, menuOpen: String(menuShown), menuShown, confirmShown,
-        moreStyle: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); color: var(--fg-subtle); background: ' + (menuShown ? 'var(--fill-selected)' : 'transparent') + ';'
-      };
-    });
-
-    // Pending invitations: both sent by Ken (Members can invite is on); one expires in under 24 hours
-    const invites = [['dana@example.com', 'Ken', 'Member', 'Expires in 6 days', false], ['tomas@example.com', 'Ken', 'Guest', 'Expires in 18 hours', true]].map(([email, by, role, expires, soon], i) => ({
-      email, by, role, expires, aria: email + ', invitation, ' + expires.toLowerCase(), style: sepRow(i),
-      expiresStyle: 'width: 120px; flex: none; text-align: right; font-size: 12px; white-space: nowrap; color: ' + (soon ? 'var(--status-attention)' : 'var(--fg-subtle)') + ';' }));
-
-    // Your Bots: Leen has Iris and PR acceptance on the Workspace; Mei (member state) has Ada. Sentry on-call can be added
-    const myBots = isOwner
-      ? [{ name: 'Iris', seed: 1, tone: 1, where: 'vps-tokyo · Online', on: true, tasks: '3 Tasks' }, { name: 'PR acceptance', seed: 2, tone: 2, where: 'MacBook Pro · Offline', on: false, tasks: '1 Task' }]
-      : [{ name: 'Ada', seed: 5, tone: 5, where: 'MacBook Pro · Online', on: true, tasks: '2 Tasks' }];
-    const bots = myBots.map((b) => ({ name: b.name, where: b.where, tasks: b.tasks, aria: b.name + ', ' + b.where + ', ' + b.tasks,
-      dots: botDots(b.seed), fill: 'fill: var(--fg-bot-' + b.tone + ');', dot: statusDot(b.on ? 'status-done' : 'fg-subtle') }));
-    const addable = [{ name: 'Sentry on-call', seed: 3, tone: 3, where: 'Cloud computer · Online' }]
-      .map((b) => ({ name: b.name, where: b.where, dots: botDots(b.seed), fill: 'fill: var(--fg-bot-' + b.tone + ');' }));
-
-    // Membership history: newest first
-    const history = [
-      ['K', 'Ken invited tomas@example.com as a Guest', 'Dec 9'],
-      ['S', 'Sam joined as a Guest via invitation', 'Dec 5'],
-      ['R', 'Rui was removed by Leen', 'Dec 5'],
-      ['A', 'Ana joined via invite link', 'Dec 3'],
-      ['L', 'Leen turned on the invite link', 'Dec 1'],
-      ['K', 'Ken joined via request, approved by Mei', 'Nov 12'],
-      ['M', 'Mei joined via invitation from Leen', 'Oct 3'],
-      ['L', 'Leen created the Workspace', 'Oct 2']
-    ].map(([letter, text, date], i) => ({ letter, text, date,
-      style: 'min-height: 36px; box-sizing: border-box; display: flex; align-items: center; gap: 10px; font-size: 12px; color: var(--fg-muted);' + (i ? ' ' + sep : ''),
-      avatar: avatarBase + ' width: 20px; height: 20px; font-size: 10px;' }));
-
-    const consequences = [
-      'Ken loses access right away.',
-      'Past comments stay, marked Former member.',
-      '2 Bots leave and 1 in-progress attempt stops.',
-      '1 review request is canceled.',
-      '2 pending invitations Ken sent are revoked.'
-    ];
-
-    const auto = botsState;
-    const track = (on) => 'position: relative; flex: none; width: 36px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on ? 'var(--fill-switch-on)' : 'var(--fill-switch-off)') + ';';
-    const thumb = (on) => 'position: absolute; top: 2px; ' + (on ? 'right' : 'left') + ': 2px; width: 16px; height: 16px; border-radius: var(--radius-capsule); background: var(--fill-switch-thumb); box-shadow: var(--elevation-rest);';
+    const is = (...names) => names.includes(state);
+    const toast = (text, more, undo = true) => ({ text, more, undo, cls: 'ws-toast' + (undo ? '' : ' only') });
+    // Leen is the Owner and sees addresses and every control. As a member you are zio-314: you see who is here, and your own Bots
+    const isOwner = !is('member', 'bots'), offline = is('offline');
+    const people = [['Leen', 'Owner'], ['Ana', 'Member'], ['Ken', is('roleChange') ? 'Guest' : 'Member'], ['Mei', 'Member'], ['Sam', 'Guest'], ['zio-314', 'Member']];
+    if (is('many')) people.splice(3, 0, ['Konstantin Papadimitriou-Vandenberghe', 'Member'], ['Lucia', 'Member'], ['Marta', 'Guest']);
+    if (!isOwner) people.splice(1, 0, people.pop());
+    const you = isOwner ? 'Leen' : 'zio-314';
+    const email = (name) => ({ 'zio-314': 'zio@example.com', 'Konstantin Papadimitriou-Vandenberghe': 'konstantin.papadimitriou-vandenberghe@payments.example.com' })[name] ?? name.toLowerCase() + '@example.com';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      nav, segments, members, invites, bots, addable, history, consequences,
-      isOwner, isMember: !isOwner, showPeople: !pending, showPending: pending,
-      filterLabel: isOwner ? 'Filter by name or email' : 'Filter by name',
-      removing: state === 'remove', addOpen: botsState, addOpenText: String(botsState),
-      historyOpen, historyText: String(historyOpen),
-      chevronStyle: 'flex: none; color: var(--fg-subtle);' + (historyOpen ? ' transform: rotate(90deg);' : ''),
-      // history: the page is scrolled down to the expanded Membership history
-      contentStyle: 'max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 18px;' + (historyOpen ? ' margin-top: -300px;' : ''),
-      autoText: String(auto),
-      autoHint: auto
-        ? 'On: when another member delegates to your Bots here, work starts without asking you. It runs on your own model setup.'
-        : 'Off: you get a Needs you request to accept or decline. Work your Bots do here runs on your own model setup.',
-      trackStyle: track(auto), thumbStyle: thumb(auto), trackOn: track(true), thumbOn: thumb(true),
-      addBtn: ghostBtn + (botsState ? ' background: var(--fill-selected);' : ''),
-      group, row, sep,
-      avatar: avatarBase,
-      tag: 'height: 16px; display: inline-flex; align-items: center; padding: 0 6px; border-radius: var(--radius-capsule); background: var(--fill-chip); color: var(--fg-muted); font-size: 11px; font-weight: 500; flex: none;',
-      sectionTitle: 'margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
-      subTitle: 'margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
-      selectBtn, ghostBtn,
-      moreBtn: 'width: 26px; height: 26px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle);',
-      primaryBtn: capsule + ' background: var(--fill-primary); color: var(--fg-on-primary); font-weight: 600;',
-      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
-      // Menu panel and row (decision 0166)
-      menuStyle: 'position: absolute; box-sizing: border-box; padding: 4px; border: 1px solid var(--line-overlay); border-radius: var(--radius-card); background: var(--surface-popover); color: var(--fg-on-popover); box-shadow: var(--elevation-overlay); z-index: 3;',
-      menuItem: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); background: transparent; color: inherit; font: inherit; font-size: 13px; line-height: 18px; font-weight: 400; text-align: left; white-space: nowrap;',
-      dialog: 'position: absolute; left: 50%; top: 200px; width: 440px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 14px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      changes: isOwner && !offline, offline, isMember: !isOwner, onHistory: is('history'), onMembers: !is('history'), title: is('history') ? 'History' : 'Members', request: is('pending'), many: is('many'),
+      people: people.map(([name, role]) => { const open = name === 'Ken' && is('menu', 'roleMenu');
+        return { name, role, letter: name[0].toUpperCase(), you: name === you, email: isOwner ? email(name) : '', fixed: !isOwner || offline || role === 'Owner', canChange: isOwner && !offline && role !== 'Owner', menu: open && is('menu'), roleMenu: open && is('roleMenu'), cls: 'set-row' + (open ? ' on' : '') }; }),
+      canInvite: !is('history', 'offline'), adding: is('bots'), removing: is('remove'),
+      toast: is('roleChange') ? toast('Ken is a Guest now', 'Ken reads and comments. The 2 Bots Ken brought have left') : null,
+      history: [['Leen invited dana@example.com', 'Dec 22'], ['Sam joined as a Guest', 'Dec 5'], ['Ana joined with the invite link', 'Dec 3'], ['Leen turned on the invite link', 'Dec 1'], ['Ken joined, Mei approved it', 'Nov 12'], ['zio-314 joined', 'Oct 14'], ['Mei joined', 'Oct 3'], ['Leen created Payments', 'Oct 2']].map(([text, date]) => ({ text, date }))
     };
   }
 }

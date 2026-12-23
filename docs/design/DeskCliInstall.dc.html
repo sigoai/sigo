@@ -2,54 +2,83 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Desktop · Install sigo command</title>
+<title>Desktop · Install the sigo command</title>
 <script src="./support.js"></script>
 <link rel="stylesheet" href="/_blob/03e07cac6658940b936ac375656e3c51">
 </head>
 <body>
 <x-dc>
-<helmet><style>
-  body { margin: 0 }
-  .install-frame { box-sizing: border-box; width: 100%; min-height: 146px; padding: 12px; background: var(--surface-ground); color: var(--fg); font: 13px/18px var(--font-sans) }
-  .install-surface { padding: 12px; border-radius: var(--radius-card); background: var(--surface-float); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair) }
-  .install-menu { width: 218px; padding: 5px }
-  .install-row { padding: 2px 10px; font-weight: 500 }
-  .install-menu-name { margin: 0 0 5px; padding-left: 9px; font-weight: 600 }
-  .install-selected { border-radius: var(--radius-inner); background: var(--fill-hover) }
-  .install-message { margin: 0 0 4px; font-size: 14px; font-weight: 600 }
-  .install-detail { margin: 0; color: var(--fg-subtle) }
-  .install-actions { display: flex; justify-content: flex-end; margin-top: 12px }
-  .install-ack { padding: 2px 16px; border: 0; border-radius: var(--radius-capsule); background: var(--fill-hover); color: var(--fg); font: inherit; font-weight: 600 }
-</style></helmet>
-<div class="{{themeClass}} install-frame">
-  <sc-if value="{{isMenu}}" hint-placeholder-val="{{ true }}">
-    <div class="install-menu-name">Sigo</div>
-    <div role="menu" aria-label="Sigo" class="install-surface install-menu">
-      <div role="menuitem" class="install-row">About Sigo</div>
-      <div role="menuitem" class="install-row install-selected">Install sigo command</div>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0}
+button,input,textarea{font:inherit;letter-spacing:inherit}
+.page{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-ground);color:var(--fg);font-family:var(--font-sans);font-size:13px;line-height:20px;-webkit-font-smoothing:antialiased}
+.behind{position:absolute;inset:0;display:grid;grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);isolation:isolate}
+/* The one dialog (rules D1 to D8) */
+.scrim{position:absolute;z-index:3;inset:0;background:var(--fill-scrim)}
+.dialog{position:absolute;z-index:4;left:50%;top:50%;transform:translate(-50%,-50%);box-sizing:border-box;width:480px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.dialog h2{margin:0;font-size:17px;line-height:24px;font-weight:600}
+.lead{margin:4px 0 0;color:var(--fg-muted)}
+.field{display:flex;flex-direction:column;gap:6px;margin-top:20px}
+.label{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.input{height:36px;width:100%;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 12px;border:0;outline:0;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);text-align:left}
+.input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.input::placeholder{color:var(--fg-subtle);opacity:1}
+.hint,.error{margin:0;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.error{color:var(--danger)}
+.actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:24px}
+.btn{height:32px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;padding:0 14px;border:0;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);line-height:18px;font-weight:500;white-space:nowrap}
+.btn.small{height:28px;padding:0 12px;font-size:12px}
+.btn.primary{background:var(--fill-primary);color:var(--fg-on-primary)}
+.btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.btn.plain{background:transparent;color:var(--fg-muted)}
+.btn.plain:hover{background:var(--fill-hover);color:var(--fg)}
+.btn.waiting{background:var(--fill-regular);color:var(--fg-disabled)}
+.btn .key{font-size:12px;font-weight:400;opacity:.6}
+.menu{box-sizing:border-box;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);line-height:18px}
+.item{width:100%;height:28px;box-sizing:border-box;display:flex;align-items:center;gap:8px;padding:0 8px;border:0;border-radius:var(--radius-inner);background:transparent;color:inherit;text-align:left;white-space:nowrap}
+.item.on{background:var(--fill-strong)}
+.item.off{color:var(--fg-disabled)}
+.item.head{font-size:12px;font-weight:500;color:var(--fg-subtle)}
+.item .note{flex:none;margin-left:auto;padding-left:16px;font-size:12px;font-weight:400;color:var(--fg-subtle)}
+.sep{height:1px;margin:4px -4px;background:var(--line-overlay-divider)}
+.notice{position:absolute;z-index:4;bottom:14px;left:50%;transform:translateX(-50%);max-width:calc(100% - 32px);box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+</style>
+</helmet>
+<!-- For people who start agents from a terminal: the app menu puts the command sigo in place. It asks nothing, says when it is done, and stops only if another program has the same name.
+     The menu is the native one of macOS; the board sets its rows and words -->
+<div class="{{themeClass}} page">
+  <div class="behind"><dc-import name="DeskShell" theme="{{theme}}" toast="{{toast}}" hint-size="100%,900px"></dc-import></div>
+  <sc-if value="{{menu}}" hint-placeholder-val="{{ true }}">
+    <div role="menu" aria-label="Sigo" class="menu" style="position: absolute; z-index: 4; top: 8px; left: 8px; width: 232px">
+      <button type="button" role="menuitem" class="item">About Sigo</button>
+      <button type="button" role="menuitem" class="item">Check for updates</button>
+      <div role="separator" class="sep"></div>
+      <button type="button" role="menuitem" class="item">Settings<span class="note">⌘,</span></button>
+      <button type="button" role="menuitem" class="item on">Install the sigo command</button>
+      <div role="separator" class="sep"></div>
+      <button type="button" role="menuitem" class="item">Quit Sigo<span class="note">⌘Q</span></button>
     </div>
   </sc-if>
-  <sc-if value="{{isDialog}}" hint-placeholder-val="{{ true }}">
-    <section role="dialog" aria-label="{{message}}" class="install-surface">
-      <h1 class="install-message">{{message}}</h1>
-      <p class="install-detail">{{detail}}</p>
-      <div class="install-actions"><button class="install-ack">OK</button></div>
+  <sc-if value="{{error}}" hint-placeholder-val="{{ false }}">
+    <div class="scrim" aria-hidden="true"></div>
+    <section class="dialog" role="alertdialog" aria-modal="true" aria-label="Replace the other sigo?" style="width: 400px">
+      <h2>Replace the other sigo?</h2>
+      <p class="lead">Another program with this name is in your folder ~/.local/bin. It is moved to the Trash, so you can get it back.</p>
+      <footer class="actions"><button type="button" class="btn plain">Cancel</button><button type="button" class="btn primary">Replace<span class="key" aria-hidden="true">⌘⏎</span></button></footer>
     </section>
   </sc-if>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["menu","installed","error"],"default":"menu"},"$preview":{"width":340,"height":146}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"state":{"editor":"enum","options":["menu","installed","error"],"default":"menu"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
-    const { theme, state } = this.props;
-    const installed = state === "installed";
-    return {
-      themeClass: theme === "light" ? "sd-light" : "sd-dark",
-      isMenu: state === "menu",
-      isDialog: state !== "menu",
-      message: installed ? "Installed the sigo command" : "Could not install the sigo command",
-      detail: installed ? "Run sigo from a shell with ~/.local/bin on PATH." : "Check that ~/.local/bin is writable and has no other command named sigo.",
-    };
+    const theme = this.props.theme ?? 'dark', state = this.props.state ?? 'menu';
+    // menu = where it is; installed = a notice, nothing to confirm; error = the name is taken
+    return { theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', menu: state === 'menu', error: state === 'error',
+      toast: state === 'installed' ? { text: 'The sigo command is installed', detail: 'It works in every terminal you open from now on', action: 'Terminal', kbd: '\u2318T' } : null };
   }
 }
 </script>

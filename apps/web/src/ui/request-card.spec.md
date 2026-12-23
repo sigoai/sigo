@@ -13,18 +13,18 @@ The question an agent is blocked on, or one it asked without stopping while it s
 - Header (12 / 16, 4px inset): the wait label alone (`Waiting for reply · 4 min`, computed from `waitedSince` and `now`), `fg-subtle`, weight 500; no icon (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)). Desktop shows no count of other waiting terminals: the sidebar and Inbox count them (0116).
 - Question: 15 / 22 (`body-xl`, the reply's size), weight 500, 4px inset.
 - `options` mode: one 32px row per option, 2px apart (`radius-row`, transparent, `fill-hover` on hover): padded 8, the key in a 20px keycap (`radius-inner`, `fill-faint`, mono 11px `fg-subtle`), then the truncated option text at 14px. The focused row has `fill-hover`: focus, never a recommendation (decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md) dropped the `›`).
-- Keys mode (no `options`): the terminal's last lines on `surface-terminal` (Quick reply's 12 fit without scrolling; a longer read stays scrolled to its end), read again every second while the card shows so an answered prompt never stays on it; when the agent gave no prompt text, only its window title (Codex's `Action Required | …`), the question line is left out once the lines are there. Then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open in terminal` on the right (capsule text button, `accent`, 12px weight 500).
-- Terminal mode (`inTerminal`): only for a question Chat cannot answer, a Codex question with several questions or more than nine options: `This one can only be answered in the terminal` (12 / 16 `fg-subtle`), then `Open in terminal` as a secondary button (28px, `radius-capsule`, `fill-regular`, 13px `fg` 500, `fill-strong` on hover; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)).
+- Keys mode (no `options`): the terminal's last lines on `surface-terminal` (Quick reply's 12 fit without scrolling; a longer read stays scrolled to its end), read again every second while the card shows so an answered prompt never stays on it; when the agent gave no prompt text, only its window title (Codex's `Action Required | …`), the question line is left out once the lines are there. Then keycap buttons `1` `2` `3` `⏎` `esc`, the hint `Keys go directly to the terminal` (12 / 16, `fg-subtle`), and `Open terminal` on the right (capsule text button, `accent`, 12px weight 500).
+- Terminal mode (`inTerminal`): only for a question Chat cannot answer, a Codex question with several questions or more than nine options: `This one can only be answered in the terminal` (12 / 16 `fg-subtle`), then `Open terminal` as a secondary button (28px, `radius-capsule`, `fill-regular`, 13px `fg` 500, `fill-strong` on hover; decision [0148](../../../../docs/design/decisions/0148-chat-quality-pass-light-composer-and-copy-check.md)).
 
 ## Variants
 
 - `platform=desk`: this component.
-- `platform=ios`: mobile `RequestCard` (not rendered by Web).
+- `platform=ios`, `platform=android`: mobile `RequestCard` (not rendered by Web).
 
 ## States
 
-- `platform`: desk / ios
-- `requestMode`: options / question / terminal / approval / approval-expired / approval-unavailable
+- `platform`: desk / ios / android
+- `requestMode`: options / longOptions / question / terminal / notSent / approval / approval-expired / approval-unavailable
 - `settled`: true / false
 
 A Chat bridge's permission request ([0106](../../../../docs/design/decisions/0106-bridge-permission-card.md)) uses `options` mode with the protocol's options and draws the tool it asks about as its [ChatToolRow](./chat-tool-group.spec.md) between the question and the options: open to an edit's change, with no status mark and no `Open diff`.
@@ -52,9 +52,9 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 | `settled`     | `settled`             | `{ device, answer? }`: `device` null reads `Answered in the terminal`                 |
 | `waited`      | `waitedSince` + `now` | Passes start and current timestamps; formats `Waiting for reply · N min` (`just now`) |
 | `question`    | `question`            | Same name                                                                             |
-| `more`        | —                     | iOS only; desktop drops it (0116)                                                     |
+| `textScale`   | —                     | iOS only: the largest text size                                                       |
 | `options`     | `options`             | Same name (`{ key, text }`); a press invokes `onKey(key)`                             |
-| `onTerminal`  | `onTerminal`          | Same name: `Open in terminal` switches back to Terminal view                          |
+| `onTerminal`  | `onTerminal`          | Same name: `Open terminal` switches back to Terminal view                             |
 | —             | `tool`                | A Chat bridge's permission request: the tool's Chat row, open to its change (0106)    |
 | —             | `tail`                | Keys mode: the terminal's last lines, exactly as the agent drew them                  |
 
@@ -63,13 +63,13 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 - `fg`: question and option text
 - `fg-muted`: keycap text
 - `fg-subtle`: wait label, keys mode and terminal mode hints
-- `fill-regular` / `fill-strong`: terminal mode's `Open in terminal` and its hover
+- `fill-regular` / `fill-strong`: terminal mode's `Open terminal` and its hover
 - `fill-faint`: keycaps
-- `fill-hover`: focused and hovered option, `Open in terminal` hover
+- `fill-hover`: focused and hovered option, `Open terminal` hover
 - `radius-row`: option rows
 - `radius-inner`: keycaps
-- `line-focus`: keyboard focus ring on keys and `Open in terminal`
-- `accent`: `Open in terminal` text
+- `line-focus`: keyboard focus ring on keys and `Open terminal`
+- `accent`: `Open terminal` text
 - `surface-terminal`, `fg-terminal`: keys mode terminal lines
 - `font-mono`: keycaps and terminal lines
 - `status-done`: settled check
@@ -88,6 +88,6 @@ The Inbox places `OperationApprovalCard` under Needs you. The neutral card shows
 
 ## Deviations
 
-- Keys mode stays when `options` are absent (Claude Code and Codex requests, whose options exist only in the terminal): the terminal's last lines show them and the keys answer from Chat. The board's `terminal` mode offers only the hint and `Open in terminal` (decision [0057](../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md)); dropping the keys would stop Chat answering those agents. Tracked in SIGO-319.
+- Keys mode stays when `options` are absent (Claude Code and Codex requests, whose options exist only in the terminal): the terminal's last lines show them and the keys answer from Chat. The board's `terminal` mode offers only the hint and `Open terminal` (decision [0057](../../../../docs/design/decisions/0057-mobile-inbox-cards-match-desktop.md)); dropping the keys would stop Chat answering those agents. Tracked in SIGO-319.
 
 Settled, the question uses `fg-muted` instead of the board's `fg-subtle`, which reads under 4.5:1 in dark (WCAG 1.4.3).

@@ -10,7 +10,7 @@
 <x-dc>
 <helmet><style>body{margin:0}</style></helmet>
 <!-- Decisions 0166 and 0168: each kind of row has its own right-click menu, and every menu row has one anatomy: 28px, 13/18 regular in fg, a 14px icon in fg-muted, a note in fg-subtle on the right.
-     Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu -->
+     Worktrees are not rows, so they sit on the Space, on its + and behind the branch in the title menu (DeskPaneName, state menu) -->
 <main class="{{themeClass}}" style="box-sizing: border-box; width: 100%; height: 900px; display: grid; grid-template-columns: repeat(4, 416px); grid-template-rows: repeat(2, 380px); gap: 40px 48px; padding: 48px; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
   <sc-for list="{{cells}}" as="c" hint-placeholder-count="8">
     <section aria-label="{{c.title}} menu" style="position: relative">
@@ -90,19 +90,19 @@ class Component extends DCLogic {
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude }), row('edgex-web', { icon: I.folder, step: 12 })
         ], [92, 72], [
           item('pencil', 'Rename', { on: true }), item('open', 'Open in Finder'), item('copy', 'Copy path'), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
-        ], 'main \u00b7 3 commits behind remote'),
+        ], 'main \u00b7 3 commits behind'),
         cell('Space on another computer', 'Offline: what it can\u2019t do stays, with the reason', [
           row('vps-tokyo', { icon: I.server, computer: true, off: true, extra: 'Offline' }), row('service-api', { icon: I.folder, step: 12, off: true, on: true })
         ], [92, 102], [
           item('pencil', 'Rename', offline), item('copy', 'Copy path', { on: true }), sep, item('branchNew', 'New worktree\u2026', offline), item('branch', 'Open worktree\u2026', offline)
-        ], 'Offline 12 min'),
+        ], 'Offline for 12 minutes'),
         cell('+ of a Space', 'Click. The + of a computer makes a Space', [
           row('sigo', { icon: I.folder, step: 12, add: true, on: true }), row('SIGO-13 wrap-up', { step: 34, img: claude })
         ], [140, 88], [
-          item('edit', 'New agent', { note: '\u2318N', on: true }), item('shell', 'Terminal', { note: '\u2318T' }), item('window', 'New terminal\u2026'), item('shell', 'New Scratch Terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
+          item('edit', 'New agent', { note: '\u2318N', on: true }), item('shell', 'Terminal', { note: '\u2318T' }), item('window', 'New terminal\u2026'), item('shell', 'New scratch terminal', { note: '\u2318J' }), sep, item('branchNew', 'New worktree\u2026'), item('branch', 'Open worktree\u2026')
         ], '', 'New in sigo'),
         cell('Agent', 'The same under a Bot, a Space or Pinned', [
-          row('acme-app', { icon: I.folder, step: 12 }), row('Check GitHub Runner', { step: 34, img: claude, on: true })
+          row('sigo', { icon: I.folder, step: 12 }), row('Audit terminal shortcuts', { step: 34, img: claude, on: true })
         ], [120, 102], [
           item('pin', 'Pin', { on: true }), item('check', 'Mark as unread'), item('clock', 'Remind in 1 hour'), sep, item('mute', 'Mute', { note: 'Push only' })
         ]),
@@ -111,11 +111,6 @@ class Component extends DCLogic {
         ], [92, 72], [
           item('plus', 'New Bot', { on: true }), item('hide', 'Hide from sidebar')
         ]),
-        cell('Name in a title row', 'Click: the agents of this Space first. PaneCard draws the rest', [
-          row('SIGO-13 wrap-up', { img: claude, extra: 'sigo', on: true })
-        ], [0, 88], [
-          item('spark', 'SIGO-13 wrap-up', { checked: true, note: '\u23181', on: true }), item('spark', 'Computer slowdown check', { checked: false, note: '\u23182' }), item('shell', 'pnpm dev:web', { checked: false, note: '\u23183' }), sep, item('pencil', 'Rename'), item('splitRight', 'Split right', { note: '\u2318D' }), item('splitDown', 'Split down', { note: '\u21e7\u2318D' }), sep, item('branch', 'feat/sigo-13', { note: '\u203a' }), item('changes', 'Changes', { note: '+46 \u221212' }), item('clip', 'Insert file\u2026', { note: '\u21e7\u2318O' })
-        ], '', 'SIGO-13 wrap-up'),
         cell('Account', 'Click. Signed out, the row is Sign in with Settings beside it', [
           row('zio-314', { letter: 'Z', on: true })
         ], [0, 86], [

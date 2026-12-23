@@ -13,205 +13,227 @@
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
 <style>
 body{margin:0}
+/* Settings kit (decision 0167), the same in every Settings board. macOS: its own 760 by 560 window over the workbench. Web: the same thing as a dialog.
+   Boards draw the window as tall as the page, so everything shows. Rows sit on one surface: no lines, no boxes; space makes the groups */
+.set-scene{position:relative;width:100%;height:900px;overflow:hidden;background:var(--surface-canvas);-webkit-font-smoothing:antialiased}
+.set-behind{position:absolute;top:54px;left:113px;width:1380px;height:900px;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr);overflow:hidden;isolation:isolate;pointer-events:none;transform:scale(.88);transform-origin:top left;border-radius:var(--radius-card);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.web .set-behind{inset:0;width:100%;transform:none;border-radius:0;box-shadow:none}
+/* While Settings is in front, what is behind it is out of focus: blurred and a little dimmed (decision 0167) */
+.set-veil{position:absolute;inset:0;z-index:9;background:color-mix(in oklch,transparent,var(--fill-scrim) 40%);backdrop-filter:blur(8px)}
+.set-scrim{position:absolute;inset:0;background:var(--fill-scrim)}
+.set-window{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;min-height:560px;display:flex;overflow:hidden;border-radius:var(--radius-card);background:var(--surface-pane);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
+.set-kit{color:var(--fg);font:13px/18px var(--font-sans);-webkit-font-smoothing:antialiased}
+.set-kit *{box-sizing:border-box}
+.set-kit button,.set-kit a{margin:0;padding:0;border:0;background:none;color:inherit;font:inherit;text-align:left;text-decoration:none}
+.set-kit h1,.set-kit h2,.set-kit p,.set-kit ul{margin:0;padding:0;list-style:none}
+.set-kit svg{flex:none}
+.set-side{width:172px;flex:none;display:flex;flex-direction:column;padding:0 10px 14px}
+.set-corner{height:52px;flex:none;display:flex;align-items:center;gap:8px;padding-left:8px;color:var(--fg-subtle)}
+.set-kit .set-corner button{width:12px;height:12px;border-radius:var(--radius-capsule);background:var(--line-control)}
+.set-kit .set-corner button:first-child{background:var(--danger)}
+.set-fill{flex:1;display:grid;grid-template:minmax(0,1fr) / minmax(0,1fr)}
+.set-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
+.set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
+.set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
+.set-group{display:flex;flex-direction:column}
+.set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
+.set-label span{margin-left:auto}
+.set-kit .set-row{width:100%;min-height:38px;display:flex;align-items:center;gap:14px}
+.set-kit .set-row.two{min-height:46px}
+.set-text{flex:1;min-width:0}
+.set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-value,.set-chev{flex:none;color:var(--fg-subtle)}
+.set-chev{display:flex}
+.set-kit .bad{color:var(--danger)}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
+.set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
+.set-kit .set-btn.fix{color:var(--accent)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
+.set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
+.set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
+.set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
+.set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
+.set-sw[aria-checked=true]::after{left:16px}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
+.set-kit .set-note .set-btn{margin-right:0}
+.set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-field{display:flex;flex-direction:column;gap:6px}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
+.set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
+.set-input input::placeholder{color:var(--fg-subtle)}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.set-kit .set-actions .set-btn{margin-right:0}
+.set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
+.set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
+.set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
+.set-at{position:relative;display:flex}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
+.set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
+.set-mono{font-family:var(--font-mono);font-size:12px}
+/* What the Workspace pages add to the kit: wider lists, a name at the top of the pages, forms and questions after rules D1 to D8 */
+.set-behind>.set-veil{z-index:60}
+.set-window.wide{width:880px}
+.set-kit .set-btn.main,.set-kit .set-btn.danger{height:28px;border-radius:var(--radius-capsule)}
+.set-kit .set-btn.quiet{height:28px;margin:0;padding:0 12px;border-radius:var(--radius-capsule);background:var(--fill-regular);color:var(--fg);font-weight:500}
+.ws-name{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;margin-bottom:6px;color:var(--fg);font-weight:600;white-space:nowrap}
+.ws-tile{width:18px;height:18px;margin:0 -1px;flex:none;display:grid;place-items:center;border-radius:var(--radius-tile);background:var(--tile-1);color:var(--fg-on-tile-1);font-size:10px;line-height:1;font-weight:700}
+.ws-nav{display:flex;flex-direction:column;gap:2px}
+.set-kit .ws-item{height:30px;flex:none;display:flex;align-items:center;gap:9px;padding:0 9px;border-radius:var(--radius-row);color:var(--fg-muted)}
+.ws-item svg{color:var(--fg-subtle)}
+.set-kit .ws-item[aria-current=page]{background:var(--fill-selected);color:var(--fg)}
+.ws-item[aria-current=page] svg{color:var(--fg)}
+.ws-col{width:148px;flex:none;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ws-cut{flex:1;min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;color:var(--fg-subtle)}
+.set-kit .ws-num{flex:none;color:var(--fg-subtle);font-variant-numeric:tabular-nums}
+.set-kit .ws-icon{width:26px;height:26px;flex:none;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-subtle)}
+.set-kit .ws-icon.end{margin-right:-5px}
+.set-kit .ws-icon.on{background:var(--fill-selected);color:var(--fg)}
+.set-row.on{margin:0 -10px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-hover)}
+.set-kit .set-row.on{width:auto}
+.set-kit .set-menu button.on{background:var(--fill-strong)}
+.set-kit .set-menu button[aria-disabled=true]{color:var(--fg-disabled)}
+.set-kit .set-menu button.bad{color:var(--danger)}
+.set-kit .set-menu button svg{color:var(--fg-subtle)}
+.set-kit .set-menu button .set-sub{line-height:15px}
+.set-kit .set-menu button.tall{height:auto;padding:6px 8px;align-items:flex-start}
+.set-menu hr{height:1px;margin:4px;border:0;background:var(--line-overlay-divider)}
+.set-kit .set-dialog{width:400px;gap:0;padding:24px;background:var(--surface-float)}
+.set-kit .set-dialog.form{width:480px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2+p{margin-top:6px;line-height:20px;color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{gap:8px;margin-top:24px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;margin:0;padding:0 14px;gap:8px;border-radius:var(--radius-capsule);color:var(--fg)}
+.set-kit .set-dialog .set-actions .main{color:var(--fg-on-primary)}
+.set-kit .set-dialog .set-actions .danger{color:var(--fg-on-danger)}
+.set-kit .set-dialog .set-actions .main[aria-disabled=true]{opacity:1;background:var(--fill-regular);color:var(--fg-disabled)}
+.set-actions kbd{font:inherit;font-size:12px;font-weight:400;opacity:.6}
+.ws-field{display:flex;flex-direction:column;gap:6px;margin-top:18px}
+.ws-field label,.ws-field .lab{font-size:12px;line-height:16px;font-weight:500;color:var(--fg-muted)}
+.ws-field .set-input{height:36px;padding:0 12px;box-shadow:inset 0 0 0 1px var(--line-well)}
+.ws-field .set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
+.ws-field .set-input.wrong{box-shadow:0 0 0 2px var(--danger)}
+.ws-field textarea{display:block;width:100%;height:60px;padding:8px 12px;border:0;outline:0;resize:none;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well);color:var(--fg);font:inherit;line-height:20px}
+.ws-field textarea::placeholder{color:var(--fg-subtle)}
+.ws-caret{width:1.5px;height:16px;flex:none;margin-left:-7px;background:var(--accent)}
+.set-label .set-menu{font-size:13px;line-height:18px}
+.set-label .set-menu span{margin-left:0}
+.ws-pick{display:flex;gap:2px;margin-left:-5px}
+.set-kit .ws-swatch{width:28px;height:28px;flex:none;display:grid;place-items:center;border-radius:var(--radius-row)}
+.set-kit .ws-swatch[aria-checked=true]{background:var(--fill-strong)}
+.ws-choice{display:flex;gap:2px}
+.set-kit .ws-choice button{height:32px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);color:var(--fg-muted);white-space:nowrap}
+.set-kit .ws-choice button[aria-checked=true]{background:var(--fill-selected);color:var(--fg);font-weight:500}
+.ws-search{height:28px;width:176px;flex:none;display:flex;align-items:center;gap:7px;padding:0 9px;margin-right:6px;border-radius:var(--radius-row);background:var(--fill-faint);color:var(--fg-subtle)}
+.ws-search.focus{box-shadow:0 0 0 2px var(--line-focus);color:var(--fg)}
+.ws-search svg{color:var(--fg-subtle)}
+.ws-toast{position:absolute;z-index:6;left:50%;bottom:20px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:8px 8px 8px 16px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover);white-space:nowrap}
+.ws-toast b{display:block;font-weight:500}
+.ws-toast.only{padding-right:16px}
+.ws-empty{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding-bottom:52px;text-align:center}
+.ws-empty b{font-size:15px;line-height:22px;font-weight:600}
+.set-kit .ws-empty p{max-width:44ch;margin:0 0 12px;line-height:20px;color:var(--fg-muted)}
 </style>
 </helmet>
-<div class="{{themeClass}}" style="position: relative; width: 100%; height: 900px; overflow: hidden; background: var(--surface-ground); color: var(--fg); font-family: var(--font-sans); font-size: 13px; line-height: 18px; -webkit-font-smoothing: antialiased">
-  <!-- Workspace settings overlays the Workspaces view (decision 0074): DeskShell with the footer Workspaces entry active, window ground over its main area, plus fill-scrim -->
-  <div aria-hidden="true" style="position: absolute; inset: 0; display: grid; grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); pointer-events: none; isolation: isolate">
-    <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" bots="populated" workspaces="shared" workspaces-active="true" hint-size="100%,900px"></dc-import>
+<!-- Workspace settings, General (rule D9): the same window and rows as Settings. Every change applies at once -->
+<div class="{{themeClass}} set-scene {{sceneKind}}">
+  <div class="set-behind" aria-hidden="true">
+    <dc-import name="DeskTaskList" theme="{{theme}}" platform="{{platform}}" state="all" hint-size="100%,900px"></dc-import>
+    <div class="set-veil"></div>
   </div>
-  <div aria-hidden="true" style="position: absolute; top: 0; right: 0; bottom: 0; left: 264px; background: var(--surface-ground)"></div>
-  <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-
-  <div style="position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: 32px">
-    <section role="dialog" aria-modal="true" aria-label="Workspace settings: Payments" style="position: relative; width: 100%; max-width: 960px; height: 836px; display: flex; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair); overflow: hidden">
-      <aside style="width: 208px; flex: none; display: flex; flex-direction: column; gap: 12px; padding: 16px 0; background: var(--surface-card-dim)">
-        <div style="display: flex; align-items: center; gap: 10px; padding: 0 18px">
-          <span aria-hidden="true" style="width: 14px; height: 14px; flex: none; border-radius: var(--radius-tile); background: var(--fg-on-tile-1)"></span>
-          <span style="display: flex; flex-direction: column">
-            <h2 style="margin: 0; font-size: 14px; line-height: 20px; font-weight: 600">Payments</h2>
-            <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Workspace settings</span>
-          </span>
-        </div>
-        <nav aria-label="Workspace settings" style="display: flex; flex-direction: column; gap: 1px; padding: 0 8px">
-          <sc-for list="{{nav}}" as="n" hint-placeholder-count="4">
-            <a href="#" aria-current="{{n.current}}" style="{{n.style}}">{{n.name}}</a>
-          </sc-for>
-        </nav>
-      </aside>
-
-      <div style="flex: 1; min-width: 0; display: flex; flex-direction: column">
-        <header style="flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 12px 4px 32px">
-          <h3 style="flex: 1; margin: 0; font-size: 15px; line-height: 20px; font-weight: 700">General</h3>
-          <button type="button" aria-label="Close Workspace settings" style="width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: var(--radius-capsule); background: transparent; color: var(--fg-subtle)">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"></path></svg>
-          </button>
-        </header>
-        <main style="flex: 1; min-height: 0; overflow: hidden">
-          <div style="max-width: 720px; margin: 0 auto; padding: 4px 32px 24px; display: flex; flex-direction: column; gap: 18px">
-            <!-- Members read every page without edit controls (decision 0074) -->
-            <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
-              <p style="margin: 0 0 -6px 12px; display: flex; align-items: center; gap: 6px; font-size: 12px; line-height: 18px; color: var(--fg-subtle)">
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="7" width="9" height="6.5" rx="1.5"></rect><path d="M5.5 7V5.25a2.5 2.5 0 0 1 5 0V7"></path></svg>
-                Only Workspace Owners can change the name, key, and color, or delete the Workspace.
-              </p>
-            </sc-if>
-
-            <!-- Identity: name, key, color -->
-            <section aria-label="Workspace" style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="{{sectionTitle}}">Workspace</h2>
-              <div style="{{group}}">
-                <div style="{{row}}">
-                  <span style="flex: 1; font-weight: 500">Name</span>
-                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-                    <span role="textbox" aria-label="Workspace name" style="{{input}} width: 240px;">Payments</span>
-                  </sc-if>
-                  <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
-                    <span style="color: var(--fg-muted)">Payments</span>
-                  </sc-if>
-                </div>
-                <!-- Workspace key (ADR-0033, ADR-0045): 2-5 uppercase letters, unique among the Owner's Workspaces including deleted Workspaces and former keys. Changing it changes the prefix Tasks show; Task numbers stay, and the former key is kept as an alias so old numbers keep resolving. keyTaken shows the inline conflict error; the key is not saved until it is valid -->
-                <div style="{{row}} {{sep}} min-height: 66px; align-items: flex-start; padding-top: 12px; padding-bottom: 12px;">
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                    <span style="font-weight: 500">Workspace key</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">2–5 letters, A–Z. Tasks show the new key, for example PAY-41 becomes PMT-41. Links and mentions with old numbers keep working.</span>
-                    <sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}">
-                      <span id="workspace-key-error" role="alert" style="font-size: 12px; line-height: 16px; color: var(--danger)">You already use PLT for another Workspace or as a former key.</span>
-                    </sc-if>
-                  </span>
-                  <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-                    <span role="textbox" aria-label="Workspace key" aria-invalid="{{keyInvalidAttr}}" style="{{input}} {{keyInputExtra}} width: 96px; font-family: var(--font-mono); font-size: 12px; letter-spacing: .04em;">{{keyValue}}</span>
-                  </sc-if>
-                  <sc-if value="{{isMember}}" hint-placeholder-val="{{ false }}">
-                    <span style="font-family: var(--font-mono); font-size: 12px; color: var(--fg-muted)">PAY</span>
-                  </sc-if>
-                </div>
-                <!-- Color: the four Workspace tile tones, shown in the switcher and the settings nav -->
-                <div style="{{row}} {{sep}}">
-                  <span style="flex: 1; font-weight: 500">Color</span>
-                  <div role="radiogroup" aria-label="Workspace color" style="display: flex; gap: 4px">
-                    <sc-for list="{{tiles}}" as="t" hint-placeholder-count="4">
-                      <button type="button" role="radio" aria-checked="{{t.checked}}" aria-label="{{t.name}}" aria-disabled="{{t.disabled}}" style="{{t.style}}">
-                        <span aria-hidden="true" style="{{t.swatch}}"></span>
-                      </button>
-                    </sc-for>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- Visibility is derived from membership, not a switch: a Workspace whose only member is you is private (ADR-0033) -->
-            <section aria-label="Visibility" style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="{{sectionTitle}}">Visibility</h2>
-              <div style="{{group}}">
-                <div style="{{row}} min-height: 58px;">
-                  <span aria-hidden="true" style="width: 28px; height: 28px; flex: none; display: grid; place-items: center; border-radius: var(--radius-capsule); background: var(--fill-strong); color: var(--fg-muted)">
-                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="5.5" r="2.25"></circle><path d="M2 13c.4-2.2 2-3.5 4-3.5s3.6 1.3 4 3.5"></path><path d="M10.5 3.6a2.2 2.2 0 0 1 0 4M12 9.8c1.1.5 1.8 1.6 2 3.2"></path></svg>
-                  </span>
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                    <span style="font-weight: 500">Shared with 3 members</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Every member sees every Task and its published evidence. A Workspace whose only member is you is private.</span>
-                  </span>
-                  <button type="button" style="{{ghostBtn}}">{{membersLink}}</button>
-                </div>
-              </div>
-            </section>
-
-            <!-- Leave (ADR-0045, ADR-0052, decision 0105): the Owner can't leave, so the Owner's row offers Transfer ownership… instead; Members can leave -->
-            <section aria-label="Membership" style="display: flex; flex-direction: column; gap: 8px">
-              <h2 style="{{sectionTitle}}">Membership</h2>
-              <div style="{{group}}">
-                <div style="{{row}} min-height: 58px;">
-                  <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                    <span style="font-weight: 500">{{leaveTitle}}</span>
-                    <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">{{leaveHint}}</span>
-                  </span>
-                  <button type="button" aria-haspopup="{{leaveHasPopup}}" style="{{leaveBtn}}">{{leaveLabel}}</button>
-                </div>
-              </div>
-            </section>
-
-            <!-- Danger zone: the Owner only; deletion has a 7-day restore window (ADR-0033, ADR-0045) -->
-            <sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}">
-              <section aria-label="Danger zone" style="display: flex; flex-direction: column; gap: 8px">
-                <h2 style="{{sectionTitle}}">Danger zone</h2>
-                <div style="{{group}} box-shadow: inset 0 0 0 .5px var(--danger);">
-                  <div style="{{row}} min-height: 58px;">
-                    <span style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px">
-                      <span style="font-weight: 500">Delete Workspace</span>
-                      <span style="font-size: 12px; line-height: 16px; color: var(--fg-subtle)">Hides Payments from every member at once. You can restore it for 7 days.</span>
-                    </span>
-                    <button type="button" style="{{dangerBtn}}">Delete Workspace…</button>
-                  </div>
-                </div>
-              </section>
-            </sc-if>
-          </div>
-        </main>
+  <section class="set-window set-kit" role="dialog" aria-modal="{{modal}}" aria-label="Payments settings">
+    <aside class="set-side">
+      <sc-if value="{{isDesktop}}" hint-placeholder-val="{{ true }}"><div class="set-corner" role="group" aria-label="Window controls"><button type="button" aria-label="Close Workspace settings"></button><button type="button" aria-label="Minimize" disabled></button><button type="button" aria-label="Zoom" disabled></button></div></sc-if>
+      <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><div class="set-corner">Workspace</div></sc-if>
+      <div class="ws-name"><span class="ws-tile" aria-hidden="true">P</span>Payments</div>
+      <nav class="ws-nav" aria-label="Workspace settings">
+          <a href="DeskWorkspaceGeneral.dc.html" aria-current="page" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 5H3M12 19H3M14 3v4M16 17v4M21 12h-9M21 19h-5M21 5h-7M8 10v4M8 12H3"></path></svg>General</a>
+          <a href="DeskWorkspaceMembers.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M13 7a4 4 0 1 1-8 0a4 4 0 1 1 8 0M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"></path></svg>Members</a>
+          <a href="DeskWorkspaceStatuses.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2"></path></svg>Statuses</a>
+          <a href="DeskWorkspaceLabels.dc.html" class="ws-item"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12.59 2.59A2 2 0 0 0 11.17 2H4a2 2 0 0 0-2 2v7.17a2 2 0 0 0 .59 1.42l8.7 8.7a2.43 2.43 0 0 0 3.42 0l6.58-6.58a2.43 2.43 0 0 0 0-3.42zM7.5 7.5h.01"></path></svg>Labels</a>
+      </nav>
+    </aside>
+    <div class="set-main">
+      <header class="set-head">
+        <h1>General</h1>
+        
+        <sc-if value="{{isWeb}}" hint-placeholder-val="{{ false }}"><button type="button" class="ws-icon end" style="margin-left: 9px" aria-label="Close Workspace settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
+      </header>
+      <main class="set-page">
+        <sc-if value="{{note}}" hint-placeholder-val="{{ false }}"><p class="set-help" role="status">{{note}}</p></sc-if>
+        <section class="set-group" aria-label="Workspace">
+          <div class="set-row"><span class="set-text">Name</span><sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn" aria-label="Name: Payments. Change">Payments</button></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span class="set-value">Payments</span></sc-if></div>
+          <!-- The key starts every Task number. Old numbers and links keep working after a change (ADR-0045) -->
+          <div class="set-row two"><span class="set-text">Key<span class="set-sub">Starts every Task number, like {{key}}-41</span></span><sc-if value="{{showKey}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn" aria-label="Key: PAY. Change">PAY</button></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span class="set-value">PAY</span></sc-if><sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}"><span class="set-input wrong" style="width: 92px; box-shadow: 0 0 0 2px var(--danger)"><input aria-label="Key" aria-invalid="true" aria-describedby="key-error" value="CRIT"></span></sc-if></div>
+          <sc-if value="{{keyTaken}}" hint-placeholder-val="{{ false }}"><p id="key-error" role="alert" class="set-help bad" style="margin-top: 6px; text-align: right">Design Crit has this key. Use 2 to 5 other letters.</p></sc-if>
+          <div class="set-row"><span class="set-text" id="ws-color">Color</span><sc-if value="{{canEdit}}" hint-placeholder-val="{{ true }}"><div role="radiogroup" aria-labelledby="ws-color" class="ws-pick" style="margin-right: -7px"><sc-for list="{{colors}}" as="c" hint-placeholder-count="4"><button type="button" role="radio" aria-checked="{{c.on}}" aria-label="{{c.name}}" class="ws-swatch"><span aria-hidden="true" style="{{c.style}}"></span></button></sc-for></div></sc-if><sc-if value="{{locked}}" hint-placeholder-val="{{ false }}"><span aria-hidden="true" style="{{color}}"></span></sc-if></div>
+        </section>
+        <!-- One Owner (ADR-0052). To leave, the Owner hands the Workspace over first: nothing changes until the other person accepts -->
+        <section class="set-group" aria-label="Owner">
+          <div class="{{ownerRow}}"><span class="set-text">Owner<sc-if value="{{waiting}}" hint-placeholder-val="{{ false }}"><span class="set-sub">Mei was asked to take over. Nothing changes until then</span></sc-if></span><span class="set-value">{{owner}}</span><sc-if value="{{ownerAction}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn" aria-haspopup="{{ownerPopup}}">{{ownerAction}}</button></sc-if></div>
+          <sc-if value="{{endAction}}" hint-placeholder-val="{{ true }}"><div class="{{endRow}}"><span class="set-text">{{endTitle}}<sc-if value="{{endHint}}" hint-placeholder-val="{{ true }}"><span class="set-sub">{{endHint}}</span></sc-if></span><button type="button" class="set-btn" aria-haspopup="dialog">{{endAction}}</button></div></sc-if>
+        </section>
+      </main>
+    </div>
+<sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-title" aria-describedby="delete-body">
+        <h2 id="delete-title">Delete Payments?</h2>
+        <p id="delete-body">All 6 people lose it now, and their Bots stop working in it. You can bring it back until Dec 30.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Delete<kbd aria-hidden="true">⌘⏎</kbd></button></div>
       </div>
-
-      <!-- Delete confirmation: names the Task and member counts, the restore deadline (deletion time + 7 days, shown as a date), and what is lost afterwards. No type-the-name step, because deletion is restorable -->
-      <sc-if value="{{deleting}}" hint-placeholder-val="{{ false }}">
-        <div aria-hidden="true" style="position: absolute; inset: 0; background: var(--fill-scrim)"></div>
-        <div role="alertdialog" aria-modal="true" aria-labelledby="delete-title" style="{{dialog}}">
-          <h2 id="delete-title" style="margin: 0; font-size: 15px; line-height: 20px; font-weight: 600">Delete Payments?</h2>
-          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">Payments and its 49 Tasks disappear for all 3 members right away. Bots on the Workspace stop their in-progress work.</p>
-          <p style="margin: 0; color: var(--fg-muted); line-height: 20px">You can restore it from Recently deleted in the Workspace switcher until Dec 16. After that, its Tasks, comments, and published evidence are permanently deleted.</p>
-          <div style="display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px">
-            <button type="button" style="{{ghostBtn}}">Cancel</button>
-            <button type="button" style="{{dangerBtn}}">Delete Workspace</button>
-          </div>
-        </div>
-      </sc-if>
-    </section>
-  </div>
+    </sc-if>
+    <sc-if value="{{leaving}}" hint-placeholder-val="{{ false }}">
+      <div class="set-scrim" aria-hidden="true"></div>
+      <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="leave-title" aria-describedby="leave-body">
+        <h2 id="leave-title">Leave Payments?</h2>
+        <p id="leave-body">You lose its Tasks and Documents, and Iris and PR acceptance stop working in it. What you wrote stays.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Leave<kbd aria-hidden="true">⌘⏎</kbd></button></div>
+      </div>
+    </sc-if>
+  </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","keyTaken","delete"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"light"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"state":{"editor":"enum","options":["owner","member","keyTaken","waiting","delete","leave","offline"],"default":"owner"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'light';
+    const platform = this.props.platform ?? 'desktop';
+    const isWeb = platform === 'web';
     const state = this.props.state ?? 'owner';
-    const canEdit = state !== 'member';
-    const keyTaken = state === 'keyTaken';
-
-    const group = 'background: var(--fill-regular); border-radius: var(--radius-card); overflow: hidden;';
-    const sep = 'margin-left: 16px; padding-left: 0; border-top: .5px solid var(--line-hair);';
-    const row = 'min-height: 44px; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 12px 0 16px;';
-
-    const nav = ['General', 'Members', 'Statuses', 'Labels'].map((name) => { const on = name === 'General';
-      return { name, current: on ? 'page' : 'false',
-        style: 'height: 30px; display: flex; align-items: center; padding: 0 10px; border-radius: var(--radius-row); text-decoration: none; font-size: 13px; color: var(--fg); ' + (on ? 'background: var(--fill-selected); font-weight: 600;' : 'background: transparent;') }; });
-
-    // Workspace tile tones 1-4 (same tokens as the switcher; accessible names are numbered because color words trip literal-colors); Payments uses tone 1. Members see the swatches without the unselected ones
-    const tiles = [['Color 1', 1], ['Color 2', 2], ['Color 3', 3], ['Color 4', 4]].filter(([, n]) => canEdit || n === 1).map(([name, n]) => { const on = n === 1;
-      return { name, checked: String(on), disabled: String(!canEdit),
-        swatch: 'display: block; width: 14px; height: 14px; border-radius: var(--radius-tile); background: var(--fg-on-tile-' + n + ');',
-        style: 'width: 28px; height: 28px; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-capsule); background: ' + (on && canEdit ? 'var(--fill-selected)' : 'transparent') + ';' + (on && canEdit ? ' box-shadow: inset 0 0 0 1.5px var(--line-control);' : '') }; });
-
-    const capsule = 'height: 28px; display: inline-flex; align-items: center; gap: 6px; padding: 0 12px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; flex: none;';
-    const ghostBtn = capsule + ' background: var(--fill-strong); color: var(--fg); font-weight: 500;';
+    const is = (...names) => names.includes(state);
+    // The Owner is Leen; as a member you are zio-314. Members read the page and can only leave
+    const owns = !is('member', 'leave');
+    const offline = is('offline');
+    const swatch = (n) => 'display: block; width: 14px; height: 14px; border-radius: var(--radius-tile); background: var(--fg-on-tile-' + n + ');';
     return {
-      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform: this.props.platform ?? 'desktop',
-      nav, tiles, canEdit, isMember: !canEdit, keyTaken, deleting: state === 'delete', membersLink: canEdit ? 'Manage members' : 'View members',
-      keyValue: keyTaken ? 'PLT' : 'PAY', keyInvalidAttr: String(keyTaken),
-      keyInputExtra: keyTaken ? 'box-shadow: inset 0 0 0 1.5px var(--danger);' : '',
-      // The Owner transfers ownership (opens DeskWorkspaceTransfer send); a Member leaves
-      leaveTitle: canEdit ? 'Transfer ownership' : 'Leave Workspace',
-      leaveHint: canEdit
-        ? 'To leave, make someone else the Owner first.'
-        : 'You lose access to its Tasks. Your Bots leave with you, and their in-progress work on this Workspace stops.',
-      leaveLabel: canEdit ? 'Transfer ownership…' : 'Leave Workspace…',
-      leaveHasPopup: canEdit ? 'dialog' : 'false',
-      leaveBtn: canEdit
-        ? ghostBtn
-        : capsule + ' background: var(--fill-strong); color: var(--danger); font-weight: 500;',
-      group, row, sep,
-      sectionTitle: 'margin: 0 0 0 12px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--fg-subtle);',
-      input: 'height: 28px; box-sizing: border-box; display: inline-flex; align-items: center; padding: 0 10px; border-radius: var(--radius-capsule); background: var(--surface-card); box-shadow: inset 0 0 0 1px var(--line-well); font-size: 13px;',
-      ghostBtn,
-      dangerBtn: capsule + ' background: var(--danger); color: var(--fg-on-danger); font-weight: 600;',
-      dialog: 'position: absolute; left: 50%; top: 220px; width: 420px; transform: translateX(-50%); display: flex; flex-direction: column; gap: 12px; padding: 20px; box-sizing: border-box; border-radius: var(--radius-panel); background: var(--surface-card); box-shadow: var(--elevation-modal), 0 0 0 .5px var(--line-hair);'
+      theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
+      canEdit: owns && !offline, locked: !owns || offline, showKey: owns && !offline && !is('keyTaken'), keyTaken: is('keyTaken'), key: 'PAY',
+      note: !owns ? 'Only Leen, the Owner, can change these.' : offline ? 'You are offline. You can change these when you are back.' : '',
+      colors: ['Color 1', 'Color 2', 'Color 3', 'Color 4'].map((name, i) => ({ name, on: String(i === 0), style: swatch(i + 1) })), color: swatch(1),
+      waiting: is('waiting'), ownerRow: 'set-row' + (is('waiting') ? ' two' : ''), owner: owns ? is('waiting') ? '' : 'You' : 'Leen', ownerAction: !owns || offline ? '' : is('waiting') ? 'Take back' : 'Transfer…', ownerPopup: is('waiting') ? 'false' : 'dialog',
+      endRow: 'set-row' + (owns ? ' two' : ''), endTitle: owns ? 'Delete Payments' : 'Leave Payments', endHint: owns ? 'You can bring it back for 7 days' : '', endAction: offline ? '' : owns ? 'Delete…' : 'Leave…',
+      deleting: is('delete'), leaving: is('leave')
     };
   }
 }

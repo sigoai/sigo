@@ -3,7 +3,7 @@
 # Desktop · Devices (DeskDevices)
 
 - Source: [DeskDevices.dc.html](../DeskDevices.dc.html)
-- Source hash: `sha256:eef69a6ea05f1b00`
+- Source hash: `sha256:911ac3ac9826fa87`
 - Page title: Desktop · Devices
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `view` | enum | devices / menu / linkComputer / revoked | "devices" |
+| `view` | enum | devices / offline / menu / linkComputer / linkTyped / linkWrong / revoked | "devices" |
 | `requireApproval` | boolean | true / false | false |
 | `removal` | enum | none / menu / confirm / removing / failed / linkChanged / pending / revokeDevice | "none" |
 
@@ -33,6 +33,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, removal=revokeDevice | desktop | partial | 1 |
 | platform=web, requireApproval=true / false | web | partial | 0 |
 | platform=web, view=menu / linkComputer / revoked | web | not-started | 0 |
+| platform=desktop, view=offline / linkTyped / linkWrong | desktop | not-started | 0 |
+| platform=web, view=devices / offline / linkTyped / linkWrong | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export/DeskDevices/`, 2×, not committed):
 
@@ -76,6 +78,20 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 | platform=web, view=linkComputer | light | `DeskDevices/platform-web__view-linkComputer.light.png` |
 | platform=web, view=revoked | dark | `DeskDevices/platform-web__view-revoked.dark.png` |
 | platform=web, view=revoked | light | `DeskDevices/platform-web__view-revoked.light.png` |
+| platform=desktop, view=offline | dark | `DeskDevices/platform-desktop__view-offline.dark.png` |
+| platform=desktop, view=offline | light | `DeskDevices/platform-desktop__view-offline.light.png` |
+| platform=desktop, view=linkTyped | dark | `DeskDevices/platform-desktop__view-linkTyped.dark.png` |
+| platform=desktop, view=linkTyped | light | `DeskDevices/platform-desktop__view-linkTyped.light.png` |
+| platform=desktop, view=linkWrong | dark | `DeskDevices/platform-desktop__view-linkWrong.dark.png` |
+| platform=desktop, view=linkWrong | light | `DeskDevices/platform-desktop__view-linkWrong.light.png` |
+| platform=web, view=devices | dark | `DeskDevices/platform-web__view-devices.dark.png` |
+| platform=web, view=devices | light | `DeskDevices/platform-web__view-devices.light.png` |
+| platform=web, view=offline | dark | `DeskDevices/platform-web__view-offline.dark.png` |
+| platform=web, view=offline | light | `DeskDevices/platform-web__view-offline.light.png` |
+| platform=web, view=linkTyped | dark | `DeskDevices/platform-web__view-linkTyped.dark.png` |
+| platform=web, view=linkTyped | light | `DeskDevices/platform-web__view-linkTyped.light.png` |
+| platform=web, view=linkWrong | dark | `DeskDevices/platform-web__view-linkWrong.dark.png` |
+| platform=web, view=linkWrong | light | `DeskDevices/platform-web__view-linkWrong.light.png` |
 
 ## Shared components
 
@@ -84,7 +100,7 @@ State screenshots (run `pnpm design:render DeskDevices` into `docs/design/export
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -112,28 +128,26 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - if `{{pageMenu}}`
         - div role=“menu” aria-label=“More”
-          - button role=“menuitem” type=“button” “Link a computer with a code…”
+          - button role=“menuitem” type=“button” “Server without a screen…”
     - if `{{isWeb}}`
       - button aria-label=“Close Settings” type=“button”
         - svg
   - main
     - if `{{onRevoked}}`
-      - section aria-label=“Revoked”
-        - “old-phone-01”
+      - section aria-label=“Disconnected”
+        - “Old phone”
         - “Oct 14”
         - button type=“button” “Restore”
     - if `{{onDevices}}`
       - if `{{request}}`
         - div role=“status”
-          - “Pixel 8 wants to connect”
-          - “Its screen should show”
+          - “iPhone wants to connect”
+          - “Approve only if its screen shows”
           - “K7QM-2XFD”
           - button type=“button” “Deny”
           - button type=“button” “Approve”
       - section
-        - h2
-          - “Computers”
-          - “3 of 3”
+        - h2 “Computers”
         - each `{{computers}}` as `d`
           - svg
           - “{{d.name}}”
@@ -151,11 +165,11 @@ Only semantic elements, control flow (if / each) and component references are ke
             - svg
           - if `{{d.menu}}`
             - div role=“menu” aria-label=“{{d.name}}”
-              - p “Added with a QR code, Nov 2”
-              - button role=“menuitem” type=“button” “Revoke…”
+              - p “Added with a QR code on Nov 2”
+              - button role=“menuitem” type=“button” “Disconnect…”
         - if `{{hasRevoked}}`
           - a
-            - “Revoked”
+            - “Disconnected”
             - “1”
             - svg
       - section
@@ -163,27 +177,39 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button role=“switch” aria-checked=“{{approvalOn}}” type=“button”
   - if `{{revoking}}`
     - div role=“alertdialog” aria-modal=“true”
-      - h2 “Revoke iPhone 17 Pro?”
-      - p “It disconnects now and can't open this computer until you restore it from Revoked.”
+      - h2 “Disconnect iPhone?”
+      - p “It can't open your computers any more, until you restore it from Disconnected.”
       - button type=“button” “Cancel”
-      - button type=“button” “Revoke”
+      - button type=“button”
+        - “Disconnect”
+        - “⌘⏎”
   - if `{{linking}}`
     - div role=“dialog” aria-modal=“true”
-      - h2 “Link a computer with a code”
-      - p “For one without a browser. Run sigo computer link --device-code there.”
+      - h2 “Add a server without a screen”
+      - p “Run this on the server, then type the code it shows.”
+      - code “sigo computer link --device-code”
+      - button type=“button” “Copy”
       - label “Code”
-      - input placeholder=“ABCD-2345”
+      - input
+      - if `{{codeError}}`
+        - p role=“alert” “{{codeError}}”
       - button type=“button” “Cancel”
-      - button type=“button” “Deny”
-      - button type=“button” “Approve”
+      - button type=“button”
+        - “Add server”
+        - “⌘⏎”
   - if `{{removing}}`
     - div role=“alertdialog” aria-modal=“true”
-      - h2 “Remove home-mini?”
-      - p “To add it back, sign in on that computer again.”
+      - h2 “Remove vps-tokyo?”
+      - p “It leaves your account. Everything on it stays, and signing in there adds it again.”
       - if `{{removeError}}`
         - p role=“alert” “{{removeError}}”
-      - button type=“button” “Cancel”
-      - button type=“button” “{{removeLabel}}”
+      - button type=“button” “{{leave}}”
+      - if `{{canRemove}}`
+        - button type=“button”
+          - if `{{working}}`
+            - svg
+          - “{{removeLabel}}”
+          - if `{{idle}}` “⌘⏎”
 
 ## Copy
 
@@ -197,52 +223,62 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Back to {{backTo}}”
 - “Add phone”
 - “More”
-- “Link a computer with a code…”
-- “Revoked”
-- “old-phone-01”
+- “Server without a screen…”
+- “Disconnected”
+- “Old phone”
 - “Oct 14”
 - “Restore”
-- “Pixel 8 wants to connect”
-- “Its screen should show”
+- “iPhone wants to connect”
+- “Approve only if its screen shows”
 - “K7QM-2XFD”
 - “Deny”
 - “Approve”
 - “Computers”
-- “3 of 3”
 - “More for {{d.name}}”
 - “Phones and browsers”
-- “Added with a QR code, Nov 2”
-- “Revoke…”
+- “Added with a QR code on Nov 2”
+- “Disconnect…”
 - “1”
 - “Ask before a new device connects”
-- “Revoke iPhone 17 Pro?”
-- “It disconnects now and can't open this computer until you restore it from Revoked.”
+- “Disconnect iPhone?”
+- “It can't open your computers any more, until you restore it from Disconnected.”
 - “Cancel”
-- “Revoke”
-- “Link a computer with a code”
-- “For one without a browser. Run sigo computer link --device-code there.”
+- “Disconnect”
+- “⌘⏎”
+- “Add a server without a screen”
+- “Run this on the server, then type the code it shows.”
+- “sigo computer link --device-code”
+- “Copy”
 - “Code”
-- “ABCD-2345”
-- “Remove home-mini?”
-- “To add it back, sign in on that computer again.”
+- “Add server”
+- “Remove vps-tokyo?”
+- “It leaves your account. Everything on it stays, and signing in there adds it again.”
 
 ### Script (default data and state-switched copy)
 
 - “M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20”
 - “M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
+- “M4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 13.5v-3A1.5 1.5 0 0 1 4.5 9zM17.5 12h.01”
+- “M5 4h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 7.5h.01M8 16.5h.01”
+- “M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01”
 - “M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20”
 - “MacBook Pro”
 - “This computer”
+- “Mac mini”
 - “Offline for 3 days”
-- “iPhone 17 Pro”
-- “Observing dev:web”
-- “Pixel 8”
-- “Chrome on work computer”
-- “Couldn't remove it. Check your network, then try again”
-- “home-mini signed in again just now. Close this and check the list”
-- “Sigo is still disconnecting home-mini. Try again in a moment”
-- “Revoked”
+- “Used 2 days ago”
+- “Chrome”
+- “Used Dec 12”
+- “It was not removed. Check your network, then try again.”
+- “vps-tokyo came back online just now, so it was not removed.”
+- “vps-tokyo is still signing off. Try again in a minute.”
+- “Disconnected”
 - “Devices”
 - “Account”
 - “Removing…”
 - “Remove”
+- “Close”
+- “Cancel”
+- “K7QM-2XFB”
+- “K7QM-2XFD”
+- “No server shows this code. Check it, or run the command again.”

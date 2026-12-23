@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,38 +47,49 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
 .set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
 </style>
 </helmet>
@@ -106,7 +118,7 @@ body{margin:0}
             <div class="set-row"><span class="set-text"><label for="finishes">Finishes</label></span><button type="button" id="finishes" class="set-sw" role="switch" aria-checked="true"></button></div>
           </sc-if>
           <sc-if value="{{noNotify}}" hint-placeholder-val="{{ true }}">
-            <div class="set-row"><span class="set-text">Notifications are off in macOS</span><button type="button" class="set-btn fix">Open System Settings</button></div>
+            <div class="set-row two"><span class="set-text">macOS keeps Sigo quiet<span class="set-sub">Allow notifications for Sigo to hear when an agent needs you.</span></span><button type="button" class="set-btn fix">Open System Settings</button></div>
           </sc-if>
         </section>
         <section class="set-group">
@@ -114,16 +126,16 @@ body{margin:0}
             <div class="set-row"><span class="set-text">Sigo 0.2.0</span><button type="button" class="set-btn">Check for updates</button></div>
           </sc-if>
           <sc-if value="{{updateReady}}" hint-placeholder-val="{{ true }}">
-            <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Your terminals keep running</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn main">Restart</button></div>
+            <div class="set-row two"><span class="set-text">Sigo 0.3.0 is ready<span class="set-sub">Your terminals keep running.</span></span><button type="button" class="set-btn">Release notes</button><button type="button" class="set-btn main">Restart</button></div>
           </sc-if>
           <button type="button" class="set-row go" aria-expanded="{{advancedOpen}}"><span class="set-text">Advanced</span><span class="set-chev" style="transform: rotate({{advancedTurn}}deg)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></button>
           <sc-if value="{{advanced}}" hint-placeholder-val="{{ true }}">
             <div class="set-row"><span class="set-text"><label for="auto-update">Download updates automatically</label></span><button type="button" id="auto-update" class="set-sw" role="switch" aria-checked="true"></button></div>
             <sc-if value="{{coreOk}}" hint-placeholder-val="{{ true }}">
-              <div class="set-row"><span class="set-text">Local core</span><button type="button" class="set-btn" aria-haspopup="dialog">Change…</button></div>
+              <div class="set-row"><span class="set-text">What runs your terminals</span><span class="set-value">Built in</span><button type="button" class="set-btn" aria-haspopup="dialog">Change…</button></div>
             </sc-if>
             <sc-if value="{{coreDown}}" hint-placeholder-val="{{ true }}">
-              <div class="set-row two"><span class="set-text">Local core<span class="set-sub"><span class="warn">Not responding</span></span></span><button type="button" class="set-btn" aria-haspopup="dialog">Choose…</button><button type="button" class="set-btn fix">Find again</button></div>
+              <div class="set-row two"><span class="set-text">What runs your terminals<span class="set-sub"><span class="bad">It does not answer.</span> Your agents may still be running.</span></span><button type="button" class="set-btn" aria-haspopup="dialog">Change…</button><button type="button" class="set-btn fix">Reconnect</button></div>
             </sc-if>
             <div class="set-row"><span class="set-text">Remove Sigo from this computer</span><button type="button" class="set-btn" aria-haspopup="dialog">Remove…</button></div>
           </sc-if>
@@ -134,8 +146,8 @@ body{margin:0}
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
         <h2 id="remove-title">Remove Sigo from this computer?</h2>
-        <p id="remove-body">It stops running in the background, and your other devices can't reach this computer any more. You can then delete the app.</p>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Remove Sigo</button></div>
+        <p id="remove-body">It stops running in the background, and your other devices can't reach this computer any more. Your projects stay. You can then delete the app.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Remove Sigo<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
   </section>

@@ -35,7 +35,8 @@ body{margin:0}
 .set-main{flex:1;min-width:0;display:flex;flex-direction:column}
 .set-head{height:52px;flex:none;display:flex;align-items:center;gap:6px;padding:0 40px 0 36px}
 .set-head h1{flex:1;font-size:17px;line-height:22px;font-weight:600}
-.set-kit .set-back{width:26px;height:26px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-inner);color:var(--fg-muted)}
+.set-kit .set-back{width:28px;height:28px;margin-left:-8px;display:grid;place-items:center;border-radius:var(--radius-capsule);color:var(--fg-muted)}
+.set-kit .set-back:hover{background:var(--fill-hover)}
 .set-page{flex:1;display:flex;flex-direction:column;gap:26px;padding:10px 40px 32px 36px}
 .set-group{display:flex;flex-direction:column}
 .set-kit .set-label{margin:0 0 4px;display:flex;font-size:12px;line-height:16px;font-weight:400;color:var(--fg-subtle)}
@@ -46,42 +47,56 @@ body{margin:0}
 .set-sub{display:block;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-value,.set-chev{flex:none;color:var(--fg-subtle)}
 .set-chev{display:flex}
-.set-kit .warn{color:var(--status-attention)}
 .set-kit .bad{color:var(--danger)}
-.set-kit .set-btn{height:26px;flex:none;display:inline-flex;align-items:center;gap:6px;margin-right:-9px;padding:0 9px;border-radius:var(--radius-inner);color:var(--fg-muted);white-space:nowrap}
+/* Every button is a capsule (rule M5): 28px in a row, 32px in a dialog. A quiet one shows its shape under the pointer and hangs over the edge, so its words stay on the line of the values */
+.set-kit .set-btn{height:28px;flex:none;display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-right:-10px;padding:0 10px;border-radius:var(--radius-capsule);color:var(--fg-muted);white-space:nowrap}
 .set-kit .set-btn:hover,.set-kit .set-row.go:hover{background:var(--fill-hover)}
 .set-kit .set-btn.fix{color:var(--accent)}
-.set-kit .set-btn.main,.set-kit .set-btn.danger{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.main,.set-kit .set-btn.danger,.set-kit .set-btn.soft{margin:0;padding:0 12px;font-weight:500;background:var(--fill-primary);color:var(--fg-on-primary)}
+.set-kit .set-btn.soft{background:var(--fill-regular);color:var(--fg)}
 .set-kit .set-btn.danger{background:var(--danger);color:var(--fg-on-danger)}
-.set-kit .set-btn[aria-disabled=true]{opacity:.45}
-.set-kit .set-more{color:var(--fg-subtle)}
+.set-kit .set-btn[aria-disabled=true]{background:var(--fill-regular);color:var(--fg-disabled)}
+.set-kbd{font-size:12px;font-weight:400;opacity:.6}
+@keyframes set-turn{to{transform:rotate(360deg)}}
+.set-spin{animation:set-turn 1s linear infinite}
+@media (prefers-reduced-motion:reduce){.set-spin{animation:none}}
+.set-kit .set-more{width:28px;margin-right:-6px;padding:0;color:var(--fg-subtle)}
 .set-kit .set-sw{position:relative;width:32px;height:18px;flex:none;border-radius:var(--radius-capsule);background:var(--fill-switch-off)}
 .set-sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:var(--radius-capsule);background:var(--fill-switch-thumb);box-shadow:var(--elevation-rest)}
 .set-kit .set-sw[aria-checked=true]{background:var(--fill-switch-on)}
 .set-sw[aria-checked=true]::after{left:16px}
-/* A tinted block appears only when something needs you. It reaches 14px past the column so its text stays on the rows' line */
-.set-note{margin:0 -14px;display:flex;align-items:center;gap:10px;padding:12px 14px;border-radius:var(--radius-card);background:var(--fill-faint)}
+/* What needs you comes first on the page: one bold sentence, what it means, and the buttons. No tint and no icon (rules M7, D9) */
+.set-note{display:flex;align-items:center;gap:8px;padding-bottom:2px}
+.set-note .set-text{padding-right:12px;font-weight:600}
+.set-note .set-sub{margin-top:2px;font-weight:400;color:var(--fg-muted)}
 .set-kit .set-note .set-btn{margin-right:0}
 .set-help{font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-field{display:flex;flex-direction:column;gap:6px}
-.set-input{height:32px;display:flex;align-items:center;gap:8px;padding:0 10px;border-radius:var(--radius-row);background:var(--fill-faint)}
+.set-kit .set-field .set-label{margin:0;font-weight:500;color:var(--fg-muted)}
+.set-input{height:36px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:var(--radius-row);background:var(--fill-faint);box-shadow:inset 0 0 0 1px var(--line-well)}
 .set-input input{flex:1;min-width:0;padding:0;border:0;outline:0;background:none;color:var(--fg);font:inherit}
 .set-input input::placeholder{color:var(--fg-subtle)}
-.set-input.focus{box-shadow:0 0 0 2px var(--line-focus)}
-.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.set-input.focus{box-shadow:inset 0 0 0 2px var(--line-focus)}
+.set-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 .set-kit .set-actions .set-btn{margin-right:0}
 .set-menu{position:absolute;z-index:3;min-width:180px;padding:4px;border-radius:var(--radius-card);background:var(--surface-popover);box-shadow:var(--elevation-overlay),0 0 0 1px var(--line-overlay);color:var(--fg-on-popover)}
 .set-kit .set-menu button{width:100%;height:28px;display:flex;align-items:center;gap:8px;padding:0 8px;border-radius:var(--radius-row)}
 .set-kit .set-menu p{padding:4px 8px 6px;font-size:12px;line-height:16px;color:var(--fg-subtle)}
 .set-at{position:relative;display:flex}
-/* Asks before something that cannot be undone. It covers this window only; the workbench stays usable */
-.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:380px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:var(--radius-panel);background:var(--surface-popover);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line)}
-.set-dialog h2{font-size:15px;line-height:20px;font-weight:600}
+/* The one dialog (rules D1 to D8), inside this window. It asks before something that cannot be undone. It covers this window only; the workbench stays usable */
+.set-dialog{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:400px;display:flex;flex-direction:column;gap:20px;padding:24px;border-radius:var(--radius-panel);background:var(--surface-float);box-shadow:var(--elevation-modal),0 0 0 .5px var(--line);line-height:20px}
+.set-kit .set-dialog h2{font-size:17px;line-height:24px;font-weight:600}
+.set-kit .set-dialog h2 + p{margin-top:-16px}
 .set-dialog p{color:var(--fg-muted)}
+.set-kit .set-dialog .set-actions{margin-top:4px}
+.set-kit .set-dialog .set-actions .set-btn{height:32px;gap:8px;padding:0 14px}
 .set-mono{font-family:var(--font-mono);font-size:12px}
+.code{font-weight:500;color:var(--fg)}
+.cmd{justify-content:space-between}
+.cmd code{min-width:0}
 </style>
 </helmet>
-<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Revoke are behind the dots and ask first (0103, 0143) -->
+<!-- Devices, inside Account (decision 0167): a name, and a word only when it adds something. Online is the normal case, so it is not said. Remove (a computer that is offline) and Disconnect are behind the dots and ask first (0103, 0143) -->
 <div class="{{themeClass}} set-scene {{sceneKind}}">
   <div class="set-behind" aria-hidden="true">
     <dc-import name="DeskShell" theme="{{theme}}" platform="{{platform}}" hint-size="100%,900px"></dc-import>
@@ -97,24 +112,24 @@ body{margin:0}
       <header class="set-head">
         <button type="button" class="set-back" aria-label="Back to {{backTo}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
         <h1>{{title}}</h1>
-        <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}"><a class="set-btn" href="DeskAddPhone.dc.html" style="margin-right: 0"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Add phone</a>
+        <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}"><a class="set-btn" href="DeskAddPhone.dc.html" style="margin-right: 0; padding-right: 10px"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M12 5v14"></path></svg>Add phone</a>
           <!-- For a computer without a browser (sigo computer link with a device code) -->
           <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{pageMenu}}" hint-placeholder-val="{{ true }}">
-            <div class="set-menu" role="menu" aria-label="More" style="right: -9px; top: 30px; min-width: 226px"><button type="button" role="menuitem">Link a computer with a code…</button></div>
+            <div class="set-menu" role="menu" aria-label="More" style="right: -6px; top: 32px; min-width: 226px"><button type="button" role="menuitem">Server without a screen…</button></div>
           </sc-if></span></sc-if>
         <sc-if value="{{isWeb}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn set-more" aria-label="Close Settings"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"></path></svg></button></sc-if>
       </header>
       <main class="set-page">
         <sc-if value="{{onRevoked}}" hint-placeholder-val="{{ true }}">
-          <!-- Only the start of its id is kept once a device is revoked -->
-          <section class="set-group" aria-label="Revoked"><div class="set-row"><span class="set-text">old-phone-01</span><span class="set-value">Oct 14</span><button type="button" class="set-btn">Restore</button></div></section>
+          <!-- A device that was taken off stays here, so a wrong press can be undone -->
+          <section class="set-group" aria-label="Disconnected"><div class="set-row"><span class="set-text">Old phone</span><span class="set-value">Oct 14</span><button type="button" class="set-btn">Restore</button></div></section>
         </sc-if>
         <sc-if value="{{onDevices}}" hint-placeholder-val="{{ true }}">
         <sc-if value="{{request}}" hint-placeholder-val="{{ true }}">
-          <div class="set-note" role="status"><span class="set-text">Pixel 8 wants to connect<span class="set-sub">Its screen should show <span class="set-mono">K7QM-2XFD</span></span></span><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
+          <div class="set-note" role="status"><span class="set-text">iPhone wants to connect<span class="set-sub">Approve only if its screen shows <span class="set-mono code">K7QM-2XFD</span></span></span><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
         </sc-if>
         <section class="set-group" aria-labelledby="computers-label">
-          <h2 class="set-label" id="computers-label">Computers<span>3 of 3</span></h2>
+          <h2 class="set-label" id="computers-label">Computers</h2>
           <sc-for list="{{computers}}" as="d" hint-placeholder-count="3">
             <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><sc-if value="{{d.more}}" hint-placeholder-val="{{ true }}">
               <span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button></span>
@@ -125,11 +140,11 @@ body{margin:0}
           <h2 class="set-label" id="devices-label">Phones and browsers</h2>
           <sc-for list="{{devices}}" as="d" hint-placeholder-count="3">
             <div class="set-row"><span class="set-chev"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{d.icon}}"></path></svg></span><span class="set-text">{{d.name}}</span><span class="set-value">{{d.state}}</span><span class="set-at"><button type="button" class="set-btn set-more" aria-label="More for {{d.name}}" aria-haspopup="menu"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h.01M12 12h.01M19 12h.01"></path></svg></button><sc-if value="{{d.menu}}" hint-placeholder-val="{{ true }}">
-              <div class="set-menu" role="menu" aria-label="{{d.name}}" style="right: -9px; top: 30px; min-width: 208px"><p>Added with a QR code, Nov 2</p><button type="button" role="menuitem">Revoke…</button></div>
+              <div class="set-menu" role="menu" aria-label="{{d.name}}" style="right: -6px; top: 32px; min-width: 208px"><p>Added with a QR code on Nov 2</p><button type="button" role="menuitem">Disconnect…</button></div>
             </sc-if></span></div>
           </sc-for>
           <sc-if value="{{hasRevoked}}" hint-placeholder-val="{{ true }}">
-            <a class="set-row go" href="#"><span class="set-text">Revoked</span><span class="set-value">1</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
+            <a class="set-row go" href="#"><span class="set-text">Disconnected</span><span class="set-value">1</span><span class="set-chev"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg></span></a>
           </sc-if>
         </section>
         <section class="set-group">
@@ -141,35 +156,36 @@ body{margin:0}
     <sc-if value="{{revoking}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="revoke-title" aria-describedby="revoke-body">
-        <h2 id="revoke-title">Revoke iPhone 17 Pro?</h2>
-        <p id="revoke-body">It disconnects now and can't open this computer until you restore it from Revoked.</p>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Revoke</button></div>
+        <h2 id="revoke-title">Disconnect iPhone?</h2>
+        <p id="revoke-body">It can't open your computers any more, until you restore it from Disconnected.</p>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger">Disconnect<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
     <sc-if value="{{linking}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="dialog" aria-modal="true" aria-labelledby="link-title" aria-describedby="link-body">
-        <h2 id="link-title">Link a computer with a code</h2>
-        <p id="link-body">For one without a browser. Run sigo computer link --device-code there.</p>
-        <div class="set-field"><label class="set-label" style="margin: 0" for="device-code">Code</label><div class="set-input focus"><input id="device-code" class="set-mono" placeholder="ABCD-2345"></div></div>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn">Deny</button><button type="button" class="set-btn main">Approve</button></div>
+        <h2 id="link-title">Add a server without a screen</h2>
+        <p id="link-body">Run this on the server, then type the code it shows.</p>
+        <div class="set-input cmd"><code class="set-mono">sigo computer link --device-code</code><button type="button" class="set-btn">Copy</button></div>
+        <div class="set-field"><label class="set-label" for="device-code">Code</label><div class="set-input focus"><input id="device-code" class="set-mono" aria-invalid="{{codeWrong}}" aria-describedby="code-help" value="{{typedCode}}"></div><sc-if value="{{codeError}}" hint-placeholder-val="{{ false }}"><p id="code-help" role="alert" class="set-help bad">{{codeError}}</p></sc-if></div>
+        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn main" aria-disabled="{{codeEmpty}}">Add server<span class="set-kbd" aria-hidden="true">⌘⏎</span></button></div>
       </div>
     </sc-if>
     <sc-if value="{{removing}}" hint-placeholder-val="{{ true }}">
       <div class="set-scrim" aria-hidden="true"></div>
       <div class="set-dialog" role="alertdialog" aria-modal="true" aria-labelledby="remove-title" aria-describedby="remove-body">
-        <h2 id="remove-title">Remove home-mini?</h2>
-        <p id="remove-body">To add it back, sign in on that computer again.</p>
+        <h2 id="remove-title">Remove vps-tokyo?</h2>
+        <p id="remove-body">It leaves your account. Everything on it stays, and signing in there adds it again.</p>
         <sc-if value="{{removeError}}" hint-placeholder-val="{{ true }}">
-          <p role="alert" class="set-help bad">{{removeError}}</p>
+          <p role="alert" class="bad" style="color: var(--danger)">{{removeError}}</p>
         </sc-if>
-        <div class="set-actions"><button type="button" class="set-btn">Cancel</button><button type="button" class="set-btn danger" aria-disabled="{{busy}}">{{removeLabel}}</button></div>
+        <div class="set-actions"><button type="button" class="set-btn">{{leave}}</button><sc-if value="{{canRemove}}" hint-placeholder-val="{{ true }}"><button type="button" class="set-btn danger" aria-busy="{{busy}}"><sc-if value="{{working}}" hint-placeholder-val="{{ false }}"><svg class="set-spin" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9"></path></svg></sc-if>{{removeLabel}}<sc-if value="{{idle}}" hint-placeholder-val="{{ true }}"><span class="set-kbd" aria-hidden="true">⌘⏎</span></sc-if></button></sc-if></div>
       </div>
     </sc-if>
   </section>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","menu","linkComputer","revoked"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"platform":{"editor":"enum","options":["desktop","web"],"default":"desktop"},"view":{"editor":"enum","options":["devices","offline","menu","linkComputer","linkTyped","linkWrong","revoked"],"default":"devices"},"requireApproval":{"editor":"boolean","default":false},"removal":{"editor":"enum","options":["none","menu","confirm","removing","failed","linkChanged","pending","revokeDevice"],"default":"none"},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -179,24 +195,28 @@ class Component extends DCLogic {
     const view = this.props.view ?? 'devices';
     const onRevoked = view === 'revoked';
     const approval = this.props.requireApproval === true || this.props.requireApproval === 'true';
-    const icons = { mac: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', web: 'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20' };
+    const icons = { mac: 'M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zM2 20h20', phone: 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', mini: 'M4.5 9h15a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-15A1.5 1.5 0 0 1 3 13.5v-3A1.5 1.5 0 0 1 4.5 9zM17.5 12h.01', server: 'M5 4h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM5 13h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM8 7.5h.01M8 16.5h.01', tablet: 'M6 2h12a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01', web: 'M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0M2 12h20M12 2c3.5 3.5 3.5 16.5 0 20M12 2c-3.5 3.5-3.5 16.5 0 20' };
     const it = (icon, name, state = '', more = true) => ({ icon: icons[icon], name, state, more, menu: false });
-    const computers = [it('mac', 'MacBook Pro', 'This computer', false), it('mac', 'vps-tokyo', '', false), it('mac', 'home-mini', 'Offline for 3 days')];
+    // Only a computer that is offline can be removed, so only that one has the dots
+    const offline = !['none', 'menu', 'revokeDevice'].includes(removal) || view === 'offline';
+    const computers = [it('mac', 'MacBook Pro', isWeb ? '' : 'This computer', false), it('mini', 'Mac mini', '', false), it('server', 'vps-tokyo', offline ? 'Offline for 3 days' : '', offline)];
     const devices = [
-      { ...it('phone', 'iPhone 17 Pro', 'Observing dev:web'), menu: removal === 'menu' },
-      ...(approval ? [] : [it('phone', 'Pixel 8')]),
-      it('web', 'Chrome on work computer', '3 days ago')
+      ...(approval ? [] : [{ ...it('phone', 'iPhone'), menu: removal === 'menu' }]),
+      it('tablet', 'iPad', 'Used 2 days ago'),
+      it('web', 'Chrome', 'Used Dec 12')
     ];
     const removeError = {
-      failed: "Couldn't remove it. Check your network, then try again",
-      linkChanged: 'home-mini signed in again just now. Close this and check the list',
-      pending: 'Sigo is still disconnecting home-mini. Try again in a moment'
+      failed: "It was not removed. Check your network, then try again.",
+      linkChanged: 'vps-tokyo came back online just now, so it was not removed.',
+      pending: 'vps-tokyo is still signing off. Try again in a minute.'
     }[removal] ?? '';
     return {
       theme, themeClass: theme === 'light' ? 'sd-light' : 'sd-dark', platform, isWeb, isDesktop: !isWeb, modal: String(isWeb), sceneKind: isWeb ? 'web' : '',
-      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Revoked' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: view === 'linkComputer',
+      onRevoked, onDevices: !onRevoked, title: onRevoked ? 'Disconnected' : 'Devices', backTo: onRevoked ? 'Devices' : 'Account', pageMenu: view === 'menu', linking: ['linkComputer', 'linkTyped', 'linkWrong'].includes(view),
       computers, devices, hasRevoked: true, request: approval, approvalOn: String(approval),
-      removing: !['none', 'menu', 'revokeDevice'].includes(removal), revoking: removal === 'revokeDevice', removeError, removeLabel: removal === 'removing' ? 'Removing…' : 'Remove', busy: String(removal === 'removing')
+      removing: !['none', 'menu', 'revokeDevice'].includes(removal), revoking: removal === 'revokeDevice', removeError, removeLabel: removal === 'removing' ? 'Removing…' : 'Remove', busy: String(removal === 'removing'), working: removal === 'removing', idle: removal !== 'removing',
+      canRemove: removal !== 'linkChanged', leave: removal === 'linkChanged' ? 'Close' : 'Cancel', // Back online: there is nothing left to press but the way out
+      typedCode: { linkWrong: 'K7QM-2XFB', linkTyped: 'K7QM-2XFD' }[view] ?? '', codeWrong: String(view === 'linkWrong'), codeError: view === 'linkWrong' ? 'No server shows this code. Check it, or run the command again.' : '', codeEmpty: String(view === 'linkComputer')
     };
   }
 }

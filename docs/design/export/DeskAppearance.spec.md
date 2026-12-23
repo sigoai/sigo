@@ -3,7 +3,7 @@
 # Desktop · Appearance settings (DeskAppearance)
 
 - Source: [DeskAppearance.dc.html](../DeskAppearance.dc.html)
-- Source hash: `sha256:3289dde5d14d05aa`
+- Source hash: `sha256:0157345144768615`
 - Page title: Desktop · Appearance settings
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -48,7 +48,7 @@ State screenshots (run `pnpm design:render DeskAppearance` into `docs/design/exp
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--status-done`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fg-terminal`, `--fg-terminal-dim`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-selected`, `--fill-strong`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-done`, `--surface-canvas`, `--surface-float`, `--surface-ground`, `--surface-pane`, `--surface-popover`, `--surface-terminal`
 
 ## Structure
 
@@ -85,9 +85,9 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “)”
         - “pnpm check”
         - “●”
-        - “312 passed”
-        - “?”
-        - “Merge this branch”
+        - “All checks passed”
+        - “❯”
+        - “Type here, or answer an agent”
       - “Colors”
       - button aria-expanded=“{{colorsOpen}}” type=“button”
         - “Follow theme”
@@ -130,9 +130,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “)”
 - “pnpm check”
 - “●”
-- “312 passed”
-- “?”
-- “Merge this branch”
+- “All checks passed”
+- “❯”
+- “Type here, or answer an agent”
 - “Colors”
 - “Follow theme”
 - “Font”

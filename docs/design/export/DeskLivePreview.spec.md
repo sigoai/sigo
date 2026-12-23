@@ -3,7 +3,7 @@
 # Desktop · Live preview window (DeskLivePreview)
 
 - Source: [DeskLivePreview.dc.html](../DeskLivePreview.dc.html)
-- Source hash: `sha256:1eb971e0638a534a`
+- Source hash: `sha256:8a4035b58129181d`
 - Page title: Desktop · Live preview window
 - Group: Desktop / Web
 - Preview size: 1120 × 760
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `state` | enum | ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / expired / unavailable | "ready" |
+| `state` | enum | ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / unavailable | "ready" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| state=ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / expired / unavailable | desktop | not-started | 0 |
+| state=ready / opening / slow / waking / reconnecting / offline / offlineAtOpen / serverStopped / unavailable | desktop | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskLivePreview` into `docs/design/export/DeskLivePreview/`, 2×, not committed):
 
@@ -44,8 +44,6 @@ State screenshots (run `pnpm design:render DeskLivePreview` into `docs/design/ex
 | state=offlineAtOpen | light | `DeskLivePreview/state-offlineAtOpen.light.png` |
 | state=serverStopped | dark | `DeskLivePreview/state-serverStopped.dark.png` |
 | state=serverStopped | light | `DeskLivePreview/state-serverStopped.light.png` |
-| state=expired | dark | `DeskLivePreview/state-expired.dark.png` |
-| state=expired | light | `DeskLivePreview/state-expired.light.png` |
 | state=unavailable | dark | `DeskLivePreview/state-unavailable.dark.png` |
 | state=unavailable | light | `DeskLivePreview/state-unavailable.light.png` |
 
@@ -55,7 +53,7 @@ Does not reference shared components.
 
 ## Token
 
-`--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--tile-1`, `--tile-4`
+`--accent`, `--elevation-overlay`, `--fg`, `--fg-muted`, `--fg-on-accent`, `--fg-on-popover`, `--fg-on-primary`, `--fg-on-tile-1`, `--fg-on-tile-4`, `--fg-subtle`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--font-sans`, `--line`, `--line-control`, `--line-hair`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-ground`, `--surface-pane`, `--surface-pane-dim`, `--surface-popover`, `--tile-1`, `--tile-4`
 
 ## Structure
 
@@ -67,13 +65,12 @@ Only semantic elements, control flow (if / each) and component references are ke
       - svg
     - button aria-label=“Forward” type=“button” title=“Forward ⌘]”
       - svg
-    - h1 “Apple Pay checkout”
+    - h1 “Safari pay click”
     - “{{computer}}”
     - div role=“status”
       - if `{{reconnecting}}`
         - svg
         - “Reconnecting…”
-      - if `{{offline}}` “Offline”
     - button aria-label=“Reload” type=“button” title=“Reload ⌘R”
       - svg
   - main
@@ -87,7 +84,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - button type=“button” “Pay with Apple Pay”
         - “or pay by card”
         - “Email”
-        - “mei@example.com”
+        - “zio@example.com”
         - “Card number”
         - “4242 4242 4242 4242”
         - “Expires”
@@ -112,7 +109,7 @@ Only semantic elements, control flow (if / each) and component references are ke
     - if `{{offline}}`
       - div role=“status”
         - “{{computer}} is offline.”
-        - “Wake it to keep using this preview.”
+        - “The page goes on when it is back.”
     - if `{{isWaiting}}`
       - div role=“status”
         - svg
@@ -126,7 +123,7 @@ Only semantic elements, control flow (if / each) and component references are ke
         - h2 “{{title}}”
         - p “{{detail}}”
         - if `{{hasSecond}}`
-          - button type=“button” “Try again”
+          - button type=“button” “Open terminal”
         - button type=“button” “{{action}}”
 
 ## Copy
@@ -138,9 +135,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Back ⌘[”
 - “Forward”
 - “Forward ⌘]”
-- “Apple Pay checkout”
+- “Safari pay click”
 - “Reconnecting…”
-- “Offline”
 - “Reload”
 - “Reload ⌘R”
 - “Sample page”
@@ -152,7 +148,7 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Pay with Apple Pay”
 - “or pay by card”
 - “Email”
-- “mei@example.com”
+- “zio@example.com”
 - “Card number”
 - “4242 4242 4242 4242”
 - “Expires”
@@ -173,26 +169,26 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Total”
 - “$124.00”
 - “{{computer}} is offline.”
-- “Wake it to keep using this preview.”
+- “The page goes on when it is back.”
 - “Try again”
+- “Open terminal”
 
 ### Script (default data and state-switched copy)
 
 - “Cloud computer”
-- “zio's MacBook Air”
-- “Opening preview…”
-- “This is taking longer than usual.”
-- “Waking Cloud computer…”
-- “This usually takes about 5 seconds.”
+- “Mac mini”
+- “Opening the preview…”
+- “Still opening the preview”
+- “The Cloud computer has not answered yet.”
+- “Starting the Cloud computer…”
+- “It sleeps while nobody uses it. This takes about 5 seconds.”
 - “is offline”
-- “Wake it and check its internet connection. The preview opens by itself when it's back.”
+- “It may be asleep. The preview opens by itself when it is back.”
 - “Try again”
-- “The preview server stopped”
-- “Start it again in its terminal. The preview comes back by itself.”
-- “Open terminal”
+- “The site is not running any more”
+- “It ran in a terminal on”
+- “. Sigo can start it again there.”
+- “Start it again”
 - “This preview has ended”
-- “Sigo could not renew it. Reopen it to go back to the page you were on.”
-- “Reopen preview”
-- “This preview is no longer available”
-- “Its delivery was removed or has nothing to show. Go back to the Bot to see what changed.”
-- “Go to Bot”
+- “What it showed was replaced or removed. The Bot has the latest result.”
+- “Open Sentry on-call”

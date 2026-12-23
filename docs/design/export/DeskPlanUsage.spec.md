@@ -3,7 +3,7 @@
 # Desktop · Plan (DeskPlanUsage)
 
 - Source: [DeskPlanUsage.dc.html](../DeskPlanUsage.dc.html)
-- Source hash: `sha256:b3c1b16747336c93`
+- Source hash: `sha256:017f7d632eaa9ccb`
 - Page title: Desktop · Plan
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -17,7 +17,7 @@ Board attributes (`data-props` in the canvas attribute editor):
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
 | `platform` | enum | desktop / web | "desktop" |
-| `plan` | enum | free / pro / proYearly / max / canceling / pastDue / appStore | "free" |
+| `plan` | enum | free / pro / proYearly / max / canceling / pastDue / appStore / error | "pro" |
 
 Manifest records (`docs/design/manifest.json`):
 
@@ -27,6 +27,8 @@ Manifest records (`docs/design/manifest.json`):
 | platform=desktop, plan=free / pro / max | desktop | partial | 2 |
 | platform=web, plan=proYearly / canceling / pastDue / appStore | web | not-started | 0 |
 | platform=web, plan=free / pro / max | web | partial | 2 |
+| platform=desktop, plan=error | desktop | not-started | 0 |
+| platform=web, plan=error | web | not-started | 0 |
 
 State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/export/DeskPlanUsage/`, 2×, not committed):
 
@@ -60,6 +62,10 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 | platform=web, plan=pro | light | `DeskPlanUsage/platform-web__plan-pro.light.png` |
 | platform=web, plan=max | dark | `DeskPlanUsage/platform-web__plan-max.dark.png` |
 | platform=web, plan=max | light | `DeskPlanUsage/platform-web__plan-max.light.png` |
+| platform=desktop, plan=error | dark | `DeskPlanUsage/platform-desktop__plan-error.dark.png` |
+| platform=desktop, plan=error | light | `DeskPlanUsage/platform-desktop__plan-error.light.png` |
+| platform=web, plan=error | dark | `DeskPlanUsage/platform-web__plan-error.dark.png` |
+| platform=web, plan=error | light | `DeskPlanUsage/platform-web__plan-error.light.png` |
 
 ## Shared components
 
@@ -68,7 +74,7 @@ State screenshots (run `pnpm design:render DeskPlanUsage` into `docs/design/expo
 
 ## Token
 
-`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--radius-capsule`, `--radius-card`, `--radius-inner`, `--radius-panel`, `--radius-row`, `--status-attention`, `--surface-canvas`, `--surface-pane`, `--surface-popover`
+`--accent`, `--danger`, `--elevation-modal`, `--elevation-overlay`, `--elevation-rest`, `--fg`, `--fg-disabled`, `--fg-muted`, `--fg-on-danger`, `--fg-on-popover`, `--fg-on-primary`, `--fg-subtle`, `--fill-faint`, `--fill-hover`, `--fill-primary`, `--fill-regular`, `--fill-scrim`, `--fill-switch-off`, `--fill-switch-on`, `--fill-switch-thumb`, `--font-mono`, `--font-sans`, `--line`, `--line-control`, `--line-focus`, `--line-overlay`, `--line-well`, `--radius-capsule`, `--radius-card`, `--radius-panel`, `--radius-row`, `--surface-canvas`, `--surface-float`, `--surface-pane`, `--surface-popover`
 
 ## Structure
 
@@ -97,19 +103,20 @@ Only semantic elements, control flow (if / each) and component references are ke
         - “{{note}}”
         - “{{noteSub}}”
         - button type=“button” “{{noteAction}}”
-    - section aria-label=“Current plan”
-      - “{{name}}”
-      - “{{desc}}”
-      - if `{{action}}`
-        - button type=“button” “{{action}}”
-      - a → DeskPlans
-        - “Compare plans”
-        - svg
-    - section
-      - h2 “Usage”
-      - each `{{usage}}` as `u`
-        - “{{u.name}}”
-        - “{{u.value}}”
+    - if `{{hasPlan}}`
+      - section aria-label=“Current plan”
+        - “{{name}}”
+        - “{{desc}}”
+        - if `{{action}}`
+          - button type=“button” “{{action}}”
+        - a → DeskPlans
+          - “Compare plans”
+          - svg
+      - section
+        - h2 “Usage”
+        - each `{{usage}}` as `u`
+          - “{{u.name}}”
+          - “{{u.value}}”
 
 ## Copy
 
@@ -131,31 +138,30 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Free”
 - “Pro”
 - “Max”
-- “For one person getting started”
+- “For trying Sigo on your own”
 - “Upgrade to Pro”
 - “$10 per month, renews Jan 9”
 - “Manage billing”
 - “$96 per year, renews Dec 9, 2027”
 - “$25 per month, renews Jan 9”
-- “Ends Jan 9, no further charges”
+- “You will not be charged again.”
 - “$10 per month”
 - “Billed by the App Store, renews Jan 9”
-- “Manage in App Store”
+- “Open App Store”
 - “Pro ends on Jan 9”
-- “Nothing is deleted. What is over the Free limits is frozen, and you choose what stays active”
+- “Nothing is deleted. What Free has no room for pauses, and you choose what stays on.”
 - “Keep Pro”
-- “Visa 4242 was declined”
-- “Pro stays on until Jan 16 while we try again”
+- “Your card was declined”
+- “Visa ending in 4242. Pro stays on until Dec 29 while we try again.”
 - “Update payment”
+- “Your plan could not be loaded”
+- “Check your network. What you pay for keeps working.”
+- “Try again”
 - “Workspaces you own”
 - “Workspaces you joined”
 - “Active Tasks”
 - “Bots”
 - “Routines”
-- “Custom MCP servers”
-- “Storage”
-- “Cloud computer”
-- “With Pro”
-- “Workspaces and Tasks”
-- “No limit”
+- “MCP servers”
+- “Files”
 - “Cloud computer today”
