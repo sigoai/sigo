@@ -81,4 +81,13 @@ where
             .remove_scratch(request, &env_id, may_control)
             .await
     }
+
+    async fn remove_worktree(
+        &self,
+        caller: A::WorkbenchCtx,
+        request: RemoveWorktreeRequest,
+    ) -> Result<RemoveWorktreeResponse, Trailer> {
+        let may_control = caller.is_local_owner() || self.worktree.config.allow_remote_writes;
+        self.worktree.remove_worktree(request, may_control).await
+    }
 }

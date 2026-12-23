@@ -81,7 +81,11 @@ export {
   SettingsPageTitle,
 } from "./SettingsBlocks.tsx";
 export { ProviderMark } from "./ProviderMark.tsx";
+export { askOnce, QuestionDialog } from "./Question.tsx";
+export type { Question } from "./Question.tsx";
 export { SpaceMark } from "./SpaceMark.tsx";
+export type { SpaceColor, SpaceIcon } from "./SpaceMark.tsx";
+export type { SpaceShape } from "./dot-shapes.ts";
 export { AGENT_STATE_WORDS, agentMarkState, StateMark } from "./StateMark.tsx";
 export type { AgentMarkState, StateMarkProps } from "./StateMark.tsx";
 export { StatusBadgeDot } from "./StatusBadge.tsx";

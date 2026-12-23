@@ -7,11 +7,13 @@ import {
   EmptyArt,
   FoldTail,
   SpaceMark,
+  type SpaceShape,
   StateMark,
   TabLight,
 } from "./index.ts";
 
 const STATES: readonly AgentMarkState[] = ["needs", "working", "done", "idle"];
+const SHAPES: readonly SpaceShape[] = ["bottom-left", "center", "ring", "cross", "rise"];
 /** Two tabs of a strip, to move the light between them. */
 const TABS = [
   { x: 80, width: 180 },
@@ -47,8 +49,8 @@ function DotMarksFixture() {
         {STATES.map((state) => (
           <StateMark testID={`state-${state}`} state={state} />
         ))}
-        {[0, 1, 2, 3, 4].map((index) => (
-          <SpaceMark index={index} working={working()} />
+        {SHAPES.map((shape) => (
+          <SpaceMark icon={{ color: "label-blue", shape }} working={working()} />
         ))}
         <FoldTail testID="tail-needs" needs={2} working={0} />
         <FoldTail testID="tail-work" needs={0} working={working() ? 1 : 0} />

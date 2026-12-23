@@ -24,7 +24,9 @@ use sigo_layout_client::AgentState as LayoutAgentState;
 use tokio::sync::watch;
 
 use crate::add_phone::PairingHost;
+use crate::computers::ComputersManager;
 use crate::layout::{LayoutController, LayoutShellIntent, PEEK_PANE_ID};
+use crate::projection::ShellProjectionController;
 use crate::runtime::ShellRuntime;
 use crate::state::ShellError;
 use crate::window::WindowWorkGate;
@@ -526,6 +528,43 @@ impl InboxController {
             .await
             .map(|outcome| outcome.status.as_str().to_owned())
             .map_err(|err| ShellError::Workbench(err.to_string()))
+    }
+
+    /// Ends the program of an entry and takes the entry out of the list. A tab that shows it
+    /// closes with it; a program that already ended counts as done.
+    pub async fn end_entry_async(
+        &self,
+        core_id: &str,
+        terminal_id: &str,
+        computers: &ComputersManager,
+        projection: &ShellProjectionController,
+    ) -> Result<(), ShellError> {
+        let home = projection.environment_of_terminal(core_id, terminal_id);
+        if !self
+            .inner
+            .layout
+            .end_placed_terminal(core_id, terminal_id)
+            .await?
+        {
+            let (env, _) = computers
+                .resolve_environment_client(home.as_deref().unwrap_or("local"))
+                .await
+                .map_err(|_| ShellError::not_connected())?;
+            env.end_terminal(&env.snapshot().environment_id, core_id, terminal_id)
+                .await
+                .map_err(ShellError::from_environment)?;
+        }
+        self.inner
+            .state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entries_by_key
+            .remove(&(core_id.to_owned(), terminal_id.to_owned()));
+        self.publish_snapshot();
+        if let Some(environment_id) = home {
+            projection.remove_inbox_entry(&environment_id, core_id, terminal_id);
+        }
+        Ok(())
     }
 
     /// Marks an Inbox entry (`read`, `unread`, `snooze`, `unsnooze`, `mute`, `unmute`, `pin`,

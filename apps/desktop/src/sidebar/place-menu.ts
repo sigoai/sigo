@@ -2,6 +2,7 @@ import type { SidebarSpacesSliceVm } from "sigo-native";
 
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import { computerIcon } from "./sidebar-row.ts";
+import { computerName } from "./spaces-model.ts";
 
 /** Every Space under its computer, to choose where work runs (`DeskNewTerminal`). */
 export function placeMenu(
@@ -15,7 +16,7 @@ export function placeMenu(
     if (items.length > 0) items.push({ type: "separator" });
     items.push({
       id: `computer:${computer.environmentId}`,
-      label: computer.name,
+      label: computerName(computer),
       icon: computerIcon(computer),
       disabled: true,
       hint,

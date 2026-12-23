@@ -1,4 +1,4 @@
-import { type Accessor, computed, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, type Point, signal, Text, View, type ViewRef } from "nsh";
 import { Input } from "nsh/base";
 
 import {
@@ -9,6 +9,7 @@ import {
   foldTailLabel,
   Icon,
   IconButton,
+  type SpaceIcon,
   SpaceMark,
   StateMark,
   Tooltip,
@@ -21,7 +22,7 @@ export interface SidebarTreeRowProps {
   readonly onOpen: (row: SidebarRow) => void;
   readonly onFold: (row: SidebarRow, open: boolean) => void;
   readonly onAdd: (row: SidebarRow) => void;
-  readonly onMenu: (row: SidebarRow, at: Point) => void;
+  readonly onMenu: (row: SidebarRow, at: Point, view: ViewRef | null) => void;
   readonly onRename: (row: SidebarRow, name: string) => void;
   readonly onCancelRename: () => void;
 }
@@ -29,7 +30,9 @@ export interface SidebarTreeRowProps {
 /** Left inset by level. A Space is level with its computer: color and mark tell them apart. */
 const LEVEL_INSET = [9, 9, 34, 34] as const;
 
-const isComputer = (row: SidebarRow) => row.target.kind === "computer";
+/** A remote machine is one more computer to work on, so its row looks the same. */
+const isComputer = (row: SidebarRow) =>
+  row.target.kind === "computer" || row.target.kind === "machine";
 
 function nameClass(row: SidebarRow): string {
   const { selected, unread } = row;
@@ -40,14 +43,23 @@ function nameClass(row: SidebarRow): string {
   return `flex-1 min-w-0 ${size} ${tone} ${unread ? "font-medium" : ""} select-none truncate`;
 }
 
+/** Never drawn: a row without an icon has no dots. */
+const NO_ICON: SpaceIcon = { color: "label-gray", shape: "center" };
+
 function RowIcon(props: { readonly row: Accessor<SidebarRow> }) {
-  const index = computed(() => props.row().space?.index ?? -1);
+  const spaceIcon = computed<SpaceIcon | null>(() => props.row().space?.icon ?? null);
+  const hasDots = computed(() => spaceIcon() !== null);
   return (
     <View class="w-4 h-[18px] shrink-0 items-center justify-center">
       {() => {
         // The dots stay mounted while they start and stop, so the light does not jump.
-        if (index() >= 0) {
-          return <SpaceMark index={index()} working={Boolean(props.row().space?.working)} />;
+        if (hasDots()) {
+          return (
+            <SpaceMark
+              icon={spaceIcon() ?? NO_ICON}
+              working={Boolean(props.row().space?.working)}
+            />
+          );
         }
         const { bot, icon, program } = props.row();
         if (bot) return <BotMark seed={bot.seed} tone={bot.tone} />;
@@ -156,6 +168,7 @@ function describe(row: SidebarRow): string {
  */
 export function SidebarTreeRow(props: SidebarTreeRowProps) {
   const hovered = signal(false);
+  const view = signal<ViewRef | null>(null);
   const row = props.row;
   const selected = computed(() => row().selected);
   const level = computed(() => row().level);
@@ -167,6 +180,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
 
   return (
     <View
+      ref={(node) => view.set(node)}
       testID={`sidebar-row-${row().key}`}
       role="button"
       accessible={true}
@@ -197,7 +211,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
         else if (event.key === "ArrowRight") props.onFold(row(), true);
         else if (event.key === "ArrowLeft") props.onFold(row(), false);
       }}
-      onContextMenu={(event) => props.onMenu(row(), event.pagePosition)}
+      onContextMenu={(event) => props.onMenu(row(), event.pagePosition, view())}
     >
       <RowIcon row={row} />
       {() =>
@@ -230,7 +244,7 @@ export function SidebarTreeRow(props: SidebarTreeRowProps) {
       {() => (showAdd() && !computer() ? null : <RowEnd row={row} />)}
       {() =>
         showAdd() ? (
-          <View class={computer() ? "-ml-1.5 -mr-[7px]" : "-mr-1.5"}>
+          <View class={row().expanded === null ? "-mr-1.5" : "-ml-1.5 -mr-[7px]"}>
             <IconButton
               testID={`sidebar-add-${row().key}`}
               icon="plus"

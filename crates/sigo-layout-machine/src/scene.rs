@@ -253,11 +253,14 @@ pub struct UndoToastState {
     /// Increases every time the notice is shown or its text changes, so a shell timer that
     /// expires an older notice cannot dismiss a newer one.
     pub seq: u64,
-    /// Board variant: `"offer"`, `"several"`, `"fallback"`, `"partial"`, `"failed"`.
+    /// Board variant: `"offer"`, `"several"`, `"space"`, `"fallback"`, `"partial"`, `"failed"`.
     pub variant: String,
     pub text: String,
     pub detail: Option<String>,
     pub can_undo: bool,
+    /// Terminals that the close took off the screen; empty for the result of a restore.
+    #[serde(default)]
+    pub terminal_ids: Vec<String>,
 }
 
 /// Window chrome layout metrics for macOS full-screen alignment (`DP-050`, `DeskShell.dc.html`).
@@ -403,7 +406,12 @@ impl WorkbenchSceneMachine {
 
     #[must_use]
     pub fn active_tab_id(&self) -> Option<&str> {
-        let space_id = self.active_space_id.as_deref()?;
+        self.front_tab_in_space(self.active_space_id.as_deref()?)
+    }
+
+    /// The tab that shows when `space_id` comes to the front, once it has been there.
+    #[must_use]
+    pub fn front_tab_in_space(&self, space_id: &str) -> Option<&str> {
         self.recent_tabs_by_space
             .get(space_id)?
             .last()
@@ -889,6 +897,75 @@ impl WorkbenchSceneMachine {
         self.show_streak_toast();
     }
 
+    /// Adds to the close notice that the Space went away with its last tab.
+    pub fn note_space_closed(&mut self, space_name: &str) {
+        if let Some(toast) = self.undo_toast.as_mut() {
+            toast.detail = Some(format!("It was the last tab, so {space_name} closed too."));
+        }
+    }
+
+    /// Records the tabs of a Space that was closed as a whole, in the order they closed, under one
+    /// notice. `agents` of its terminals are agents. [`Self::closed_space_len`] says how many
+    /// entries bring the Space back.
+    pub fn record_closed_space(
+        &mut self,
+        entries: Vec<ClosedEntry>,
+        space_name: &str,
+        agents: impl Fn(&str) -> bool,
+    ) {
+        self.undo_streak = entries.len();
+        self.closed_history.extend(entries);
+        // A Space with more tabs than the history keeps still comes back whole.
+        let keep = MAX_CLOSED_HISTORY.max(self.undo_streak);
+        let extra = self.closed_history.len().saturating_sub(keep);
+        self.closed_history.drain(..extra);
+
+        let terminals = self.streak_terminals();
+        let (count, what) = match terminals.iter().filter(|id| agents(id)).count() {
+            0 => (terminals.len(), "terminal"),
+            count => (count, "agent"),
+        };
+        let detail = match count {
+            0 => None,
+            1 => Some(format!("1 {what} still runs.")),
+            count => Some(format!("{count} {what}s still run.")),
+        };
+        self.set_undo_toast("space", format!("Closed {space_name}."), detail, true);
+        self.name_streak_terminals(terminals);
+    }
+
+    /// Entries that `Reopen Closed` restores together, while the notice of a closed Space shows.
+    #[must_use]
+    pub fn closed_space_len(&self) -> Option<usize> {
+        self.undo_toast
+            .as_ref()
+            .is_some_and(|toast| toast.variant == "space")
+            .then_some(self.undo_streak)
+    }
+
+    /// Terminals taken off the screen by the closes that the notice counts.
+    fn streak_terminals(&self) -> Vec<String> {
+        let first = self.closed_history.len().saturating_sub(self.undo_streak);
+        let mut terminals: Vec<String> = Vec::new();
+        for id in self
+            .closed_history
+            .iter()
+            .skip(first)
+            .flat_map(ClosedEntry::hidden_terminals)
+        {
+            if !terminals.contains(&id) {
+                terminals.push(id);
+            }
+        }
+        terminals
+    }
+
+    fn name_streak_terminals(&mut self, terminals: Vec<String>) {
+        if let Some(toast) = self.undo_toast.as_mut() {
+            toast.terminal_ids = terminals;
+        }
+    }
+
     /// Shows the close notice for the current streak, or hides it when the streak is empty.
     fn show_streak_toast(&mut self) {
         self.undo_streak = self.undo_streak.min(self.closed_history.len());
@@ -912,6 +989,8 @@ impl WorkbenchSceneMachine {
             }
         };
         self.set_undo_toast(variant, text, None, true);
+        let terminals = self.streak_terminals();
+        self.name_streak_terminals(terminals);
     }
 
     fn set_undo_toast(
@@ -928,6 +1007,7 @@ impl WorkbenchSceneMachine {
             text,
             detail,
             can_undo,
+            terminal_ids: Vec::new(),
         });
     }
 
@@ -997,6 +1077,37 @@ impl WorkbenchSceneMachine {
                 false,
             );
         }
+    }
+
+    /// Records the result of opening a closed Space again: `open` of its terminals show again and
+    /// `ended` had ended.
+    pub fn record_space_restore_outcome(&mut self, open: usize, ended: usize) {
+        self.undo_streak = 0;
+        self.undo_toast = None;
+        let had_ended = match ended {
+            0 => return,
+            1 => String::from("One had ended."),
+            count => format!("{count} had ended."),
+        };
+        let (variant, text, detail) = match open {
+            0 => (
+                "failed",
+                String::from("The Space could not be opened again"),
+                String::from("Its terminals ended in the meantime."),
+            ),
+            1 => (
+                "partial",
+                String::from("1 terminal is open again"),
+                had_ended,
+            ),
+            count => (
+                "partial",
+                format!("{count} terminals are open again"),
+                had_ended,
+            ),
+        };
+        let can_undo = open == 0 && !self.closed_history.is_empty();
+        self.set_undo_toast(variant, text, Some(detail), can_undo);
     }
 
     /// Hides the notice. With `Some(seq)` (a shell timer expiring), only the notice with that
@@ -1444,6 +1555,33 @@ mod tests {
 
     fn toast_text(machine: &WorkbenchSceneMachine) -> Option<&str> {
         machine.undo_toast().map(|t| t.text.as_str())
+    }
+
+    #[test]
+    fn a_space_opened_again_says_what_had_ended() {
+        let mut machine = WorkbenchSceneMachine::new();
+        let after = |machine: &mut WorkbenchSceneMachine, open, ended| {
+            machine
+                .record_closed_space(vec![closed("a", true), closed("b", true)], "sigo", |_| true);
+            assert_eq!(machine.closed_space_len(), Some(2));
+            machine.record_space_restore_outcome(open, ended);
+            assert_eq!(machine.closed_space_len(), None);
+            machine
+                .undo_toast()
+                .map(|toast| (toast.variant.clone(), toast.text.clone()))
+        };
+        assert_eq!(after(&mut machine, 2, 0), None);
+        assert_eq!(
+            after(&mut machine, 1, 1),
+            Some(("partial".into(), "1 terminal is open again".into()))
+        );
+        assert_eq!(
+            after(&mut machine, 0, 2),
+            Some((
+                "failed".into(),
+                "The Space could not be opened again".into()
+            ))
+        );
     }
 
     #[test]

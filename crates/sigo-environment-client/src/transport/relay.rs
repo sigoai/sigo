@@ -17,8 +17,8 @@ use sigo_protocol::access::v1::{
 };
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::terminals::v1::{
-    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse,
-    TerminalDirectoryServiceClient, WorktreeServiceClient,
+    GetInboxRequest, InboxServiceClient, ReconnectMachineRequest, RemoveMachineRequest,
+    StreamInboxDisplayResponse, TerminalDirectoryServiceClient, WorktreeServiceClient,
 };
 use sigo_relay_initiator::{
     ApprovalPollOutcome, BootstrapGrantProvider, DESKTOP_WORKBENCH_ORIGIN, InitiatorOutcome,
@@ -41,9 +41,9 @@ use crate::inbox_handoff::{
     map_stream_inbox_display_response,
 };
 use crate::proto_edge::{
-    build_create_terminal_request, build_rename_space_request, build_rerun_terminal_request,
-    map_catalog, map_diagnostics, map_edit_layout, map_hello, map_inbox, map_read_layout,
-    map_remote_devices, map_rpc_error, map_status,
+    build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
+    build_rerun_terminal_request, map_catalog, map_diagnostics, map_edit_layout, map_hello,
+    map_inbox, map_read_layout, map_remote_devices, map_rpc_error, map_status,
 };
 use crate::transport::{
     BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
@@ -55,9 +55,10 @@ use crate::types::{
     LayoutSnapshot, TerminalStreamPriority, TransportTarget,
 };
 use crate::worktree::{
-    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, WorktreeSourceInfo,
-    build_enter_worktree_request, build_get_agent_availability_request,
-    map_enter_worktree_response, map_get_agent_availability_response,
+    AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, WorktreeRemovalInfo,
+    WorktreeRemovalStep, WorktreeSourceInfo, build_enter_worktree_request,
+    build_get_agent_availability_request, build_remove_worktree_request,
+    map_enter_worktree_response, map_get_agent_availability_response, map_remove_worktree_response,
 };
 
 /// Consumer-owned credential port for [`RelayConnector`].
@@ -479,6 +480,82 @@ impl EnvironmentConnectionPort for RelayMuxConnection {
                 .await
                 .map_err(map_rpc_error)?;
             map_edit_layout(resp)
+        })
+    }
+
+    fn end_terminal<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = build_end_terminal_request(environment_id, core_id, terminal_id);
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .end_terminal(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn reconnect_machine<'a>(
+        &'a self,
+        environment_id: &'a str,
+        machine_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = ReconnectMachineRequest {
+            environment_id: environment_id.to_owned(),
+            machine_id: machine_id.to_owned(),
+        };
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .reconnect_machine(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn remove_machine<'a>(
+        &'a self,
+        environment_id: &'a str,
+        machine_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.rpc();
+        let req = RemoveMachineRequest {
+            environment_id: environment_id.to_owned(),
+            machine_id: machine_id.to_owned(),
+        };
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .remove_machine(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn remove_worktree<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        step: &'a WorktreeRemovalStep,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
+        let req = build_remove_worktree_request(core_id, space_id, step);
+        let rpc = self.rpc();
+        Box::pin(async move {
+            let resp = WorktreeServiceClient::new(rpc?)
+                .remove_worktree(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_remove_worktree_response(resp))
         })
     }
 

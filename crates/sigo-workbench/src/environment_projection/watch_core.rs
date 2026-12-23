@@ -125,7 +125,16 @@ impl EnvironmentProjectionHub {
                     break;
                 };
                 match res {
-                    Ok(CoreEventNotification::Heartbeat) => {}
+                    Ok(CoreEventNotification::Heartbeat) => {
+                        self.check_machines(
+                            &streams,
+                            &core_id,
+                            &core_name,
+                            &session,
+                            &environment_id,
+                        )
+                        .await;
+                    }
                     Ok(CoreEventNotification::Unknown { method, .. }) => {
                         tracing::debug!(core_id = %core_id, method = %method, "ignoring unknown core notification");
                     }
@@ -202,6 +211,53 @@ impl EnvironmentProjectionHub {
             break;
         }
         self.inner.watcher_exited.notify_one();
+    }
+
+    /// The core sends no event when a machine comes, goes or is renamed. Its heartbeat is a moment
+    /// to look that needs no timer here.
+    async fn check_machines(
+        &self,
+        streams: &TerminalStreams,
+        core_id: &str,
+        core_name: &str,
+        session: &CoreSession,
+        environment_id: &str,
+    ) {
+        let Ok(machines) = session.machine_list().await.map(|list| list.machines) else {
+            return;
+        };
+        let changed = self
+            .inner
+            .state
+            .lock_unpoisoned()
+            .hosts
+            .get(core_id)
+            .and_then(|host| host.last_feed_snapshot.as_ref())
+            .is_some_and(|known| {
+                !known
+                    .machines
+                    .iter()
+                    .map(|m| (&m.id, &m.name, &m.state))
+                    .eq(machines.iter().map(|m| (&m.id, &m.name, &m.state)))
+            });
+        if !changed {
+            return;
+        }
+        let all = TerminalListParams {
+            all: Some(true),
+            labels: None,
+        };
+        if let Ok(list) = session.terminal_list(all).await {
+            self.apply_manual_refresh(
+                streams,
+                core_id,
+                core_name,
+                session,
+                &list.terminals,
+                &machines,
+                environment_id,
+            );
+        }
     }
 
     #[expect(

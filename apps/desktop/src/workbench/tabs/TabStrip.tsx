@@ -10,10 +10,18 @@ import {
   type ViewRef,
 } from "nsh";
 import { Button as NshButton, Tabs as NshTabs } from "nsh/base";
-import type { LayoutShellSnapshot, ScratchSnapshot, TabBarSliceVm } from "sigo-native";
+import type {
+  LayoutShellSnapshot,
+  ScratchSnapshot,
+  SidebarInboxSliceVm,
+  TabBarSliceVm,
+} from "sigo-native";
 
 import { registerComponentCommand } from "../../shortcuts/index.ts";
+import { endQuestion } from "../../sidebar/end-questions.ts";
+import { markRows } from "../../sidebar/sidebar-menus.ts";
 import {
+  askOnce,
   FoldTail,
   Icon,
   IconButton,
@@ -50,6 +58,8 @@ export interface TabStripProps {
   /** Tells the computer the agents are looked up on; the Space's own when it is not given. */
   readonly layout?: Accessor<LayoutShellSnapshot>;
   readonly scratch?: Accessor<ScratchSnapshot>;
+  /** What is known about the agents in the tabs, for their menus. */
+  readonly inbox?: Accessor<SidebarInboxSliceVm>;
   /** Files of the Space. No button without it. */
   readonly files?: StripFiles;
   readonly onOpenNewTerminal: () => void;
@@ -107,6 +117,23 @@ export function TabStrip(props: TabStripProps): JSX.Element {
   const select = (tabId: string) => run({ type: "selectTab", ...inSpace(), tabId });
   const close = (tabId: string) =>
     run({ type: "closeTab", ...inSpace(), tabId, disposition: "keep" });
+  const end = (tabId: string) => {
+    const tab = tabs().find((item) => item.id === tabId);
+    if (!tab) return;
+    const intent = { type: "closeTab", ...inSpace(), tabId, disposition: "end" } as const;
+    // The tab goes with everything in it, not only with the agent it is named after.
+    const what =
+      tab.terminalIds.length > 1
+        ? ({ noun: "terminal", count: tab.terminalIds.length } as const)
+        : ({ noun: "agent", count: 1, name: tab.title } as const);
+    askOnce(
+      endQuestion(what, async () => {
+        await actions.dispatch(intent).catch(() => {
+          throw new Error("Could not end it. Check the computer and try again.");
+        });
+      }),
+    );
+  };
   const move = (tabId: string, index: number) =>
     run({ type: "moveTab", ...inSpace(), tabId, index });
 
@@ -159,10 +186,20 @@ export function TabStrip(props: TabStripProps): JSX.Element {
   const openTabMenu = (tabId: string, at: Point) => {
     const index = tabs().findIndex((tab) => tab.id === tabId);
     if (index < 0) return;
-    const entries = tabMenu(index, tabs().length, {
+    const tab = tabs()[index];
+    const entry = props
+      .inbox?.()
+      .entries.find(
+        (one) =>
+          one.environmentId === props.tabBar().environmentId &&
+          one.terminalId === tab?.terminalIds[0],
+      );
+    const agent = tab?.isAgent ? (entry ? markRows({ ...entry, entry }, actions) : []) : null;
+    const entries = tabMenu(index, tabs().length, agent, {
       rename: () => renamingId.set(tabId),
       move: (to) => move(tabId, to),
       close: () => close(tabId),
+      end: () => end(tabId),
     });
     openMenu("tab", entries, at);
   };
@@ -237,7 +274,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
                 testID="tab-more"
                 class="h-7 px-2 flex-row items-center gap-[5px] rounded-(--radius-row) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
                 accessibilityLabel={hidden().label}
-                tooltip={<Tooltip>{hidden().label}</Tooltip>}
+                tooltip={<Tooltip placement="bottom">{hidden().label}</Tooltip>}
                 hasPopup
                 onPress={() =>
                   void openBelow(moreRef(), "tab-more", moreTabsMenu(split().hidden, select))
@@ -263,7 +300,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
             iconSize="md"
             tone="subtle"
             accessibilityLabel={`New in ${spaceName()}`}
-            tooltip={<Tooltip>{`New in ${spaceName()} ⌘T`}</Tooltip>}
+            tooltip={<Tooltip placement="bottom">{`New in ${spaceName()} ⌘T`}</Tooltip>}
             onPress={openCreateMenu}
           />
         </View>
@@ -279,7 +316,7 @@ export function TabStrip(props: TabStripProps): JSX.Element {
               iconSize="md"
               tone={files.open() ? "default" : "subtle"}
               accessibilityLabel="Files"
-              tooltip={<Tooltip>{`Files of ${spaceName()} ⇧⌘E`}</Tooltip>}
+              tooltip={<Tooltip placement="bottom">{`Files of ${spaceName()} ⇧⌘E`}</Tooltip>}
               pressed={files.open()}
               {...(files.open() && { class: "bg-fill-selected" })}
               onPress={files.toggle}

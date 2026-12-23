@@ -10,6 +10,7 @@ function tab(id: string, more: Partial<TabItemSliceVm> = {}): TabItemSliceVm {
     id,
     title: id,
     explicitName: null,
+    terminalIds: [],
     active: false,
     available: true,
     programKey: null,

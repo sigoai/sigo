@@ -1,20 +1,26 @@
 import { Canvas, token } from "nsh";
 
 import { type LightStep, movesWhile, useLight } from "./dot-motion.ts";
-import { spaceMarkDots } from "./dot-shapes.ts";
+import { spaceMarkDots, type SpaceShape } from "./dot-shapes.ts";
 
-/** Given out in turn. The three state colors and what is close to them stay out. */
-const SPACE_COLORS = ["label-blue", "label-violet", "label-teal"] as const;
+/** The three state colors and what is close to them stay out. */
+// oxlint-disable-next-line sigo/derive-from-schema -- Colors of a Space are unrelated to the status colors of Tasks.
+export type SpaceColor = "label-blue" | "label-violet" | "label-teal" | "label-gray";
+
+export interface SpaceIcon {
+  readonly color: SpaceColor;
+  readonly shape: SpaceShape;
+}
+
 const SIZE = 17;
 const SCALE = SIZE / 24;
 
 /**
- * The mark of a Space (`DeskShell.dc.html`, decision 0179): 3 by 3 dots that grow towards one
- * corner. `index` gives its color and its corner. The light goes left and right through it while
- * an agent works in it.
+ * The mark of a Space (`DeskShell.dc.html`, decisions 0179 and 0181): 3 by 3 dots. The light goes
+ * left and right through it while an agent works in it.
  */
 export function SpaceMark(props: {
-  readonly index: number;
+  readonly icon: SpaceIcon;
   readonly working?: boolean;
   readonly testID?: string;
 }) {
@@ -26,9 +32,9 @@ export function SpaceMark(props: {
       accessibilityElementsHidden
       {...(props.testID !== undefined && { testID: props.testID })}
       draw={(cx) => {
-        cx.fillStyle = token(SPACE_COLORS[props.index % SPACE_COLORS.length] ?? "label-blue");
+        cx.fillStyle = token(props.icon.color);
         const live = moving();
-        spaceMarkDots(props.index).forEach((column, i) => {
+        spaceMarkDots(props.icon.shape).forEach((column, i) => {
           for (const dot of column) {
             const r = dot.r * SCALE;
             cx.beginPath();

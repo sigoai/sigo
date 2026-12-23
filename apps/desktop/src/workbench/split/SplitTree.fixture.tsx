@@ -7,6 +7,7 @@ import type {
 } from "sigo-native";
 
 import { fixturePaneEditDefaults } from "../../shell/fixture-snapshots.ts";
+import { HIDDEN_NOTICE } from "../chrome/notice-fixture-data.ts";
 import { SplitTree } from "./SplitTree.tsx";
 
 function makePane(id: string, visible: boolean, zoomed: boolean, solo: boolean): PaneChromeVm {
@@ -78,7 +79,7 @@ function makeLayout(
       depth: 0,
       helpers: [],
     },
-    undoToast: { visible: false, seq: 0, variant: "info", text: "", detail: "", canUndo: false },
+    undoToast: HIDDEN_NOTICE,
     worktreePicker: {
       open: false,
       mode: "open",

@@ -35,6 +35,11 @@ use crate::types::{
     TransportTarget,
 };
 
+/// Ending a program waits until it is gone.
+const END_TERMINAL_TIMEOUT: Duration = Duration::from_secs(15);
+/// The daemon lets a dial over SSH take half a minute.
+const RECONNECT_MACHINE_TIMEOUT: Duration = Duration::from_secs(40);
+
 /// Relay-side access state plus the last local Hello mismatch, kept between snapshots.
 #[derive(Debug, Default, Clone)]
 struct RelayStateDetail {
@@ -368,6 +373,47 @@ impl EnvironmentClient {
             self.inner.options.rpc_timeout,
         )
         .await
+    }
+
+    /// Executes `TerminalDirectoryService/EndTerminal`. Never auto-replayed.
+    pub async fn end_terminal(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Result<(), EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
+        conn.end_terminal(environment_id, core_id, terminal_id, timeout)
+            .await
+    }
+
+    /// Executes `TerminalDirectoryService/ReconnectMachine`. Never auto-replayed.
+    pub async fn reconnect_machine(
+        &self,
+        environment_id: &str,
+        machine_id: &str,
+    ) -> Result<(), EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        let timeout = self
+            .inner
+            .options
+            .rpc_timeout
+            .max(RECONNECT_MACHINE_TIMEOUT);
+        conn.reconnect_machine(environment_id, machine_id, timeout)
+            .await
+    }
+
+    /// Executes `TerminalDirectoryService/RemoveMachine`. Never auto-replayed.
+    pub async fn remove_machine(
+        &self,
+        environment_id: &str,
+        machine_id: &str,
+    ) -> Result<(), EnvironmentClientError> {
+        let conn = self.ensure_channel().await?;
+        let timeout = self.inner.options.rpc_timeout.max(END_TERMINAL_TIMEOUT);
+        conn.remove_machine(environment_id, machine_id, timeout)
+            .await
     }
 
     /// Executes `LayoutService/EditLayout` (`RenameIntent` for a Space). Never auto-replayed.

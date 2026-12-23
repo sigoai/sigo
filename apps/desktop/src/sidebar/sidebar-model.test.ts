@@ -31,6 +31,7 @@ const terminal = (
   coreId: "core",
   terminalId,
   title: terminalId,
+  givenName: null,
   programKey: "claude",
   isAgent: true,
   resting: false,
@@ -124,6 +125,8 @@ function places(
     agents: collectAgents({ spaces, inbox, bots: undefined }),
     current: NOWHERE,
     folds: NO_FOLDS,
+    icons: {},
+    reconnecting: new Set(),
     verificationCodes: new Map(),
     nowMs: 0,
     ...over,
@@ -194,7 +197,24 @@ test("sidebar places: folds of a person win, and the colors of Spaces stay", () 
   const rows = places(spaces, inboxOf([]), { folds });
   expect(rows.map((row) => row.name)).toEqual(["This computer", "vps-tokyo", "api"]);
   // Third of all Spaces, although the first two are folded away.
-  expect(rows.at(-1)?.space?.index).toBe(2);
+  expect(rows.at(-1)?.space?.icon.color).toBe("label-teal");
+});
+
+test("sidebar places: the own computer has no host name, and agents outside Spaces show their folder", () => {
+  const spaces = makeSpaces();
+  const [self, ...others] = spaces.computers;
+  if (!self) throw new Error("The fixture has no computer");
+  const named = { ...spaces, computers: [{ ...self, name: "alexs-MacBook-Pro.local" }, ...others] };
+  const [row] = places(named, inboxOf([]));
+  expect([row?.name, row?.addLabel]).toEqual(["This computer", "New Space on this computer"]);
+
+  const outside = { spaceName: "", computerName: "alexs-MacBook-Pro.local" };
+  const inbox = inboxOf([
+    entry("t1", "Done", { ...outside, cwd: "/Users/alex/code/acme-app/" }),
+    entry("t2", "Done", { ...outside, cwd: "" }),
+  ]);
+  const leads = groups(named, inbox).flatMap((group) => group.rows.map((one) => one.lead));
+  expect(leads).toEqual(["acme-app", "This computer"]);
 });
 
 test("sidebar places: an offline computer is folded and has no button", () => {

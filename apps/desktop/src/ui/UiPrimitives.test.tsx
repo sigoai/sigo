@@ -63,3 +63,10 @@ test("theme switching, tab switching, list updates, overlays, toasts, and menu w
   await app.press("Sync App Menu");
   expect(app.shows("Menu action: split-right | Syncs: 1 | Last: fixture-create")).toBe(true);
 });
+
+test("a tooltip shows its words, not an empty bubble", async () => {
+  const app = await open("./UiPrimitives.fixture.tsx", { platform: "macos" });
+  expect(app.shows("text:Add row")).toBe(false);
+  await app.hover("id:append-row-btn");
+  await app.waitFor("text:Add row");
+});

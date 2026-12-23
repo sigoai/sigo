@@ -8,6 +8,8 @@ export interface SidebarTerminalSliceVm {
   readonly coreId: string;
   readonly terminalId: string;
   readonly title: string;
+  /** The name a person gave it: of its pane, or of the tab it is alone in; null without one. */
+  readonly givenName: string | null;
   readonly programKey: string;
   readonly isAgent: boolean;
   /** A shell at its prompt, or a program that ended: in the title menu, not in the sidebar. */
@@ -42,6 +44,8 @@ export interface RemoteMachineGroupSliceVm {
   readonly online: boolean;
   readonly freshness: string;
   readonly terminalCount: number;
+  /** When it entered its present state, in Unix milliseconds; null while it is connected. */
+  readonly sinceMs: number | null;
 }
 
 export interface ComputerGroupSliceVm {

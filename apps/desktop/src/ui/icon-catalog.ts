@@ -35,6 +35,7 @@ import gitBranchSvg from "./assets/icons/git-branch.svg";
 import globeSvg from "./assets/icons/globe.svg";
 import gripHorizontalSvg from "./assets/icons/grip-horizontal.svg";
 import gripVerticalSvg from "./assets/icons/grip-vertical.svg";
+import gripSvg from "./assets/icons/grip.svg";
 import homeSvg from "./assets/icons/home.svg";
 import imageSvg from "./assets/icons/image.svg";
 import inboxSvg from "./assets/icons/inbox.svg";
@@ -123,6 +124,7 @@ export const ICON_ASSETS = {
   "folder-open": folderOpenSvg,
   "git-branch": gitBranchSvg,
   globe: globeSvg,
+  grip: gripSvg,
   "grip-horizontal": gripHorizontalSvg,
   "grip-vertical": gripVerticalSvg,
   home: homeSvg,

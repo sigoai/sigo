@@ -3,7 +3,7 @@
 # Component · DeskShell desktop shell (DeskShell)
 
 - Source: [DeskShell.dc.html](../DeskShell.dc.html)
-- Source hash: `sha256:85bd4fdf4e2315b1`
+- Source hash: `sha256:946b5cf0c8e95258`
 - Page title: Component · Desktop shell
 - Group: Shared components
 - Preview size: 1440 × 900
@@ -339,6 +339,8 @@ Only semantic elements, control flow (if / each) and component references are ke
         - svg
       - “{{notice.text}}”
       - if `{{notice.detail}}` “{{notice.detail}}”
+      - if `{{notice.other}}`
+        - button type=“button” “{{notice.other}}”
       - if `{{notice.action}}`
         - button type=“button”
           - “{{notice.action}}”
@@ -479,7 +481,9 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “M6 4a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 16a2 2 0 1 0 0 4a2 2 0 1 0 0-4M6 8v8m0-4h6m5-5v10m-5-5h10”
 - “Open worktree…”
 - “M12 10v6m-3-3h6m5 7H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h4l2 2h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2Z”
+- “This computer”
 - “New Space on”
+- “this computer”
 - “Offline”
 - “New Space”
 - “New in”

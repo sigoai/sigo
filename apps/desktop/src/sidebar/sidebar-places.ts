@@ -18,7 +18,9 @@ import {
   spaceKey,
   tailOf,
 } from "./sidebar-row.ts";
+import { spaceIconOf, type SpaceIcons } from "./space-icons.ts";
 import {
+  computerName,
   groupSpaces,
   resolveComputerStatusInfo,
   resolveRemoteMachineNotice,
@@ -29,6 +31,9 @@ export interface SidebarPlacesInput {
   readonly agents: readonly SidebarAgent[];
   readonly current: SidebarCurrent;
   readonly folds: SidebarFolds;
+  readonly icons: SpaceIcons;
+  /** Remote machines that are being reached again, by row key. */
+  readonly reconnecting: ReadonlySet<string>;
   readonly verificationCodes: ReadonlyMap<string, string>;
   readonly nowMs: number;
 }
@@ -42,7 +47,7 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
   return input.spaces.computers.flatMap((computer) => {
     const first = spaceIndex;
     const groups = groupSpaces(computer.spaces);
-    // The color of a Space comes from its place among all of them, folded ones too.
+    // The icon of a Space comes from its place among all of them, folded ones too.
     spaceIndex += groups.length;
     const head = computerRow(computer, input);
     if (head.expanded !== true) return [head];
@@ -54,7 +59,7 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
         ),
       ),
       ...(groups.length === 0 && computer.canCreate ? [newSpaceRow(computer)] : []),
-      ...computer.remoteMachines.map(machineRow),
+      ...computer.remoteMachines.map((machine) => machineRow(machine, input)),
     ];
     const end = rows.pop() ?? head;
     return [...rows, { ...end, last: true }];
@@ -62,7 +67,8 @@ export function buildPlaceRows(input: SidebarPlacesInput): readonly SidebarRow[]
 }
 
 function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput): SidebarRow {
-  const { environmentId, name } = computer;
+  const { environmentId } = computer;
+  const name = computerName(computer);
   const code = input.verificationCodes.get(environmentId);
   const status = resolveComputerStatusInfo(computer, {
     nowMs: input.nowMs,
@@ -86,7 +92,7 @@ function computerRow(computer: ComputerGroupSliceVm, input: SidebarPlacesInput):
     tail: open || off ? null : tailOf(here),
     extra: status.label?.startsWith("Offline") ? "Offline" : (status.label ?? ""),
     expanded: off ? null : open,
-    addLabel: off || !computer.canCreate ? "" : `New Space on ${name}`,
+    addLabel: off || !computer.canCreate ? "" : newSpaceOn(computer),
     last: !open,
     tip: [name, status.label ?? ""].filter(Boolean).join(", "),
   };
@@ -97,7 +103,7 @@ function spaceRow(
   computer: ComputerGroupSliceVm,
   space: SidebarSpaceSliceVm,
   index: number | null,
-  { spaces, agents, current }: SidebarPlacesInput,
+  { spaces, agents, current, icons }: SidebarPlacesInput,
 ): SidebarRow {
   const { environmentId, spaceId, displayName: name } = space;
   const selected =
@@ -112,14 +118,15 @@ function spaceRow(
   const working = hidden !== null && hidden.working > 0;
   const branch = space.branch?.trim() ?? "";
   const behind = space.behind ? `↓${space.behind}` : "";
+  const key = spaceKey(environmentId, spaceId);
   return {
     ...PLAIN_ROW,
-    key: spaceKey(environmentId, spaceId),
+    key,
     target: { kind: "space", computer, space },
     level: index === null ? 2 : 1,
     name,
     icon: index === null ? "git-branch" : null,
-    space: index === null ? null : { index, working },
+    space: index === null ? null : { icon: spaceIconOf(icons, key, index), working },
     selected,
     quiet: index === null,
     // A worktree has no dots that could move, so it shows the mark of an agent instead.
@@ -132,6 +139,9 @@ function spaceRow(
   };
 }
 
+const newSpaceOn = (computer: ComputerGroupSliceVm) =>
+  `New Space on ${computer.isSelf ? "this computer" : computer.name}`;
+
 function newSpaceRow(computer: ComputerGroupSliceVm): SidebarRow {
   return {
     ...PLAIN_ROW,
@@ -141,21 +151,26 @@ function newSpaceRow(computer: ComputerGroupSliceVm): SidebarRow {
     name: "New Space",
     icon: "plus",
     off: true,
-    tip: `New Space on ${computer.name}`,
+    tip: newSpaceOn(computer),
   };
 }
 
-function machineRow(machine: RemoteMachineGroupSliceVm): SidebarRow {
+function machineRow(
+  machine: RemoteMachineGroupSliceVm,
+  { reconnecting }: SidebarPlacesInput,
+): SidebarRow {
   const notice = resolveRemoteMachineNotice(machine);
+  const key = `machine:${machine.environmentId}:${machine.id}`;
+  const offline = reconnecting.has(key) ? "Connecting…" : "Offline";
   return {
     ...PLAIN_ROW,
-    key: `machine:${machine.environmentId}:${machine.id}`,
+    key,
     target: { kind: "machine", machine },
     level: 1,
     name: machine.name,
     icon: "server",
     off: !machine.online,
-    extra: machine.online ? "" : "Offline",
+    extra: machine.online ? "" : offline,
     addLabel: notice.showNewSpace ? `New Space on ${machine.name}` : "",
     tip: [machine.name, notice.label].filter(Boolean).join(", "),
   };

@@ -8,6 +8,7 @@ import {
   makeFixtureSidebarInbox,
   makeFixtureSidebarSpaces,
 } from "../shell/fixture-snapshots.ts";
+import { QuestionDialog } from "../ui/index.ts";
 import { makeFixtureBotsSlice } from "./bots-fixture-data.ts";
 import { DeskSidebar } from "./DeskSidebar.tsx";
 
@@ -46,6 +47,7 @@ function makeSpaces(): SidebarSpacesSliceVm {
       coreId: "core",
       terminalId,
       title: terminalId,
+      givenName: null,
       programKey: PROGRAMS[terminalId] ?? "claude",
       isAgent: terminalId !== "dev",
       resting: false,
@@ -65,7 +67,22 @@ function makeSpaces(): SidebarSpacesSliceVm {
     computers: [
       {
         ...self,
-        name: "MacBook Pro",
+        // As macOS reports it. The row says `This computer`.
+        name: "alexs-MacBook-Pro.local",
+        remoteMachines: [
+          {
+            environmentId: self.environmentId,
+            id: "build-box",
+            name: "build-box",
+            state: "offline",
+            why: "ssh could not reach it",
+            sinceMs: ago(2),
+            host: null,
+            online: false,
+            freshness: "live",
+            terminalCount: 0,
+          },
+        ],
         spaces: [
           space("space-1", ["t1", "slow", "audit", "dev"], {
             displayName: "sigo",
@@ -130,6 +147,8 @@ const bots = signal(makeFixtureBotsSlice("populated", "solo", true, false, false
 const layout = signal(makeFixtureLayoutSnapshot(theme, false, false, true));
 const waiting = signal(false);
 const lastAction = signal("");
+let failsOnce = true;
+let finishReconnect: () => void = () => undefined;
 
 function DeskSidebarFixture() {
   const log =
@@ -147,7 +166,6 @@ function DeskSidebarFixture() {
         deviceWaiting={waiting}
         nowMs={NOW}
         onOpenNewTerminal={log("newTerminal")}
-        skipNativePopup
         actions={{
           openAgent: (coreId, terminalId) => {
             log("openAgent")(coreId, terminalId);
@@ -156,11 +174,44 @@ function DeskSidebarFixture() {
               panes: layout().panes.map((pane) => Object.assign({}, pane, { terminalId })),
             });
           },
-          openSpace: log("openSpace"),
+          openSpace: (spaceId, next) => {
+            log("openSpace")(spaceId);
+            if (!next) return;
+            const opened = lastAction();
+            next();
+            lastAction.set(`${opened}, ${lastAction()}`);
+          },
           createSpace: log("createSpace"),
           openPage: log("openPage"),
           openSettings: log("openSettings"),
           renameSpace: log("renameSpace"),
+          renameAgent: log("renameAgent"),
+          closeSpace: log("closeSpace"),
+          markAgent: log("markAgent"),
+          endAgents: async (agents) => {
+            const ids = agents.map(({ terminalId }) => terminalId);
+            log("endAgents")(...ids);
+            // The first try fails, so the question says so and stays.
+            if (failsOnce) {
+              failsOnce = false;
+              throw new Error("1 of 2 still run. Check the computer and try again.");
+            }
+          },
+          reconnectMachine: async (_, machineId) => {
+            log("reconnectMachine")(machineId);
+            await new Promise<void>((done) => {
+              finishReconnect = done;
+            });
+          },
+          removeMachine: async (_, machineId) => log("removeMachine")(machineId),
+          worktreeState: async () => ({
+            path: "/repo/pay",
+            branch: "fix/safari-pay",
+            changedFiles: 3,
+            removable: true,
+            reason: "",
+          }),
+          removeWorktree: async (spaceId, discard) => log("removeWorktree")(spaceId, discard),
         }}
       />
       <View
@@ -168,8 +219,12 @@ function DeskSidebarFixture() {
         accessible
         accessibilityLabel={`Last action: ${lastAction()}`}
         class="absolute top-0 left-0 w-2 h-2"
-        onPress={() => waiting.set(!waiting())}
+        onPress={() => {
+          waiting.set(!waiting());
+          finishReconnect();
+        }}
       />
+      <QuestionDialog />
     </View>
   );
 }

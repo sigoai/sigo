@@ -6,6 +6,7 @@ import {
   type WorktreeEntryVm,
 } from "sigo-native";
 
+import { folderName } from "../../sidebar/spaces-model.ts";
 import {
   CapsuleButton,
   Dialog,
@@ -29,10 +30,6 @@ interface WorktreeViewProps {
   readonly repository: Accessor<string>;
   readonly dispatch: Dispatch;
   readonly onClose: () => void;
-}
-
-function folderName(path: string): string {
-  return path.replace(/\/+$/, "").split("/").at(-1) ?? path;
 }
 
 /** Makes a worktree, or opens one of those that exist (`DeskWorktrees`). */

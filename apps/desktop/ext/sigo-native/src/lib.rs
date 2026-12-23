@@ -85,7 +85,7 @@ pub use crate::keychain::DesktopKeychain;
 pub use crate::layout::{
     AgentAvailabilityVm, LayoutController, LayoutShellIntent, LayoutShellSnapshot, PEEK_PANE_ID,
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
-    WorktreeEntryVm, WorktreePickerVm,
+    WorktreeEntryVm, WorktreePickerVm, WorktreeStateVm,
 };
 pub use crate::login_item::{LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -256,6 +256,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             computers.clone(),
         );
         web_surface.attach_projection(projection.clone());
+        layout.attach_sidebar(projection.subscribe_sidebar_spaces());
         projection.start(&runtime);
         let mut files = FilesController::new(
             runtime.spawner(),
@@ -849,6 +850,29 @@ impl SigoLayout {
             .run_tracked(async move { layout.agent_availability().await })
             .await??;
         Ok(availability)
+    }
+
+    /// Reads what removing the worktree of a Space would mean. Changes nothing.
+    pub async fn worktree_state(space_id: String) -> Result<WorktreeStateVm, ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        active
+            .runtime
+            .run_tracked(async move { layout.worktree_state(&space_id).await })
+            .await?
+    }
+
+    /// Deletes the worktree of a Space and closes the Space. Its branch stays.
+    pub async fn remove_worktree(
+        space_id: String,
+        discard_changes: bool,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let layout = active.layout.clone();
+        active
+            .runtime
+            .run_tracked(async move { layout.remove_worktree(&space_id, discard_changes).await })
+            .await?
     }
 }
 
@@ -1485,6 +1509,48 @@ impl SigoComputers {
             }
         });
         Ok(active.computers.snapshot())
+    }
+
+    /// Dials a machine of a computer again. Rejects with the reason when it stays away.
+    pub async fn reconnect_machine(
+        environment_id: String,
+        machine_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                let (env, _) = computers
+                    .resolve_environment_client(&environment_id)
+                    .await
+                    .map_err(|_| ShellError::not_connected())?;
+                env.reconnect_machine(&env.snapshot().environment_id, &machine_id)
+                    .await
+                    .map_err(ShellError::from_environment)
+            })
+            .await?
+    }
+
+    /// Forgets a machine of a computer. Its programs keep running there.
+    pub async fn remove_machine(
+        environment_id: String,
+        machine_id: String,
+    ) -> Result<(), ShellError> {
+        let active = root()?;
+        let computers = active.computers.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                let (env, _) = computers
+                    .resolve_environment_client(&environment_id)
+                    .await
+                    .map_err(|_| ShellError::not_connected())?;
+                env.remove_machine(&env.snapshot().environment_id, &machine_id)
+                    .await
+                    .map_err(ShellError::from_environment)
+            })
+            .await?
     }
 
     /// Navigates back in cross-computer history (`DP-036`).
@@ -2327,6 +2393,22 @@ impl SigoInbox {
                         numeric::u64_from_f64(blocked_at),
                         keys,
                     )
+                    .await
+            })
+            .await?
+    }
+
+    /// Ends the program of an entry, wherever it runs, and takes the entry out of the list.
+    pub async fn end_entry(core_id: String, terminal_id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let inbox = active.inbox.clone();
+        let computers = active.computers.clone();
+        let projection = active.projection.clone();
+        active
+            .runtime
+            .run_tracked(async move {
+                inbox
+                    .end_entry_async(&core_id, &terminal_id, &computers, &projection)
                     .await
             })
             .await?

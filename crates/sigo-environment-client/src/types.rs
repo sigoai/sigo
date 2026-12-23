@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use sigo_environment_machine::{BackoffConfig, CoreHealthConfig, DisconnectReason};
+use sigo_rpc::StatusCode;
 use sigo_service_client::ServiceOrigin;
 use sigo_service_client::signing::ChannelKeyCertificate;
 use thiserror::Error;
@@ -79,6 +80,13 @@ pub enum EnvironmentClientError {
 }
 
 impl EnvironmentClientError {
+    /// Whether the Host is too old to know the call.
+    #[must_use]
+    pub fn is_unknown_call(&self) -> bool {
+        matches!(self, Self::Domain { code, .. }
+            if *code == format!("rpc_status_{}", StatusCode::Unimplemented as i32))
+    }
+
     /// Classifies why a connect attempt failed or a Secure channel closed. Never applied to a
     /// call error: only a channel close ends a connection generation (ADR-0095).
     pub(crate) const fn connect_failure_reason(&self) -> DisconnectReason {

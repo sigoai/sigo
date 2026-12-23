@@ -6,7 +6,7 @@ import type {
   SidebarSpaceSliceVm,
 } from "sigo-native";
 
-import type { AgentMarkState, IconName } from "../ui/index.ts";
+import type { AgentMarkState, IconName, SpaceIcon } from "../ui/index.ts";
 
 /** What stands at the end of a row: the mark of an agent, or the clock of a reminder. */
 export type SidebarRowState = AgentMarkState | "snoozed";
@@ -44,6 +44,8 @@ export interface SidebarAgentTarget {
   readonly coreId: string;
   readonly terminalId: string;
   readonly entry: InboxEntrySliceVm | null;
+  /** A Space of the computer in front has a pane of it, which can be given a name. */
+  readonly placed: boolean;
 }
 
 export type SidebarRowTarget =
@@ -71,8 +73,8 @@ export interface SidebarRow {
   readonly icon: IconName | null;
   /** A Bot, or an agent that works for one. */
   readonly bot: SidebarBotMark | null;
-  /** The dots of a Space: its place in the order of all Spaces, and whether they move. */
-  readonly space: { readonly index: number; readonly working: boolean } | null;
+  /** The dots of a Space, and whether they move. */
+  readonly space: { readonly icon: SpaceIcon; readonly working: boolean } | null;
   readonly program: string;
   readonly selected: boolean;
   readonly unread: boolean;
@@ -113,6 +115,11 @@ export const PLAIN_ROW = {
 } as const satisfies Partial<SidebarRow>;
 
 export const BOT_CORE_PREFIX = "bot:";
+
+/** What a Bot works on ends with its Bot, and what cannot be reached does not end. */
+export function canEnd({ coreId, entry }: SidebarAgentTarget): boolean {
+  return !coreId.startsWith(BOT_CORE_PREFIX) && !entry?.computerOffline;
+}
 
 export function entryKey(item: Pick<InboxEntrySliceVm, "coreId" | "terminalId">): string {
   return `${item.coreId}:${item.terminalId}`;

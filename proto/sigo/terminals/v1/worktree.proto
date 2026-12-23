@@ -29,6 +29,11 @@ service WorktreeService {
   rpc RemoveScratch(RemoveScratchRequest) returns (RemoveScratchResponse) {
     option (sigo.rpc.v1.runs_to_completion) = true;
   }
+  // Deletes the folder of the linked worktree a Space works in, or only says what that would lose.
+  // The branch stays.
+  rpc RemoveWorktree(RemoveWorktreeRequest) returns (RemoveWorktreeResponse) {
+    option (sigo.rpc.v1.runs_to_completion) = true;
+  }
 }
 
 message WorktreeSource {
@@ -213,4 +218,43 @@ message RemoveScratchRequest {
 
 message RemoveScratchResponse {
   bool removed = 1;
+}
+
+message RemoveWorktreeRequest {
+  string core_id = 1;
+  string space_id = 2;
+  // Changes nothing: the response says whether the worktree can go and what would be lost.
+  bool check_only = 3;
+  // Removes the folder although it holds changes that are not committed.
+  bool discard_changes = 4;
+  // The checkout the person was asked about. Nothing is removed when the Space is in another one
+  // by now.
+  optional string expected_path = 5;
+}
+
+enum WorktreeRemovalRefusal {
+  WORKTREE_REMOVAL_REFUSAL_UNSPECIFIED = 0;
+  // The Space is on a remote machine, or shows a terminal of one.
+  WORKTREE_REMOVAL_REFUSAL_REMOTE_MACHINE = 1;
+  // The Space has no folder, or its folder is gone.
+  WORKTREE_REMOVAL_REFUSAL_NO_FOLDER = 2;
+  // The folder is not a checkout that Git lists for its repository.
+  WORKTREE_REMOVAL_REFUSAL_NOT_WORKTREE = 3;
+  WORKTREE_REMOVAL_REFUSAL_MAIN_CHECKOUT = 4;
+  // Locked with `git worktree lock`.
+  WORKTREE_REMOVAL_REFUSAL_LOCKED = 5;
+  // Another Space works in the same checkout.
+  WORKTREE_REMOVAL_REFUSAL_SHARED = 6;
+  // There are changes, and `discard_changes` was not set.
+  WORKTREE_REMOVAL_REFUSAL_CHANGED_FILES = 7;
+}
+
+message RemoveWorktreeResponse {
+  bool removed = 1;
+  string path = 2;
+  // Empty when no branch is checked out.
+  string branch = 3;
+  uint32 changed_files = 4;
+  // Why the worktree stays. Unspecified when it was removed or can be.
+  WorktreeRemovalRefusal refusal = 5;
 }

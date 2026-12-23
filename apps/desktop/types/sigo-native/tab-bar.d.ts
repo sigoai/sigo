@@ -15,6 +15,8 @@ export interface TabItemSliceVm {
   readonly agentState: string | null;
   /** An agent in it finished and nobody has looked yet. */
   readonly unread: boolean;
+  /** Its terminals, the one its name and icon come from first; empty for a tab of files. */
+  readonly terminalIds: readonly string[];
 }
 
 export interface TabBarSliceVm {

@@ -9,13 +9,27 @@ import {
   SigoShell,
   SigoWebSurface,
   type SidebarBotsSliceVm,
+  type WorktreeStateVm,
 } from "sigo-native";
 
 import { type DesktopSettingsSection, openSettings } from "../settings/index.ts";
 import { toast } from "../ui/index.ts";
 import { BOT_CORE_PREFIX } from "./sidebar-row.ts";
 
-export type InboxMark = "pin" | "unpin" | "unread" | "snooze" | "unsnooze" | "mute" | "unmute";
+export type InboxMark =
+  | "read"
+  | "pin"
+  | "unpin"
+  | "unread"
+  | "snooze"
+  | "unsnooze"
+  | "mute"
+  | "unmute";
+
+export interface TerminalOfCore {
+  readonly coreId: string;
+  readonly terminalId: string;
+}
 
 export interface SidebarActions {
   readonly openAgent: (coreId: string, terminalId: string) => void;
@@ -27,6 +41,20 @@ export interface SidebarActions {
   readonly createTerminal: (spaceId: string) => void;
   readonly toggleScratch: () => void;
   readonly pickWorktree: (mode: "new" | "open") => void;
+  readonly renameAgent: (terminalId: string, name: string) => void;
+  /** Rejects with what to do when some of them still run. */
+  readonly endAgents: (agents: readonly TerminalOfCore[]) => Promise<void>;
+  /** Takes the Space off the window. What runs in it runs on, and a notice offers the way back. */
+  readonly closeSpace: (spaceId: string) => void;
+  readonly worktreeState: (spaceId: string) => Promise<WorktreeStateVm>;
+  readonly removeWorktree: (spaceId: string, discardChanges: boolean) => Promise<void>;
+  /** Resolves when it is over, also when the machine could not be reached. */
+  readonly reconnectMachine: (
+    environmentId: string,
+    machineId: string,
+    name: string,
+  ) => Promise<void>;
+  readonly removeMachine: (environmentId: string, machineId: string) => Promise<void>;
   readonly openMachine: (environmentId: string, machineId: string, name: string) => void;
   readonly retryComputer: (environmentId: string) => void;
   readonly openPage: (tabId: string, route: string, title: string) => void;
@@ -50,6 +78,22 @@ const agentFailed = failed("Could not open the terminal. Check its Computer and 
 
 function layout(intent: Readonly<Record<string, unknown>>) {
   return SigoLayout.dispatch(JSON.stringify(intent));
+}
+
+/** Ends programs. One that is gone already counts as ended. */
+export async function endTerminals(terminals: readonly TerminalOfCore[]): Promise<void> {
+  const results = await Promise.allSettled(
+    terminals.map(({ coreId, terminalId }) => SigoInbox.endEntry(coreId, terminalId)),
+  );
+  const left = results.filter((result) => result.status === "rejected").length;
+  if (left === 0) return;
+  const what =
+    terminals.length === 1 ? "Could not end it" : `${left} of ${terminals.length} still run`;
+  throw new Error(`${what}. Check the computer and try again.`);
+}
+
+function messageOf(error: unknown, fallback: string): string {
+  return error instanceof Error && error.message ? error.message : fallback;
 }
 
 /** What each row of the sidebar does, through the native controllers. */
@@ -85,6 +129,27 @@ export const nativeSidebarActions: SidebarActions = {
     void layout({ type: "openWorktreePicker", mode }).catch(
       failed("Could not list worktrees. Try again."),
     ),
+  renameAgent: (terminalId, name) =>
+    void layout({ type: "renameTerminal", terminalId, name }).catch(
+      failed("Could not rename this agent. Try again."),
+    ),
+  endAgents: endTerminals,
+  closeSpace: (spaceId) =>
+    void layout({ type: "closeSpace", spaceId }).catch(
+      failed("Could not close this Space. Check the Computer and try again."),
+    ),
+  worktreeState: (spaceId) => SigoLayout.worktreeState(spaceId),
+  removeWorktree: (spaceId, discardChanges) => SigoLayout.removeWorktree(spaceId, discardChanges),
+  reconnectMachine: (environmentId, machineId, name) =>
+    SigoComputers.reconnectMachine(environmentId, machineId).catch((error: unknown) => {
+      toast({
+        tone: "danger",
+        title: `Could not reach ${name}`,
+        description: messageOf(error, "Check that it is on and in reach."),
+      });
+    }),
+  removeMachine: (environmentId, machineId) =>
+    SigoComputers.removeMachine(environmentId, machineId),
   openMachine: (environmentId, machineId, name) =>
     void layout({ type: "selectRemoteMachine", environmentId, machineId }).catch(() => {
       toast({

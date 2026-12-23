@@ -211,6 +211,7 @@ function OverlayTestHarness() {
                   text: "zsh is closed and keeps running",
                   detail: "",
                   canUndo: true,
+                  terminalIds: ["t1"],
                 },
               });
             }}

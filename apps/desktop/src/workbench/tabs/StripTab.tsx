@@ -119,7 +119,11 @@ export function StripTab(props: StripTabProps) {
         }),
       }}
       desktop={{ windowDrag: false }}
-      tooltip={<Tooltip>{[props.tab().title, props.keys()].filter(Boolean).join(" ")}</Tooltip>}
+      tooltip={
+        <Tooltip placement="bottom">
+          {[props.tab().title, props.keys()].filter(Boolean).join(" ")}
+        </Tooltip>
+      }
       dragValue={
         props.renaming()
           ? undefined
@@ -179,7 +183,7 @@ export function StripTab(props: StripTabProps) {
             testID={`tab-close-${props.tab().id}`}
             class="absolute top-[3px] right-[3px] w-5 h-5 items-center justify-center rounded-(--radius-inner) corner-squircle cursor-default hover:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
             accessibilityLabel={`Close ${props.tab().title}`}
-            tooltip={<Tooltip>{front() ? "Close ⌘W" : "Close"}</Tooltip>}
+            tooltip={<Tooltip placement="bottom">{front() ? "Close ⌘W" : "Close"}</Tooltip>}
             onPress={props.onClose}
           >
             <Icon name="x" size="xs" tone="subtle" />

@@ -25,7 +25,8 @@ use crate::types::{
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
-    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeSourceInfo,
+    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeRemovalInfo, WorktreeRemovalStep,
+    WorktreeSourceInfo,
 };
 
 /// Heap-allocated `Send` future alias used by object-safe async ports.
@@ -627,6 +628,68 @@ pub trait EnvironmentConnectionPort: Send + Sync {
             Err(EnvironmentClientError::Domain {
                 code: String::from("unsupported"),
                 message: String::from("RerunTerminal is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `TerminalDirectoryService/EndTerminal`.
+    fn end_terminal<'a>(
+        &'a self,
+        _environment_id: &'a str,
+        _core_id: &'a str,
+        _terminal_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("EndTerminal is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `TerminalDirectoryService/ReconnectMachine`.
+    fn reconnect_machine<'a>(
+        &'a self,
+        _environment_id: &'a str,
+        _machine_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("ReconnectMachine is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `TerminalDirectoryService/RemoveMachine`.
+    fn remove_machine<'a>(
+        &'a self,
+        _environment_id: &'a str,
+        _machine_id: &'a str,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("RemoveMachine is not implemented on this transport"),
+            })
+        })
+    }
+
+    /// Executes `WorktreeService/RemoveWorktree`.
+    fn remove_worktree<'a>(
+        &'a self,
+        _core_id: &'a str,
+        _space_id: &'a str,
+        _step: &'a WorktreeRemovalStep,
+        _timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
+        Box::pin(async {
+            Err(EnvironmentClientError::Domain {
+                code: String::from("unsupported"),
+                message: String::from("RemoveWorktree is not implemented on this transport"),
             })
         })
     }

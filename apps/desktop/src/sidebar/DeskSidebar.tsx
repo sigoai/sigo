@@ -1,4 +1,4 @@
-import { type Accessor, computed, effect, type Point, signal, Text, View } from "nsh";
+import { type Accessor, computed, effect, signal, Text, View, type ViewRef } from "nsh";
 import type {
   AccountSnapshot,
   ComputersSnapshot,
@@ -11,24 +11,20 @@ import type {
 } from "sigo-native";
 
 import type { MainStageMode } from "../shell/slots.ts";
-import { type DesktopMenuEntry, popupMenu, Scroll, toast } from "../ui/index.ts";
+import { Scroll, toast } from "../ui/index.ts";
 import { nativeSidebarActions, openInboxEntry, type SidebarActions } from "./sidebar-actions.ts";
 import { buildAgentGroups, type SidebarSort } from "./sidebar-agent-groups.ts";
 import { collectAgents } from "./sidebar-agents.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
-import {
-  agentMenu,
-  computerMenu,
-  createInSpaceMenu,
-  createPlaceMenu,
-  spaceMenu,
-} from "./sidebar-menus.ts";
 import { buildPlaceRows } from "./sidebar-places.ts";
+import { createRowMenus } from "./sidebar-row-menus.ts";
 import type { SidebarCurrent, SidebarFolds, SidebarRow } from "./sidebar-row.ts";
 import { SidebarAccountRow } from "./SidebarAccountRow.tsx";
 import { SidebarAgentList } from "./SidebarAgentList.tsx";
 import { SIDEBAR_HEAD, SIDEBAR_HEAD_NAME, SidebarHeadButton } from "./SidebarHeadButton.tsx";
 import { SidebarTreeRow } from "./SidebarTreeRow.tsx";
+import { setSpaceIcon, spaceIcons } from "./space-icons.ts";
+import { SpaceIconPicker } from "./SpaceIconPicker.tsx";
 import { currentTimeMs, verificationCodes } from "./spaces-model.ts";
 
 export interface DeskSidebarProps {
@@ -76,6 +72,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
   const folds = signal<SidebarFolds>({ unfolded: new Set(), folded: new Set() });
   const sort = signal<SidebarSort>("need");
   const renamingKey = signal("");
+  const reconnecting = signal<ReadonlySet<string>>(new Set());
+  const iconFor = signal<{ key: string; name: string; anchor: ViewRef } | null>(null);
 
   const clock = signal(currentTimeMs());
   effect(() => {
@@ -118,6 +116,8 @@ export function DeskSidebar(props: DeskSidebarProps) {
       agents: agents(),
       current: current(),
       folds: folds(),
+      icons: spaceIcons(),
+      reconnecting: reconnecting(),
       verificationCodes: verificationCodes(props.computers?.().computers ?? []),
       nowMs: now(),
     }),
@@ -154,7 +154,10 @@ export function DeskSidebar(props: DeskSidebarProps) {
         openInboxEntry(actions, target.agent, props.bots?.());
         return;
       case "machine":
-        actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
+        // Nothing to go to while it cannot be reached, so a click says what can be done.
+        if (target.machine.online) {
+          actions.openMachine(target.machine.environmentId, target.machine.id, target.machine.name);
+        } else menus.context(row);
         return;
       case "computer":
         // A click on a computer that cannot be reached tries it again.
@@ -175,83 +178,25 @@ export function DeskSidebar(props: DeskSidebarProps) {
     }
   };
 
-  const showMenu = (menuId: string, items: readonly DesktopMenuEntry[], at?: Point) => {
-    if (items.length === 0) return;
-    void popupMenu(items, {
-      menuId,
-      ...(at ? { at } : {}),
-      ...(props.skipNativePopup ? { skipNativePopup: true } : {}),
-    });
-  };
-
-  const add = (row: SidebarRow) => {
-    const { target } = row;
-    if (target.kind === "computer") actions.createSpace(target.computer.environmentId);
-    if (target.kind === "machine") {
-      actions.createSpace(target.machine.environmentId, target.machine.id);
-    }
-    if (target.kind === "space") {
-      showMenu(
-        "sidebar-create",
-        createInSpaceMenu(target, actions, {
-          scratch: props.scratch?.(),
-          onOpenNewTerminal: props.onOpenNewTerminal,
-        }),
-      );
-    }
-  };
-
-  const addPlace = () => {
-    const { computers, activeEnvironmentId } = props.spaces();
-    const inUse =
-      computers.find((computer) => computer.environmentId === activeEnvironmentId) ??
-      computers.find((computer) => computer.isSelf);
-    showMenu("sidebar-create-place", createPlaceMenu(inUse, actions));
-  };
-
-  const contextMenu = (row: SidebarRow, at: Point) => {
-    const { target } = row;
-    switch (target.kind) {
-      case "agent":
-        showMenu("sidebar-agent", agentMenu(target.agent, actions), at);
-        return;
-      case "bot": {
-        const { botId } = target.bot;
-        showMenu(
-          "sidebar-bot",
-          [
-            { id: "new-bot", label: "New Bot", icon: "plus", onSelect: newBot },
-            {
-              id: "hide-from-sidebar",
-              label: "Hide from sidebar",
-              icon: "eye",
-              onSelect: () => actions.hideBot(botId),
-            },
-          ],
-          at,
-        );
-        return;
-      }
-      case "computer":
-        showMenu(
-          "sidebar-computer",
-          computerMenu(target, actions, {
-            serviceOrigin: signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : "",
-            nowMs: now(),
-          }),
-          at,
-        );
-        return;
-      case "space":
-        showMenu(
-          "sidebar-space",
-          spaceMenu(target, actions, { nowMs: now(), onRename: () => renamingKey.set(row.key) }),
-          at,
-        );
-        return;
-      default:
-    }
-  };
+  const menus = createRowMenus({
+    actions,
+    nowMs: now,
+    spaces: props.spaces,
+    scratch: () => props.scratch?.(),
+    serviceOrigin: () => (signedIn() ? (props.webSurface?.().serviceOrigin ?? "") : ""),
+    onNewBot: newBot,
+    onOpenNewTerminal: props.onOpenNewTerminal,
+    onRename: (key) => renamingKey.set(key),
+    onPickIcon: (row, anchor) => iconFor.set({ key: row.key, name: row.name, anchor }),
+    onReconnecting: (key, busy) =>
+      reconnecting.set(busy ? new Set([...reconnecting(), key]) : without(reconnecting(), key)),
+    skipNativePopup: Boolean(props.skipNativePopup),
+  });
+  const pickedIcon = computed(() => {
+    const row = placeRows().find((one) => one.key === iconFor()?.key);
+    return row?.space?.icon ?? null;
+  });
+  const pickingIcon = computed(() => pickedIcon() !== null);
 
   const rows = (list: Accessor<readonly SidebarRow[]>) => (
     <Each of={list()} key={(row) => row.key}>
@@ -261,13 +206,11 @@ export function DeskSidebar(props: DeskSidebarProps) {
           renaming={() => renamingKey() === row().key}
           onOpen={open}
           onFold={foldRow}
-          onAdd={add}
-          onMenu={contextMenu}
+          onAdd={menus.add}
+          onMenu={menus.context}
           onRename={(current, name) => {
             renamingKey.set("");
-            if (current.target.kind === "space") {
-              actions.renameSpace(current.target.space.spaceId, name);
-            }
+            menus.rename(current, name);
           }}
           onCancelRename={() => renamingKey.set("")}
         />
@@ -319,7 +262,7 @@ export function DeskSidebar(props: DeskSidebarProps) {
                 testID="sidebar-group-add-spaces"
                 icon="plus"
                 label="New Space or computer"
-                onPress={addPlace}
+                onPress={menus.addPlace}
               />
             </View>
             {rows(placeRows)}
@@ -333,11 +276,25 @@ export function DeskSidebar(props: DeskSidebarProps) {
               sort={sort}
               onSort={(next) => sort.set(next)}
               onFold={setFold}
+              onGroupMenu={menus.group}
               rows={rows}
             />
           ) : null
         }
       </View>
+      {() => {
+        // A pick changes the icon and must not open the popover anew.
+        const target = pickingIcon() ? iconFor() : null;
+        return target ? (
+          <SpaceIconPicker
+            name={target.name}
+            icon={pickedIcon() ?? { color: "label-gray", shape: "center" }}
+            anchor={target.anchor}
+            onPick={(next) => setSpaceIcon(target.key, next)}
+            onClose={() => iconFor.set(null)}
+          />
+        ) : null;
+      }}
       <SidebarAccountRow
         account={() => props.account?.()}
         bots={() => props.bots?.()}

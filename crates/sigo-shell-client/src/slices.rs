@@ -152,6 +152,8 @@ pub struct SidebarTerminalSlice {
     pub core_id: String,
     pub terminal_id: String,
     pub title: String,
+    /// The name a person gave it: that of its pane, else that of its tab when it is alone there.
+    pub given_name: Option<String>,
     pub program_key: String,
     pub is_agent: bool,
     /// A shell at its prompt, or a program that ended: the title menu lists it, the sidebar does not.
@@ -203,6 +205,8 @@ pub struct RemoteMachineGroupSlice {
     pub online: bool,
     pub freshness: String,
     pub terminal_count: u32,
+    /// When it entered its present state, in Unix milliseconds. `None` while it is connected.
+    pub since_ms: Option<i64>,
 }
 
 /// One Computer group in the sidebar Spaces section.
@@ -419,6 +423,8 @@ pub struct TabItemSlice {
     pub agent_state: Option<String>,
     /// An agent in it finished and nobody has looked yet.
     pub unread: bool,
+    /// The terminals of its panes: the one that leads the tab, then the others in layout order.
+    pub terminal_ids: Vec<String>,
 }
 
 /// The tabs of the active Space, in layout order.

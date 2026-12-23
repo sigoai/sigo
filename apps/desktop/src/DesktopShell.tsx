@@ -320,6 +320,7 @@ export function DesktopShell(props: DesktopShellProps) {
           onOpenNewTerminal={handleOpenNewTerminal}
           {...(props.layout ? { layout: props.layout } : {})}
           {...(props.scratch ? { scratch: props.scratch } : {})}
+          {...(props.sidebarInbox ? { inbox: props.sidebarInbox } : {})}
           {...stripFiles}
         />
       ) : null,

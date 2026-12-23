@@ -1391,7 +1391,8 @@ fn project_computer_spaces(
         let mut terminals = Vec::new();
         if let Some(space) = space_model {
             for tab in &space.tabs {
-                for pane in tab.panes() {
+                let panes = tab.panes();
+                for pane in &panes {
                     if let Some(tid) = pane.terminal_id() {
                         terminal_space_by_id.insert(
                             tid.to_owned(),
@@ -1403,7 +1404,7 @@ fn project_computer_spaces(
                             sidebar_terminal(
                                 core,
                                 term,
-                                pane.title.as_deref(),
+                                given_name(tab, &panes, pane),
                                 state_from_inbox.is_some(),
                             )
                         }));
@@ -1452,11 +1453,21 @@ fn project_computer_spaces(
     }
 }
 
+/// The name a person gave a terminal: that of its pane, else that of its tab when it is alone there.
+fn given_name<'a>(tab: &'a TabModel, panes: &[&PaneNode], pane: &'a PaneNode) -> Option<&'a str> {
+    let named = |name: &'a Option<String>| {
+        name.as_deref()
+            .map(str::trim)
+            .filter(|name| !name.is_empty())
+    };
+    named(&pane.title).or_else(|| named(&tab.name).filter(|_| panes.len() == 1))
+}
+
 /// A terminal of a Space. It rests unless it is an agent or runs something other than its shell.
 fn sidebar_terminal(
     core: &ProjectedCoreDirectoryInfo,
     term: &ProjectedTerminalInfo,
-    pane_title: Option<&str>,
+    given_name: Option<&str>,
     in_inbox: bool,
 ) -> Option<SidebarTerminalSlice> {
     let program = term.program.as_ref();
@@ -1465,17 +1476,15 @@ fn sidebar_terminal(
     if term.scratch.is_some() {
         return None;
     }
-    let title = pane_title
-        .map(str::trim)
-        .filter(|title| !title.is_empty())
-        .map_or_else(
-            || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
-            str::to_owned,
-        );
+    let title = given_name.map_or_else(
+        || non_empty_title(&term.title, term.name.as_deref(), &term.terminal_id),
+        str::to_owned,
+    );
     Some(SidebarTerminalSlice {
         core_id: core.core_id.clone(),
         terminal_id: term.terminal_id.clone(),
         title,
+        given_name: given_name.map(str::to_owned),
         program_key: program.map(|p| p.key.clone()).unwrap_or_default(),
         is_agent,
         resting: !(is_agent || running),
@@ -1516,6 +1525,7 @@ fn project_remote_machines(record: &ComputerRecord) -> Vec<RemoteMachineGroupSli
                 online,
                 freshness,
                 terminal_count: terminal_counts.get(&machine.id).copied().unwrap_or(0),
+                since_ms: machine.since_ms,
             }
         })
         .collect();
@@ -1693,8 +1703,14 @@ fn build_tab_item(
             terminals
                 .iter()
                 .find(|t| addresses.first() == Some(&t.address))
-        })
-        .and_then(|t| t.program.as_ref());
+        });
+    let mut terminal_ids: Vec<String> = Vec::with_capacity(terminals.len());
+    for terminal in lead.into_iter().chain(&terminals) {
+        if !terminal_ids.contains(&terminal.address) {
+            terminal_ids.push(terminal.address.clone());
+        }
+    }
+    let lead = lead.and_then(|t| t.program.as_ref());
     // A file that leads its tab names it; the label rule only knows terminals.
     let file_name = match panes.first().map(|pane| &pane.content) {
         Some(PaneContent::File { path }) if lead.is_none() => path.rsplit(['/', '\\']).next(),
@@ -1716,6 +1732,7 @@ fn build_tab_item(
         is_agent: lead.is_some_and(|p| p.agent),
         agent_state,
         unread,
+        terminal_ids,
     }
 }
 

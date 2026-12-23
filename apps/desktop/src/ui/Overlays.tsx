@@ -1,4 +1,4 @@
-import { computed, Overlay as NshOverlay, type JSX, type ViewRef } from "nsh";
+import { computed, Overlay as NshOverlay, type JSX, Text, type ViewRef } from "nsh";
 import {
   Command as NshCommand,
   Dialog as NshDialog,
@@ -242,7 +242,8 @@ export function Tooltip(props: TooltipProps) {
       {...(props.disabled !== undefined && { disabled: props.disabled })}
       {...(props.testID !== undefined && { testID: props.testID })}
     >
-      {props.children}
+      {/* A string handed on as `children` draws nothing outside a `Text`: the bubble was an empty dot. */}
+      <Text class="select-none">{props.children}</Text>
     </NshTooltip>
   );
 }

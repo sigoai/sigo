@@ -7,6 +7,7 @@ import {
   SigoScratch,
 } from "sigo-native";
 
+import { computerName } from "../../sidebar/spaces-model.ts";
 import { CapsuleButton, Dialog, DialogBody, Icon, toast } from "../../ui/index.ts";
 
 export interface ScratchSpaceChooserProps {
@@ -54,7 +55,7 @@ export function ScratchSpaceChooser(props: ScratchSpaceChooserProps) {
       computer.spaces.map((space) => ({
         spaceId: space.spaceId,
         spaceName: space.displayName || "Space",
-        computerName: computer.name || "This computer",
+        computerName: computerName(computer),
         branch: space.branch ?? "",
       })),
     );

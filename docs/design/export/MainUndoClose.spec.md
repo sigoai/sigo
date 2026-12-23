@@ -3,7 +3,7 @@
 # Desktop · Workbench · Undo close (MainUndoClose)
 
 - Source: [MainUndoClose.dc.html](../MainUndoClose.dc.html)
-- Source hash: `sha256:47d7d217929ea09f`
+- Source hash: `sha256:0609c2b2b29e260c`
 - Page title: Sigo Workbench · Undo close
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -16,13 +16,13 @@ Board attributes (`data-props` in the canvas attribute editor):
 | Attribute | Type | Values | Default |
 | --- | --- | --- | --- |
 | `theme` | enum | dark / light | "dark" |
-| `undo` | enum | offer / several / fallback / partial / failed | "offer" |
+| `undo` | enum | offer / several / space / fallback / partial / failed | "offer" |
 
 Manifest records (`docs/design/manifest.json`):
 
 | State | Platform | Implementation | Exceptions |
 | --- | --- | --- | --- |
-| undo=offer / several | desktop | partial | 0 |
+| undo=offer / several / space | desktop | partial | 0 |
 | undo=fallback / partial | desktop | implemented | 1 |
 | undo=failed | desktop | implemented | 1 |
 
@@ -34,6 +34,8 @@ State screenshots (run `pnpm design:render MainUndoClose` into `docs/design/expo
 | undo=offer | light | `MainUndoClose/undo-offer.light.png` |
 | undo=several | dark | `MainUndoClose/undo-several.dark.png` |
 | undo=several | light | `MainUndoClose/undo-several.light.png` |
+| undo=space | dark | `MainUndoClose/undo-space.dark.png` |
+| undo=space | light | `MainUndoClose/undo-space.light.png` |
 | undo=fallback | dark | `MainUndoClose/undo-fallback.dark.png` |
 | undo=fallback | light | `MainUndoClose/undo-fallback.light.png` |
 | undo=partial | dark | `MainUndoClose/undo-partial.dark.png` |
@@ -66,6 +68,8 @@ The template has no copy.
 - “zsh is closed and keeps running”
 - “Undo”
 - “⇧⌘T”
+- “Closed sigo. 3 agents still run.”
+- “End them…”
 - “zsh is open again, on its own”
 - “The split it was in is gone.”
 - “The third one had ended.”

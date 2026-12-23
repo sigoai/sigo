@@ -1,6 +1,6 @@
 //! End-to-end integration tests for `sigo.terminals.v1.WorktreeService`
 //! (`GetWorktreeCatalog`, `EnterWorktree`, `GetAgentAvailability`, `GetAgentLimits`,
-//! `SummonScratch`, `RemoveScratch`) over a real `sigo-daemon` local Unix socket and
+//! `SummonScratch`, `RemoveScratch`, `RemoveWorktree`) over a real `sigo-daemon` local Unix socket and
 //! an isolated `herdr-core` (SIGO-843, ADR-0008, ADR-0009, ADR-0053, ADR-0057, ADR-0072, Decision 0113).
 
 use std::fs;
@@ -18,11 +18,12 @@ use sigo_protocol::terminals::v1::{
     AgentLimitState, AgentLimitWindowKind, EnterWorktreeRequest, EnterWorktreeResponse,
     GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetAgentLimitsRequest,
     GetAgentLimitsResponse, GetWorktreeCatalogRequest, GetWorktreeCatalogResponse,
-    RemoveScratchRequest, RemoveScratchResponse, ScratchFileTarget, ScratchSpaceTarget,
-    ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse, TerminalRef,
-    WorktreeBranchChoice, WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind,
-    WorktreeIntentKind, WorktreeOpenChoice, WorktreeSource, enter_worktree_request,
-    summon_scratch_request, worktree_service::methods as worktree_methods,
+    RemoveScratchRequest, RemoveScratchResponse, RemoveWorktreeRequest, RemoveWorktreeResponse,
+    ScratchFileTarget, ScratchSpaceTarget, ScratchTerminalTarget, SummonScratchRequest,
+    SummonScratchResponse, TerminalRef, WorktreeBranchChoice, WorktreeBranchPlan,
+    WorktreeBranchPlanKind, WorktreeCatalogKind, WorktreeIntentKind, WorktreeOpenChoice,
+    WorktreeRemovalRefusal, WorktreeSource, enter_worktree_request, summon_scratch_request,
+    worktree_service::methods as worktree_methods,
 };
 use sigo_rpc::{RpcCallOptions, RpcClient, RpcError, StatusCode};
 use sigo_types::error::codes;
@@ -605,6 +606,122 @@ async fn worktree_scratch_availability_and_local_limits_end_to_end_with_zero_run
         "WorktreeService RPCs MUST NEVER spawn or wake sigo-runtime"
     );
 
+    daemon.stop().await;
+    let _ = fs::remove_dir_all(&state_dir);
+    let _ = fs::remove_dir_all(&work_root);
+}
+
+#[tokio::test]
+async fn removes_the_linked_worktree_of_a_space_and_never_the_main_checkout() {
+    let Some(hc) = find_hc() else {
+        eprintln!("skipping real-core WorktreeService integration test: `hc` not found");
+        return;
+    };
+    let work_root = temp_dir("sigo-wt-rm");
+    let repo = work_root.join("demo");
+    let linked = work_root.join("demo.worktrees/fix");
+    run_git(
+        &work_root,
+        &["init", "-q", "-b", "main", repo.to_str().unwrap()],
+    );
+    run_git(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+    let path = linked.to_str().unwrap();
+    run_git(&repo, &["worktree", "add", "-q", "-b", "fix", path]);
+    fs::write(linked.join("draft.txt"), "draft\n").unwrap();
+
+    let core = IsolatedHc::start(hc, &repo);
+    let core_session = CoreSession::connect(&core.socket, CoreSessionOptions::default())
+        .await
+        .expect("connect core");
+    let run_in = |cwd: &Path| {
+        core_session.terminal_run(TerminalRunParams {
+            argv: Some(["/bin/sh", "-c", "sleep 60"].map(str::to_owned).to_vec()),
+            cwd: Some(cwd.to_string_lossy().into_owned()),
+            ..Default::default()
+        })
+    };
+    let in_main = run_in(&repo).await.expect("run").address;
+    let in_linked = run_in(&linked).await.expect("run").address;
+    let space = |id: &str, folder: &Path, terminal: &str| {
+        json!({
+            "id": id, "name": id, "folder": folder.to_string_lossy(),
+            "tabs": [{
+                "id": format!("tb-{id}"),
+                "root": {
+                    "id": format!("p-{id}"), "type": "block", "content": { "terminal": terminal }
+                }
+            }]
+        })
+    };
+    core_session
+        .doc_set(
+            "herdr-app",
+            0,
+            json!({ "spaces": [
+                space("sp-main", &repo, &in_main), space("sp-fix", &linked, &in_linked)
+            ] }),
+        )
+        .await
+        .expect("seed herdr-app");
+
+    let state_dir = temp_dir("sigo-wt-state");
+    let DaemonRestartOutcome::Started(daemon) = start_daemon(DaemonOptions {
+        state_dir: state_dir.clone(),
+        app_version: "0.1.0".to_owned(),
+        host: "cli".to_owned(),
+        managed: false,
+        core_config: CoreConfig {
+            source: CoreSourceKind::Explicit,
+            sockets: vec![core.socket.clone()],
+        },
+        handoff_path: None,
+        inbox_snooze_ms: sigo_inbox::DEFAULT_SNOOZE_MS,
+        replica_credential_reader: None,
+    })
+    .await
+    else {
+        panic!("failed to start daemon")
+    };
+    let (session, rpc) = connect_rpc(&daemon.socket_path).await;
+    let remove = async |space_id: &str, check_only: bool, discard_changes: bool| {
+        rpc.unary::<_, RemoveWorktreeResponse>(
+            worktree_methods::REMOVE_WORKTREE,
+            &RemoveWorktreeRequest {
+                core_id: core_session.core_id().to_owned(),
+                space_id: space_id.to_owned(),
+                check_only,
+                discard_changes,
+                expected_path: None,
+            },
+            RpcCallOptions {
+                deadline_ms: 20_000,
+                ..Default::default()
+            },
+        )
+        .await
+        .expect("RemoveWorktree")
+    };
+
+    let main = remove("sp-main", false, true).await;
+    assert!(!main.removed);
+    assert_eq!(main.refusal, WorktreeRemovalRefusal::MainCheckout as i32);
+
+    let state = remove("sp-fix", true, false).await;
+    assert_eq!((state.path.as_str(), state.branch.as_str()), (path, "fix"));
+    assert_eq!((state.changed_files, state.refusal), (1, 0));
+    let kept = remove("sp-fix", false, false).await;
+    assert!(!kept.removed && linked.join("draft.txt").exists());
+    assert_eq!(kept.refusal, WorktreeRemovalRefusal::ChangedFiles as i32);
+
+    assert!(remove("sp-fix", false, true).await.removed);
+    assert!(!linked.exists() && repo.exists());
+    assert!(
+        run_git(&repo, &["branch"]).contains("fix"),
+        "the branch stays"
+    );
+
+    session.close("test complete");
+    core_session.close("test complete");
     daemon.stop().await;
     let _ = fs::remove_dir_all(&state_dir);
     let _ = fs::remove_dir_all(&work_root);

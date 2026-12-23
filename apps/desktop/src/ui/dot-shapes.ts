@@ -7,27 +7,28 @@ export interface Dot {
 
 const SPACE_CELL = 20 / 3;
 
-/** How far a dot is from the corner that the Space grows towards. The corners take turns. */
-function cornerStep(corner: number, column: number, row: number): number {
-  switch (corner % 4) {
-    case 0:
-      return column + 2 - row;
-    case 1:
-      return 4 - row - column;
-    case 2:
-      return 2 - column + row;
-    default:
-      return row + column;
-  }
-}
+/** How big a dot is, from 0 to 1, by its column and row counted from the middle one. */
+const SPACE_SHAPE_SIZES = {
+  "bottom-left": (x: number, y: number) => 1 - (x + 1 + 1 - y) / 4,
+  "bottom-right": (x: number, y: number) => 1 - (1 - x + 1 - y) / 4,
+  "top-right": (x: number, y: number) => 1 - (1 - x + y + 1) / 4,
+  "top-left": (x: number, y: number) => 1 - (x + 1 + y + 1) / 4,
+  center: (x: number, y: number) => 1 - (Math.abs(x) + Math.abs(y)) / 2,
+  ring: (x: number, y: number) => (x === 0 && y === 0 ? 0 : 0.75),
+  cross: (x: number, y: number) => (Math.abs(x) === Math.abs(y) ? 0.85 : 0.1),
+  rise: (x: number) => (x + 1) / 2,
+} as const;
 
-/** The mark of a Space: 3 by 3 dots in a box of 24 that grow towards one corner, by column. */
-export function spaceMarkDots(corner: number): readonly (readonly Dot[])[] {
-  return [0, 1, 2].map((column) =>
-    [0, 1, 2].map((row) => ({
-      x: 2 + SPACE_CELL * (column + 0.5),
-      y: 2 + SPACE_CELL * (row + 0.5),
-      r: SPACE_CELL * (0.17 + 0.32 * (1 - cornerStep(corner, column, row) / 4)),
+export type SpaceShape = keyof typeof SPACE_SHAPE_SIZES;
+
+/** The mark of a Space: 3 by 3 dots in a box of 24, by column. */
+export function spaceMarkDots(shape: SpaceShape): readonly (readonly Dot[])[] {
+  const size = SPACE_SHAPE_SIZES[shape];
+  return [-1, 0, 1].map((x) =>
+    [-1, 0, 1].map((y) => ({
+      x: 12 + SPACE_CELL * x,
+      y: 12 + SPACE_CELL * y,
+      r: SPACE_CELL * (0.17 + 0.32 * size(x, y)),
     })),
   );
 }

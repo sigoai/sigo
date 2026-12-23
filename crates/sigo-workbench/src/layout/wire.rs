@@ -233,7 +233,7 @@ pub(super) async fn run_session_terminal(
     }
 }
 
-pub(super) async fn kill_and_rm_terminal(
+pub(crate) async fn kill_and_rm_terminal(
     session: &CoreSession,
     address: &str,
 ) -> Result<(), CoreError> {

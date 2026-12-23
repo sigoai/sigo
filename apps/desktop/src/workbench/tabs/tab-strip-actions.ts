@@ -1,5 +1,6 @@
 import { type AgentAvailabilityVm, SigoLayout, SigoScratch } from "sigo-native";
 
+import { nativeSidebarActions, type SidebarActions } from "../../sidebar/sidebar-actions.ts";
 import type { AgentPresetId } from "./tab-strip-model.ts";
 
 type InSpace = { readonly spaceId?: string };
@@ -11,7 +12,7 @@ export type TabIntent =
   | ({
       readonly type: "closeTab";
       readonly tabId: string;
-      readonly disposition: "keep";
+      readonly disposition: "keep" | "end";
     } & InSpace)
   | ({ readonly type: "renameTab"; readonly tabId: string; readonly name: string } & InSpace)
   | ({ readonly type: "moveTab"; readonly tabId: string; readonly index: number } & InSpace)
@@ -22,12 +23,14 @@ export interface TabStripActions {
   readonly dispatch: (intent: TabIntent) => Promise<unknown>;
   readonly toggleScratch: () => Promise<unknown>;
   readonly agentAvailability: () => Promise<AgentAvailabilityVm>;
+  readonly markAgent: SidebarActions["markAgent"];
 }
 
 export const nativeTabStripActions: TabStripActions = {
   dispatch: (intent) => SigoLayout.dispatch(JSON.stringify(intent)),
   toggleScratch: () => SigoScratch.toggle(),
   agentAvailability: () => SigoLayout.agentAvailability(),
+  markAgent: nativeSidebarActions.markAgent,
 };
 
 export function startIntent(spaceId: string, what: AgentPresetId | "terminal"): TabIntent {

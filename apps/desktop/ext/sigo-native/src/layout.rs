@@ -57,7 +57,10 @@ fn current_input_binding<'a>(
     ))
 }
 
+mod row_actions;
 mod shell_completion;
+
+pub use row_actions::WorktreeStateVm;
 
 const CLOSED_HISTORY_FILE: &str = "closed-history.json";
 const CLOSED_HISTORY_VERSION: u32 = 2;
@@ -294,6 +297,8 @@ pub struct UndoToastVm {
     pub text: String,
     pub detail: String,
     pub can_undo: bool,
+    /// Terminals the close took off the screen, so their rows can show that they still run.
+    pub terminal_ids: Vec<String>,
 }
 
 /// Solved flat-stage rectangle for one leaf pane (`sigo-layout-machine`, SIGO-1117).
@@ -474,6 +479,17 @@ pub enum LayoutShellIntent {
     DiscardPendingInput {
         #[serde(rename = "recoveryId")]
         recovery_id: String,
+    },
+    /// Closes every tab of a Space and keeps its programs running, under one undo notice.
+    CloseSpace {
+        #[serde(rename = "spaceId")]
+        space_id: String,
+    },
+    /// Names a terminal in whichever tab shows it, without bringing it to the front.
+    RenameTerminal {
+        #[serde(rename = "terminalId")]
+        terminal_id: String,
+        name: String,
     },
     CreateSpace {
         name: Option<String>,
@@ -851,6 +867,8 @@ struct LayoutControllerInner {
     stage_size: RwLock<StageSize>,
     /// Cancellation token for the active window-open layout subscription/coalesce task.
     active_task_cancel: Mutex<Option<CancellationToken>>,
+    sidebar: OnceLock<sigo_shell_client::SliceReceiver<sigo_shell_client::SidebarSpacesSlice>>,
+    worktree_paths: Mutex<BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Default, Clone)]
@@ -956,6 +974,8 @@ impl LayoutController {
                 worktree_picker: Mutex::new(WorktreePickerState::default()),
                 stage_size: RwLock::new(StageSize::new(1120.0, 740.0)),
                 active_task_cancel: Mutex::new(None),
+                sidebar: OnceLock::new(),
+                worktree_paths: Mutex::default(),
             }),
         }
     }
@@ -1895,6 +1915,14 @@ impl LayoutController {
                     .await
                     .map_err(|err| ShellError::Workbench(err.to_string()))?;
                 Ok(self.reconcile_and_publish().await)
+            }
+            LayoutShellIntent::CloseSpace { space_id } => self.close_space(&client, space_id).await,
+            LayoutShellIntent::RenameTerminal { terminal_id, name } => {
+                client
+                    .rename_terminal(&terminal_id, name)
+                    .await
+                    .map_err(ShellError::from_layout)?;
+                Ok(self.publish_from_view(&client.snapshot()))
             }
             LayoutShellIntent::RenameSpace { space_id, name } => {
                 let snap = client.snapshot();
@@ -3404,6 +3432,7 @@ impl LayoutController {
                 text: t.text.clone(),
                 detail: t.detail.clone().unwrap_or_default(),
                 can_undo: t.can_undo,
+                terminal_ids: t.terminal_ids.clone(),
             },
             None => UndoToastVm::default(),
         };
@@ -3645,6 +3674,24 @@ mod tests {
         assert_eq!(vm.codex, "missing");
         assert_eq!(vm.opencode, "unspecified");
         assert_eq!(vm.antigravity, "missing");
+    }
+
+    #[test]
+    fn parses_the_row_menu_intents_as_the_ui_sends_them() {
+        let parse = |json| serde_json::from_str::<LayoutShellIntent>(json).expect(json);
+        assert_eq!(
+            parse(r#"{"type":"closeSpace","spaceId":"sp-1"}"#),
+            LayoutShellIntent::CloseSpace {
+                space_id: String::from("sp-1")
+            }
+        );
+        assert_eq!(
+            parse(r#"{"type":"renameTerminal","terminalId":"t1","name":""}"#),
+            LayoutShellIntent::RenameTerminal {
+                terminal_id: String::from("t1"),
+                name: String::new()
+            }
+        );
     }
 
     #[test]

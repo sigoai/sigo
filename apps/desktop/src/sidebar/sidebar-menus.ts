@@ -3,10 +3,12 @@ import type { ComputerGroupSliceVm, ScratchSnapshot } from "sigo-native";
 import type { DesktopMenuEntry } from "../ui/index.ts";
 import { scratchDisabledHint } from "../workbench/scratch/scratch-sheet-model.ts";
 import type { SidebarActions } from "./sidebar-actions.ts";
-import type { SidebarAgentTarget, SidebarRowTarget } from "./sidebar-row.ts";
-import { formatOfflineDuration, isGitCheckoutSpace } from "./spaces-model.ts";
+import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
+import { canEnd, type SidebarAgentTarget, type SidebarRowTarget } from "./sidebar-row.ts";
+import { formatOfflineDuration, isGitCheckoutSpace, worktreeOf } from "./spaces-model.ts";
 
 type ComputerTarget = Extract<SidebarRowTarget, { kind: "computer" }>;
+type MachineTarget = Extract<SidebarRowTarget, { kind: "machine" }>;
 type SpaceTarget = Extract<SidebarRowTarget, { kind: "space" }>;
 
 /** The line under a menu: what the row does not have room to say. */
@@ -55,6 +57,46 @@ export function computerMenu(
   ];
 }
 
+/** A remote machine. What keeps it from being reached is the line under the menu. */
+export function machineMenu(
+  { machine }: MachineTarget,
+  actions: SidebarActions,
+  options: {
+    readonly nowMs: number;
+    readonly onReconnect: () => void;
+    readonly onRemove: () => void;
+  },
+): readonly DesktopMenuEntry[] {
+  // ssh names the address and the port first, and the reason last.
+  const why = (machine.why ?? "").trim().replace(/\.$/, "").split(": ").at(-1) ?? "";
+  const offline = formatOfflineDuration(machine.sinceMs, options.nowMs);
+  return [
+    machine.online
+      ? null
+      : {
+          id: "machine-reconnect",
+          label: "Reconnect",
+          icon: "refresh-cw",
+          onSelect: options.onReconnect,
+        },
+    {
+      id: "machine-new-space",
+      label: "New Space",
+      icon: "plus",
+      ...unless(!machine.online, () => actions.createSpace(machine.environmentId, machine.id)),
+    },
+    { type: "separator" },
+    {
+      id: "machine-remove",
+      label: "Remove…",
+      icon: "trash-2",
+      destructive: true,
+      onSelect: options.onRemove,
+    },
+    ...footer(machine.online ? "" : [why, offline].filter(Boolean).join(". ")),
+  ];
+}
+
 /** The `+` of Spaces: a Space on the computer in use, or one more computer. */
 export function createPlaceMenu(
   computer: ComputerGroupSliceVm | undefined,
@@ -96,13 +138,22 @@ function worktreeRows(target: SpaceTarget, actions: SidebarActions): readonly De
 export function spaceMenu(
   target: SpaceTarget,
   actions: SidebarActions,
-  options: { readonly nowMs: number; readonly onRename: () => void },
+  options: {
+    readonly nowMs: number;
+    readonly onRename: () => void;
+    /** `null` when the row has no dots to change. */
+    readonly onIcon: (() => void) | null;
+    readonly onClose: () => void;
+    readonly onRemoveWorktree: () => void;
+  },
 ): readonly DesktopMenuEntry[] {
   const { space, computer } = target;
   const path = (space.checkoutPath ?? space.folder).trim();
   const behind = space.behind ?? 0;
   const branch = space.branch?.trim() ?? "";
   const commits = behind === 1 ? "1 commit behind remote" : `${behind} commits behind remote`;
+  const checkout = worktreeOf(space, computer);
+  const about = [checkout ? `Worktree of ${checkout}` : branch, behind > 0 ? commits : ""];
   return [
     {
       id: "space-rename",
@@ -110,6 +161,9 @@ export function spaceMenu(
       icon: "pencil",
       ...unless(!computer.online, options.onRename),
     },
+    options.onIcon
+      ? { id: "space-icon", label: "Icon…", icon: "grip", onSelect: options.onIcon }
+      : null,
     computer.isSelf && path
       ? {
           id: "space-open-in-finder",
@@ -126,10 +180,26 @@ export function spaceMenu(
           onSelect: () => actions.copyPath(path),
         }
       : null,
-    ...worktreeRows(target, actions),
+    ...(checkout === null ? worktreeRows(target, actions) : []),
+    { type: "separator" },
+    {
+      id: "space-close",
+      label: "Close Space",
+      icon: "x",
+      ...unless(!computer.online, options.onClose),
+    },
+    checkout === null
+      ? null
+      : {
+          id: "space-remove-worktree",
+          label: "Remove worktree…",
+          icon: "trash-2",
+          destructive: true,
+          ...unless(!computer.online, options.onRemoveWorktree),
+        },
     ...footer(
       computer.online
-        ? [branch, behind > 0 ? commits : ""].filter(Boolean).join(" · ")
+        ? about.filter(Boolean).join(" · ")
         : formatOfflineDuration(computer.lastSeenAtMs, options.nowMs),
     ),
   ];
@@ -174,14 +244,15 @@ export function createInSpaceMenu(
   ];
 }
 
-/** An agent of the list (decision 0166). No row of this menu affects another. */
-export function agentMenu(
-  { coreId, terminalId, entry }: SidebarAgentTarget,
-  actions: SidebarActions,
+type Mark = Parameters<SidebarActions["markAgent"]>[2];
+
+/** What can be said about an agent. No row of these affects another (decision 0166). */
+export function markRows(
+  { coreId, terminalId, entry }: Pick<SidebarAgentTarget, "coreId" | "terminalId" | "entry">,
+  actions: Pick<SidebarActions, "markAgent">,
 ): readonly DesktopMenuEntry[] {
   if (!entry) return [];
-  const mark = (name: Parameters<SidebarActions["markAgent"]>[2]) => () =>
-    actions.markAgent(coreId, terminalId, name);
+  const mark = (name: Mark) => () => actions.markAgent(coreId, terminalId, name);
   return [
     entry.pinned
       ? { id: "agent-unpin", label: "Unpin", icon: "pin-off", onSelect: mark("unpin") }
@@ -207,6 +278,69 @@ export function agentMenu(
       icon: entry.muted ? "bell" : "bell-off",
       onSelect: mark(entry.muted ? "unmute" : "mute"),
     },
+  ];
+}
+
+/** An agent of the list (decision 0181). The menu of its tab has the same rows. */
+export function agentMenu(
+  target: SidebarAgentTarget,
+  actions: SidebarActions,
+  options: { readonly onRename: () => void; readonly onEnd: () => void },
+): readonly DesktopMenuEntry[] {
+  return [
+    target.placed
+      ? { id: "agent-rename", label: "Rename", icon: "pencil", onSelect: options.onRename }
+      : null,
+    ...markRows(target, actions),
+    ...(canEnd(target)
+      ? ([
+          { type: "separator" },
+          {
+            id: "agent-end",
+            label: "End…",
+            icon: "square",
+            destructive: true,
+            onSelect: options.onEnd,
+          },
+        ] satisfies DesktopMenuEntry[])
+      : []),
+  ];
+}
+
+/** The head of Done and Idle. What works or needs you is ended one by one. */
+export function agentGroupMenu(
+  group: Pick<SidebarAgentGroup, "state" | "members">,
+  actions: SidebarActions,
+  onEnd: (agents: readonly SidebarAgentTarget[]) => void,
+): readonly DesktopMenuEntry[] {
+  if (group.state !== "done" && group.state !== "idle") return [];
+  const unread = group.members.filter((agent) => agent.entry?.unread);
+  const ending = group.members.filter(canEnd);
+  return [
+    {
+      id: "group-read",
+      label: "Mark all as read",
+      icon: "check",
+      ...(unread.length > 0
+        ? {
+            onSelect: () => {
+              for (const agent of unread) actions.markAgent(agent.coreId, agent.terminalId, "read");
+            },
+          }
+        : { disabled: true }),
+    },
+    ...(ending.length > 0
+      ? ([
+          { type: "separator" },
+          {
+            id: "group-end",
+            label: ending.length === 1 ? "End…" : `End all ${ending.length}…`,
+            icon: "square",
+            destructive: true,
+            onSelect: () => onEnd(ending),
+          },
+        ] satisfies DesktopMenuEntry[])
+      : []),
   ];
 }
 

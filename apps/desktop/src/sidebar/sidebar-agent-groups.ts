@@ -4,6 +4,7 @@ import {
   entryKey,
   isOpen,
   PLAIN_ROW,
+  type SidebarAgentTarget,
   type SidebarCurrent,
   type SidebarFolds,
   type SidebarRow,
@@ -21,6 +22,8 @@ export interface SidebarAgentGroup {
   /** The state it stands for, which colors its name. `null` for Pinned and for a place. */
   readonly state: SidebarRowState | null;
   readonly count: number;
+  /** Its agents without their helpers, folded or not. */
+  readonly members: readonly SidebarAgentTarget[];
   readonly open: boolean;
   /** What it hides while it is folded. */
   readonly tail: SidebarTail | null;
@@ -124,6 +127,7 @@ export function buildAgentGroups(
         label,
         state,
         count: members.length,
+        members: members.map((agent) => agent.target),
         open,
         tail: open ? null : tailOf(members),
         rows: open ? members.flatMap((agent) => agentRows(agent, options, withPlace)) : [],

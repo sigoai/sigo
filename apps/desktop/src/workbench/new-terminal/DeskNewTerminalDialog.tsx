@@ -2,7 +2,7 @@ import { type Accessor, computed, effect, signal, View } from "nsh";
 import { type AgentAvailabilityVm, type SidebarSpacesSliceVm, SigoLayout } from "sigo-native";
 
 import { placeMenu } from "../../sidebar/place-menu.ts";
-import { isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
+import { computerName as nameOf, isGitCheckoutSpace } from "../../sidebar/spaces-model.ts";
 import {
   AgentMark,
   type Choice,
@@ -54,7 +54,7 @@ export function DeskNewTerminalDialog(props: DeskNewTerminalDialogProps) {
   const problem = signal("");
 
   const place = computed(() => resolvePlace(props.sidebarSpaces?.(), pickedSpaceId()));
-  const computerName = () => place()?.computer.name ?? "This computer";
+  const computerName = () => nameOf(place()?.computer ?? { isSelf: true, name: "" });
   const missing = computed(() => {
     const environmentId = place()?.computer.environmentId;
     // What is installed is known for the computer in front only.

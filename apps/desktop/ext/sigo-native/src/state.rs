@@ -5,6 +5,8 @@ use std::sync::{Arc, RwLock};
 
 use nsh_core::prelude::JsObject;
 use serde::{Deserialize, Serialize};
+use sigo_environment_client::EnvironmentClientError;
+use sigo_layout_client::LayoutClientError;
 use thiserror::Error;
 use tokio::sync::watch;
 
@@ -56,6 +58,10 @@ pub enum ShellError {
         detail: String,
     },
 
+    /// A finished sentence that the shell shows as it is.
+    #[error("{0}")]
+    Notice(String),
+
     /// User cancelled a native confirmation sheet before contacting the Service.
     #[error("action cancelled by user")]
     ActionCancelled,
@@ -71,6 +77,37 @@ pub enum ShellError {
     /// Internal state lock was poisoned.
     #[error("sigo-native state lock poisoned")]
     StatePoisoned,
+}
+
+impl ShellError {
+    pub(crate) fn not_connected() -> Self {
+        Self::Notice(String::from("This computer is not connected."))
+    }
+
+    /// Keeps the sentence the Host wrote, and says plainly when there was no answer.
+    pub(crate) fn from_environment(error: EnvironmentClientError) -> Self {
+        Self::Notice(match error {
+            old if old.is_unknown_call() => String::from("Update Sigo on that computer first."),
+            EnvironmentClientError::Domain { message, .. } => message,
+            EnvironmentClientError::DeadlineExceeded => {
+                String::from("The computer did not answer in time. Look before you try again.")
+            }
+            EnvironmentClientError::DeviceRevoked | EnvironmentClientError::PermissionDenied(_) => {
+                String::from("The computer does not let this device do that.")
+            }
+            _ => String::from("The computer did not answer. Try again."),
+        })
+    }
+
+    pub(crate) fn from_layout(error: LayoutClientError) -> Self {
+        Self::Notice(match error {
+            LayoutClientError::Domain { message, .. } => message,
+            LayoutClientError::ConflictExhausted { .. } => {
+                String::from("The layout changed meanwhile. Try again.")
+            }
+            _ => String::from("The computer did not answer. Try again."),
+        })
+    }
 }
 
 /// Acyclic view-model summary for one mounted terminal pane (zero terminal bytes).

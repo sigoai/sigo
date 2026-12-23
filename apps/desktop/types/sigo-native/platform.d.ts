@@ -226,6 +226,10 @@ export interface SigoComputersModule {
   requestRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
   cancelRemoveComputer(): Promise<ComputersSnapshot>;
   confirmRemoveComputer(environmentId: string): Promise<ComputersSnapshot>;
+  /** Dials a machine again; rejects with the reason when it stays away. */
+  reconnectMachine(environmentId: string, machineId: string): Promise<void>;
+  /** Forgets a machine; its programs keep running there. */
+  removeMachine(environmentId: string, machineId: string): Promise<void>;
   historyBack(): Promise<ComputersSnapshot>;
   historyForward(): Promise<ComputersSnapshot>;
 }

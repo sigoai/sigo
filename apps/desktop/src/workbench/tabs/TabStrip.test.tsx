@@ -137,3 +137,29 @@ test("Files is at the end of the strip and stays pressed while its card is open"
   await app.press("id:tab-files");
   expect(app.viewStyle("id:tab-files")?.backgroundColor ?? null).not.toBe(null);
 });
+
+test("the menu of an agent's tab has the rows of the agent, and ends it after one question", async () => {
+  const app = await openStrip();
+  await app.rightClick("id:tab-tab-2");
+  await app.press("id:btn-menu");
+  expect(
+    app.shows(
+      "Rename | Move | - | Pin | (Mark as unread) | Remind in 1 hour | - | Mute (push only) | - | Close and keep running | - | End…",
+    ),
+  ).toBe(true);
+  await app.rightClick("id:tab-tab-2");
+  await app.press("id:pick-agent-pin");
+  expect(app.shows("pin terminal-2")).toBe(true);
+
+  await app.rightClick("id:tab-tab-2");
+  await app.press("id:pick-tab-end");
+  await app.waitFor("End Computer slowdown check?");
+  await app.press("id:question-confirm");
+  await app.waitUntil(() => !app.shows("id:question"));
+  expect(app.shows("id:tab-tab-2")).toBe(false);
+
+  // A plain terminal has no agent to end.
+  await app.rightClick("id:tab-tab-4");
+  await app.press("id:btn-menu");
+  expect(app.shows("Rename | Move | - | Close and keep running")).toBe(true);
+});

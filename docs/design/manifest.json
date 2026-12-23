@@ -3285,7 +3285,7 @@
     {
       "board": "MainUndoClose",
       "state": {
-        "undo": "offer|several"
+        "undo": "offer|several|space"
       },
       "platform": "desktop",
       "target": {

@@ -1,4 +1,4 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type Point, Text, View } from "nsh";
 
 import { FoldTail, foldTailLabel, Icon } from "../ui/index.ts";
 import type { SidebarAgentGroup } from "./sidebar-agent-groups.ts";
@@ -21,6 +21,7 @@ export function stateWordClass(state: SidebarRowState | null): string {
 export function SidebarAgentGroupHead(props: {
   readonly group: Accessor<SidebarAgentGroup>;
   readonly onFold: (key: string, open: boolean) => void;
+  readonly onMenu: (group: SidebarAgentGroup, at: Point) => void;
 }) {
   const group = props.group;
   const toggle = () => props.onFold(group().key, !group().open);
@@ -40,6 +41,7 @@ export function SidebarAgentGroupHead(props: {
       accessibilityState={{ expanded: group().open }}
       class="h-[26px] shrink-0 pl-[9px] pr-2.5 flex-row items-center gap-1.5 rounded-(--radius-row) cursor-default select-none"
       onPress={toggle}
+      onContextMenu={(event) => props.onMenu(group(), event.pagePosition)}
       onKeyDown={(event) => {
         if (event.key === "Enter" || event.key === " ") toggle();
         else if (event.key === "ArrowRight") props.onFold(group().key, true);

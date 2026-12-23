@@ -26,6 +26,7 @@ export function makeFixtureTabBar(count = 4): TabBarSliceVm {
       isAgent: agentState !== null,
       agentState,
       unread: agentState === "Done",
+      terminalIds: [`terminal-${index + 1}`],
     }),
   );
   return { environmentId: "local", spaceId: "space-1", spaceName: "sigo", tabs };

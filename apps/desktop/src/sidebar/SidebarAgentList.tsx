@@ -1,4 +1,4 @@
-import { type Accessor, computed, type JSX, Text, View } from "nsh";
+import { type Accessor, computed, type JSX, type Point, Text, View } from "nsh";
 
 import { foldTailLabel, Scroll } from "../ui/index.ts";
 import type { SidebarAgentGroup, SidebarSort } from "./sidebar-agent-groups.ts";
@@ -13,6 +13,7 @@ export interface SidebarAgentListProps {
   readonly sort: Accessor<SidebarSort>;
   readonly onSort: (sort: SidebarSort) => void;
   readonly onFold: (key: string, open: boolean) => void;
+  readonly onGroupMenu: (group: SidebarAgentGroup, at: Point) => void;
   readonly rows: (list: Accessor<readonly SidebarRow[]>) => JSX.Element;
 }
 
@@ -64,7 +65,11 @@ export function SidebarAgentList(props: SidebarAgentListProps) {
                 accessibilityLabel={group().label}
                 class="shrink-0 flex-col gap-px"
               >
-                <SidebarAgentGroupHead group={group} onFold={props.onFold} />
+                <SidebarAgentGroupHead
+                  group={group}
+                  onFold={props.onFold}
+                  onMenu={props.onGroupMenu}
+                />
                 {props.rows(() => group().rows)}
               </View>
             )}

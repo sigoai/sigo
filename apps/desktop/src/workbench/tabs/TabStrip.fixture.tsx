@@ -2,9 +2,15 @@ import { mount, setColorScheme, signal, Storage, Text, View } from "nsh";
 import { Window } from "nsh/desktop";
 import type { TabBarSliceVm, TabItemSliceVm } from "sigo-native";
 
+import { makeFixtureInboxEntry, makeFixtureSidebarInbox } from "../../shell/fixture-snapshots.ts";
 import { makeFixtureTabBar } from "../../shell/fixture-tabs.ts";
 import { runComponentCommand } from "../../shortcuts/index.ts";
-import { Button, getLastPopupMenuSnapshot, selectLastPopupMenuItem } from "../../ui/index.ts";
+import {
+  Button,
+  getLastPopupMenuSnapshot,
+  QuestionDialog,
+  selectLastPopupMenuItem,
+} from "../../ui/index.ts";
 import type { TabIntent } from "./tab-strip-actions.ts";
 import { TabStrip } from "./TabStrip.tsx";
 
@@ -18,6 +24,10 @@ const state = JSON.parse((await Storage.getItem("sigo_fixture_state")) ?? "{}") 
 setColorScheme((await Storage.getItem("sigo_fixture_theme")) === "dark" ? "dark" : "light");
 
 const tabBar = signal<TabBarSliceVm>(makeFixtureTabBar(COUNTS[String(state["tabs"])] ?? 4));
+const inbox = signal({
+  ...makeFixtureSidebarInbox(),
+  entries: [makeFixtureInboxEntry({ terminalId: "terminal-2" })],
+});
 const filesOpen = signal(false);
 const last = signal("");
 
@@ -75,6 +85,7 @@ mount(() => (
             showChanges: () => undefined,
             changes: () => null,
           }}
+          inbox={inbox}
           onOpenNewTerminal={() => last.set("newTerminal")}
           skipNativePopup
           actions={{
@@ -82,6 +93,7 @@ mount(() => (
               last.set(JSON.stringify(intent));
               apply(intent);
             },
+            markAgent: (_, terminalId, mark) => last.set(`${mark} ${terminalId}`),
             toggleScratch: async () => last.set("toggleScratch"),
             agentAvailability: async () => ({
               claude: "available",
@@ -106,7 +118,14 @@ mount(() => (
                 label="Rename command"
                 onPress={() => runComponentCommand("rename-tab")}
               />
-              {["create-agent-codex", "tab-rename", "tab-move-end", "tab-tab-8"].map((id) => (
+              {[
+                "create-agent-codex",
+                "tab-rename",
+                "tab-move-end",
+                "tab-end",
+                "agent-pin",
+                "tab-tab-8",
+              ].map((id) => (
                 <Button
                   testID={`pick-${id}`}
                   size="sm"
@@ -120,6 +139,7 @@ mount(() => (
             </View>
           )
         }
+        <QuestionDialog />
       </View>
     )}
   </Window>

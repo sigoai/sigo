@@ -222,7 +222,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
                         state: String::from("connected"),
                         raw_state: None,
                         freshness: Some(DirectoryFreshnessKind::Fresh),
-                        since_ms: None,
+                        since_ms: Some(1_700_000_000_000),
                         why: None,
                         host: Some(String::from("gpu.internal")),
                         version: None,
@@ -278,6 +278,7 @@ fn space_naming_worktree_nesting_and_computer_metadata() {
     assert_eq!(mac.remote_machines[0].name, "gpu-box");
     assert!(mac.remote_machines[0].online);
     assert_eq!(mac.remote_machines[0].terminal_count, 1);
+    assert_eq!(mac.remote_machines[0].since_ms, Some(1_700_000_000_000));
 }
 
 #[test]
@@ -482,7 +483,10 @@ fn projection_with_tabs() -> WorkbenchProjection {
                         vec![
                             terminal_pane("pane-shell", "term-shell"),
                             terminal_pane("pane-a", "term-a"),
-                            terminal_pane("pane-b", "term-b"),
+                            PaneNode {
+                                title: Some(String::from("Tests")),
+                                ..terminal_pane("pane-b", "term-b")
+                            },
                         ],
                     ),
                     tab(
@@ -555,6 +559,7 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(mixed.explicit_name, None);
     assert_eq!(mixed.program_key.as_deref(), Some("claude"));
     assert!(mixed.is_agent && mixed.active && mixed.available);
+    assert_eq!(mixed.terminal_ids, ["term-a", "term-shell", "term-b"]);
     // Without an Inbox entry there is no state, whatever the terminal catalog says.
     assert_eq!(mixed.agent_state, None);
 
@@ -567,6 +572,24 @@ fn tab_bar_names_each_tab_after_the_pane_that_leads_it() {
     assert_eq!(file.explicit_name, None);
     assert_eq!(file.program_key, None);
     assert!(file.available);
+    assert_eq!(file.terminal_ids, Vec::<String>::new());
+}
+
+#[test]
+fn a_terminal_has_the_name_of_its_pane_or_of_the_tab_it_is_alone_in() {
+    let spaces = projection_with_tabs().sidebar_spaces();
+    let given = |terminal: &str| {
+        let row = spaces.computers[0].spaces[0]
+            .terminals
+            .iter()
+            .find(|row| row.terminal_id == terminal)
+            .unwrap();
+        (row.given_name.as_deref(), row.title.as_str())
+    };
+    assert_eq!(given("term-b"), (Some("Tests"), "Tests"));
+    assert_eq!(given("term-deploy"), (Some("Deploy"), "Deploy"));
+    // Without a name of its own it follows its program.
+    assert_eq!(given("term-shell"), (None, "~/sigo"));
 }
 
 #[test]

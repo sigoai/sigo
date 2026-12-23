@@ -10,6 +10,8 @@ import type {
   WindowChromeSliceVm,
 } from "sigo-native";
 
+import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
+
 export function makeFixtureShellSnapshot(hasPane: boolean): ShellSnapshot {
   return {
     windowTitle: "Sigo",
@@ -162,7 +164,7 @@ export function makeFixtureLayoutSnapshot(
       depth: 0,
       helpers: [],
     },
-    undoToast: { visible: false, seq: 0, variant: "info", text: "", detail: "", canUndo: false },
+    undoToast: HIDDEN_NOTICE,
     closedHistoryLen: 0,
     editWriteCount: 0,
     liveResizePresentCount: 0,

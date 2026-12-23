@@ -138,13 +138,29 @@ impl ClosedEntry {
         if !self.is_tab {
             return 1;
         }
+        self.closed_terminals().len().max(1)
+    }
+
+    /// Terminals that no pane shows any more because of this close.
+    #[must_use]
+    pub fn hidden_terminals(&self) -> Vec<String> {
+        let mut terminals = self.closed_terminals();
+        terminals.retain(|id| !self.shared_terminals.contains(id));
+        terminals
+    }
+
+    fn closed_terminals(&self) -> Vec<String> {
         let mut terminals = Vec::new();
         if let Ok(space) = serde_json::from_str::<Value>(&self.closed_space_json)
             && let Some(root) = space.pointer("/tabs/0/root")
+            && let Some(closed) = match &self.pane_id {
+                Some(pane_id) => find_node_by_id(root, pane_id),
+                None => Some(root),
+            }
         {
-            collect_terminals_in_value(root, &mut terminals);
+            collect_terminals_in_value(closed, &mut terminals);
         }
-        terminals.len().max(1)
+        terminals
     }
 }
 

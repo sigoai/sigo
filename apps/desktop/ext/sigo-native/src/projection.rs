@@ -101,6 +101,7 @@ pub struct SidebarTerminalSliceVm {
     pub core_id: String,
     pub terminal_id: String,
     pub title: String,
+    pub given_name: Option<String>,
     pub program_key: String,
     pub is_agent: bool,
     pub resting: bool,
@@ -112,6 +113,7 @@ impl From<sigo_shell_client::SidebarTerminalSlice> for SidebarTerminalSliceVm {
             core_id: s.core_id,
             terminal_id: s.terminal_id,
             title: s.title,
+            given_name: s.given_name,
             program_key: s.program_key,
             is_agent: s.is_agent,
             resting: s.resting,
@@ -153,6 +155,7 @@ pub struct RemoteMachineGroupSliceVm {
     pub online: bool,
     pub freshness: String,
     pub terminal_count: u32,
+    pub since_ms: Option<i64>,
 }
 
 impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSliceVm {
@@ -167,6 +170,7 @@ impl From<sigo_shell_client::RemoteMachineGroupSlice> for RemoteMachineGroupSlic
             online: s.online,
             freshness: s.freshness,
             terminal_count: s.terminal_count,
+            since_ms: s.since_ms,
         }
     }
 }
@@ -519,6 +523,7 @@ pub struct TabItemSliceVm {
     pub is_agent: bool,
     pub agent_state: Option<String>,
     pub unread: bool,
+    pub terminal_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsObject)]
@@ -549,6 +554,7 @@ impl From<sigo_shell_client::TabBarSlice> for TabBarSliceVm {
                     is_agent: t.is_agent,
                     agent_state: t.agent_state,
                     unread: t.unread,
+                    terminal_ids: t.terminal_ids,
                 })
                 .collect(),
         }
@@ -993,6 +999,48 @@ impl ShellProjectionController {
             layout,
             computers,
         }
+    }
+
+    /// The computer whose list or Spaces show this terminal.
+    pub(crate) fn environment_of_terminal(
+        &self,
+        core_id: &str,
+        terminal_id: &str,
+    ) -> Option<String> {
+        let inbox = self.projection.sidebar_inbox().entries;
+        inbox
+            .into_iter()
+            .find(|entry| entry.core_id == core_id && entry.terminal_id == terminal_id)
+            .map(|entry| entry.environment_id)
+            .or_else(|| {
+                let computers = self.projection.sidebar_spaces().computers;
+                computers.into_iter().find_map(|computer| {
+                    computer
+                        .spaces
+                        .iter()
+                        .flat_map(|space| &space.terminals)
+                        .any(|t| t.core_id == core_id && t.terminal_id == terminal_id)
+                        .then_some(computer.environment_id)
+                })
+            })
+    }
+
+    /// Drops an ended program from the list before its computer reports that it is gone.
+    pub(crate) fn remove_inbox_entry(
+        &self,
+        environment_id: &str,
+        core_id: &str,
+        terminal_id: &str,
+    ) {
+        self.projection.apply_inbox_event(
+            environment_id,
+            InboxStreamEvent::Removed {
+                cursor: None,
+                environment_id: environment_id.to_owned(),
+                core_id: core_id.to_owned(),
+                terminal_id: terminal_id.to_owned(),
+            },
+        );
     }
 
     /// Starts background watchers feeding `sigo-shell-client::WorkbenchProjection`.

@@ -31,6 +31,7 @@ import {
   DeskStateEmptyWorkView,
   type EmptyWorkKind,
 } from "./shell/index.ts";
+import { QuestionDialog } from "./ui/index.ts";
 import { UpdatePrompts } from "./updater/UpdatePrompts.tsx";
 import { WebSurfaceView } from "./web-surface/index.ts";
 import { DeskWorkbenchOverlays } from "./workbench/overlays/DeskWorkbenchOverlays.tsx";
@@ -223,6 +224,7 @@ export function DeskOverlayRoot(props: DeskOverlayRootProps) {
       {props.updaterSnapshot ? (
         <UpdatePrompts snapshot={props.updaterSnapshot} theme={props.resolvedTheme} />
       ) : null}
+      <QuestionDialog />
     </View>
   );
 }

@@ -25,8 +25,9 @@ use sigo_protocol::environment::v1::{
 use sigo_protocol::layout::v1::{LayoutServiceClient, ReadLayoutRequest};
 use sigo_protocol::notifications::v1::NotificationsServiceClient;
 use sigo_protocol::terminals::v1::{
-    GetInboxRequest, InboxServiceClient, StreamInboxDisplayResponse, StreamInboxRequest,
-    StreamInboxResponse, TerminalDirectoryServiceClient, WorktreeServiceClient,
+    GetInboxRequest, InboxServiceClient, ReconnectMachineRequest, RemoveMachineRequest,
+    StreamInboxDisplayResponse, StreamInboxRequest, StreamInboxResponse,
+    TerminalDirectoryServiceClient, WorktreeServiceClient,
 };
 use sigo_rpc::{RpcCallOptions, RpcCallStream, ServerResponseStream};
 use tokio_util::sync::CancellationToken;
@@ -47,12 +48,12 @@ use crate::inbox_handoff::{
     map_stream_inbox_display_response, map_stream_inbox_response, to_proto_inbox_cursor,
 };
 use crate::proto_edge::{
-    build_create_terminal_request, build_rename_space_request, build_rerun_terminal_request,
-    map_account_link_status, map_catalog, map_core_log, map_core_state, map_diagnostics,
-    map_edit_layout, map_hello, map_host_daemon_status, map_inbox, map_link_account,
-    map_local_environment, map_local_error, map_local_hello_error, map_owner_devices,
-    map_power_report, map_prepare_restart, map_read_layout, map_rpc_error, map_select_core,
-    map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
+    build_create_terminal_request, build_end_terminal_request, build_rename_space_request,
+    build_rerun_terminal_request, map_account_link_status, map_catalog, map_core_log,
+    map_core_state, map_diagnostics, map_edit_layout, map_hello, map_host_daemon_status, map_inbox,
+    map_link_account, map_local_environment, map_local_error, map_local_hello_error,
+    map_owner_devices, map_power_report, map_prepare_restart, map_read_layout, map_rpc_error,
+    map_select_core, map_status, map_stream_event, to_proto_power_event, to_proto_stream_cursor,
 };
 use crate::transport::{
     BoxFuture, CarrierStreamPort, EnvironmentConnectionPort, EnvironmentConnector,
@@ -65,11 +66,12 @@ use crate::types::{
 };
 use crate::worktree::{
     AgentAvailabilityInfo, EnterWorktreeChoice, EnterWorktreeInfo, ScratchSummonTarget,
-    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeSourceInfo, build_enter_worktree_request,
-    build_get_agent_availability_request, build_get_worktree_catalog_request,
-    build_remove_scratch_request, build_summon_scratch_request, map_enter_worktree_response,
+    ScratchTerminalInfo, WorktreeCatalogInfo, WorktreeRemovalInfo, WorktreeRemovalStep,
+    WorktreeSourceInfo, build_enter_worktree_request, build_get_agent_availability_request,
+    build_get_worktree_catalog_request, build_remove_scratch_request,
+    build_remove_worktree_request, build_summon_scratch_request, map_enter_worktree_response,
     map_get_agent_availability_response, map_get_worktree_catalog_response,
-    map_summon_scratch_response,
+    map_remove_worktree_response, map_summon_scratch_response,
 };
 
 /// Resolves the canonical local Host daemon state directory (`SIGO_STATE_DIR` or `~/.sigo-host`).
@@ -920,6 +922,82 @@ impl EnvironmentConnectionPort for LocalUnixConnection {
                 .await
                 .map_err(map_rpc_error)?;
             Ok(resp.removed)
+        })
+    }
+
+    fn end_terminal<'a>(
+        &'a self,
+        environment_id: &'a str,
+        core_id: &'a str,
+        terminal_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = build_end_terminal_request(environment_id, core_id, terminal_id);
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .end_terminal(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn reconnect_machine<'a>(
+        &'a self,
+        environment_id: &'a str,
+        machine_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = ReconnectMachineRequest {
+            environment_id: environment_id.to_owned(),
+            machine_id: machine_id.to_owned(),
+        };
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .reconnect_machine(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn remove_machine<'a>(
+        &'a self,
+        environment_id: &'a str,
+        machine_id: &'a str,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        let req = RemoveMachineRequest {
+            environment_id: environment_id.to_owned(),
+            machine_id: machine_id.to_owned(),
+        };
+        Box::pin(async move {
+            TerminalDirectoryServiceClient::new(rpc?)
+                .remove_machine(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(())
+        })
+    }
+
+    fn remove_worktree<'a>(
+        &'a self,
+        core_id: &'a str,
+        space_id: &'a str,
+        step: &'a WorktreeRemovalStep,
+        timeout: Duration,
+    ) -> BoxFuture<'a, Result<WorktreeRemovalInfo, EnvironmentClientError>> {
+        let req = build_remove_worktree_request(core_id, space_id, step);
+        let rpc = self.with_rpc(|c| Ok(c.rpc().clone()));
+        Box::pin(async move {
+            let resp = WorktreeServiceClient::new(rpc?)
+                .remove_worktree(&req, rpc_options(timeout))
+                .await
+                .map_err(map_rpc_error)?;
+            Ok(map_remove_worktree_response(resp))
         })
     }
 

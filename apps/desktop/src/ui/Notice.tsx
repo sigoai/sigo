@@ -17,8 +17,10 @@ export interface NoticeContent {
   readonly detail?: string | undefined;
   /** Something goes on by itself. */
   readonly busy?: boolean;
-  /** At most one. */
+  /** The way back, and the only filled button. */
   readonly action?: NoticeAction | undefined;
+  /** The way on, as quiet as the words. Only the notice of a closed Space has it. */
+  readonly other?: NoticeAction | undefined;
 }
 
 export interface NoticeProps extends NoticeContent {
@@ -53,7 +55,7 @@ export function takeNoticeTurn(): Accessor<boolean> {
   return computed(() => notices().at(-1) === me);
 }
 
-/** What a notice looks like: a sentence, what it means, and at most one button. */
+/** What a notice looks like: a sentence, what it means, and the way back. */
 export function NoticeCard(props: NoticeContent) {
   return (
     <View
@@ -70,6 +72,7 @@ export function NoticeCard(props: NoticeContent) {
           </Text>
         ) : null}
       </View>
+      {props.other ? <CapsuleButton tone="quiet" {...props.other} /> : null}
       {props.action ? <CapsuleButton tone="filled" {...props.action} /> : null}
     </View>
   );

@@ -135,14 +135,19 @@ export function moreTabsMenu(
   });
 }
 
-/** The menu of a tab. `index` is its place among all tabs of the Space, also the ones out of view. */
+/**
+ * The menu of a tab. `index` is its place among all tabs of the Space, also the ones out of view.
+ * `agent` has the rows of the agent in it, as in the sidebar (decision 0181); `null` without one.
+ */
 export function tabMenu(
   index: number,
   count: number,
+  agent: readonly DesktopMenuEntry[] | null,
   actions: {
     readonly rename: () => void;
     readonly move: (index: number) => void;
     readonly close: () => void;
+    readonly end: () => void;
   },
 ): readonly DesktopMenuEntry[] {
   const last = count - 1;
@@ -166,6 +171,9 @@ export function tabMenu(
         move("end", "To the end", last, index < last),
       ],
     },
+    ...(agent && agent.length > 0
+      ? ([{ type: "separator" }, ...agent] satisfies DesktopMenuEntry[])
+      : []),
     { type: "separator" },
     {
       id: "tab-close",
@@ -173,5 +181,17 @@ export function tabMenu(
       icon: "x",
       onSelect: actions.close,
     },
+    ...(agent
+      ? ([
+          { type: "separator" },
+          {
+            id: "tab-end",
+            label: "End…",
+            icon: "square",
+            destructive: true,
+            onSelect: actions.end,
+          },
+        ] satisfies DesktopMenuEntry[])
+      : []),
   ];
 }

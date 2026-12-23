@@ -1,13 +1,16 @@
 //! Pure domain types and private protobuf edge adapters for `sigo.terminals.v1.WorktreeService`
 //! (`DP-078` worktree entry, `DP-091` / `DP-112` Scratch terminal lifecycle).
 
+use std::time::Duration;
+
 use sigo_protocol::terminals::v1::{
     AgentPresetAvailability, EnterWorktreeRequest, EnterWorktreeResponse,
     GetAgentAvailabilityRequest, GetAgentAvailabilityResponse, GetWorktreeCatalogRequest,
-    GetWorktreeCatalogResponse, RemoveScratchRequest, ScratchFileTarget, ScratchSpaceTarget,
-    ScratchTerminalTarget, SummonScratchRequest, SummonScratchResponse, TerminalRef,
-    WorktreeBranchChoice, WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind,
-    WorktreeIntentKind, WorktreeOpenChoice, WorktreeSource, enter_worktree_request,
+    GetWorktreeCatalogResponse, RemoveScratchRequest, RemoveWorktreeRequest,
+    RemoveWorktreeResponse, ScratchFileTarget, ScratchSpaceTarget, ScratchTerminalTarget,
+    SummonScratchRequest, SummonScratchResponse, TerminalRef, WorktreeBranchChoice,
+    WorktreeBranchPlan, WorktreeBranchPlanKind, WorktreeCatalogKind, WorktreeIntentKind,
+    WorktreeOpenChoice, WorktreeRemovalRefusal, WorktreeSource, enter_worktree_request,
     summon_scratch_request,
 };
 
@@ -345,6 +348,89 @@ pub(crate) fn map_summon_scratch_response(resp: SummonScratchResponse) -> Scratc
     }
 }
 
+/// How long Git may need to look for changes in a large checkout.
+const CHECK_WORKTREE_TIMEOUT: Duration = Duration::from_secs(30);
+/// The daemon gives Git a minute to delete the folder.
+const REMOVE_WORKTREE_TIMEOUT: Duration = Duration::from_secs(90);
+
+/// One step of removing the worktree of a Space.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum WorktreeRemovalStep {
+    /// Changes nothing.
+    Check,
+    Remove {
+        /// The checkout the person was asked about.
+        expected_path: String,
+        discard_changes: bool,
+    },
+}
+
+/// Why the worktree of a Space stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorktreeRemovalRefusalInfo {
+    RemoteMachine,
+    NoFolder,
+    NotWorktree,
+    MainCheckout,
+    Locked,
+    /// Another Space works in the same checkout.
+    Shared,
+    ChangedFiles,
+}
+
+/// What removing the worktree of a Space means, or meant.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WorktreeRemovalInfo {
+    pub removed: bool,
+    pub path: String,
+    /// Empty when no branch is checked out.
+    pub branch: String,
+    pub changed_files: u32,
+    /// Why the worktree stays. `None` when it was removed or can be.
+    pub refusal: Option<WorktreeRemovalRefusalInfo>,
+}
+
+pub(crate) fn build_remove_worktree_request(
+    core_id: &str,
+    space_id: &str,
+    step: &WorktreeRemovalStep,
+) -> RemoveWorktreeRequest {
+    let (check_only, discard_changes, expected_path) = match step {
+        WorktreeRemovalStep::Check => (true, false, None),
+        WorktreeRemovalStep::Remove {
+            expected_path,
+            discard_changes,
+        } => (false, *discard_changes, Some(expected_path.clone())),
+    };
+    RemoveWorktreeRequest {
+        core_id: core_id.to_owned(),
+        space_id: space_id.to_owned(),
+        check_only,
+        discard_changes,
+        expected_path,
+    }
+}
+
+pub(crate) fn map_remove_worktree_response(resp: RemoveWorktreeResponse) -> WorktreeRemovalInfo {
+    let refusal = match resp.refusal() {
+        WorktreeRemovalRefusal::Unspecified => None,
+        WorktreeRemovalRefusal::RemoteMachine => Some(WorktreeRemovalRefusalInfo::RemoteMachine),
+        WorktreeRemovalRefusal::NoFolder => Some(WorktreeRemovalRefusalInfo::NoFolder),
+        WorktreeRemovalRefusal::NotWorktree => Some(WorktreeRemovalRefusalInfo::NotWorktree),
+        WorktreeRemovalRefusal::MainCheckout => Some(WorktreeRemovalRefusalInfo::MainCheckout),
+        WorktreeRemovalRefusal::Locked => Some(WorktreeRemovalRefusalInfo::Locked),
+        WorktreeRemovalRefusal::Shared => Some(WorktreeRemovalRefusalInfo::Shared),
+        WorktreeRemovalRefusal::ChangedFiles => Some(WorktreeRemovalRefusalInfo::ChangedFiles),
+    };
+    WorktreeRemovalInfo {
+        removed: resp.removed,
+        refusal,
+        path: resp.path,
+        branch: resp.branch,
+        changed_files: resp.changed_files,
+    }
+}
+
 pub(crate) fn build_remove_scratch_request(
     environment_id: &str,
     core_id: &str,
@@ -452,6 +538,47 @@ impl EnvironmentClient {
     ) -> Result<bool, EnvironmentClientError> {
         let conn = self.ensure_channel().await?;
         conn.remove_scratch(environment_id, core_id, terminal_id, self.rpc_timeout())
+            .await
+    }
+
+    /// Asks `WorktreeService/RemoveWorktree` what removing the worktree of a Space would lose.
+    /// Changes nothing.
+    pub async fn check_worktree_removal(
+        &self,
+        core_id: &str,
+        space_id: &str,
+    ) -> Result<WorktreeRemovalInfo, EnvironmentClientError> {
+        let ids = (core_id.to_owned(), space_id.to_owned());
+        self.call(Replay::Safe, move |conn, _| {
+            let (core_id, space_id) = ids.clone();
+            Box::pin(async move {
+                conn.remove_worktree(
+                    &core_id,
+                    &space_id,
+                    &WorktreeRemovalStep::Check,
+                    CHECK_WORKTREE_TIMEOUT,
+                )
+                .await
+            })
+        })
+        .await
+    }
+
+    /// Executes `WorktreeService/RemoveWorktree` for the checkout at `expected_path`. Never
+    /// auto-replayed.
+    pub async fn remove_worktree(
+        &self,
+        core_id: &str,
+        space_id: &str,
+        expected_path: &str,
+        discard_changes: bool,
+    ) -> Result<WorktreeRemovalInfo, EnvironmentClientError> {
+        let step = WorktreeRemovalStep::Remove {
+            expected_path: expected_path.to_owned(),
+            discard_changes,
+        };
+        let conn = self.ensure_channel().await?;
+        conn.remove_worktree(core_id, space_id, &step, REMOVE_WORKTREE_TIMEOUT)
             .await
     }
 }

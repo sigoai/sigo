@@ -26,7 +26,8 @@ test("the state of the core picks the mark", () => {
 });
 
 test("dots grow towards the corner, the thick end and the tab", () => {
-  const biggest = [0, 1, 2, 3].map((corner) => {
+  const corners = ["bottom-left", "bottom-right", "top-right", "top-left"] as const;
+  const biggest = corners.map((corner) => {
     const dots = spaceMarkDots(corner).flat();
     const top = dots.reduce((a, b) => (b.r > a.r ? b : a));
     return [top.x > 12 ? "right" : "left", top.y > 12 ? "bottom" : "top"].join(" ");

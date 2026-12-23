@@ -10,6 +10,7 @@ import type {
 } from "sigo-native";
 
 import { DesktopShell } from "../DesktopShell.tsx";
+import { HIDDEN_NOTICE } from "../workbench/chrome/notice-fixture-data.ts";
 import type { CoreLostPhase } from "./DeskStateCoreLostView.tsx";
 import { fixturePaneEditDefaults } from "./fixture-snapshots.ts";
 
@@ -254,7 +255,7 @@ const layoutSnap = signal<LayoutShellSnapshot>({
     depth: 0,
     helpers: [],
   },
-  undoToast: { visible: false, seq: 0, variant: "info", text: "", detail: "", canUndo: false },
+  undoToast: HIDDEN_NOTICE,
   closedHistoryLen: 0,
   editWriteCount: 0,
   liveResizePresentCount: 0,
