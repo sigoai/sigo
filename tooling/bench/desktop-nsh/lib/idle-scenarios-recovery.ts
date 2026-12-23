@@ -11,6 +11,7 @@ import {
   sendInputAndWaitEcho,
   sleepMs,
   startScenarioApp,
+  typeUntilEcho,
   waitForCondition,
   type ScenarioContext,
   type ScenarioAppSession,
@@ -157,9 +158,10 @@ export async function runHostDaemonRestart(
       20_000,
       100,
     );
-    const inputRestored = await sendInputAndWaitEcho({
+    const inputRestored = await typeUntilEcho({
       client: session.client,
       marker: "HOST_RESTART_AFTER",
+      timeoutMs: 10_000,
     });
     const elapsedMs = performance.now() - t0;
     const panesRestored = (await session.client.snapshot()).panes.length;
@@ -239,7 +241,7 @@ export async function runCoreRestart(
       }),
     ]);
     const t0 = performance.now();
-    const inputRestored = await sendInputAndWaitEcho({
+    const inputRestored = await typeUntilEcho({
       client: session.client,
       marker,
       timeoutMs: 20_000,

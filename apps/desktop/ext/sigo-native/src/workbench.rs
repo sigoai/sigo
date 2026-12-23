@@ -1283,7 +1283,8 @@ impl WorkbenchManager {
                 last_present_us,
                 mount_count,
                 render_thread_spawn_count,
-                output_bytes: vm.output_bytes,
+                // The view model is published on display changes, not on every output record.
+                output_bytes: pane.output_bytes(),
                 input_bytes: vm.input_bytes,
             });
         }
