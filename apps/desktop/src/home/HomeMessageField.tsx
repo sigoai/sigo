@@ -1,4 +1,13 @@
-import { type Accessor, computed, signal, Text, View } from "nsh";
+import {
+  type Accessor,
+  computed,
+  effect,
+  type InputRef,
+  type Signal,
+  signal,
+  Text,
+  View,
+} from "nsh";
 import { Input } from "nsh/base";
 import type { SidebarSpacesSliceVm } from "sigo-native";
 
@@ -18,6 +27,8 @@ import type { HomeTarget } from "./home-targets.ts";
 export interface HomeMessageFieldProps {
   readonly text: Accessor<string>;
   readonly onText: (text: string) => void;
+  /** Asks for the keyboard. The field takes it and answers with `false`. */
+  readonly toField: Signal<boolean>;
   readonly spaces: Accessor<SidebarSpacesSliceVm | undefined>;
   readonly target: Accessor<HomeTarget | null>;
   readonly onTarget: (spaceId: string) => void;
@@ -48,6 +59,13 @@ function filePath(uri: string): string {
  */
 export function HomeMessageField(props: HomeMessageFieldProps) {
   const focused = signal(false);
+  const input = signal<InputRef | undefined>(undefined);
+  effect(() => {
+    const view = input();
+    if (!view || !props.toField()) return;
+    view.focus();
+    props.toField.set(false);
+  });
   const hasText = computed(() => props.text().trim() !== "");
   const canStart = computed(
     () => props.agent() !== undefined && props.target() !== null && !props.starting(),
@@ -106,6 +124,7 @@ export function HomeMessageField(props: HomeMessageFieldProps) {
         }}
       >
         <Input
+          ref={(view: InputRef) => input.set(view)}
           testID="home-message-input"
           accessibilityLabel="What to work on"
           placeholder="Hand something off, or paste a link"

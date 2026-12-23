@@ -182,6 +182,7 @@ mount(() => (
         attachments={() => attachments}
         detailMode={() => "normal"}
         nextStep={() => "none"}
+        takesKeys={() => true}
         nextName={() => ""}
         onDraftChange={(val) => draft.set(val)}
         onSend={() => {}}

@@ -1,5 +1,6 @@
 /** Commands whose state lives in a mounted component instead of a native controller. */
 export type ComponentCommandId =
+  | "home"
   | "next-attention"
   | "toggle-files"
   | "toggle-right-panel"

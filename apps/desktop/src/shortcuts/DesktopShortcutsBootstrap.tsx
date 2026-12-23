@@ -94,6 +94,7 @@ export function runDesktopCommand(
       void SigoScratch.toggle();
       return;
     case "home":
+      runComponentCommand("home");
       void SigoWebSurface.showHome();
       return;
     case "new-space":

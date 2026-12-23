@@ -20,11 +20,12 @@ import {
   makeFixtureWebSurface,
   makeFixtureWindowChrome,
 } from "../shell/fixture-snapshots.ts";
+import { runComponentCommand } from "../shortcuts/index.ts";
 import { makeFixtureBotsSlice } from "../sidebar/bots-fixture-data.ts";
 
 /**
- * Screenshot and interaction fixture for Home (`docs/design/DeskHome.dc.html`, decisions 0169 and
- * 0173). An answer that starts with `Fail` cannot be sent.
+ * Screenshot and interaction fixture for Home (`docs/design/DeskHome.dc.html`, decisions 0169,
+ * 0173 and 0174). An answer that starts with `Fail` cannot be sent.
  */
 export const FIXTURE_BOARD = "DeskHome";
 export const FIXTURE_WINDOW_ID = "fixture";
@@ -34,6 +35,7 @@ export const FIXTURE_STATES = [
   { state: "needsYou" },
   { state: "longOptions" },
   { state: "guardrail" },
+  { state: "writing" },
   { state: "terminalOnly" },
   { state: "result" },
   { state: "calm" },
@@ -273,3 +275,6 @@ mount(() => (
     )}
   </Window>
 ));
+
+// As `⌘N` does: the message field has the keyboard while things wait.
+if (state === "writing") runComponentCommand("home");

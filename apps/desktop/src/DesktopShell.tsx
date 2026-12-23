@@ -281,6 +281,12 @@ export function DesktopShell(props: DesktopShellProps) {
     send: homeActions.send,
   });
   const homeDraft = createHomeDraft();
+  cleanup(
+    registerComponentCommand("home", () => {
+      homeDraft.toField.set(true);
+      return true;
+    }),
+  );
   // An answer that Home holds back is sent when the person leaves (decision 0173).
   // Sleep needs nothing: the agent sleeps with this computer, and the timer goes on after it.
   effect(() => {

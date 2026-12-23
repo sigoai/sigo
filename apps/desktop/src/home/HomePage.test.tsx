@@ -97,3 +97,33 @@ test("files join the message by path, on this computer only", async () => {
   await app.dropFiles("id:home-message", ["file:///Users/dev/other.md"]);
   expect(app.value("id:home-message-input")).toBe('"/Users/dev/my notes.md" ');
 });
+
+test("Return picks an option only after an arrow key moved to it", async () => {
+  const app = await openHome("needsYou");
+  await app.waitFor(TITLE);
+  await app.wait(READ);
+  await app.keyboard.press("Enter");
+  expect(app.shows("id:home-notice")).toBe(false);
+  await app.keyboard.press("ArrowRight");
+  await app.keyboard.press("ArrowRight");
+  await app.keyboard.press("Enter");
+  await app.waitFor("Answered “Fail to send”");
+});
+
+test("Home opens in the message field when nothing waits", async () => {
+  const app = await openHome("calm");
+  await app.waitFor("id:home-message-input");
+  await app.keyboard.press("x");
+  expect(app.value("id:home-message-input")).toBe("x");
+});
+
+test("a card shows its keys only while they work, and Command-N goes to the message field", async () => {
+  const app = await openHome("needsYou");
+  await app.waitFor(TITLE);
+  expect(app.texts()).toContain("1");
+  const writing = await openHome("writing");
+  await writing.waitFor(TITLE);
+  await writing.keyboard.press("x");
+  expect(writing.value("id:home-message-input")).toBe("x");
+  expect(writing.texts()).not.toContain("1");
+});

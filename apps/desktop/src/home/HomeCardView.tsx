@@ -1,5 +1,6 @@
 import { type Accessor, effect, keymap, signal, Text, View, type ViewRef } from "nsh";
 
+import { bindOptionArrows } from "../shortcuts/answer-keys.ts";
 import { AgentMark, BotMark, CapsuleButton, Icon, QuietButton } from "../ui/index.ts";
 import type { HomeAnswer, HomeCard } from "./home-stack.ts";
 
@@ -10,8 +11,10 @@ export interface HomeCardViewProps {
   readonly problem: Accessor<string>;
   /** Cards behind this one: up to two show an edge. */
   readonly behind: Accessor<number>;
-  /** Whether the card may take the keyboard: not while the person types a message. */
+  /** Whether this card takes the keyboard as it comes up. */
   readonly takeFocus: () => boolean;
+  /** Whether number and arrow keys answer now. Keys are shown only while they work. */
+  readonly keysWork: Accessor<boolean>;
   readonly onAnswer: (answer: HomeAnswer) => void;
   readonly onLater: () => void;
   readonly onOpen: () => void;
@@ -33,20 +36,26 @@ function Who(props: { readonly card: HomeCard }) {
 
 function AnswerRow(props: {
   readonly answer: HomeAnswer;
-  readonly first: boolean;
+  readonly keysWork: Accessor<boolean>;
+  readonly ref: (view: ViewRef) => void;
   readonly onPress: () => void;
 }) {
   return (
     <View
+      ref={props.ref}
       testID={`home-answer-${props.answer.key}`}
       role="button"
       accessibilityLabel={props.answer.label}
-      class={`min-h-[34px] flex-row items-start gap-2.5 px-2.5 py-[7px] rounded-(--radius-row) corner-squircle cursor-default hover:bg-fill-hover active:bg-fill-selected focus-visible:outline-2 focus-visible:outline-line-focus ${props.first ? "bg-fill-hover" : ""}`}
+      class="min-h-[34px] flex-row items-start gap-2.5 px-2.5 py-[7px] rounded-(--radius-row) corner-squircle cursor-default hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus"
       onPress={props.onPress}
     >
-      <View class="w-5 h-5 shrink-0 items-center justify-center rounded-(--radius-inner) bg-fill-faint">
-        <Text class="text-(--text-label) text-fg-subtle select-none">{props.answer.key}</Text>
-      </View>
+      {() =>
+        props.keysWork() ? (
+          <View class="w-5 h-5 shrink-0 items-center justify-center rounded-(--radius-inner) bg-fill-faint">
+            <Text class="text-(--text-label) text-fg-subtle select-none">{props.answer.key}</Text>
+          </View>
+        ) : null
+      }
       <Text class="flex-1 text-(--text-body-lg) leading-[20px] text-fg select-none">
         {props.answer.label}
       </Text>
@@ -54,15 +63,21 @@ function AnswerRow(props: {
   );
 }
 
-/** The card in front of the stack (`DeskHome`, decisions 0169 and 0173). */
+/** The card in front of the stack (`DeskHome`, decisions 0169, 0173 and 0174). */
 export function HomeCardView(props: HomeCardViewProps) {
   const { card } = props;
   const focused = signal(false);
   const buttons = card.rows ? [] : card.answers;
+  /** Words of an agent or a Bot. None stands out; what Sigo names itself has one filled button. */
+  const asks = card.source.kind === "agent";
+  const options: ViewRef[] = [];
   const box = signal<ViewRef | undefined>(undefined);
   effect(() => {
-    if (card.guardrail && props.takeFocus()) box()?.focus();
+    const view = box();
+    if (view && props.takeFocus()) view.focus();
   });
+  if (asks)
+    bindOptionArrows({ face: () => card.key, enabled: props.keysWork, options: () => options });
   effect(() => {
     if (focused()) return keymap.bind("cmd+enter", props.onApproveKey, { when: "notEditing" });
   });
@@ -83,8 +98,8 @@ export function HomeCardView(props: HomeCardViewProps) {
         testID="home-card"
         role="group"
         accessibilityLabel={`${card.name}: ${card.title}`}
-        focusable={card.guardrail}
-        class={`min-h-[196px] flex-col px-[22px] pt-[18px] pb-4 rounded-(--radius-panel) corner-squircle bg-surface-popover border-[0.5px] border-line-hair shadow-md ${focused() ? "outline-2 outline-line-focus" : ""}`}
+        focusable
+        class={`min-h-[196px] flex-col px-[22px] pt-[18px] pb-4 rounded-(--radius-panel) corner-squircle bg-surface-popover border-[0.5px] border-line-hair shadow-md ${focused() ? "outline-2 outline-line-focus" : "outline-none"}`}
         onFocusIn={() => focused.set(card.guardrail)}
         onFocusOut={() => focused.set(false)}
       >
@@ -139,7 +154,10 @@ export function HomeCardView(props: HomeCardViewProps) {
             {card.answers.map((answer, index) => (
               <AnswerRow
                 answer={answer}
-                first={index === 0}
+                keysWork={props.keysWork}
+                ref={(view) => {
+                  options[index] = view;
+                }}
                 onPress={() => props.onAnswer(answer)}
               />
             ))}
@@ -163,9 +181,18 @@ export function HomeCardView(props: HomeCardViewProps) {
             <CapsuleButton
               testID={`home-answer-${answer.key || answer.label.toLowerCase()}`}
               size="lg"
-              tone={index === 0 ? "primary" : "filled"}
+              tone={index === 0 && !asks ? "primary" : "filled"}
               label={answer.label}
-              keys={card.guardrail && index === 0 && focused() ? "⌘⏎" : answer.key}
+              keys={
+                card.guardrail && index === 0 && focused()
+                  ? "⌘⏎"
+                  : props.keysWork()
+                    ? answer.key
+                    : ""
+              }
+              ref={(view) => {
+                options[index] = view;
+              }}
               onPress={() => props.onAnswer(answer)}
             />
           ))}

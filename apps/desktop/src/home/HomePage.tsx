@@ -9,7 +9,6 @@ import {
   Text,
   untracked,
   View,
-  type ViewRef,
 } from "nsh";
 import type { AgentAvailabilityVm, SidebarBotsSliceVm, SidebarSpacesSliceVm } from "sigo-native";
 
@@ -18,7 +17,7 @@ import { currentTimeMs, formatRelativeTime } from "../sidebar/spaces-model.ts";
 import { CapsuleButton, Scroll, toast } from "../ui/index.ts";
 import { type AgentPreset, installedAgents } from "./agent-presets.ts";
 import type { HomeActions } from "./home-actions.ts";
-import { type HomeCard, homeTitle } from "./home-stack.ts";
+import { type HomeAnswer, type HomeCard, homeTitle } from "./home-stack.ts";
 import type { HomeStore } from "./home-store.ts";
 import { resolveHomeTarget } from "./home-targets.ts";
 import { HomeCardView } from "./HomeCardView.tsx";
@@ -30,10 +29,12 @@ export interface HomeDraft {
   readonly text: Signal<string>;
   readonly spaceId: Signal<string>;
   readonly preset: Signal<string>;
+  /** `⌘N` was pressed: the person came to hand something off (decision 0174). */
+  readonly toField: Signal<boolean>;
 }
 
 export function createHomeDraft(): HomeDraft {
-  return { text: signal(""), spaceId: signal(""), preset: signal("") };
+  return { text: signal(""), spaceId: signal(""), preset: signal(""), toField: signal(false) };
 }
 
 export interface HomePageProps {
@@ -59,14 +60,13 @@ function faceOf(card: HomeCard | undefined): string {
 
 /**
  * Home: what waits for you, the field to hand something off, and your computers (`DeskHome`,
- * decisions 0169 and 0173).
+ * decisions 0169, 0173 and 0174).
  */
 export function HomePage(props: HomePageProps) {
   const { store, draft, actions } = props;
   const now = signal(props.nowMs ?? currentTimeMs());
   const availability = signal<AgentAvailabilityVm | null>(null);
   const starting = signal(false);
-  const page = signal<ViewRef | undefined>(undefined);
   const typing = signal(false);
 
   const cards = store.cards;
@@ -85,10 +85,23 @@ export function HomePage(props: HomePageProps) {
     () => agents().find((one) => one.preset === draft.preset()) ?? agents()[0],
   );
 
-  // The terminal behind Home must not keep the keyboard.
-  effect(() => {
-    if (!untracked(front)?.guardrail) page()?.focus();
-  });
+  // Home opens on the first card, or in the message field when nothing waits. Later cards take the
+  // keyboard only when the person dealt with the one before, never from a field.
+  if (!untracked(front)) draft.toField.set(true);
+  const cardTakesFocus = signal(!untracked(draft.toField));
+  const takeFocus = () => {
+    const takes = untracked(() => cardTakesFocus() && !typing());
+    cardTakesFocus.set(false);
+    return takes;
+  };
+  const answer = (card: HomeCard, given: HomeAnswer) => {
+    cardTakesFocus.set(true);
+    store.answer(card, given);
+  };
+  const undo = () => {
+    cardTakesFocus.set(true);
+    store.undo();
+  };
 
   const clock = setInterval(() => {
     if (props.nowMs === undefined) now.set(currentTimeMs());
@@ -102,18 +115,19 @@ export function HomePage(props: HomePageProps) {
     },
   );
 
+  const keysWork = computed(() => !typing() && !props.covered?.());
   const keysCount = bindAnswerKeys({
     face: () => faceOf(front()),
-    enabled: () => !props.covered?.(),
+    enabled: keysWork,
     onKey: (key) => {
       const card = front();
-      const answer = card?.answers.find((one) => one.key === key);
-      if (card && answer) store.answer(card, answer);
+      const given = card?.answers.find((one) => one.key === key);
+      if (card && given) answer(card, given);
     },
   });
   effect(() => {
     if (store.notice()?.kind !== "held") return;
-    return keymap.bind("mod+z", store.undo, { when: "notEditing" });
+    return keymap.bind("mod+z", undo, { when: "notEditing" });
   });
 
   const start = () => {
@@ -136,13 +150,7 @@ export function HomePage(props: HomePageProps) {
   };
 
   return (
-    <View
-      ref={(view: ViewRef) => page.set(view)}
-      testID="home-page"
-      accessibilityLabel="Home"
-      focusable
-      class="relative flex-1 flex-col outline-none"
-    >
+    <View testID="home-page" accessibilityLabel="Home" class="relative flex-1 flex-col">
       <Scroll
         class="flex-1"
         contentClass="grow flex-col items-center justify-center px-10 pt-10 pb-16"
@@ -161,19 +169,24 @@ export function HomePage(props: HomePageProps) {
               time={formatRelativeTime(card().since, now())}
               problem={() => store.problemOf(card())}
               behind={() => cards().length - 1}
-              takeFocus={() => !untracked(typing)}
-              onAnswer={(answer) => store.answer(card(), answer)}
+              takeFocus={takeFocus}
+              keysWork={keysWork}
+              onAnswer={(given) => answer(card(), given)}
               onApproveKey={() => {
                 const [approve] = card().answers;
-                if (approve && keysCount()) store.answer(card(), approve);
+                if (approve && keysCount()) answer(card(), approve);
               }}
-              onLater={() => store.later(card())}
+              onLater={() => {
+                cardTakesFocus.set(true);
+                store.later(card());
+              }}
               onOpen={() => actions.open(card().source, props.bots())}
             />
           )}
         </Each>
         <HomeMessageField
           text={draft.text}
+          toField={draft.toField}
           onText={(text) => draft.text.set(text)}
           spaces={props.spaces}
           target={target}
@@ -197,13 +210,13 @@ export function HomePage(props: HomePageProps) {
           nowMs={now}
         />
       </Scroll>
-      <HomeAnswerNotice store={store} />
+      <HomeAnswerNotice store={store} onUndo={undo} />
     </View>
   );
 }
 
 /** `Answered “Yes”`, whose it was, and the way back for five seconds. */
-function HomeAnswerNotice(props: { readonly store: HomeStore }) {
+function HomeAnswerNotice(props: { readonly store: HomeStore; readonly onUndo: () => void }) {
   const { store } = props;
   return (
     <View
@@ -230,7 +243,7 @@ function HomeAnswerNotice(props: { readonly store: HomeStore }) {
               </Text>
             </View>
             {isHeld ? (
-              <CapsuleButton testID="home-undo" label="Undo" keys="⌘Z" onPress={store.undo} />
+              <CapsuleButton testID="home-undo" label="Undo" keys="⌘Z" onPress={props.onUndo} />
             ) : null}
           </View>
         );

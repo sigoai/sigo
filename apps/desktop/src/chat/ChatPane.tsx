@@ -235,12 +235,15 @@ export function ChatPane(props: ChatPaneProps) {
     });
   };
 
+  const takesKeys = computed(
+    () => props.active() && (props.focused?.() ?? true) && draft().length === 0,
+  );
   bindAnswerKeys({
     face: () => {
       const permission = activePermission();
       return JSON.stringify([nextStep(), permission?.entryId, permission?.question]);
     },
-    enabled: () => props.active() && (props.focused?.() ?? true) && draft().length === 0,
+    enabled: takesKeys,
     onKey: (key) => {
       const index = Number(key) - 1;
       const permission = activePermission();
@@ -357,6 +360,7 @@ export function ChatPane(props: ChatPaneProps) {
             detailMode={detailMode}
             onDraftChange={(val) => draft.set(val)}
             nextStep={nextStep}
+            takesKeys={takesKeys}
             nextName={inbox.nextName}
             onSend={outbox.sendDraft}
             onSay={outbox.say}

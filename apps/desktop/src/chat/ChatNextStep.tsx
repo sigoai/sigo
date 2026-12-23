@@ -10,6 +10,8 @@ export interface ChatNextStepProps {
   /** Who waits next, or empty when nobody else does. */
   readonly nextName: Accessor<string>;
   readonly disabled: Accessor<boolean>;
+  /** Whether number keys answer now. They are shown only while they work. */
+  readonly keysWork: Accessor<boolean>;
   readonly onSay: (words: string) => void;
   readonly onNext: () => void;
   readonly onHome: () => void;
@@ -25,7 +27,7 @@ export function ChatNextStep(props: ChatNextStepProps) {
           size="lg"
           tone={index === 0 ? "primary" : "filled"}
           label={words}
-          keys={String(index + 1)}
+          keys={props.keysWork() ? String(index + 1) : ""}
           disabled={props.disabled()}
           onPress={() => props.onSay(words)}
         />

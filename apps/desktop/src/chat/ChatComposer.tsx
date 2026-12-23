@@ -45,6 +45,8 @@ export interface ChatComposerProps {
   readonly detailMode: Accessor<ChatDetailMode>;
   /** What the row right above the message field offers (decision 0169). */
   readonly nextStep: Accessor<NextStep>;
+  /** Whether this pane takes number and arrow keys while the message field has no focus. */
+  readonly takesKeys: Accessor<boolean>;
   readonly nextName: Accessor<string>;
   readonly onDraftChange: (value: string) => void;
   readonly onSend: (replaceDraft: boolean) => void;
@@ -130,11 +132,13 @@ export function ChatComposer(props: ChatComposerProps) {
       props.nextStep() !== "ask" &&
       (props.activePermission() !== null || (props.activeApproval?.() ?? null) !== null),
   );
+  const keysWork = computed(() => props.takesKeys() && !focused());
   const request = () => (
     <ChatRequestCard
       permission={props.activePermission}
       {...(props.activeApproval !== undefined && { approval: props.activeApproval })}
       answering={props.answering}
+      keysWork={keysWork}
       onAnswer={props.onAnswerPermission}
       {...(props.onDecideApproval !== undefined && { onDecideApproval: props.onDecideApproval })}
       onOpenTerminal={props.onOpenTerminal}
@@ -228,6 +232,7 @@ export function ChatComposer(props: ChatComposerProps) {
         request={request}
         nextName={props.nextName}
         disabled={props.sending}
+        keysWork={keysWork}
         onSay={props.onSay}
         onNext={props.onNext}
         onHome={props.onHome}

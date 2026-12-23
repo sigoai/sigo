@@ -5,7 +5,7 @@ component: apps/desktop/src/home/HomePage.tsx#HomePage
 
 # HomePage (Native macOS NSH)
 
-Home: what waits for you, one at a time, the field to hand something off, and your computers ([DeskHome.dc.html](../../../../docs/design/DeskHome.dc.html), decisions [0169](../../../../docs/design/decisions/0169-one-main-line-and-home.md) and [0173](../../../../docs/design/decisions/0173-answers-that-cannot-go-wrong.md)).
+Home: what waits for you, one at a time, the field to hand something off, and your computers ([DeskHome.dc.html](../../../../docs/design/DeskHome.dc.html), decisions [0169](../../../../docs/design/decisions/0169-one-main-line-and-home.md), [0173](../../../../docs/design/decisions/0173-answers-that-cannot-go-wrong.md) and [0174](../../../../docs/design/decisions/0174-options-are-equal-and-answered-where-they-are-read.md)).
 
 ## Structure
 
@@ -19,13 +19,14 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 ## Variants
 
 - Answers are buttons when there are at most three of at most 28 characters, else rows.
+- Options of an agent or a Bot all look the same. What Sigo names itself, such as `Approve` and `Open`, has one filled button.
 - A guardrail card has `Approve` and `Decline` without number keys.
 
 ## States
 
-- `state`: needsYou / longOptions / guardrail / answered / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse
+- `state`: needsYou / longOptions / guardrail / answered / delivery / writing / terminalOnly / notSent / invitation / overQuota / accessRequest / transfer / explainerRequest / result / update / calm / agents / target / offline / firstUse
 
-`invitation`, `overQuota`, `accessRequest`, `transfer`, `explainerRequest` and `update` are not implemented: Desktop has no list of what waits in a Workspace. Code only: a new device that asks to be let in.
+`invitation`, `overQuota`, `accessRequest`, `transfer`, `explainerRequest` and `update` are not implemented: Desktop has no list of what waits in a Workspace. `delivery` is not implemented either: a delivery is a result like any other. Code only: a new device that asks to be let in.
 
 ## Props mapping
 
@@ -36,7 +37,7 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 ## Tokens
 
 - `surface-pane`, `surface-popover`: page, card in front and message field
-- `fill-primary`, `fg-on-primary`: first answer
+- `fill-primary`, `fg-on-primary`: the one button Sigo names itself
 - `fill-faint`, `fill-regular`, `fill-hover`, `fill-selected`: other answers, trays and rows
 - `fg`, `fg-muted`, `fg-subtle`: text
 - `line-hair`, `line-focus`: edges and keyboard focus
@@ -44,7 +45,9 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 
 ## Accessibility
 
-- Number keys answer the card in front while no field has the keyboard, from 600 ms after it came up. A held key counts once.
+- Home opens with the focus on the first card, or in the message field when nothing waits. `⌘N` always goes to the message field.
+- Number keys answer the card in front while no field has the keyboard, from 600 ms after it came up. A held key counts once. The card shows its keys only while they work.
+- The arrow keys move the focus through the options, and only then does `⏎` pick one.
 - `⌘⏎` approves a guardrail only while its card has the focus. `⌘Z` takes back the last answer while no field has the keyboard.
 - `⇧⌘J` opens the next one that waits, from anywhere.
 
@@ -52,4 +55,5 @@ Home: what waits for you, one at a time, the field to hand something off, and yo
 
 - Do not show a list of everything that waits; one card is in front.
 - Do not send an answer for a computer whose Host this window is not connected to: such a card has only `Open`.
-- Do not give the keyboard to a new card while the person types.
+- Do not give the keyboard to a new card unless the person just dealt with the one before.
+- Do not make one option of an agent stand out.

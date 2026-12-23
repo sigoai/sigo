@@ -1,6 +1,7 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, Text, View, type ViewRef } from "nsh";
 import { DiffView } from "nsh/base";
 
+import { bindOptionArrows } from "../shortcuts/answer-keys.ts";
 import { Button, CapsuleButton, Icon } from "../ui/index.ts";
 import { isShortRequest, isTerminalOnly, optionText } from "./next-step.ts";
 import type { OperationApprovalVm, PermissionPromptVm } from "./types.ts";
@@ -14,13 +15,15 @@ export interface ChatRequestCardProps {
   readonly permission: Accessor<PermissionPromptVm | null>;
   readonly approval?: Accessor<OperationApprovalVm | null>;
   readonly answering: Accessor<boolean>;
+  /** Whether number and arrow keys answer now. Keys are shown only while they work. */
+  readonly keysWork: Accessor<boolean>;
   readonly onAnswer: (entryId: string, keys: readonly string[], label: string) => void;
   readonly onDecideApproval?: (requestId: string, decision: "approve" | "decline") => void;
   readonly onOpenTerminal: () => void;
 }
 
 /**
- * RequestCard (`RequestCard.dc.html`, decisions 0057, 0116, 0117, 0119, 0148, 0169, ADR-0086): a
+ * RequestCard (`RequestCard.dc.html`, decisions 0057, 0116, 0119, 0148, 0169, 0174, ADR-0086): a
  * question with short options sits right above the message field, any other inside its frame.
  *
  * Covers:
@@ -31,6 +34,15 @@ export interface ChatRequestCardProps {
  *   to `DecideOperationApproval` (SIGO-1102).
  */
 export function ChatRequestCard(props: ChatRequestCardProps) {
+  const options: ViewRef[] = [];
+  bindOptionArrows({
+    face: () => {
+      const permission = props.permission();
+      return JSON.stringify([permission?.entryId, permission?.question]);
+    },
+    enabled: () => props.keysWork() && props.permission()?.settled === false,
+    options: () => options.slice(0, props.permission()?.options.length ?? 0),
+  });
   return (
     <View>
       {() => {
@@ -206,9 +218,12 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                   <CapsuleButton
                     testID={`chat-perm-option-${opt.keys.join("-")}`}
                     size="lg"
-                    tone={idx === 0 ? "primary" : "filled"}
+                    tone="filled"
                     label={optionText(opt)}
-                    keys={String(idx + 1)}
+                    keys={props.keysWork() ? String(idx + 1) : ""}
+                    ref={(view) => {
+                      options[idx] = view;
+                    }}
                     accessibilityLabel={`Pick ${idx + 1}: ${optionText(opt)}`}
                     disabled={isBusy}
                     onPress={() => props.onAnswer(perm.entryId, opt.keys, opt.label)}
@@ -241,20 +256,25 @@ export function ChatRequestCard(props: ChatRequestCardProps) {
                       testID={`chat-perm-option-${opt.keys.join("-")}`}
                       role="button"
                       accessibilityLabel={`Pick ${keycap}: ${optionText(opt)}`}
-                      class={
-                        idx === 0
-                          ? "min-h-[32px] flex-row items-start gap-2.5 rounded-(--radius-row) bg-fill-hover px-2 py-1.5 hover:bg-fill-selected cursor-default"
-                          : "min-h-[32px] flex-row items-start gap-2.5 rounded-(--radius-row) px-2 py-1.5 hover:bg-fill-hover cursor-default"
-                      }
+                      ref={(view: ViewRef) => {
+                        options[idx] = view;
+                      }}
+                      class="min-h-[32px] flex-row items-start gap-2.5 rounded-(--radius-row) px-2 py-1.5 hover:bg-fill-hover active:bg-fill-selected focus-visible:bg-fill-hover focus-visible:outline-2 focus-visible:outline-line-focus cursor-default"
                       onPress={() => {
                         if (!isBusy) {
                           props.onAnswer(perm.entryId, opt.keys, opt.label);
                         }
                       }}
                     >
-                      <View class="w-[20px] h-[20px] items-center justify-center rounded-(--radius-inner) bg-fill-faint">
-                        <Text class="font-mono text-(--text-caption) text-fg-subtle">{keycap}</Text>
-                      </View>
+                      {() =>
+                        props.keysWork() ? (
+                          <View class="w-[20px] h-[20px] items-center justify-center rounded-(--radius-inner) bg-fill-faint">
+                            <Text class="font-mono text-(--text-caption) text-fg-subtle">
+                              {keycap}
+                            </Text>
+                          </View>
+                        ) : null
+                      }
                       <View class="flex-1 gap-0.5">
                         <Text class="text-(--text-body-lg) text-fg">{optionText(opt)}</Text>
                         {opt.description ? (
