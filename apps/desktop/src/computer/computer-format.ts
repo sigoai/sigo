@@ -36,22 +36,27 @@ function updateDesktopAction(updater: UpdaterSnapshot | undefined) {
 
 function startFailure(snap: ComputerSnapshot): ServiceProblem {
   const failed = snap.startupFailureCount;
-  const at = new Date(snap.startupFailureAtMs);
-  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const message = snap.startupFailureMessage.replace(/\.$/, "");
-  return {
+  const problem = {
     title: "Sigo couldn't start on this computer",
     actionLabel: "Try again",
-    action: "goOnline",
-    ...(failed > 0 && {
-      why: `${message}. Failed ${failed} ${failed === 1 ? "time" : "times"}, last at ${time}`,
-      details: [
-        `Sigo ${snap.startupFailureVersion} failed to start ${failed} ${failed === 1 ? "time" : "times"}`,
-        snap.startupFailureMessage,
-        snap.startupFailureCode,
-        at.toISOString(),
-      ].join(" | "),
-    }),
+    action: "goOnline" as const,
+  };
+  // Desktop refused to run a damaged or changed computer service, so there are no attempts to count.
+  if (snap.startupFailureCode === "runtime_rejected") return { ...problem, why: message };
+  if (failed === 0) return problem;
+  const at = new Date(snap.startupFailureAtMs);
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const times = `${failed} ${failed === 1 ? "time" : "times"}`;
+  return {
+    ...problem,
+    why: `${message}. Failed ${times}, last at ${time}`,
+    details: [
+      `Sigo ${snap.startupFailureVersion} failed to start ${times}`,
+      snap.startupFailureMessage,
+      snap.startupFailureCode,
+      at.toISOString(),
+    ].join(" | "),
   };
 }
 

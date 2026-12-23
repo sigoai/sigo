@@ -161,12 +161,19 @@ verify_bundle_dir() {
       "SIGO_TEST_UPDATE_FEED_URL" \
       "SIGO_TEST_UPDATE_PUBLIC_KEY" \
       "SIGO_DEV_LAUNCH" \
+      "SIGO_HOST_DAEMON_BIN" \
       "SIGO_WEB_INSPECTABLE"; do
       if LC_ALL=C grep -qF "$forbidden" "$main_bin"; then
         echo "$label release binary must not contain dev/test-only marker: $forbidden" >&2
         exit 1
       fi
     done
+    # A signed release must verify its bundled runtime before running it. The build decides that.
+    if [[ "$SIGNED" == "true" ]] &&
+      ! LC_ALL=C grep -qF "sigo.bundled-runtime.signature-enforced" "$main_bin"; then
+      echo "$label signed release does not verify its bundled Host daemon; build it with SIGO_DESKTOP_SIGNED=true." >&2
+      exit 1
+    fi
   fi
 }
 

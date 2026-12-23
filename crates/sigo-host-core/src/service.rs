@@ -421,13 +421,57 @@ pub fn verify_runtime_signature_with(
 }
 
 fn verify_signature(control: &dyn OsServiceManager, executable: &Path) -> Result<(), ServiceError> {
-    if control.verifies_signature(executable, RUNTIME_CODE_REQUIREMENT) {
+    require_signature(control, executable, RUNTIME_CODE_REQUIREMENT)
+}
+
+fn require_signature(
+    control: &dyn OsServiceManager,
+    executable: &Path,
+    requirement: &str,
+) -> Result<(), ServiceError> {
+    if control.verifies_signature(executable, requirement) {
         return Ok(());
     }
     Err(ServiceError::Failed {
         message: "The Sigo runtime must be signed and notarized.".to_owned(),
         next: "sigo update".to_owned(),
     })
+}
+
+/// Apple Developer Team ID: ten uppercase letters or digits, so it is safe inside a requirement.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeamId(String);
+
+impl TeamId {
+    pub fn parse(value: &str) -> Option<Self> {
+        let valid = value.len() == 10
+            && value
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit());
+        valid.then(|| Self(value.to_owned()))
+    }
+}
+
+/// Reads the team that signed `executable`. `None` for unsigned and ad hoc signed code.
+pub fn signing_team(control: &dyn OsServiceManager, executable: &Path) -> Option<TeamId> {
+    TeamId::parse(&control.signing_team(executable)?)
+}
+
+/// Like [`verify_runtime_signature_with`], and the signer must also be `team`.
+///
+/// This does not prove notarization: `codesign --check-notarization` succeeds for code that has no
+/// notarization ticket, such as an ad hoc signed binary. The `notarized` requirement would prove
+/// it, but it may need Apple's servers, and an installed runtime has to start offline.
+pub fn verify_runtime_signature_for_team(
+    control: &dyn OsServiceManager,
+    executable: &Path,
+    team: &TeamId,
+) -> Result<(), ServiceError> {
+    let requirement = format!(
+        "{RUNTIME_CODE_REQUIREMENT} and certificate leaf[subject.OU] = \"{}\"",
+        team.0
+    );
+    require_signature(control, executable, &requirement)
 }
 
 /// Idempotently unregisters and removes any legacy TypeScript `sh.sigo.daemon.*` LaunchAgents
@@ -809,6 +853,40 @@ fn create_private_dir(path: &Path) -> Result<(), ServiceError> {
 #[cfg(test)]
 mod tests {
     use sigo_platform::service::{FakeServiceManager, ServiceAction};
+
+    #[test]
+    fn team_pinned_runtime_accepts_only_sigo_signed_by_that_team() {
+        let runtime = Path::new("/Applications/Sigo.app/Contents/Resources/host-daemon/sigo");
+        let team = TeamId::parse("AB12CD34EF").unwrap();
+        let accepts = |control: FakeServiceManager| {
+            verify_runtime_signature_for_team(&control, runtime, &team).is_ok()
+        };
+        assert!(accepts(FakeServiceManager::signed_by(
+            "sh.sigo.cli",
+            "AB12CD34EF"
+        )));
+        assert!(!accepts(FakeServiceManager::signed_by(
+            "sh.sigo.cli",
+            "ZZ99ZZ99ZZ"
+        )));
+        assert!(!accepts(FakeServiceManager::signed_by(
+            "com.example.tool",
+            "AB12CD34EF"
+        )));
+        assert!(!accepts(FakeServiceManager::rejecting_signatures()));
+
+        // The CLI updater keeps accepting any Developer ID team.
+        let other_team = FakeServiceManager::signed_by("sh.sigo.cli", "ZZ99ZZ99ZZ");
+        assert!(verify_runtime_signature_with(&other_team, runtime).is_ok());
+    }
+
+    #[test]
+    fn team_id_cannot_extend_a_requirement() {
+        assert!(TeamId::parse("AB12CD34EF").is_some());
+        for invalid in ["", "not set", "ab12cd34ef", "AB12CD34E", "A\" or true"] {
+            assert_eq!(TeamId::parse(invalid), None, "{invalid}");
+        }
+    }
 
     use super::*;
 

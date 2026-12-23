@@ -40,6 +40,8 @@ const REPO_ROOT = resolve(import.meta.dirname, "../..");
 const NSH_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-nsh-package.yml");
 const ELECTRON_WORKFLOW_PATH = join(REPO_ROOT, ".github/workflows/desktop-package.yml");
 const PACKAGE_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/package-nsh-mac.sh");
+const VERIFY_SCRIPT_PATH = join(REPO_ROOT, "apps/desktop/scripts/verify-nsh-bundle.sh");
+const BUNDLED_RUNTIME_PATH = join(REPO_ROOT, "apps/desktop/ext/sigo-native/src/bundled_runtime.rs");
 const PUBLISH_RELEASE_SCRIPT_PATH = join(
   REPO_ROOT,
   "apps/desktop/scripts/publish-desktop-release.sh",
@@ -489,6 +491,16 @@ describe("NSH Desktop update feed publisher and R2 workflow (SIGO-1051)", () => 
       packageScript,
       /SIGO_DESKTOP_RELEASE_VERSION="\$VERSION"[^\n]*\n[^\n]*--app-version "\$VERSION"/,
     );
+    // The signed release marker is compiled in, and the bundle check proves both runtime rules.
+    assert.match(
+      packageScript,
+      /SIGO_DESKTOP_SIGNED="\$SIGNED" SIGO_DESKTOP_RELEASE_VERSION="\$VERSION" node /,
+    );
+    const verifyScript = readFileSync(VERIFY_SCRIPT_PATH, "utf8");
+    assert.ok(verifyScript.includes('"SIGO_HOST_DAEMON_BIN"'));
+    const marker = "sigo.bundled-runtime.signature-enforced";
+    assert.ok(verifyScript.includes(marker));
+    assert.ok(readFileSync(BUNDLED_RUNTIME_PATH, "utf8").includes(marker));
     assert.ok(packageScript.includes('cp "$APP_DIR/theme.json" "$STAGE_APP/theme.json"'));
     assert.ok(packageScript.includes("pnpm exec turbo run build --filter=@sigo/web..."));
 

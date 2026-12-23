@@ -53,6 +53,18 @@ test("failed startup displays diagnostics, copies details, and opens independent
   await app.window("settings").pressClose();
 });
 
+test("a computer service that failed verification says to reinstall Sigo", async () => {
+  const app = await open("./StartupRecoveryView.fixture.tsx", {
+    storage: { recoveryState: "rejected" },
+  });
+  await app.waitFor("Sigo couldn't start on this computer");
+  expect(app.texts()).toContain(
+    "Sigo's computer service is damaged or was changed. Reinstall Sigo, then try again",
+  );
+  expect(app.shows("Try again")).toBe(true);
+  expect(app.shows("Copy details")).toBe(false);
+});
+
 test("version mismatches show the matching recovery action", async () => {
   for (const [state, label, action] of [
     ["updateDesktop", "Update Sigo to continue", "Update"],
