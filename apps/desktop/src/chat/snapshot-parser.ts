@@ -93,7 +93,7 @@ function parseRow(raw: unknown): ChatRowVm | undefined {
     title: asString(raw.title),
     what: asString(raw.what),
     text,
-    ...(images.length > 0 && { imageLabels: images.map((_, index) => `Image ${index + 1}`) }),
+    ...(images.length > 0 && { imageLabels: images.map((_, index) => `Picture ${index + 1}`) }),
     output: asString(raw.output),
     file: asNullableString(raw.file),
     diffPatch: asNullableString(raw.diffPatch),

@@ -3,7 +3,11 @@ import { readFile, stat } from "fs/promises";
 import { type Accessor, type PasteEvent, Picker, signal } from "nsh";
 import { SigoChat } from "sigo-native";
 
-import { type ChatImageOutcome, parseImageOutcome } from "./action-outcomes.ts";
+import {
+  type ChatImageFailure,
+  type ChatImageOutcome,
+  parseImageOutcome,
+} from "./action-outcomes.ts";
 import type { ComposerAttachmentVm } from "./types.ts";
 
 /** Largest image the Host daemon takes; the message field reads no larger pasted file. */
@@ -19,8 +23,22 @@ const IMAGE_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
 const IMAGE_TYPES = new Set(Object.values(IMAGE_TYPE_BY_EXTENSION));
 
 /** Said of files turned away before the session client sees them, as `ImageFailureKind::Invalid`. */
-const NOT_ATTACHABLE = "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.";
-const NOT_UPLOADED = "The image did not upload. Try again.";
+const NOT_ATTACHABLE: ChatImageFailure = {
+  status: "failed",
+  reason: "invalid",
+  title: "The image was not attached",
+  message: "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.",
+};
+/** Said when the file or the native side fails without an answer, as `ImageFailureKind::Failed`. */
+const NOT_UPLOADED: ChatImageFailure = {
+  status: "failed",
+  reason: "failed",
+  title: "The image was not attached",
+  message: "The image did not upload. Try again.",
+};
+
+/** Why an image is not in the composer: one sentence, and why or what to do. */
+export type ChatImageProblem = Pick<ChatImageFailure, "title" | "message">;
 
 export interface ChatAttachmentsOptions {
   /** The open session, or the pane when none is open yet: the native side then answers `not_open`. */
@@ -28,7 +46,7 @@ export interface ChatAttachmentsOptions {
   /** An image is ready or was removed, so a message may no longer wait for it. */
   readonly onSettled: () => void;
   /** An image is not attached; `id` names it when it already had a thumbnail. */
-  readonly onFailed: (message: string, id?: string) => void;
+  readonly onFailed: (failure: ChatImageProblem, id?: string) => void;
 }
 
 export interface ChatAttachments {
@@ -83,7 +101,7 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
     read: () => Promise<Blob | undefined>,
   ): Promise<ChatImageOutcome> => {
     const image = await read();
-    if (!image) return { status: "failed", reason: "invalid", message: NOT_ATTACHABLE };
+    if (!image) return NOT_ATTACHABLE;
     const bytes = await image.bytes();
     if (!find(id)) return { status: "cancelled" };
     patch(id, { preview: URL.createObjectURL(image) });
@@ -98,7 +116,7 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
       outcome = await transfer(id, read);
     } catch {
       // An unreadable file, a rejected call or an unreadable reply: the image is not attached.
-      outcome = { status: "failed", reason: "failed", message: NOT_UPLOADED };
+      outcome = NOT_UPLOADED;
     }
     // Removed, or the pane closed: nothing to explain.
     if (!find(id)) return;
@@ -108,7 +126,7 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
       return;
     }
     drop(id);
-    if (outcome.status === "failed") options.onFailed(outcome.message, id);
+    if (outcome.status === "failed") options.onFailed(outcome, id);
   };
 
   /** Attaches the files that can be; says once why the others were not (`null`: not read). */
@@ -130,7 +148,10 @@ export function createChatAttachments(options: ChatAttachmentsOptions): ChatAtta
       });
       attachFiles(picked.map((each) => each.file));
     } catch {
-      options.onFailed("Could not open the file picker. Paste the image instead.");
+      options.onFailed({
+        title: "The file picker did not open",
+        message: "Paste the image instead.",
+      });
     }
   };
 

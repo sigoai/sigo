@@ -63,7 +63,7 @@ function rowsForBlock(kind: string): ChatRowVm[] {
         id: "att-1",
         role: "user",
         text: "Compare chat-thread.tsx with ChatThread.dc.html and list what is missing.",
-        imageLabels: ["Screenshot 1", "Screenshot 2"],
+        imageLabels: ["Picture 1", "Picture 2"],
       }),
       makeRow({
         id: "att-2",

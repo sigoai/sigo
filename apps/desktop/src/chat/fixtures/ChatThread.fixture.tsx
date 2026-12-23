@@ -1,6 +1,7 @@
 import { mount, signal, Storage, View } from "nsh";
 import { Window } from "nsh/desktop";
 
+import type { ChatNoticeVm } from "../ChatNotice.tsx";
 import { ChatPane } from "../ChatPane.tsx";
 import type { ChatRowVm, ConversationSnapshotVm } from "../types.ts";
 
@@ -59,11 +60,20 @@ export const FIXTURE_STATES = [
   { status: "open", notice: "setting" },
 ] as const;
 
-const NOTICES: Readonly<Record<string, string>> = {
-  stop: "Stop didn't take effect: the agent is still working.",
-  send: "Could not confirm the message reached the terminal. Check it before sending again.",
-  answer: "Could not confirm the answer reached the terminal. Check the terminal first.",
-  setting: "The agent didn't take that setting.",
+const NOTICES: Readonly<Record<string, Pick<ChatNoticeVm, "title" | "body">>> = {
+  stop: { title: "Stop did not take effect", body: "The agent is still working." },
+  send: {
+    title: "Your message may not have arrived",
+    body: "Check the terminal before you send it again.",
+  },
+  answer: {
+    title: "Your answer may not have arrived",
+    body: "Check the terminal before you answer again.",
+  },
+  setting: {
+    title: "The agent did not take that setting",
+    body: "You can change it in the terminal.",
+  },
 };
 
 interface ThreadState {
@@ -120,7 +130,7 @@ const normalizedStatus =
 
 const isOpen = normalizedStatus === "connected";
 const isSent = normalizedStatus === "sent";
-const noticeMessage = NOTICES[st.notice];
+const noticeCopy = NOTICES[st.notice];
 // The agent still works after a failed Stop.
 const isRunning = st.activity !== "none" || st.notice === "stop";
 
@@ -369,10 +379,10 @@ mount(() => (
         fixtureSnapshot={snapSignal}
         initialJumpToLatest={st.jumpToLatest}
         initialLiveExpanded={st.activity === "agents"}
-        {...(noticeMessage !== undefined && {
+        {...(noticeCopy !== undefined && {
           initialNotice: {
-            message: noticeMessage,
-            action: { label: "Open in terminal", onPress: () => {} },
+            ...noticeCopy,
+            action: { label: "Open terminal", onPress: () => {} },
           },
         })}
       />

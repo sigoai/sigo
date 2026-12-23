@@ -4,12 +4,17 @@ const INPUT = "id:chat-composer-input";
 const SEND = "id:chat-composer-send";
 const FIRST = "id:chat-attachment-1";
 const PASTED = new URL("./fixtures/pasted-image.png", import.meta.url);
-const UPLOADING_ONE = "Uploading 1 image · sends when it finishes";
+const UPLOADING_ONE = "Uploading 1 image. It is sent when that is done.";
 const NOT_UPLOADED = "The image did not upload. Try again.";
 const REFUSED = "Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached.";
 
 const uploaded = (path: string) => JSON.stringify({ status: "uploaded", path });
-const FAILED = JSON.stringify({ status: "failed", reason: "failed", message: NOT_UPLOADED });
+const FAILED = JSON.stringify({
+  status: "failed",
+  reason: "failed",
+  title: "The image was not attached",
+  message: NOT_UPLOADED,
+});
 const SENT = JSON.stringify({ status: "sent" });
 
 /**
@@ -80,7 +85,7 @@ test("picked images upload, and go ahead of the text in the order they were atta
     return uploaded(`'/tmp/${nth}.png'`);
   };
   await pick(app, [PNG, { name: "b.jpg", type: "image/jpeg", data: new Uint8Array([4]) }]);
-  await app.waitFor("label:Image 2");
+  await app.waitFor("label:Picture 2");
   expect(app.picks()[0]?.filters[0]?.extensions).toEqual(["png", "jpg", "jpeg", "gif", "webp"]);
   expect(uploads.map((each) => each.type)).toEqual(["image/png", "image/jpeg"]);
   expect(app.shows(UPLOADING_ONE)).toBe(false);
@@ -95,7 +100,7 @@ test("picked images upload, and go ahead of the text in the order they were atta
 test("a pasted screenshot can be sent on its own", async () => {
   const { app, uploads, sent } = await openChat();
   await pasteScreenshot(app);
-  await app.waitFor("label:Image 1");
+  await app.waitFor("label:Picture 1");
   expect(uploads[0]?.type).toBe("image/png");
   await app.press(SEND);
   await app.waitUntil(() => !app.shows(FIRST));
@@ -105,7 +110,7 @@ test("a pasted screenshot can be sent on its own", async () => {
 test("an image file copied in Finder attaches instead of typing its name", async () => {
   const { app, uploads } = await openChat();
   await app.paste(INPUT, { text: "pasted-image.png", uris: [PASTED.href] });
-  await app.waitFor("label:Image 1");
+  await app.waitFor("label:Picture 1");
   expect(uploads[0]?.type).toBe("image/png");
   expect(app.value(INPUT)).toBe("");
 });
@@ -123,7 +128,7 @@ test("pasted text, and other files' names, still go into the field", async () =>
 test("removing an uploading image cancels it", async () => {
   const { app, uploads, cancelled, replies } = await openChat();
   replies.upload = async () => {
-    await app.press("Remove image 1");
+    await app.press("Remove Picture 1");
     expect(app.shows(FIRST)).toBe(false);
     return JSON.stringify({ status: "cancelled" });
   };
@@ -180,10 +185,11 @@ test("an upload that fails after Send calls the message off and keeps the rest",
   };
   await app.type(INPUT, "compare");
   await pick(app, [PNG, PNG]);
-  await app.waitFor(`Your message was not sent. ${NOT_UPLOADED}`);
+  await app.waitFor("Your message was not sent");
+  expect(app.shows(NOT_UPLOADED)).toBe(true);
   expect(app.shows("id:toast-item-chat-image-failed")).toBe(false);
-  await app.waitFor("label:Image 1");
-  expect(app.shows("Remove image 2")).toBe(false);
+  await app.waitFor("label:Picture 1");
+  expect(app.shows("Remove Picture 2")).toBe(false);
   expect(app.value(INPUT)).toBe("compare");
   expect(sent.length).toBe(0);
 
@@ -197,7 +203,7 @@ test("Replace and send repeats the message with its images", async () => {
   replies.send = JSON.stringify({ status: "has_draft", draft: "typed in terminal" });
   await app.type(INPUT, "look");
   await pasteScreenshot(app);
-  await app.waitFor("label:Image 1");
+  await app.waitFor("label:Picture 1");
   await app.press(SEND);
   expect(app.shows(FIRST)).toBe(true);
   expect(app.value(INPUT)).toBe("look");
@@ -219,7 +225,7 @@ test("a sent message shows image labels instead of paths", async () => {
       { id: "a1", kind: "message", role: "assistant", text: "Ready when you are" },
     ],
   });
-  expect(app.texts().slice(0, 4)).toEqual(["Image 1", "Image 2", "compare", "Image 1"]);
+  expect(app.texts().slice(0, 4)).toEqual(["Picture 1", "Picture 2", "compare", "Picture 1"]);
   expect(app.texts().some((text) => text.includes("/tmp/"))).toBe(false);
 });
 

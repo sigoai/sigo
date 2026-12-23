@@ -5,7 +5,8 @@ type Reply = () => string | Promise<string>;
 const NOT_STOPPED = JSON.stringify({
   status: "failed",
   reason: "not_stopped",
-  message: "Stop didn't take effect: the agent is still working.",
+  title: "Stop did not take effect",
+  message: "The agent is still working.",
 });
 const STOPPED = JSON.stringify({ status: "stopped", handedBack: null });
 
@@ -80,10 +81,11 @@ test("a failed Stop stays in the pane, opens the terminal, and clears once Stop 
   const { app, replies } = await openChat(WORKING);
   replies.stop = () => NOT_STOPPED;
   await app.press("id:chat-composer-stop");
-  await app.waitFor("Stop didn't take effect: the agent is still working.");
+  await app.waitFor("Stop did not take effect");
+  expect(app.shows("The agent is still working.")).toBe(true);
   expect(app.shows("Looking at it now")).toBe(true);
 
-  await app.press("Open in terminal");
+  await app.press("Open terminal");
   await app.waitFor("Terminal view active");
   expect(app.shows("id:chat-notice")).toBe(true);
 
@@ -105,7 +107,7 @@ test("a rejected Stop never looks like a success", async () => {
   const { app, replies } = await openChat(WORKING);
   replies.stop = () => Promise.reject(new Error("desktop runtime is shutting down"));
   await app.press("id:chat-composer-stop");
-  await app.waitFor("Could not confirm this reached the agent. Check the terminal.");
+  await app.waitFor("This may not have reached the agent");
 });
 
 test("a failed send says why and keeps the draft; the next send clears both", async () => {
@@ -114,6 +116,7 @@ test("a failed send says why and keeps the draft; the next send clears both", as
     JSON.stringify({
       status: "failed",
       reason: "unavailable",
+      title: "Your message was not sent",
       message: "This terminal can no longer take input.",
     });
   await app.type(INPUT, "run the tests");
@@ -150,6 +153,7 @@ test("a failed answer says why and a later answer clears it", async () => {
     JSON.stringify({
       status: "failed",
       reason: "stale",
+      title: "Your answer was not sent",
       message: "The question is no longer open. Check the terminal.",
     });
   await app.press("1. Yes");
@@ -167,12 +171,13 @@ test("a failed setting says why and a later change clears it", async () => {
     JSON.stringify({
       status: "failed",
       reason: "failed",
-      message: "The agent didn't take that setting.",
+      title: "The agent did not take that setting",
+      message: "You can change it in the terminal.",
     });
   await app.press("Model: Sonnet");
   await app.waitFor("Opus");
   await app.press("Opus");
-  await app.waitFor("The agent didn't take that setting.");
+  await app.waitFor("The agent did not take that setting");
 
   replies.setConfig = () => JSON.stringify({ status: "set" });
   await app.press("Model: Sonnet");

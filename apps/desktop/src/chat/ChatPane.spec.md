@@ -13,8 +13,8 @@ Native Desktop Chat view mounted inside the same pane as `sigo.pane` with visibi
 - Centered max-width 720px reading column inside a virtualized `<List>` with zero per-row local signals.
 - Body text uses `text-(--text-body-xl)` (15/24); user messages align right in `rounded-(--radius-bubble)` (`24px`) `bg-fill-regular` bubbles (queued messages at 55% opacity with `Queued` label).
 - Bottom stack shares the 720px reading column: pinned `ChatTaskBoard`, `ChatBackgroundStrip`, and floating `ChatComposer` with embedded `ChatRequestCard`.
-- `ChatNotice` sits right above the composer box and says why an action (Stop, send, answer, setting) did not happen. It stays until the user dismisses it or a later action works; an unsent terminal draft keeps its own `Replace and send` prompt. An image that fails to upload after Send calls the message off and says so here; one that fails before Send only leaves the composer, with a toast.
-- A user bubble shows the image paths a message starts with as `Image N` labels (`sent-images.ts`).
+- `ChatNotice` sits right above the composer box and says in one bold sentence that an action (Stop, send, answer, setting) did not happen, and in one line why or what to do, with `Open terminal` and `Dismiss` (rule M7: no icon, tint or border). It stays until the user dismisses it or a later action works; an unsent terminal draft keeps its own `Replace and send` prompt. An image that fails to upload after Send calls the message off and says so here; one that fails before Send only leaves the composer, with a toast.
+- A user bubble shows the image paths a message starts with as `Picture N` labels (`sent-images.ts`).
 
 ## Variants
 
@@ -51,7 +51,7 @@ The board has one `state` axis. The code still has separate values; the Props ma
 ## Accessibility
 
 - All status views (`loading`, `notStarted`, `unavailable`, `error`) expose `role="status"` and descriptive `accessibilityLabel`.
-- `ChatNotice` has `role="alert"` and its message as `accessibilityLabel`.
+- `ChatNotice` has `role="alert"` and its two sentences as `accessibilityLabel`.
 - Every interactive control carries `role="button"` and `accessibilityLabel`.
 - `Ctrl+O` toggles Normal/Detailed mode with `when: "always"` while the Chat pane is active.
 

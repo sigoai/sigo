@@ -13,10 +13,11 @@ const STOP_FAILURES = ["not_stopped", "forbidden", "unavailable", "not_open", "u
 const IMAGE_FAILURES = ["forbidden", "invalid", "unavailable", "not_open", "failed"] as const;
 const CONFIG_FAILURES = ["forbidden", "unavailable", "not_open", "failed", "unknown"] as const;
 
-/** The action did not happen; `message` is the copy for `reason` and names the next step. */
+/** The action did not happen: `title` says so, and `message` says why or names the next step. */
 export interface ChatActionFailure<Reason extends string> {
   readonly status: "failed";
   readonly reason: Reason;
+  readonly title: string;
   readonly message: string;
 }
 
@@ -38,11 +39,13 @@ export type ChatConfigOutcome =
   | { readonly status: "set" }
   | ChatActionFailure<(typeof CONFIG_FAILURES)[number]>;
 
+export type ChatImageFailure = ChatActionFailure<(typeof IMAGE_FAILURES)[number]>;
+
 export type ChatImageOutcome =
   /** `path` is quoted for the terminal's shell already. */
   | { readonly status: "uploaded"; readonly path: string }
   | { readonly status: "cancelled" }
-  | ChatActionFailure<(typeof IMAGE_FAILURES)[number]>;
+  | ChatImageFailure;
 
 function parseRecord(json: string): Record<string, unknown> {
   const value: unknown = JSON.parse(json);
@@ -55,10 +58,16 @@ function parseFailure<Reason extends string>(
   reasons: readonly Reason[],
 ): ChatActionFailure<Reason> {
   const reason = reasons.find((known) => known === value.reason);
-  if (value.status !== "failed" || reason === undefined || typeof value.message !== "string") {
+  const { title, message } = value;
+  if (
+    value.status !== "failed" ||
+    reason === undefined ||
+    typeof title !== "string" ||
+    typeof message !== "string"
+  ) {
     throw new Error("Unknown Chat outcome");
   }
-  return { status: "failed", reason, message: value.message };
+  return { status: "failed", reason, title, message };
 }
 
 export function parseSendOutcome(json: string): ChatSendOutcome {

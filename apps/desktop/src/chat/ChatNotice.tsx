@@ -1,10 +1,13 @@
 import { type Accessor, Text, View } from "nsh";
 
-import { Button, Icon, IconButton } from "../ui/index.ts";
+import { Button } from "../ui/index.ts";
 
-/** What a Chat pane says about an action that did not happen: why, and the next step when there is one. */
+/** What a Chat pane says about an action that did not happen. */
 export interface ChatNoticeVm {
-  readonly message: string;
+  /** What did not happen, in one sentence without a full stop. */
+  readonly title: string;
+  /** Why, or what to do about it. */
+  readonly body: string;
   readonly action?: { readonly label: string; readonly onPress: () => void };
 }
 
@@ -15,7 +18,8 @@ export interface ChatNoticeProps {
 
 /**
  * Persistent in-pane notice above the message field (`ChatThread.dc.html` `state=stopFailed`
- * and the other failed actions).
+ * and the other failed actions): one bold sentence, one line and its buttons, with no icon, tint
+ * or border (rule M7).
  * It never leaves by itself, unlike a toast: the owner clears it when the user dismisses it or a
  * later action works.
  */
@@ -30,34 +34,31 @@ export function ChatNotice(props: ChatNoticeProps) {
           <View
             testID="chat-notice"
             role="alert"
-            accessibilityLabel={notice.message}
-            class="mx-3 mb-2.5 flex-row items-start gap-2 rounded-(--radius-card) corner-squircle border border-line-hair bg-surface-card px-3 py-2.5"
+            accessibilityLabel={`${notice.title}. ${notice.body}`}
+            class="mx-3 mb-2.5 rounded-(--radius-card) corner-squircle bg-fill-faint px-4 pt-3.5 pb-4"
           >
-            <View class="pt-0.5">
-              <Icon name="alert-triangle" size="sm" tone="danger" />
-            </View>
-            <View class="flex-1 items-start gap-2">
-              <Text class="text-(--text-body) text-fg">{notice.message}</Text>
+            <Text class="text-(--text-body-lg) font-semibold text-fg">{notice.title}</Text>
+            <Text class="mt-0.5 text-(--text-body) text-fg-muted">{notice.body}</Text>
+            <View class="mt-3 flex-row gap-2">
               {action ? (
                 <Button
                   testID="chat-notice-action"
-                  variant="secondary"
-                  size="sm"
+                  variant="primary"
                   label={action.label}
                   accessibilityLabel={action.label}
-                  class="rounded-(--radius-capsule)"
+                  class="rounded-(--radius-capsule) px-3.5 font-medium"
                   onPress={action.onPress}
                 />
               ) : null}
+              <Button
+                testID="chat-notice-dismiss"
+                variant="ghost"
+                label="Dismiss"
+                accessibilityLabel="Dismiss"
+                class="rounded-(--radius-capsule) bg-fill-regular px-3.5 font-medium"
+                onPress={props.onDismiss}
+              />
             </View>
-            <IconButton
-              testID="chat-notice-dismiss"
-              icon="x"
-              size="sm"
-              accessibilityLabel="Dismiss"
-              class="-mr-1 -mt-[3px]"
-              onPress={props.onDismiss}
-            />
           </View>
         );
       }}

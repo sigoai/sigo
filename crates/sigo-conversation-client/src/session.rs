@@ -1980,27 +1980,28 @@ mod tests {
     #[tokio::test]
     async fn stop_reports_each_typed_failure_with_the_shared_copy() {
         let (transport, channel, session) = open_working("claude-code", vec![]).await;
-        // Copy from `CHAT_STOP_FAILURE_COPY` in contexts/conversations/src/headless/chat-status.ts.
+        // Copy from docs/design/ChatThread.dc.html (`stopFailed`) and `CHAT_STOP_FAILURE_COPY` in
+        // contexts/conversations/src/headless/chat-status.ts.
         let cases = [
             (
                 StopFailureKind::NotStopped,
-                r#"{"status":"failed","reason":"not_stopped","message":"Stop didn't take effect: the agent is still working."}"#,
+                r#"{"status":"failed","reason":"not_stopped","title":"Stop did not take effect","message":"The agent is still working."}"#,
             ),
             (
                 StopFailureKind::Forbidden,
-                r#"{"status":"failed","reason":"forbidden","message":"This device can view this terminal but not stop it."}"#,
+                r#"{"status":"failed","reason":"forbidden","title":"Stop did not take effect","message":"This device can view this terminal but not stop it."}"#,
             ),
             (
                 StopFailureKind::Unavailable,
-                r#"{"status":"failed","reason":"unavailable","message":"This agent can't be stopped from Chat yet."}"#,
+                r#"{"status":"failed","reason":"unavailable","title":"Stop did not take effect","message":"This agent can't be stopped from Chat yet."}"#,
             ),
             (
                 StopFailureKind::NotOpen,
-                r#"{"status":"failed","reason":"not_open","message":"Chat is not connected yet. Try again in a moment."}"#,
+                r#"{"status":"failed","reason":"not_open","title":"Stop did not take effect","message":"Chat is not connected yet. Try again in a moment."}"#,
             ),
             (
                 StopFailureKind::Unknown,
-                r#"{"status":"failed","reason":"unknown","message":"Could not confirm the agent stopped. Check the terminal."}"#,
+                r#"{"status":"failed","reason":"unknown","title":"The agent may still be working","message":"Check the terminal."}"#,
             ),
         ];
         for (nth, (reason, json)) in cases.into_iter().enumerate() {
@@ -2275,23 +2276,23 @@ mod tests {
         let cases = [
             (
                 ImageFailureKind::Forbidden,
-                r#"{"status":"failed","reason":"forbidden","message":"This device can view this terminal but not type into it."}"#,
+                r#"{"status":"failed","reason":"forbidden","title":"The image was not attached","message":"This device can view this terminal but not type into it."}"#,
             ),
             (
                 ImageFailureKind::Invalid,
-                r#"{"status":"failed","reason":"invalid","message":"Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached."}"#,
+                r#"{"status":"failed","reason":"invalid","title":"The image was not attached","message":"Only PNG, JPEG, GIF or WebP images up to 8 MiB can be attached."}"#,
             ),
             (
                 ImageFailureKind::Unavailable,
-                r#"{"status":"failed","reason":"unavailable","message":"This terminal cannot take images right now."}"#,
+                r#"{"status":"failed","reason":"unavailable","title":"The image was not attached","message":"This terminal cannot take images right now."}"#,
             ),
             (
                 ImageFailureKind::NotOpen,
-                r#"{"status":"failed","reason":"not_open","message":"Chat is not connected yet. Try again in a moment."}"#,
+                r#"{"status":"failed","reason":"not_open","title":"The image was not attached","message":"Chat is not connected yet. Try again in a moment."}"#,
             ),
             (
                 ImageFailureKind::Failed,
-                r#"{"status":"failed","reason":"failed","message":"The image did not upload. Try again."}"#,
+                r#"{"status":"failed","reason":"failed","title":"The image was not attached","message":"The image did not upload. Try again."}"#,
             ),
         ];
         for (nth, (reason, json)) in cases.into_iter().enumerate() {

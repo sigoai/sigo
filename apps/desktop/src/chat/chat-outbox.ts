@@ -1,7 +1,7 @@
 import { type Accessor, signal, type Signal } from "nsh";
 
 import { toast } from "../ui/index.ts";
-import type { ChatAttachments } from "./chat-attachments.ts";
+import type { ChatAttachments, ChatImageProblem } from "./chat-attachments.ts";
 import type { ChatNoticeVm } from "./ChatNotice.tsx";
 import { joinSentMessage, splitSentMessage } from "./sent-images.ts";
 
@@ -29,7 +29,7 @@ export interface ChatOutbox {
   readonly flush: () => void;
   readonly onSent: () => void;
   readonly onHandedBack: (message: string) => void;
-  readonly onImageFailed: (message: string, id?: string) => void;
+  readonly onImageFailed: (problem: ChatImageProblem, id?: string) => void;
 }
 
 /** What was typed after the sent text, which the composer still holds until the send is confirmed. */
@@ -100,16 +100,16 @@ export function createChatOutbox(options: ChatOutboxOptions): ChatOutbox {
     draft.update((typed) => [text, typed].filter((part) => part.length > 0).join("\n"));
   };
 
-  const onImageFailed = (message: string, id?: string) => {
+  const onImageFailed = ({ title, message }: ChatImageProblem, id?: string) => {
     const waiting = queued();
     if (id !== undefined && waiting?.images.includes(id)) {
       queued.set(null);
       calledOff = waiting.images;
     }
     if (id !== undefined && calledOff.includes(id)) {
-      options.showNotice({ message: `Your message was not sent. ${message}` });
+      options.showNotice({ title: "Your message was not sent", body: message });
     } else {
-      toast({ id: "chat-image-failed", title: message, tone: "danger" });
+      toast({ id: "chat-image-failed", title, description: message, tone: "danger" });
     }
   };
 

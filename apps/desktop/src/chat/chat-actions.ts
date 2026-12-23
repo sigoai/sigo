@@ -10,7 +10,10 @@ import {
 import type { ChatNoticeVm } from "./ChatNotice.tsx";
 
 /** Shown when the native side rejects an action, so nobody knows whether the agent got it. */
-const UNCONFIRMED = "Could not confirm this reached the agent. Check the terminal.";
+const UNCONFIRMED = {
+  title: "This may not have reached the agent",
+  message: "Check the terminal.",
+};
 
 export interface ChatActionsOptions {
   /** The open session, or the pane when none is open yet: the native side then answers `not_open`. */
@@ -43,10 +46,11 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
   const stopping = signal(false);
   const notice = signal<ChatNoticeVm | null>(options.initialNotice ?? null);
 
-  const fail = (message: string) =>
+  const fail = ({ title, message }: { readonly title: string; readonly message: string }) =>
     notice.set({
-      message,
-      action: { label: "Open in terminal", onPress: options.onOpenTerminal },
+      title,
+      body: message,
+      action: { label: "Open terminal", onPress: options.onOpenTerminal },
     });
 
   const attempt = async <Outcome>(
@@ -70,7 +74,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
       parseSendOutcome,
     );
     sending.set(false);
-    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "failed") fail(outcome);
     if (outcome?.status !== "sent") return;
     notice.set(null);
     options.onSent();
@@ -84,7 +88,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
       parseAnswerOutcome,
     );
     answering.set(false);
-    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "failed") fail(outcome);
     if (outcome?.status === "answered") notice.set(null);
   };
 
@@ -105,7 +109,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
     stopping.set(true);
     const outcome = await attempt(() => SigoChat.stopTurn(options.session()), parseStopOutcome);
     stopping.set(false);
-    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "failed") fail(outcome);
     if (outcome?.status !== "stopped") return;
     notice.set(null);
     if (outcome.handedBack !== null) options.onHandedBack(outcome.handedBack);
@@ -116,7 +120,7 @@ export function createChatActions(options: ChatActionsOptions): ChatActions {
       () => SigoChat.setConfig(options.session(), configId, value),
       parseConfigOutcome,
     );
-    if (outcome?.status === "failed") fail(outcome.message);
+    if (outcome?.status === "failed") fail(outcome);
     if (outcome?.status === "set") notice.set(null);
   };
 

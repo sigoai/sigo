@@ -700,8 +700,8 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     await expect.poll(() => clicked("chat-composer-stop"), { timeout: 25_000 }).toBe(true);
     await expect
       .poll(() => labelOf("chat-notice"), { timeout: 15_000 })
-      .toBe("Stop didn't take effect: the agent is still working.");
-    expect(await labelOf("chat-notice-action")).toBe("Open in terminal");
+      .toBe("Stop did not take effect. The agent is still working.");
+    expect(await labelOf("chat-notice-action")).toBe("Open terminal");
     const snap = chatSnapshotSchema.parse(
       await client.call("chat.snapshot", { paneId: "pane-claude" }),
     );
@@ -760,9 +760,9 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
       return path;
     });
     await expect.poll(() => paste({ pngPath: files[0]! }), { timeout: 25_000 }).toBe(true);
-    await expect.poll(() => labelOf("chat-attachment-1"), { timeout: 20_000 }).toBe("Image 1");
+    await expect.poll(() => labelOf("chat-attachment-1"), { timeout: 20_000 }).toBe("Picture 1");
     expect(await paste({ filePath: files[1]! })).toBe(true);
-    await expect.poll(() => labelOf("chat-attachment-2"), { timeout: 20_000 }).toBe("Image 2");
+    await expect.poll(() => labelOf("chat-attachment-2"), { timeout: 20_000 }).toBe("Picture 2");
     expect(await paste({ text: "compare these" })).toBe(true);
     await expect
       .poll(
@@ -806,6 +806,6 @@ test.describe("native NSH desktop Chat view @desktop-native", () => {
     const row = (await sentRow())!;
     await expect
       .poll(() => labelOf(`chat-message-images-${row.id}`), { timeout: 10_000 })
-      .toBe("Image 1, Image 2");
+      .toBe("Picture 1, Picture 2");
   });
 });
