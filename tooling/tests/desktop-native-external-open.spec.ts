@@ -20,6 +20,7 @@ import { startAccountSite, type AccountSite } from "./account-fixture.ts";
 import { coreRpc, layoutRpc, startCore } from "./core-fixture.ts";
 import { launchNativeDesktop, type NativeDesktopSession } from "./desktop-native-fixture.ts";
 import { signInNativeDesktop } from "./desktop-native-sign-in.ts";
+import { NativeTerminalInteractions } from "./desktop-native-terminal-client.ts";
 import { chooseMenuItem, clickView, expectViewVisible, openMenuFrom } from "./desktop-native-ui.ts";
 import { compiledSigo } from "./host-daemon-fixture.ts";
 
@@ -31,15 +32,18 @@ const hc = process.env.SIGO_TEST_HC;
 const SPACE = "space-links";
 const PANE = "pane-links";
 
-// Prints a file once it exists, so its links are drawn after Desktop attached and resized the pane.
-const PRINT_WHEN_READY = String.raw`
+// Prints a file each time it changes, so a test can draw its links again after a repaint.
+const PRINT_ON_CHANGE = String.raw`
 import pathlib, sys, time
 source = pathlib.Path(sys.argv[1])
-while not source.exists():
+last = None
+while True:
+    current = source.read_text() if source.exists() else last
+    if current != last:
+        sys.stdout.write(current)
+        sys.stdout.flush()
+        last = current
     time.sleep(0.05)
-sys.stdout.write(source.read_text())
-sys.stdout.flush()
-time.sleep(3600)
 `;
 
 function osc8(url: string, text: string): string {
@@ -121,7 +125,7 @@ test.describe("native NSH desktop external links and local files @desktop-native
       `\x1b]7;${pathToFileURL(folder).href}\x07notes.txt`,
     ].join(" ");
     const run = await coreRpc(coreSocket, "terminal.run", {
-      argv: ["python3", "-u", "-c", PRINT_WHEN_READY, output],
+      argv: ["python3", "-u", "-c", PRINT_ON_CHANGE, output],
       cwd: folder,
       name: "links",
       no_parent: true,
@@ -154,26 +158,37 @@ test.describe("native NSH desktop external links and local files @desktop-native
       env: { SIGO_HOST_DAEMON_BIN: sigoBin, SIGO_MANAGE_HOST_DAEMON: "1" },
     });
     const { client } = session;
-    const grid = () => client.paneGridText(PANE).catch(() => undefined);
-    await expect
-      .poll(async () => ((await grid())?.cols ?? 80) !== 80, { timeout: 25_000 })
-      .toBe(true);
-    // Written beside the target and renamed, so the probe never reads half a file.
-    writeFileSync(`${output}.tmp`, links);
-    renameSync(`${output}.tmp`, output);
-    await expect
-      .poll(async () => (await grid())?.text ?? "", { timeout: 10_000 })
-      .toContain("notes.txt");
-
-    const commandClick = async (text: string) => {
+    const cell = async (text: string) => {
       const { lines } = await client.paneGridText(PANE);
       const row = lines.findIndex((line) => line.includes(text));
       expect(row).toBeGreaterThanOrEqual(0);
-      const col = lines[row]!.indexOf(text) + 1;
-      await click("clickTerminal", { paneId: PANE, col, row, command: true });
+      return { col: lines[row]!.indexOf(text) + 1, row };
     };
+    const ux = new NativeTerminalInteractions(client);
+    const expectMailLink = async () => {
+      const { col, row } = await cell("MAIL");
+      expect((await ux.hoverLink(PANE, col, row)).link).not.toBeNull();
+    };
+    // Core repaints a resized pane without its OSC 8 links, so draw them until they stay.
+    let draws = 0;
+    await expect(async () => {
+      draws += 1;
+      writeFileSync(`${output}.tmp`, `\x1b[2J\x1b[H${links}\r\ndraw ${draws}`);
+      renameSync(`${output}.tmp`, output);
+      await expect
+        .poll(async () => (await client.paneGridText(PANE)).text)
+        .toContain(`draw ${draws}`);
+      await new Promise((resolve) => {
+        setTimeout(resolve, 700);
+      });
+      await expectMailLink();
+    }).toPass({ timeout: 40_000 });
+
+    const commandClick = async (text: string) =>
+      click("clickTerminal", { paneId: PANE, ...(await cell(text)), command: true });
 
     for (const refused of ["SCRIPT", "FILE", "DATA"]) await commandClick(refused);
+    await expectMailLink();
     await commandClick("MAIL");
     await commandClick("mailto:plain");
     await expect.poll(() => client.externalUrls()).toEqual(["mailto:a@b.c", "mailto:plain@b.c"]);
