@@ -186,6 +186,20 @@ async fn without_a_selected_computer_the_rail_shows_what_it_showed_last() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn nothing_is_read_from_a_tree_the_computer_has_not_opened_again() {
+    let device = Device::seen_once().await;
+    *device.port.kind.lock().unwrap() = FilesFileKindInfo::Image;
+    let proj = device.start();
+    proj.open_rail_offline(None);
+    settle().await;
+    proj.open_file_peek("README.md", None);
+    settle().await;
+    let peek = proj.file_peek_snapshot();
+    let away = files_error_message(&EnvironmentClientError::NotConnected);
+    assert_eq!((peek.error, peek.image_id), (Some(away), None));
+}
+
+#[tokio::test(start_paused = true)]
 async fn another_core_or_space_never_shows_the_snapshot() {
     let device = Device::seen_once().await;
     device.port.offline.store(true, Ordering::Release);

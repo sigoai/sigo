@@ -654,7 +654,7 @@ mod tests {
             .await
             .unwrap();
         assert!(matches!(queued.1, PublicationStatus::Queued));
-        assert!(fixture.ready().is_empty());
+        assert_eq!(fixture.ready(), []);
         fixture.stop().await;
     }
 }

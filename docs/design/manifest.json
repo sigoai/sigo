@@ -8092,7 +8092,30 @@
         "component": "apps/desktop/src/files/FilePeekOverlay.tsx#FilePeekOverlay"
       },
       "fixture": "desktop-native:apps/desktop/src/files/FilePeek.fixture.tsx",
-      "status": "partial"
+      "status": "partial",
+      "exceptions": [
+        {
+          "state": {
+            "peek": "file"
+          },
+          "what": "Lines an agent just wrote use the In progress tint",
+          "reason": "The board draws the neutral selected fill, and decision 0081 asks for the In progress color. The neutral fill already marks the line a terminal link opened."
+        },
+        {
+          "state": {
+            "peek": "file"
+          },
+          "what": "The fill of a marked line starts after its line number",
+          "reason": "The NSH editor draws a line decoration behind the text only. Its rows are what keeps a long file fast."
+        },
+        {
+          "state": {
+            "peek": "markdown"
+          },
+          "what": "An image in a Markdown file shows as its alternative text",
+          "reason": "The file is not trusted, so it must not load anything from the network, and a path in it can be on another computer."
+        }
+      ]
     },
     {
       "board": "FilePeek",

@@ -1,9 +1,11 @@
-import { type Accessor, Clipboard, computed, Image, Text, View } from "nsh";
+import { type Accessor, Clipboard, computed, signal, View } from "nsh";
 import { DiffView } from "nsh/base";
 import type { FilePeekSliceVm } from "sigo-native";
 
-import { Scroll } from "../ui/index.ts";
 import { formatFileSize } from "./file-helpers.ts";
+import { FileCode, type TextKeyboard } from "./FileCode.tsx";
+import { FileImage } from "./FileImage.tsx";
+import { FileMarkdown } from "./FileMarkdown.tsx";
 import { FileSelectionToolbar, type LineRange } from "./FileSelectionToolbar.tsx";
 import { FileStop } from "./FileStop.tsx";
 
@@ -24,12 +26,13 @@ export interface FileBodyProps {
     readonly target: Accessor<string | null>;
     readonly onSend: () => void;
   };
+  readonly onTextKeyboardChange?: (keyboard: TextKeyboard) => void;
   readonly onRetry: () => void;
   readonly onRevealInFinder: () => void;
   readonly onCopyPath: () => void;
 }
 
-type BodyView = "loading" | "error" | "binary" | "image" | "diff" | "preview" | "code";
+type BodyView = "loading" | "error" | "binary" | "image" | "badImage" | "diff" | "preview" | "code";
 
 function bodyView(file: FilePeekSliceVm, mode: FileViewMode): BodyView {
   if (file.kind === "loading") return "loading";
@@ -46,10 +49,13 @@ function bodyView(file: FilePeekSliceVm, mode: FileViewMode): BodyView {
  * keeps its scroll position.
  */
 export function FileBody(props: FileBodyProps) {
-  const view = computed(() => bodyView(props.file(), props.mode()));
-  const lines = computed(() => {
-    const { content } = props.file();
-    return content.length > 0 ? content.split("\n") : [];
+  /** The image whose bytes could not be drawn. The next version of the file gets a new try. */
+  const badImage = signal<number | null>(null);
+  const view = computed(() => {
+    const shown = bodyView(props.file(), props.mode());
+    return shown === "image" && badImage() !== null && badImage() === props.file().imageId
+      ? "badImage"
+      : shown;
   });
 
   return (
@@ -69,9 +75,25 @@ export function FileBody(props: FileBodyProps) {
           }}
         />
       ) : view() === "binary" ? (
-        <BinaryState {...props} />
+        <NoPreview
+          {...props}
+          part="binary"
+          title="This file has no preview"
+          text={`It is not text or an image. ${formatFileSize(props.file().sizeBytes)}`}
+        />
+      ) : view() === "badImage" ? (
+        <NoPreview
+          {...props}
+          part="image-error"
+          title="This image can't be shown"
+          text="It is damaged, or in a format Sigo can't read."
+        />
       ) : view() === "image" ? (
-        <ImageState testID={props.partTestID("image")} file={props.file} />
+        <FileImage
+          testID={props.partTestID("image")}
+          file={props.file}
+          onUnreadable={() => badImage.set(props.file().imageId ?? null)}
+        />
       ) : view() === "diff" ? (
         <DiffView
           testID={props.partTestID("diff")}
@@ -88,9 +110,14 @@ export function FileBody(props: FileBodyProps) {
           }}
         />
       ) : view() === "preview" ? (
-        <MarkdownState testID={props.partTestID("markdown")} lines={lines} />
+        <FileMarkdown testID={props.partTestID("markdown")} file={props.file} />
       ) : (
-        <CodeState {...props} lines={lines} />
+        <FileCode
+          testID={props.partTestID("code")}
+          file={props.file}
+          {...(props.selection && { selection: props.selection })}
+          {...(props.onTextKeyboardChange && { onKeyboardChange: props.onTextKeyboardChange })}
+        />
       )}
       {props.selection?.range() ? (
         <FileSelectionToolbar
@@ -99,7 +126,9 @@ export function FileBody(props: FileBodyProps) {
           onCopy={() => {
             const range = props.selection?.range();
             if (!range) return;
-            const snippet = lines()
+            const snippet = props
+              .file()
+              .content.split("\n")
               .slice(range.start - 1, range.end)
               .join("\n");
             void Clipboard.writeText(snippet).catch(() => {
@@ -132,139 +161,33 @@ function LoadingState(props: { readonly testID: string }) {
   );
 }
 
-function BinaryState(props: FileBodyProps) {
+interface NoPreviewProps extends FileBodyProps {
+  readonly part: "binary" | "image-error";
+  readonly title: string;
+  readonly text: string;
+}
+
+function NoPreview(props: NoPreviewProps) {
   const canReveal = computed(() => props.file().canOpenExternally);
   return (
     <FileStop
-      testID={props.partTestID("binary")}
+      testID={props.partTestID(props.part)}
       role="status"
-      title="This file has no preview"
-      text={`It is not text or an image. ${formatFileSize(props.file().sizeBytes)}`}
+      title={props.title}
+      text={props.text}
       action={
         canReveal()
           ? {
-              testID: props.partTestID("binary-reveal"),
+              testID: props.partTestID(`${props.part}-reveal`),
               label: "Show in Finder",
               onPress: props.onRevealInFinder,
             }
           : {
-              testID: props.partTestID("binary-copy"),
+              testID: props.partTestID(`${props.part}-copy`),
               label: "Copy path",
               onPress: props.onCopyPath,
             }
       }
     />
-  );
-}
-
-function ImageState(props: { readonly testID: string; readonly file: Accessor<FilePeekSliceVm> }) {
-  const canShow = computed(() => props.file().isLocal && props.file().resolvedPath.length > 0);
-  return (
-    <View testID={props.testID} class="flex-1 items-center justify-center p-8 bg-surface-pane">
-      {canShow() ? (
-        <Image
-          src={`file://${props.file().resolvedPath}`}
-          accessibilityLabel={`Preview of ${props.file().name}`}
-          class="max-w-full max-h-full rounded-(--radius-row)"
-        />
-      ) : (
-        <Text class="text-(--text-body-sm) text-fg-muted select-none">
-          {`Preview of ${props.file().name}`}
-        </Text>
-      )}
-    </View>
-  );
-}
-
-function MarkdownState(props: { readonly testID: string; readonly lines: Accessor<string[]> }) {
-  return (
-    <Scroll testID={props.testID} class="flex-1 px-7 py-5">
-      <View class="flex-col gap-2">
-        <Each of={props.lines()} key={(_, idx) => `md-${idx}`}>
-          {(line) => (
-            <>
-              {() => {
-                const text = line();
-                if (text.startsWith("# ")) {
-                  return (
-                    <Text class="text-(--text-title) font-semibold text-fg pt-1">
-                      {text.slice(2)}
-                    </Text>
-                  );
-                }
-                if (text.startsWith("## ")) {
-                  return (
-                    <Text class="text-(--text-body) font-semibold text-fg pt-3">
-                      {text.slice(3)}
-                    </Text>
-                  );
-                }
-                if (text.startsWith("- ")) {
-                  return (
-                    <Text class="text-(--text-body-sm) text-fg pl-3">{`• ${text.slice(2)}`}</Text>
-                  );
-                }
-                return (
-                  <Text class="text-(--text-body-sm) text-fg-muted">
-                    {text.length > 0 ? text : " "}
-                  </Text>
-                );
-              }}
-            </>
-          )}
-        </Each>
-      </View>
-    </Scroll>
-  );
-}
-
-function CodeState(props: FileBodyProps & { readonly lines: Accessor<string[]> }) {
-  const isMarked = (lineNo: number) => {
-    const range = props.selection?.range();
-    return (
-      props.file().highlightLine === lineNo ||
-      (range !== null && range !== undefined && lineNo >= range.start && lineNo <= range.end)
-    );
-  };
-  const pressLine = (lineNo: number) => {
-    if (!props.selection) return;
-    const prev = props.selection.range();
-    if (prev && prev.start === lineNo && prev.end === lineNo) {
-      props.selection.onSelect(null);
-    } else if (prev && lineNo > prev.start) {
-      props.selection.onSelect({ start: prev.start, end: lineNo });
-    } else {
-      props.selection.onSelect({ start: lineNo, end: lineNo });
-    }
-  };
-  const textClass = computed(() =>
-    props.file().freshness === "deleted"
-      ? "flex-1 font-mono text-(--text-body-sm) text-fg-subtle"
-      : "flex-1 font-mono text-(--text-body-sm) text-fg",
-  );
-
-  return (
-    <Scroll testID={props.partTestID("code")} class="flex-1 py-2">
-      <View class="flex-col">
-        <Each of={props.lines()} key={(_, idx) => `ln-${idx}`}>
-          {(line, idx) => (
-            <View
-              testID={props.partTestID(`line-${idx() + 1}`)}
-              class={
-                isMarked(idx() + 1)
-                  ? "flex-row items-start px-3 py-0.5 bg-fill-selected"
-                  : "flex-row items-start px-3 py-0.5"
-              }
-              {...(props.selection && { onPress: () => pressLine(idx() + 1) })}
-            >
-              <Text class="w-[40px] pr-3 text-right font-mono text-(--text-label) text-fg-subtle select-none shrink-0">
-                {`${idx() + 1}`}
-              </Text>
-              <Text class={textClass()}>{line().length > 0 ? line() : " "}</Text>
-            </View>
-          )}
-        </Each>
-      </View>
-    </Scroll>
   );
 }

@@ -76,7 +76,7 @@ export {
   SettingsPageTitle,
 } from "./SettingsBlocks.tsx";
 export { ProviderMark } from "./ProviderMark.tsx";
-export { StatusBadgeDot } from "./StatusBadge.tsx";
+export { AGENT_WRITING_LINE_CLASS, StatusBadgeDot } from "./StatusBadge.tsx";
 export type { DesktopStatusTone, KnockoutSurface, StatusBadgeDotProps } from "./StatusBadge.tsx";
 export {
   acquireBrailleClock,

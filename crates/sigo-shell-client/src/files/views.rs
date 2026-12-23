@@ -10,9 +10,10 @@ use sigo_environment_client::{
 };
 
 use super::live::LiveRootId;
+use super::written_lines::WrittenLines;
 use super::{
-    Arc, Backoff, CancellationToken, DEFAULT_READ_MAX_BYTES, DELETED, EnvironmentClientError,
-    FilePeekSlice, FilesConnection, FilesProjection, FilesState, LIVE, OFFLINE, ShellFilesPort,
+    Arc, Backoff, CancellationToken, DELETED, EnvironmentClientError, FilePeekSlice,
+    FilesConnection, FilesProjection, FilesState, LIVE, OFFLINE, READ_MAX_BYTES, ShellFilesPort,
     SliceReceiver, SliceSlot, build_direct_chat_patch_peek, build_failed_file_slice,
     build_loading_file_slice, codes, files_error_message, is_missing, is_retryable, is_transient,
 };
@@ -63,6 +64,9 @@ pub(super) struct OpenFile {
     is_git_repo: bool,
     pub(super) slice: FilePeekSlice,
     slot: Arc<SliceSlot<FilePeekSlice>>,
+    /// The bytes behind `slice.image_id`, kept out of the slice that every update compares.
+    image: Option<Vec<u8>>,
+    written: WrittenLines,
     /// Ends the load of the file, not the subscription of its root.
     load: CancellationToken,
     pub(super) live: Option<LiveRootId>,
@@ -77,13 +81,36 @@ impl OpenFile {
         let _ = self.slot.publish(self.slice.clone());
     }
 
+    /// Names the agent that writes the file now, or `None` once its mark expired.
+    pub(super) fn set_live_agent(&mut self, agent: Option<String>) {
+        if agent.is_none() {
+            self.forget_written_lines();
+        } else if self.slice.live_agent.is_none() && self.slice.kind == "text" {
+            self.slice.written_lines = self.written.started(&self.slice.content);
+        }
+        self.slice.live_agent = agent;
+    }
+
+    fn forget_written_lines(&mut self) {
+        self.written = WrittenLines::default();
+        self.slice.written_lines.clear();
+    }
+
+    fn mark_deleted(&mut self) {
+        DELETED.clone_into(&mut self.slice.freshness);
+        self.forget_written_lines();
+    }
+
     /// Shows that the file could not be found and returns whether to try again. Content that was
     /// read stays: a Host that just restarted can refuse a file it will serve a moment later.
     fn show_load_failure(&mut self, err: &EnvironmentClientError) -> bool {
         let mut retry = true;
         if self.slice.has_content() {
-            let freshness = if is_missing(err) { DELETED } else { OFFLINE };
-            freshness.clone_into(&mut self.slice.freshness);
+            if is_missing(err) {
+                self.mark_deleted();
+            } else {
+                OFFLINE.clone_into(&mut self.slice.freshness);
+            }
         } else if let Some(FileRequest::Chat {
             path,
             diff_patch: Some(patch),
@@ -106,7 +133,7 @@ impl OpenFile {
 
     fn show_read_failure(&mut self, err: &EnvironmentClientError) {
         if self.slice.has_content() && is_missing(err) {
-            DELETED.clone_into(&mut self.slice.freshness);
+            self.mark_deleted();
         } else if !self.slice.has_content() || !is_transient(err) {
             self.fail(err);
         } else if is_retryable(err) {
@@ -117,6 +144,8 @@ impl OpenFile {
 
     fn fail(&mut self, err: &EnvironmentClientError) {
         self.slice = std::mem::take(&mut self.slice).failed(files_error_message(err));
+        self.image = None;
+        self.written = WrittenLines::default();
     }
 }
 
@@ -128,12 +157,29 @@ struct ReadPlan {
     with_diff: bool,
 }
 
+impl FilesState {
+    /// The root of the rail. A restored one has no handle until the computer opens it again, so
+    /// nothing can be read from it.
+    fn opened_root(&self) -> Option<FilesRootInfo> {
+        self.root.clone().filter(|root| !root.handle.is_empty())
+    }
+
+    /// Whether the rail or an open file shows that the computer of `target` is offline.
+    fn is_away(&self, target: &FilesTarget) -> bool {
+        let rail = self.open && self.offline && self.target.as_ref() == Some(target);
+        rail || self.files.values().any(|file| {
+            file.slice.freshness == OFFLINE
+                && file.request.as_ref().map(FileRequest::target) == Some(target)
+        })
+    }
+}
+
 impl FilesProjection {
     /// Opens `FilePeek` for a path inside the root of the rail.
     pub fn open_file_peek(self: &Arc<Self>, path: &str, mode: Option<&str>) {
         let mut guard = self.lock_state();
         let mut slice = build_loading_file_slice("rail", path, guard.is_local);
-        let Some((target, root)) = guard.target.clone().zip(guard.root.clone()) else {
+        let Some((target, root)) = guard.target.clone().zip(guard.opened_root()) else {
             let failed =
                 build_failed_file_slice("rail", path, &EnvironmentClientError::NotConnected);
             self.replace_peek(&mut guard, None, failed, None);
@@ -189,6 +235,34 @@ impl FilesProjection {
             diff_patch: diff_patch.map(ToOwned::to_owned),
         };
         self.replace_peek(&mut self.lock_state(), Some(request), slice, Some(mode));
+    }
+
+    /// Opens `FilePeek` for a file that another file links to by its absolute path. Returns `false`
+    /// and keeps what is open while the computer is away: it cannot read the file.
+    #[must_use]
+    pub fn open_linked_file(self: &Arc<Self>, target: FilesTarget, path: &str) -> bool {
+        let mut guard = self.lock_state();
+        if guard.is_away(&target) {
+            return false;
+        }
+        let slice = build_loading_file_slice("link", path, false);
+        let request = FileRequest::Absolute {
+            target,
+            path: path.to_owned(),
+        };
+        self.replace_peek(&mut guard, Some(request), slice, None);
+        true
+    }
+
+    /// The bytes of an image that an open file shows, by the `image_id` of its slice.
+    #[must_use]
+    pub fn file_image(&self, image_id: u64) -> Option<Vec<u8>> {
+        let guard = self.lock_state();
+        let mut files = guard.files.values();
+        files
+            .find(|file| file.slice.image_id == Some(image_id))?
+            .image
+            .clone()
     }
 
     /// Shows a peek that needs no read, such as a Chat patch without a computer to ask.
@@ -319,6 +393,8 @@ impl FilesProjection {
             is_git_repo: false,
             slice,
             slot,
+            image: None,
+            written: WrittenLines::default(),
             load: CancellationToken::new(),
             live: None,
             stale: false,
@@ -416,7 +492,7 @@ impl FilesProjection {
                 if let FileRequest::Absolute { path, .. } = request {
                     path.clone_into(&mut file.slice.resolved_path);
                 }
-                file.slice.live_agent = agent;
+                file.set_live_agent(agent);
                 file.publish();
             }
             if let Some(previous) = previous {
@@ -487,7 +563,7 @@ impl FilesProjection {
             .read_file(
                 &plan.root_handle,
                 &plan.path,
-                Some(DEFAULT_READ_MAX_BYTES),
+                Some(READ_MAX_BYTES),
                 FilesReadPurpose::Open,
                 &read_op,
             )
@@ -511,7 +587,7 @@ impl FilesProjection {
         file.shown_ticket = plan.ticket;
         let answered = !read.as_ref().is_err_and(is_transient);
         file.stale |= !answered;
-        file.show_read(read, diff);
+        file.show_read(plan.ticket, read, diff);
         answered
     }
 }
@@ -519,6 +595,7 @@ impl FilesProjection {
 impl OpenFile {
     fn show_read(
         &mut self,
+        ticket: u64,
         read: Result<FilesReadFileResult, EnvironmentClientError>,
         diff: Option<FilesReadDiffResult>,
     ) {
@@ -544,7 +621,8 @@ impl OpenFile {
         if !had_content {
             let mode = match self.first_mode.as_deref() {
                 Some("diff") if self.slice.has_diff => "diff",
-                Some("preview") | None if self.slice.is_markdown => "preview",
+                // A line can only be shown in the source.
+                _ if self.slice.is_markdown && self.slice.highlight_line.is_none() => "preview",
                 _ => "file",
             };
             mode.clone_into(&mut self.slice.view_mode);
@@ -556,11 +634,26 @@ impl OpenFile {
             FilesFileKindInfo::Binary => "binary",
             FilesFileKindInfo::Text => "text",
         };
-        let content = if kind == "text" {
-            String::from_utf8_lossy(&file.bytes).into_owned()
-        } else {
-            String::new()
-        };
+        let mut content = String::new();
+        let mut image = None;
+        match file.meta.kind {
+            FilesFileKindInfo::Text => {
+                content = String::from_utf8_lossy(&file.bytes).into_owned();
+            }
+            FilesFileKindInfo::Image => image = Some(file.bytes),
+            FilesFileKindInfo::Binary => {}
+        }
+        if self.image != image {
+            self.slice.image_id = image.is_some().then_some(ticket);
+            self.image = image;
+        }
+        if kind != "text" || self.slice.kind != "text" {
+            self.forget_written_lines();
+        } else if self.slice.content != content {
+            let previous = std::mem::take(&mut self.slice.content);
+            let writing = self.slice.live_agent.is_some();
+            self.slice.written_lines = self.written.changed(previous, &content, writing);
+        }
         let line_count = file
             .meta
             .line_count

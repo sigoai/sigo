@@ -25,6 +25,11 @@ const KNOCKOUT_RING: Readonly<Record<KnockoutSurface, string>> = {
 };
 
 /**
+ * Rows of a file that an agent writes now, in the In progress color (Decision 0081).
+ */
+export const AGENT_WRITING_LINE_CLASS = "bg-status-active-dim";
+
+/**
  * Canonical Desktop status dot (`Decision 0008`: `status-active` lives exclusively in this
  * status mapping module). Used for 7px knockout tab icon badges and agent status indicators.
  */
