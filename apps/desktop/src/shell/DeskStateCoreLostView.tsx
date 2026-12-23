@@ -17,6 +17,10 @@ export interface DeskStateCoreLostViewProps {
 
 const AGE_TICK_MS = 30_000;
 
+function nowMs(): number {
+  return Date.now();
+}
+
 /**
  * The one notice of the window while this computer's terminals do not answer
  * (`DeskStateCoreLost.dc.html`, rule M8). It floats over the dimmed panes; the sidebar stays usable.
@@ -30,9 +34,9 @@ export function DeskStateCoreLostView(props: DeskStateCoreLostViewProps) {
   const lostForMs = signal(0);
   effect(() => {
     if (!lost()) return;
-    const since = Date.now();
+    const since = nowMs();
     lostForMs.set(0);
-    const timer = setInterval(() => lostForMs.set(Date.now() - since), AGE_TICK_MS);
+    const timer = setInterval(() => lostForMs.set(nowMs() - since), AGE_TICK_MS);
     cleanup(() => clearInterval(timer));
   });
   // Kept outside the phase branch, so a reconnect does not close a log someone is reading.

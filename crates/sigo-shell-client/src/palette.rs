@@ -40,8 +40,9 @@ pub struct PaletteCommandInput {
     pub search_terms: Vec<String>,
     #[serde(default)]
     pub shortcut: Option<String>,
+    /// What the entry needs before it can run. `None` when it can run now.
     #[serde(default)]
-    pub disabled: bool,
+    pub unavailable_reason: Option<String>,
     /// Target command ID or settings page ID.
     pub target_id: String,
 }
@@ -841,11 +842,14 @@ fn command_candidate(cmd: &PaletteCommandInput) -> Candidate {
             title: plain_span(&cmd.title),
             full_title: cmd.title.clone(),
             meta_match: None,
-            meta: cmd.subtitle.clone(),
+            meta: cmd
+                .unavailable_reason
+                .clone()
+                .unwrap_or_else(|| cmd.subtitle.clone()),
             open_count_label: None,
             status_dot: None,
             kbd,
-            disabled: cmd.disabled,
+            disabled: cmd.unavailable_reason.is_some(),
             current: false,
             enterable: false,
             target_id: cmd.target_id.clone(),
@@ -1727,7 +1731,7 @@ mod tests {
                 subtitle: String::new(),
                 search_terms: vec![String::from("logout")],
                 shortcut: None,
-                disabled: false,
+                unavailable_reason: None,
                 target_id: String::from("sign-out"),
             },
             PaletteCommandInput {
@@ -1737,7 +1741,7 @@ mod tests {
                 subtitle: String::new(),
                 search_terms: vec![String::from("pane")],
                 shortcut: Some(String::from("⌘W")),
-                disabled: false,
+                unavailable_reason: None,
                 target_id: String::from("close-pane"),
             },
             PaletteCommandInput {
@@ -1747,7 +1751,7 @@ mod tests {
                 subtitle: String::from("Settings"),
                 search_terms: vec![String::from("settings"), String::from("general")],
                 shortcut: None,
-                disabled: false,
+                unavailable_reason: None,
                 target_id: String::from("general"),
             },
         ]
@@ -1775,6 +1779,34 @@ mod tests {
         );
         assert_eq!(res.groups[2].rows[0].full_title, "berth");
         assert_eq!(res.hints_right, vec!["esc Close"]);
+    }
+
+    #[test]
+    fn unavailable_command_shows_its_reason_and_is_not_selected_first() {
+        let mut commands = sample_commands();
+        commands.truncate(2);
+        commands[1].id = String::from("command:toggle-pane-zoom");
+        commands[1].title = String::from("Close other pane");
+        commands[1].subtitle = String::from("Current pane");
+        commands[0].title = String::from("Close all panes");
+        commands[1].unavailable_reason = Some(String::from("Requires a split pane"));
+        commands.reverse();
+        let res = query_palette(
+            &PaletteIndexSlice::default(),
+            &PaletteQueryRequest {
+                query: String::from("close"),
+                commands,
+                ..Default::default()
+            },
+        );
+        let rows = &res.groups[0].rows;
+        let blocked = rows
+            .iter()
+            .find(|row| row.id == "command:toggle-pane-zoom")
+            .expect("unavailable command stays listed");
+        assert!(blocked.disabled);
+        assert_eq!(blocked.meta, "Requires a split pane");
+        assert_eq!(res.default_selected_id, "command:sign-out");
     }
 
     #[test]

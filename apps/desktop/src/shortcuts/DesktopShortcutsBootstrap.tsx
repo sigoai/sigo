@@ -74,6 +74,21 @@ export function runDesktopCommand(
     else if (action === "keyboard-settings") openSettings("keyboard");
     return;
   }
+  if (!layoutSnap?.paneResize?.paneId) {
+    runWorkbenchCommand(action, layoutSnap, scratchSnap);
+  } else if (action !== "resize-split") {
+    // Any other Command keeps the sizes on screen, as a click elsewhere does (Decision 0180).
+    void SigoLayout.dispatch(JSON.stringify({ type: "finishPaneResize" })).finally(() =>
+      runWorkbenchCommand(action, layoutSnap, scratchSnap),
+    );
+  }
+}
+
+function runWorkbenchCommand(
+  action: Exclude<DesktopCommandId, "copy" | "paste">,
+  layoutSnap: LayoutShellSnapshot | undefined,
+  scratchSnap: ScratchSnapshot | undefined,
+): void {
   const focusedPaneId = layoutSnap?.focusedPaneId ?? "";
   switch (action) {
     case "command-palette":
@@ -134,6 +149,9 @@ export function runDesktopCommand(
         return;
       }
       void SigoLayout.dispatch(JSON.stringify({ type: "toggleZoomPane" }));
+      return;
+    case "resize-split":
+      void SigoLayout.dispatch(JSON.stringify({ type: "beginPaneResize" }));
       return;
     case "close-pane":
       void SigoLayout.dispatch(JSON.stringify({ type: "closePane", disposition: "keep" }));
@@ -203,7 +221,7 @@ export function runDesktopCommand(
       dispatchToPane(focusedPaneId, { type: "scrollPane", target: "bottom" });
       return;
     case "close-window":
-      focused?.close();
+      focusedWindow()?.close();
       return;
     case "next-attention":
     case "toggle-files":

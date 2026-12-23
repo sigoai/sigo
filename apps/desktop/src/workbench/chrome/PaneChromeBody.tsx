@@ -1,7 +1,7 @@
-import { type Accessor, Text, View } from "nsh";
+import { type Accessor, type Signal, Text, View } from "nsh";
 import { type PaneSummarySnapshot, SigoFiles } from "sigo-native";
 
-import { ChatPane } from "../../chat/index.ts";
+import { type ChatDetailMode, ChatPane } from "../../chat/index.ts";
 import { FilePaneContent } from "../../files/index.ts";
 import {
   TerminalHistoryBoundary,
@@ -25,6 +25,7 @@ export interface PaneChromeBodyProps {
   readonly coreId: Accessor<string>;
   readonly showTerminal: Accessor<boolean>;
   readonly showChat: Accessor<boolean>;
+  readonly chatDetailMode: Signal<ChatDetailMode>;
   readonly focused: Accessor<boolean>;
   readonly livePane: Accessor<PaneSummarySnapshot | undefined>;
   readonly keyboardStatus: Accessor<string>;
@@ -104,6 +105,7 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
                 paneId={props.paneId}
                 terminalId={props.terminalId}
                 active={props.showChat}
+                detailMode={props.chatDetailMode}
                 focused={props.focused}
                 theme={props.theme}
                 fontSizePx={props.fontSizePx}

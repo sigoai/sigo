@@ -41,6 +41,7 @@ body{margin:0}
           <span style="flex: none; color: var(--fg-subtle); white-space: nowrap">{{place}}</span>
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; margin-left: -3px; color: var(--fg-subtle)"><path d="m6 9 6 6 6-6"></path></svg>
         </sc-if>
+        <sc-if value="{{resizeWord}}" hint-placeholder-val="{{ false }}"><span style="flex: none; color: var(--fg-subtle); white-space: nowrap">{{resizeWord}}</span></sc-if>
       </button>
       <!-- While renaming, the name keeps its place and the field opens over it (decision 0144). -->
       <sc-if value="{{isRenaming}}" hint-placeholder-val="{{ false }}">
@@ -64,17 +65,23 @@ body{margin:0}
     <!-- Only this one: the other panes keep running and wait here by name; a click brings the split back -->
     <sc-for list="{{tucked}}" as="tk" hint-placeholder-count="0"><button type="button" class="pane-tool" title="Show {{tk}}" style="height: 24px; padding: 0 9px; flex: none; border: 0; border-radius: var(--radius-capsule); background: var(--fill-regular); color: var(--fg-muted); font: inherit; font-size: 12px; line-height: 16px">{{tk}}</button></sc-for>
     <sc-for list="{{tools}}" as="to" hint-placeholder-count="2"><button type="button" class="pane-tool" aria-label="{{to.label}}" title="{{to.label}}" aria-pressed="{{to.pressed}}" onClick="{{to.on}}" style="{{to.style}}"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{to.icon}}"></path></svg></button></sc-for>
+    <!-- Resize mode (decision 0180): the tools give their place to the two ways out, each with its key. The smallest pane keeps the keys only -->
+    <sc-for list="{{resizeActions}}" as="ra" hint-placeholder-count="0"><button type="button" class="pane-tool" aria-label="{{ra.label}}" style="{{ra.style}}">{{ra.text}}<kbd style="font-family: var(--font-sans); font-size: 11px; font-weight: 400; color: var(--fg-subtle)">{{ra.kbd}}</kbd></button></sc-for>
   </div>
 
   <sc-if value="{{hasMenu}}" hint-placeholder-val="{{ false }}">
     <!-- Opens from the name. The agents and terminals of the Space come first, so it does what tabs did (decision 0168). Native NSMenu on macOS (decision 0156) -->
-    <div role="menu" aria-label="{{title}}" style="{{menuStyle}}">
-      <sc-for list="{{menuItems}}" as="mi" hint-placeholder-count="6">
+    <sc-for list="{{menus}}" as="mn" hint-placeholder-count="1">
+    <div role="menu" aria-label="{{mn.label}}" style="{{mn.style}}">
+      <sc-for list="{{mn.items}}" as="mi" hint-placeholder-count="6">
         <sc-if value="{{mi.divider}}" hint-placeholder-val="{{ false }}">
           <div role="separator" style="height: 1px; margin: 4px -4px; background: var(--line-overlay-divider)"></div>
         </sc-if>
+        <sc-if value="{{mi.head}}" hint-placeholder-val="{{ false }}">
+          <div style="display: flex; align-items: center; gap: 8px; padding: 5px 8px 3px; font-size: 12px; line-height: 16px; color: var(--fg-subtle)"><span style="flex: 1">{{mi.head}}</span><span style="flex: none">{{mi.kbd}}</span></div>
+        </sc-if>
         <sc-if value="{{mi.isItem}}" hint-placeholder-val="{{ true }}">
-          <button type="button" role="{{mi.role}}" aria-checked="{{mi.checked}}" aria-haspopup="{{mi.sub}}" style="{{mi.style}}">
+          <button type="button" role="{{mi.role}}" aria-disabled="{{mi.off}}" aria-checked="{{mi.checked}}" aria-haspopup="{{mi.sub}}" style="{{mi.style}}">
             <sc-if value="{{mi.img}}" hint-placeholder-val="{{ false }}"><img src="{{mi.img}}" alt="" aria-hidden="true" width="14" height="14" style="width: 14px; height: 14px; display: block; flex: none"></sc-if>
             <sc-if value="{{mi.shell}}" hint-placeholder-val="{{ false }}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex: none; color: var(--fg-muted)"><path d="M12 19h8M4 17l6-6-6-6"></path></svg></sc-if>
             <span style="flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{mi.label}}</span>
@@ -90,6 +97,7 @@ body{margin:0}
         </sc-if>
       </sc-for>
     </div>
+    </sc-for>
   </sc-if>
 
   <sc-if value="{{isSummary}}" hint-placeholder-val="{{ false }}">
@@ -225,7 +233,7 @@ body{margin:0}
   </sc-if>
 </section>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"rowFocus":{"editor":null},"menu":{"editor":null},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"status":{"editor":"enum","options":["attention","active","idle","exited"],"default":"attention"},"focused":{"editor":"boolean","default":true},"solo":{"editor":null},"place":{"editor":null},"viewer":{"editor":null},"siblings":{"editor":null},"tucked":{"editor":null},"canZoom":{"editor":null},"files":{"editor":null},"branch":{"editor":null},"lead":{"editor":null},"tail":{"editor":null},"view":{"editor":"enum","options":["terminal","chat","summary","changes"],"default":"terminal"},"chatAvailable":{"editor":"boolean","default":true},"requestMode":{"editor":"enum","options":["options","question","terminal"],"default":"options"},"chat":{"editor":null},"title":{"editor":null},"meta":{"editor":null},"agent":{"editor":"enum","options":["claude","codex","agy","shell"],"default":"claude"},"lines":{"editor":null},"note":{"editor":null},"ptySize":{"editor":null},"notice":{"editor":null},"fitCols":{"editor":null},"exit":{"editor":null},"offline":{"editor":null},"summary":{"editor":null},"diffStat":{"editor":null},"changes":{"editor":null},"changesState":{"editor":null},"rowFocus":{"editor":null},"menu":{"editor":null},"more":{"editor":null},"resize":{"editor":"enum","options":["none","on","tight"],"default":"none"},"terminalId":{"editor":null},"renaming":{"editor":null},"drop":{"editor":null},"transfer":{"editor":null},"marks":{"editor":null},"interrupted":{"editor":null},"drag":{"editor":"enum","options":["none","grip","gripHover","dragSource","ghost","dropLeft","dropRight","dropTop","dropBottom","dropSwap","dropOuter"],"default":"none"},"dragLabel":{"editor":null},"onFocus":{"editor":null},"onView":{"editor":null},"$preview":{"width":720,"height":240}}'>
 class Component extends DCLogic {
   renderVals() {
     const theme = this.props.theme ?? 'dark';
@@ -286,6 +294,10 @@ class Component extends DCLogic {
     const changesState = this.props.changesState ?? 'ready';
     // menu: pane menu expanded; value is the highlighted item key (e.g. 'insertFile'); true means expanded without a highlight
     const menu = this.props.menu ?? null;
+    // more: the open More submenu { chat: 'normal' | 'detailed' | '' without Chat, font: px, on: highlighted item key, noResize: why Resize pane is off }
+    const more = this.props.more ?? null;
+    // resize: this pane is in Resize mode (decision 0180); tight = at its smallest width, only the keys fit
+    const resize = this.props.resize ?? 'none', resizing = resize !== 'none';
     // terminalId: shown beside "Copy terminal ID"; a terminal on a Remote machine reads <machine>/<id> (decision 0144)
     const terminalId = this.props.terminalId ?? 't7';
     // renaming: title edited in place { text, selected }; selected = just opened with the whole title selected (decision 0144)
@@ -370,11 +382,12 @@ class Component extends DCLogic {
 
     // Pane menu: Insert file comes after split and before close; close splits into "Keep running" and "End" (ADR-0021)
     const menuKey = menu === true ? '' : (menu ?? '');
-    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, label, kbd: o.kbd ?? '', kbdColor: menuKey === key ? 'var(--fg-muted)' : 'var(--fg-subtle)', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
+    const menuItem = (key, label, o = {}) => ({ isItem: true, divider: false, head: '', off: o.off ? 'true' : null, label, kbd: o.kbd ?? '', kbdColor: (o.group ? o.group.on : menuKey) === key ? 'var(--fg-muted)' : 'var(--fg-subtle)', img: o.img ?? '', shell: !!o.shell, diff: o.diff ?? null, needs: !!o.needs,
       role: o.on === undefined ? 'menuitem' : 'menuitemradio', checked: o.on === undefined ? null : String(o.on), sub: o.sub ? 'menu' : null, end: o.on ? 'M20 6 9 17l-5-5' : o.sub ? 'm9 6 6 6-6 6' : '',
       hasId: !!o.id, idMachine: o.id && o.id.includes('/') ? o.id.slice(0, o.id.lastIndexOf('/')) : '', idTail: o.id ? o.id.slice(Math.max(o.id.lastIndexOf('/'), 0)) : '',
-      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: inherit; background: ' + (menuKey === key ? 'var(--fill-strong)' : 'transparent') + ';' });
-    const rule = { isItem: false, divider: true, label: '', kbd: '', style: '' };
+      style: 'width: 100%; height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-inner); font: inherit; text-align: left; color: ' + (o.off ? 'var(--fg-disabled)' : 'inherit') + '; background: ' + ((o.group ? o.group.on : menuKey) === key ? 'var(--fill-strong)' : 'transparent') + ';' });
+    const rule = { isItem: false, divider: true, head: '', label: '', kbd: '', style: '' };
+    const head = (label, note) => ({ isItem: false, divider: false, head: label, label: '', kbd: note ?? '', style: '' });
     const menuItems = [
       ...siblings.map((o, i) => menuItem('go' + i, o.name, { img: AGENT_ICONS[o.agent]?.img, shell: !AGENT_ICONS[o.agent]?.img, on: o.on, needs: o.needs, kbd: '⌘' + (i + 1) })), ...(siblings.length ? [rule] : []),
       menuItem('rename', 'Rename'),
@@ -387,17 +400,34 @@ class Component extends DCLogic {
       rule,
       // Identity (decision 0144): the name is for people, the ID is for agents
       menuItem('copyId', 'Copy terminal ID', { kbd: '⌘.', id: terminalId }),
-      // More: Chat view Normal or Detailed (decision 0150), Resize pane, Font size
+      // More opens beside the menu (decision 0180)
       menuItem('more', 'More', { sub: true }),
       rule,
       menuItem('close', 'Close and keep running', { kbd: '⌘W' }),
       // Native NSMenu ignores destructive styling; End terminal confirms via NSAlert (decision 0156)
       menuItem('end', 'End terminal')
     ];
+    // More (decision 0180): Chat view (decision 0150), Resize pane, Font size. Everything is one level deep; a pane without Chat has no Chat view
+    const moreItems = !more ? [] : [
+      ...(more.chat ? [head('Chat view'), menuItem('normal', 'Normal', { group: more, on: more.chat === 'normal' }), menuItem('detailed', 'Detailed', { group: more, on: more.chat === 'detailed' }), rule] : []),
+      menuItem('resize', 'Resize pane', { group: more, off: !!more.noResize, kbd: more.noResize ?? '' }),
+      rule,
+      head('Font size', (more.font ?? 13) + ' px'),
+      menuItem('fontUp', 'Increase font size', { group: more, kbd: '⌘+' }),
+      menuItem('fontDown', 'Decrease font size', { group: more, kbd: '⌘−' }),
+      menuItem('fontReset', 'Reset font size', { group: more, kbd: '⌘0' })
+    ];
+    const menuLeft = lead || 16;
+    const menuBox = (left, top, width) => 'position: absolute; z-index: 3; top: ' + top + 'px; left: ' + left + 'px; box-sizing: border-box; width: ' + width + 'px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px;';
+    // The first row of the submenu is level with the More row: rows are 28px, rules 9px
+    const moreAt = menuItems.slice(0, menuItems.findIndex((m) => m.label === 'More')).reduce((y, m) => y + (m.divider ? 9 : 28), 40);
+    const menus = [{ label: title, style: menuBox(menuLeft, 40, 264), items: menuItems }, ...(more ? [{ label: 'More', style: menuBox(menuLeft + 262, moreAt, 232), items: moreItems }] : [])];
+    const resizeActions = !resizing ? [] : [['Cancel', 'esc'], ['Save', '↵']].map(([label, kbd], i) => ({ label, kbd, text: resize === 'tight' ? '' : label,
+      style: 'height: 26px; min-width: 28px; flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 0 ' + (resize === 'tight' ? 6 : 10) + 'px; border: 0; border-radius: var(--radius-capsule); font: inherit; font-size: 12px; white-space: nowrap; ' + (i ? 'font-weight: 500; background: var(--fill-strong); color: var(--fg);' : 'background: transparent; color: var(--fg-muted);') }));
     // Tools of the focused pane, in one fixed order: phone, only this one, Terminal or Chat, Files
     const tool = (label, icon, o = {}) => ({ label, icon, pressed: o.pressed === undefined ? null : String(o.pressed), on: o.on ?? (() => {}),
       style: 'width: 28px; height: 28px; flex: none; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--radius-row); background: ' + (o.pressed ? 'var(--fill-selected)' : 'transparent') + '; color: ' + (o.pressed ? 'var(--fg)' : 'var(--fg-subtle)') + ';' });
-    const tools = !focused ? [] : [
+    const tools = !focused || resizing ? [] : [
       ...(viewer ? [tool(viewer, 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 18h.01')] : []),
       ...(this.props.canZoom ? [tool('Only this one ⇧⌘↵', 'M15 4h5v5M20 4l-6 6M9 20H4v-5M4 20l6-6')] : []),
       ...(!chatAvailable || isShellAgent ? [] : view === 'terminal' ? [tool('Show chat', 'M21 11.500a8.500 8.500 0 0 1-12.400 7.600L3 21l1.900-5.600A8.500 8.500 0 1 1 21 11.500z', { on: () => setView('chat') })]
@@ -436,26 +466,25 @@ class Component extends DCLogic {
       title,
       meta: this.props.meta ?? 'claude · sigo-13 · feat/sigo-13',
       agentName: agentInfo.name, agentImg: agentInfo.img, isColorAgent: !isShellAgent, isShellAgent,
-      ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : ''),
+      ariaLabel: title + ' terminal' + (ptySize ? ', ' + ptySize : '') + (exited ? ', process exited' : '') + (interrupted ? ', interrupted' : '') + (offline ? ', computer offline' : '') + (note ? ', ' + note : '') + (resizing ? ', resizing' : ''),
       // The 155px reserve is for the name field only; at rest the red dot follows the name
       titleGroupClass: renaming ? 'pane-name-title-group' : '',
       titleButtonStyle: 'grid-area: 1 / 1; min-width: 0; height: 30px; display: flex; align-items: center; gap: 8px; padding: 0 8px; border: 0; border-radius: var(--radius-row); background: ' + (menu || dragState === 'grip' || dragState === 'gripHover' ? 'var(--fill-hover)' : 'transparent') + '; font: inherit; color: inherit; text-align: left;' + (dragState === 'grip' || dragState === 'gripHover' ? ' cursor: grab;' : ''),
-      titleStyle: 'min-width: 0; font-weight: ' + (focused || isSummary ? 500 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (focused && !muted ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (renaming ? ' visibility: hidden;' : ''),
-      isRenaming: !!renaming, titleHint: (this.props.meta ? this.props.meta + '\n' : '') + 'Double-click to rename', place: renaming ? '' : place, tucked, tools, hasNeedsDot: attention && !focused,
+      titleStyle: 'min-width: 0; font-weight: ' + (focused || isSummary ? 500 : 400) + '; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: ' + (focused && !muted ? 'var(--fg)' : 'var(--fg-muted)') + ';' + (renaming ? ' visibility: hidden;' : '') + (resize === 'tight' ? ' display: none;' : ''),
+      isRenaming: !!renaming, titleHint: (this.props.meta ? this.props.meta + '\n' : '') + 'Double-click to rename', place: renaming || resizing ? '' : place, tucked, tools, hasNeedsDot: attention && !focused,
       renameText: renaming ? renaming.text : '', renameLabel: 'Rename pane ' + title, hasRenameCaret: !!(renaming && !renaming.selected),
       renameTextStyle: 'min-width: 0; font-weight: 400; white-space: nowrap; overflow: hidden; color: var(--fg);' + (renaming && renaming.selected ? ' background: var(--accent-dim);' : ''),
             focused, pressed: focused ? 'true' : 'false',
       focus: this.props.onFocus ?? (() => {}),
       cardStyle,
       headStyle: 'position: relative; height: 44px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 ' + (8 + tail) + 'px 0 ' + (lead || 16) + 'px;',
-      menuStyle: 'position: absolute; z-index: 3; top: 40px; left: ' + (lead || 16) + 'px; box-sizing: border-box; width: 264px; padding: 4px; border-radius: var(--radius-card); background: var(--surface-popover); box-shadow: var(--elevation-overlay), 0 0 0 1px var(--line-overlay); color: var(--fg-on-popover); font-size: 13px;',
       toTerminal: () => setView('terminal'),
       isChat, isSummary, isChanges, isTerminalView: !isChat && !isSummary && !isChanges,
       isChangesList: isChanges && (changesState === 'ready' || unpreviewable),
       isChangesMessage: isChanges && !!changesMsgs[changesState], changesMsg,
       diffReadable: !unpreviewable, diffUnreadable: unpreviewable,
       unreadableTitle: unreadable.title, unreadableDetail: unreadable.detail,
-      hasMenu: !!menu, menuItems, menuExpanded: menu ? 'true' : 'false',
+      hasMenu: !!menu, menus, resizeActions, resizeWord: resize === 'on' ? 'Resizing' : '', menuExpanded: menu ? 'true' : 'false',
       hasDrop: !!drop, drop: drop ?? { title: '', detail: '' },
       // Pane drag-to-rearrange (decision 0082): the name is the grip; dimmed source, ghost label and drop zone overlays
       hasDragDim: dragState === 'dragSource' || dragState === 'ghost',

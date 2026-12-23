@@ -215,7 +215,8 @@ pub(crate) async fn click(test_id: String, button: MouseButton) -> bool {
                 1.0,
             )?;
             // Posted, not sent: a text field tracks the mouse until it reads the release from the
-            // application's queue.
+            // application's queue. `NSApplication` then dispatches the event, so event monitors see
+            // it as they see a user's.
             NSApplication::sharedApplication(super::require_main_thread())
                 .postEvent_atStart(&event, false);
         }
@@ -274,16 +275,24 @@ pub(crate) async fn open_menu() -> Option<Vec<OpenMenuItem>> {
     .flatten()
 }
 
-/// Chooses an enabled item of the open context menu by title, which also closes the menu.
-pub(crate) async fn choose_menu_item(title: String) -> bool {
+/// Chooses the enabled item at the end of `path` (the titles of the submenus on the way, then its
+/// own) in the open menu, which also closes the menu.
+pub(crate) async fn choose_menu_item(path: Vec<String>) -> bool {
     on_main(move || {
-        let menu = OPEN_MENU.with(|open| open.borrow().clone())?;
-        let index = menu.indexOfItemWithTitle(&NSString::from_str(&title));
-        if !menu.itemAtIndex(index)?.isEnabled() {
-            return None;
+        let root = OPEN_MENU.with(|open| open.borrow().clone())?;
+        let (title, submenus) = path.split_last()?;
+        let mut menu = root.clone();
+        for submenu in submenus {
+            menu = menu
+                .itemWithTitle(&NSString::from_str(submenu))
+                .filter(|item| item.isEnabled())?
+                .submenu()?;
         }
-        menu.performActionForItemAtIndex(index);
-        menu.cancelTracking();
+        let item = menu
+            .itemWithTitle(&NSString::from_str(title))
+            .filter(|item| item.isEnabled())?;
+        menu.performActionForItemAtIndex(menu.indexOfItem(&item));
+        root.cancelTracking();
         Some(())
     })
     .await

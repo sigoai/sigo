@@ -1,3 +1,4 @@
+import type { ChatDetailMode } from "../../chat/index.ts";
 import { type DesktopMenuEntry, menuLabel, resolveAgentMark } from "../../ui/index.ts";
 import { MAX_PANE_FONT_SIZE_PX, MIN_PANE_FONT_SIZE_PX } from "./pane-chrome-model.ts";
 import type { PaneSpace } from "./pane-space.ts";
@@ -10,6 +11,8 @@ export interface PaneMenuActions {
   readonly pickWorktree: (mode: "new" | "open") => void;
   readonly showChanges: () => void;
   readonly copyTerminalId: () => void;
+  readonly setChatView: (view: ChatDetailMode) => void;
+  readonly resize: () => void;
   readonly stepFontSize: (direction: -1 | 0 | 1) => void;
   readonly close: () => void;
   readonly end: () => void;
@@ -20,6 +23,10 @@ export interface PaneMenuContext {
   readonly terminalId: string;
   readonly copyableTerminalId: string;
   readonly fontSizePx: number;
+  /** `null` for a pane without Chat. */
+  readonly chatView: ChatDetailMode | null;
+  /** Whether other panes of its split are there, and on screen. */
+  readonly split: "none" | "hidden" | "shown";
   /** Changed lines of the Space, when Files has read them. */
   readonly changes: { readonly added: number; readonly removed: number } | null;
 }
@@ -67,6 +74,74 @@ function branchEntry(
         : []),
     ],
   };
+}
+
+/** Why `Resize pane` is off, or `null` when a divider can move. */
+function resizeUnavailable({ split }: PaneMenuContext): string | null {
+  if (split === "none") return "no split";
+  return split === "hidden" ? "show split first" : null;
+}
+
+function chatViewEntries(
+  view: ChatDetailMode,
+  setChatView: (view: ChatDetailMode) => void,
+): readonly DesktopMenuEntry[] {
+  return [
+    { id: "chat-view", label: "Chat view", disabled: true },
+    {
+      id: "chat-normal",
+      label: "Normal",
+      checked: view === "normal",
+      onSelect: () => setChatView("normal"),
+    },
+    {
+      id: "chat-detailed",
+      label: "Detailed",
+      checked: view === "detailed",
+      onSelect: () => setChatView("detailed"),
+    },
+    { type: "separator" },
+  ];
+}
+
+/**
+ * `More` (decision 0180): Chat view, Resize pane and Font size, all one level deep. The headings
+ * are disabled rows and a reason follows its label, because an `NSMenu` item has neither a heading
+ * style nor a note on the right.
+ */
+function moreEntries(ctx: PaneMenuContext, actions: PaneMenuActions): readonly DesktopMenuEntry[] {
+  const unavailable = resizeUnavailable(ctx);
+  return [
+    ...(ctx.chatView ? chatViewEntries(ctx.chatView, actions.setChatView) : []),
+    {
+      id: "resize-pane",
+      label: unavailable ? `Resize pane (${unavailable})` : "Resize pane",
+      disabled: unavailable !== null,
+      onSelect: actions.resize,
+    },
+    { type: "separator" },
+    { id: "font-size", label: `Font size (${ctx.fontSizePx}px)`, disabled: true },
+    {
+      id: "font-increase",
+      label: "Increase font size",
+      shortcut: "mod+=",
+      disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
+      onSelect: () => actions.stepFontSize(1),
+    },
+    {
+      id: "font-decrease",
+      label: "Decrease font size",
+      shortcut: "mod+-",
+      disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
+      onSelect: () => actions.stepFontSize(-1),
+    },
+    {
+      id: "font-reset",
+      label: "Reset font size",
+      shortcut: "mod+0",
+      onSelect: () => actions.stepFontSize(0),
+    },
+  ];
 }
 
 /**
@@ -131,36 +206,7 @@ export function buildPaneTitleMenu(
       shortcut: "mod+.",
       onSelect: actions.copyTerminalId,
     },
-    {
-      id: "font-size",
-      label: `Font size (${ctx.fontSizePx}px)`,
-      icon: "sliders-horizontal",
-      submenu: [
-        {
-          id: "font-increase",
-          label: "Increase font size",
-          icon: "zoom-in",
-          shortcut: "mod+=",
-          disabled: ctx.fontSizePx >= MAX_PANE_FONT_SIZE_PX,
-          onSelect: () => actions.stepFontSize(1),
-        },
-        {
-          id: "font-decrease",
-          label: "Decrease font size",
-          icon: "zoom-out",
-          shortcut: "mod+-",
-          disabled: ctx.fontSizePx <= MIN_PANE_FONT_SIZE_PX,
-          onSelect: () => actions.stepFontSize(-1),
-        },
-        { type: "separator" },
-        {
-          id: "font-reset",
-          label: "Reset font size",
-          shortcut: "mod+0",
-          onSelect: () => actions.stepFontSize(0),
-        },
-      ],
-    },
+    { id: "more", label: "More", icon: "more-horizontal", submenu: moreEntries(ctx, actions) },
     { type: "separator" },
     {
       id: "close-pane",

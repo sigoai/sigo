@@ -3,7 +3,7 @@
 # Desktop · ⌘K command palette (DeskPalette)
 
 - Source: [DeskPalette.dc.html](../DeskPalette.dc.html)
-- Source hash: `sha256:1cb92de242d4680f`
+- Source hash: `sha256:9f6cd7244259fafc`
 - Page title: Desktop · Search
 - Group: Desktop / Web
 - Preview size: 1440 × 900
@@ -186,6 +186,8 @@ Only semantic elements, control flow (if / each) and component references are ke
 - “Changes”
 - “Insert file…”
 - “⇧⌘O”
+- “Focus pane left”
+- “Requires a pane to the left”
 - “New terminal…”
 - “New worktree…”
 - “Open worktree…”

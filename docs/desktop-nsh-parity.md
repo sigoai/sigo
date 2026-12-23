@@ -438,6 +438,15 @@ Whereas Sections 1--5 (`DP-`, `NT-`, `DF-`) lock the 188-item **seam-level cutov
 - [x] **DU-015** | `S1` | `SIGO-1120` | `ported` -- **Native account Settings pages**: Native `Plan and usage`, `Models` (with inline `AddProviderInlinePanel` for API keys, custom endpoints, management, replacement, disconnect, and coding plan sign-in), and `Personal access tokens` (list, native-confirmed one-time create, revoke/delete) inside the 960x680 `SettingsDialog` with zero `WKWebView` creation and zero credential plaintext in view-model slices/logs/snapshots (`PlanAndUsageSettingsPage`, `ModelsSettingsPage`, `AddProviderInlinePanel`, `AccessTokensSettingsPage`, `DeskPlanUsage`, `DeskModels`, `DeskAddProvider`, `DeskAccessTokens`).
 - [x] **DU-016** | `S1` | `SIGO-1113` | `ported` -- **Full desktop-native visual conformance & performance sign-off**: All 27 migrated desktop workbench boards (398 dark/light fixture screenshots) recorded in `docs/design/conformance-results.json` via `desktop-native` source, zero desktop workbench manifest targets pointing to `apps/web`, Gates 1/2/5/7/8/9 re-verified on the full UI against `BASELINE-sigo-1058.md`, and legacy skeleton views (`WorkbenchView`, `SettingsPlaceholderDialog`, `CoreLostBanner`, `Sidebar`, `shell-state`) and all 10 manual `*tokens.ts` / `resolveNativeColor` color adapters removed.
 
+### Dropped and Deferred Commands
+
+Catalog Commands and pane settings of the Electron app that the NSH app does not have. They are not listed in Keyboard settings, the Command palette or the application menu.
+
+- `move-tab` (keyboard Move tab mode): dropped (`SIGO-1204`). Reason: [Decision 0168](./design/decisions/0168-main-window-one-tree-one-sheet.md) removed the tab strip, so there is nothing to move a tab along. A saved key for it is dropped when preferences are read; every other custom key stays.
+- `rename-tab`: not offered (`SIGO-1204`). Reason: the window shows no split names since Decision 0168; `rename-pane` names what it shows. A saved key for it is kept.
+- `open-ready-explainer` (`Cmd+Shift+X`): deferred to `SIGO-1217`. Reason: the NSH app has no Explainer ready card yet, so the Command has nothing to open. A saved key for it is kept for when the card lands.
+- Font size per pane: dropped (`SIGO-1204`). Reason: the terminal font size is one setting for every terminal, so `Reset font size` returns to one known value and panes stay comparable.
+
 ## 7. Gaps Found by Electron Code Audit (2026-12-22)
 
 ### Intentionally Dropped
