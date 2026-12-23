@@ -297,11 +297,12 @@ test("TerminalPeek model enforces Decision 0083 strip, footer hints, Inbox brows
     ...first!,
     target: { kind: "botTask", environmentId: "local", botId: "iris", taskId: "task" },
   };
+  const peeked = { environmentId: "local", coreId: "c1", terminalId: "t2k" };
   const withBot = { ...inbox, entries: [first!, botRow, second!] };
-  expect(resolveAdjacentInboxTarget(withBot, "t2k", 1)?.terminalId).toBe("t3m");
-  expect(resolveAdjacentInboxTarget({ ...inbox, entries: [botRow] }, "t2k", 1)).toBe(null);
-  expect(resolveAdjacentInboxTarget(inbox, "t2k", 1)?.terminalId).toBe("t3m");
-  expect(resolveAdjacentInboxTarget(inbox, "t2k", -1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget(withBot, peeked, 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget({ ...inbox, entries: [botRow] }, peeked, 1)).toBe(null);
+  expect(resolveAdjacentInboxTarget(inbox, peeked, 1)?.terminalId).toBe("t3m");
+  expect(resolveAdjacentInboxTarget(inbox, peeked, -1)?.terminalId).toBe("t3m");
 
   // Worktree branch path preview helper.
   expect(previewWorktreeBranchPath("/Users/dev/Code/sigo", "feature/worktree-menu")).toBe(

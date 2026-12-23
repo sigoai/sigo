@@ -106,7 +106,11 @@ export function PaneChromeBody(props: PaneChromeBodyProps) {
             >
               <ChatPane
                 paneId={props.paneId}
-                terminalId={props.terminalId}
+                terminal={() => ({
+                  environmentId: props.environmentId(),
+                  coreId: props.coreId(),
+                  terminalId: props.terminalId(),
+                })}
                 active={props.showChat}
                 detailMode={props.chatDetailMode}
                 focused={props.focused}

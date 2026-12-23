@@ -10,7 +10,7 @@ import {
   View,
   type Signal,
 } from "nsh";
-import { SigoChat, type SidebarInboxSliceVm } from "sigo-native";
+import { SigoChat, type SidebarInboxSliceVm, type TerminalTargetVm } from "sigo-native";
 
 import { bindAnswerKeys } from "../shortcuts/answer-keys.ts";
 import { runComponentCommand } from "../shortcuts/command-handlers.ts";
@@ -37,7 +37,7 @@ import type {
 
 export interface ChatPaneProps {
   readonly paneId: string;
-  readonly terminalId: Accessor<string>;
+  readonly terminal: Accessor<TerminalTargetVm>;
   readonly active: Accessor<boolean>;
   /** Whether this pane has the keyboard: number keys answer in one Chat only. */
   readonly focused?: Accessor<boolean>;
@@ -89,6 +89,7 @@ export function ChatPane(props: ChatPaneProps) {
   const dismissedBgIds = signal<ReadonlySet<string>>(new Set());
   const listRef = signal<ListRef | undefined>(undefined);
 
+  const terminalId = () => props.terminal().terminalId;
   const sessionSlot = createChatSessionSlot(
     props.paneId,
     (next) => {
@@ -100,7 +101,7 @@ export function ChatPane(props: ChatPaneProps) {
   );
 
   const inbox = createChatInbox(
-    props.terminalId,
+    props.terminal,
     props.fixtureSnapshot && (() => props.fixtureInbox?.()),
   );
 
@@ -122,7 +123,7 @@ export function ChatPane(props: ChatPaneProps) {
   });
 
   const outbox = createChatOutbox({
-    terminalId: props.terminalId,
+    terminalId,
     snapshot: snap,
     initiallyAnswered: props.initialAnswered ?? false,
     inboxApproval: inbox.approval,
@@ -215,7 +216,7 @@ export function ChatPane(props: ChatPaneProps) {
 
   if (!props.fixtureSnapshot) {
     effect(() => {
-      if (props.active()) sessionSlot.ensure(props.terminalId());
+      if (props.active()) sessionSlot.ensure(terminalId());
     });
   }
 
@@ -286,7 +287,7 @@ export function ChatPane(props: ChatPaneProps) {
   const handleRetry = () => {
     const sid = sessionSlot.sessionId();
     if (sid) SigoChat.retry(sid);
-    else sessionSlot.ensure(props.terminalId());
+    else sessionSlot.ensure(terminalId());
   };
 
   return (

@@ -11,7 +11,7 @@ mount(() => (
     {() => (terminalShown() ? <Text>Terminal view active</Text> : null)}
     <ChatPane
       paneId="pane-live"
-      terminalId={() => "t1"}
+      terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
       active={() => true}
       theme={() => "dark"}
       fontSizePx={() => 15}

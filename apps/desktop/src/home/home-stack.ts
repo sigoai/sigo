@@ -5,9 +5,11 @@ import type {
   InboxTargetVm,
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
 import { inboxTargetKey, isPending, sameDestination } from "../inbox/index.ts";
+import { sameTerminal } from "../shell/terminal-ref.ts";
 import { entryNeedsYou } from "../sidebar/sidebar-row.ts";
 import { formatApprovalCode } from "../sidebar/spaces-model.ts";
 import { resolveAgentMark } from "../ui/index.ts";
@@ -132,11 +134,7 @@ class StackBuilder {
 
   #operation(approval: OperationApprovalSliceVm): HomeCard {
     const asker = this.#input.inbox?.entries.find(
-      ({ target }) =>
-        target.kind === "terminal" &&
-        target.environmentId === approval.environmentId &&
-        target.coreId === approval.coreId &&
-        target.terminalId === approval.terminalId,
+      ({ target }) => target.kind === "terminal" && sameTerminal(approval, target),
     );
     const answerable = approval.action.trim() !== "" && !approval.computerOffline;
     return {
@@ -222,7 +220,7 @@ export function targetOf(source: HomeCardSource): InboxTargetVm | null {
 
 /** Tells whether the main area shows a target: the terminal in it, or the Bot of its page. */
 export function inFront(
-  terminalId: string,
+  terminal: TerminalTargetVm | null,
   route: string,
   bots?: SidebarBotsSliceVm,
 ): (target: InboxTargetVm) => boolean {
@@ -231,7 +229,7 @@ export function inFront(
   );
   return (target) =>
     target.kind === "terminal"
-      ? target.terminalId === terminalId
+      ? sameTerminal(terminal, target)
       : target.botId === bot?.botId && target.environmentId === bot.environmentId;
 }
 

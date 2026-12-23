@@ -39,6 +39,7 @@ import type {
   PaletteQueryResultVm,
   PaletteResultRowVm,
 } from "./palette-types.ts";
+import { itemsInFront, rowIdsInFront } from "./palette-visits.ts";
 import { PaletteActionsOverlay } from "./PaletteActionsOverlay.tsx";
 import { PaletteFooter, PaletteHeader, PaletteResultsList } from "./PaletteResultsList.tsx";
 
@@ -108,6 +109,19 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
     return props.shortcuts().paletteInitialScope === "spaces" ? "held" : QUICK_SWITCH_IDLE;
   });
 
+  const currentIds = computed(() => {
+    const [layout, spaces, webSurface] = [props.layout, props.sidebarSpaces, props.webSurface];
+    if (!layout || !spaces || !webSurface) return [];
+    const inFront = itemsInFront({
+      layout: layout(),
+      spaces: spaces(),
+      webSurface: webSurface(),
+      settings: props.shortcuts(),
+      signedIn: signedIn(),
+    });
+    return rowIdsInFront(inFront, props.paletteIndex?.().webResults ?? []);
+  });
+
   // Query the Rust `sigo-shell-client` palette index whenever query, scope, or index slice changes.
   effect(() => {
     if (props.fixtureProjection || !isOpen()) return;
@@ -126,6 +140,7 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
       memory: memory(),
       favorites: favorites(),
       webResults: props.paletteIndex?.().webResults ?? [],
+      currentIds: currentIds(),
       signedIn: signedIn(),
       sidebarCollapsed: Boolean(props.sidebarCollapsed?.()),
       explainerReady: explainerReady(),
@@ -176,9 +191,9 @@ export function CommandPaletteOverlay(props: CommandPaletteOverlayProps) {
   const listEntries = computed(() => flattenPaletteGroups(projection().groups));
   const activeId = computed(() => selectedId() || projection().defaultSelectedId);
   const activeRow = computed(() => {
-    const rows = flatRows();
     const id = activeId();
-    return rows.find((row) => row.id === id) ?? rows[0];
+    // Without a chosen row nothing runs: another row in its place would be a guess (ADR-0065).
+    return flatRows().find((row) => row.id === id);
   });
 
   const availableActions = computed<readonly PaletteActionRowVm[]>(() => {

@@ -104,6 +104,7 @@ export function makeFixtureLayoutSnapshot(
   return {
     ...fixturePaneEditDefaults,
     connected: true,
+    environmentId: "local",
     coreId: "core-fixture",
     version: 1,
     revision: 1,

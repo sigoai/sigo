@@ -384,7 +384,7 @@ mount(() => (
     <View class="flex-1 bg-surface-pane">
       <ChatPane
         paneId="thread-fixture"
-        terminalId={() => "t1"}
+        terminal={() => ({ environmentId: "local", coreId: "core", terminalId: "t1" })}
         active={() => true}
         theme={() => "dark"}
         fontSizePx={() => 15}

@@ -212,6 +212,8 @@ export function buildPaletteQueryRequestJson(params: {
   readonly favorites: Favorites;
   /** The pages the Web surface listed last. */
   readonly webResults: readonly PaletteWebResultItemVm[];
+  /** Rows of what the person looks at now. */
+  readonly currentIds: readonly string[];
   readonly signedIn: boolean;
   readonly sidebarCollapsed: boolean;
   readonly explainerReady: boolean;
@@ -234,11 +236,13 @@ export function buildPaletteQueryRequestJson(params: {
     query: params.query,
     scopeStack: encodeRustScopeStack(params.stack),
     activeSpaceId: params.layout?.activeSpaceId || null,
-    activeEnvironmentId: LOCAL_ENVIRONMENT_ID,
+    activeEnvironmentId: params.layout?.environmentId || null,
+    activeCoreId: params.layout?.coreId || null,
     quickSwitchPhase: params.quickSwitchPhase,
     actionsOpen: params.actionsOpen,
     selectedId: params.selectedId || null,
     recentIds,
+    currentIds: params.currentIds,
     favoriteIds,
     commands: buildRustCommandInputs(
       params.layout,

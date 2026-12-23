@@ -1,15 +1,18 @@
 import { itemRefKey, type ItemRef } from "@sigo/commands";
 import type {
   LayoutShellSnapshot,
+  PaletteWebResultItemVm,
   ShortcutsSnapshot,
   SidebarSpacesSliceVm,
   WebSurfaceSnapshot,
 } from "sigo-native";
 
 import { normalizeDesktopSettingsSection } from "../settings/settings-sections.ts";
+import { terminalInFront } from "../shell/terminal-ref.ts";
 import {
   itemRefForPaletteRow,
   itemRefForRoute,
+  rowIdsForItemKeys,
   type PaletteItemTarget,
 } from "./palette-item-ref.ts";
 import { loadPaletteMemory, LOCAL_CORE_ID, recordPaletteVisit } from "./palette-registry.ts";
@@ -58,20 +61,28 @@ export function itemsInFront(input: PlaceInput): ItemsInFront {
   const { activeEnvironmentId, activeCoreId, activeSpaceId } = spaces;
   const { kind } = webSurface.presentation;
   const panesShown = kind !== "page" && kind !== "home";
-  const focused = panesShown
-    ? layout.panes.find((pane) => pane.paneId === layout.focusedPaneId)?.terminalId
-    : undefined;
-  const terminalId = layout.peek.open ? layout.peek.terminalId : (focused ?? "");
+  const terminal = terminalInFront(layout, panesShown);
   const space = panesShown
     ? refOf("space", activeSpaceId, activeEnvironmentId, activeCoreId)
     : null;
   return {
-    terminal: refOf("terminal", terminalId, activeEnvironmentId, activeCoreId),
+    terminal: terminal
+      ? refOf("terminal", terminal.terminalId, terminal.environmentId, terminal.coreId)
+      : null,
     place: kind === "page" ? itemRefForRoute(webSurface.activeRoute) : space,
     settings: settings.settingsOpen
       ? refOf("settings-page", normalizeDesktopSettingsSection(settings.settingsSection, signedIn))
       : null,
   };
+}
+
+/** The palette rows of the items in front, which are nowhere to go to (ADR-0065). */
+export function rowIdsInFront(
+  { terminal, place, settings }: ItemsInFront,
+  webResults: readonly PaletteWebResultItemVm[],
+): readonly string[] {
+  const refs = [terminal, place, settings].flatMap((ref) => (ref ? [itemRefKey(ref)] : []));
+  return rowIdsForItemKeys(refs, webResults);
 }
 
 const keyOf = (ref: ItemRef | null) => (ref ? itemRefKey(ref) : "");

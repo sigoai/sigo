@@ -5,8 +5,10 @@ import type {
   SidebarBotsSliceVm,
   SidebarInboxSliceVm,
   SidebarSpacesSliceVm,
+  TerminalTargetVm,
 } from "sigo-native";
 
+import { sameTerminal, terminalKey } from "../shell/terminal-ref.ts";
 import { menuLabel, resolveAgentMark } from "../ui/index.ts";
 import { buildBotRows } from "./sidebar-bot-rows.ts";
 import { newSpaceUnavailableReason } from "./sidebar-menus.ts";
@@ -16,7 +18,6 @@ import {
   computerIcon,
   computerKey,
   countNeedsYou,
-  entryKey,
   groupSpaces,
   markOf,
   rollUp,
@@ -38,8 +39,8 @@ export interface SidebarCurrent {
   readonly home: boolean;
   /** Route of the page over the work area, or empty. */
   readonly route: string;
-  /** Terminal in front (a Peek first, then the focused pane), or empty. */
-  readonly terminalId: string;
+  /** Terminal in front: a Peek first, then the focused pane. */
+  readonly terminal: TerminalTargetVm | null;
 }
 
 export interface SidebarTreeInput {
@@ -80,13 +81,13 @@ class TreeBuilder {
   constructor(input: SidebarTreeInput) {
     this.#input = input;
     const entries = agentEntries(input.inbox?.entries ?? []);
-    this.#entries = new Map(entries.map((entry) => [entryKey(entry), entry]));
+    this.#entries = new Map(entries.map((entry) => [terminalKey(entry), entry]));
     for (const entry of entries) {
       const root = this.#rootOf(entry);
       if (root === entry) continue;
-      const list = this.#helpers.get(entryKey(root)) ?? [];
+      const list = this.#helpers.get(terminalKey(root)) ?? [];
       list.push(entry);
-      this.#helpers.set(entryKey(root), list);
+      this.#helpers.set(terminalKey(root), list);
     }
   }
 
@@ -97,7 +98,11 @@ class TreeBuilder {
       const { parentCoreId, parentTerminalId } = current.entry;
       if (!parentCoreId || !parentTerminalId) return current;
       const parent = this.#entries.get(
-        entryKey({ coreId: parentCoreId, terminalId: parentTerminalId }),
+        terminalKey({
+          environmentId: current.environmentId,
+          coreId: parentCoreId,
+          terminalId: parentTerminalId,
+        }),
       );
       if (!parent) return current;
       current = parent;
@@ -119,7 +124,7 @@ class TreeBuilder {
       place,
       branch,
       mark: markOf(entry, !own.isAgent),
-      helpers: this.#helpers.get(entryKey(target)) ?? [],
+      helpers: this.#helpers.get(terminalKey(target)) ?? [],
     };
   }
 
@@ -129,23 +134,23 @@ class TreeBuilder {
     return this.#item(agent, { title, program, isAgent: true }, place, branch);
   }
 
-  #isCurrent(terminalId: string): boolean {
+  #isCurrent(terminal: TerminalTargetVm): boolean {
     const { current } = this.#input;
-    return !current.home && current.route === "" && current.terminalId === terminalId;
+    return !current.home && current.route === "" && sameTerminal(current.terminal, terminal);
   }
 
   #spaceItems(group: SpaceGroup): readonly AgentItem[] {
     return group.members.flatMap((space) =>
       space.terminals.flatMap((terminal) => {
-        const agent = this.#entries.get(entryKey(terminal));
-        if (terminal.resting && !agent) return [];
-        if (agent && this.#rootOf(agent) !== agent) return [];
-        const target = {
+        const place = {
           environmentId: space.environmentId,
           coreId: terminal.coreId,
           terminalId: terminal.terminalId,
-          entry: agent?.entry ?? null,
         };
+        const agent = this.#entries.get(terminalKey(place));
+        if (terminal.resting && !agent) return [];
+        if (agent && this.#rootOf(agent) !== agent) return [];
+        const target = { ...place, entry: agent?.entry ?? null };
         return [
           this.#item(
             target,
@@ -161,13 +166,17 @@ class TreeBuilder {
   /** Agents that keep running with no place in a Space, listed after the Spaces. */
   #looseItems(computer: ComputerGroupSliceVm): readonly AgentItem[] {
     const placed = new Set(
-      computer.spaces.flatMap((space) => space.terminals.map((terminal) => entryKey(terminal))),
+      computer.spaces.flatMap(({ environmentId, terminals }) =>
+        terminals.map(({ coreId, terminalId }) =>
+          terminalKey({ environmentId, coreId, terminalId }),
+        ),
+      ),
     );
     return [...this.#entries.values()]
       .filter(
         (agent) =>
           agent.environmentId === computer.environmentId &&
-          !placed.has(entryKey(agent)) &&
+          !placed.has(terminalKey(agent)) &&
           this.#rootOf(agent) === agent,
       )
       .map((agent) => this.#agentItem(agent, agent.entry.spaceName || computer.name, ""));
@@ -193,13 +202,13 @@ class TreeBuilder {
       time && (time === "Now" ? "now" : `${time} ago`),
     ].filter(Boolean);
     return {
-      key: `agent:${entryKey(item.target)}`,
+      key: `agent:${terminalKey(item.target)}`,
       target: { kind: "agent", agent: item.target },
       level: options.level,
       name: item.name,
       icon: null,
       program: item.program,
-      selected: this.#isCurrent(item.target.terminalId),
+      selected: this.#isCurrent(item.target),
       unread: Boolean(entry?.unread) && mark === null && !options.off,
       off: options.off,
       mark,
@@ -219,8 +228,7 @@ class TreeBuilder {
     options: { level: 0 | 1 | 2; off: boolean; extra?: string; last?: boolean },
   ) {
     const open =
-      this.#isCurrent(item.target.terminalId) ||
-      item.helpers.some((helper) => this.#isCurrent(helper.terminalId));
+      this.#isCurrent(item.target) || item.helpers.some((helper) => this.#isCurrent(helper));
     const helpers = open ? item.helpers : [];
     return [
       this.#agentRow(item, { ...options, last: Boolean(options.last) && helpers.length === 0 }),
@@ -309,7 +317,7 @@ class TreeBuilder {
       const machineName = space.machineName ?? "";
       const spaceOpen = this.#isSpaceOpen(spaceKey(space), active);
       const listed = items.some((item) =>
-        [item.target, ...item.helpers].some(({ terminalId }) => this.#isCurrent(terminalId)),
+        [item.target, ...item.helpers].some((agent) => this.#isCurrent(agent)),
       );
       const pinnedInFront = this.#pinnedInFront();
       rows.push({
@@ -380,7 +388,7 @@ class TreeBuilder {
 
   #pinnedInFront(): boolean {
     return [...this.#entries.values()].some(
-      ({ entry, terminalId }) => entry.pinned && this.#isCurrent(terminalId),
+      (agent) => agent.entry.pinned && this.#isCurrent(agent),
     );
   }
 

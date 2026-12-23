@@ -235,6 +235,7 @@ const sidebarInbox = signal<SidebarInboxSliceVm>({
 const layoutSnap = signal<LayoutShellSnapshot>({
   ...fixturePaneEditDefaults,
   connected: true,
+  environmentId: "local",
   coreId: "core-fixture",
   version: 1,
   revision: 1,

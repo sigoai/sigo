@@ -191,6 +191,8 @@ export interface StageDividerRectVm {
 
 export interface LayoutShellSnapshot {
   readonly connected: boolean;
+  /** Computer whose layout this is. `coreId` alone can repeat across Computers. */
+  readonly environmentId: string;
   readonly coreId: string;
   readonly version: number;
   readonly revision: number;

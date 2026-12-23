@@ -80,10 +80,6 @@ export function agentEntries(entries: readonly InboxEntrySliceVm[]): readonly Ag
   );
 }
 
-export function entryKey(item: Pick<TerminalTargetVm, "coreId" | "terminalId">): string {
-  return `${item.coreId}:${item.terminalId}`;
-}
-
 /** Row key of a computer, and row and fold key of a Space. */
 export function computerKey(environmentId: string): string {
   return `computer:${environmentId}`;

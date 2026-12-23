@@ -349,6 +349,9 @@ impl From<AgentAvailabilityInfo> for AgentAvailabilityVm {
 #[serde(rename_all = "camelCase")]
 pub struct LayoutShellSnapshot {
     pub connected: bool,
+    /// Computer whose layout this is. Two Computers can use one `core_id`, so neither it nor a
+    /// terminal ID says where a pane runs.
+    pub environment_id: String,
     pub core_id: String,
     pub version: u64,
     pub revision: u64,
@@ -400,6 +403,7 @@ impl Default for LayoutShellSnapshot {
     fn default() -> Self {
         Self {
             connected: false,
+            environment_id: String::new(),
             core_id: String::new(),
             version: 0,
             revision: 0,
@@ -2474,6 +2478,17 @@ impl LayoutController {
             .map(|active| active.client.clone())
     }
 
+    /// The Computer whose layout is in front, or empty before the first one.
+    fn environment_of_layout(&self) -> String {
+        self.inner
+            .client
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map(|active| active.handle.environment_id.clone())
+            .unwrap_or_default()
+    }
+
     fn client_for_target(&self, handle: &ConnectedCoreHandle) -> Option<LayoutClient> {
         self.inner
             .client
@@ -3176,6 +3191,7 @@ impl LayoutController {
             pane_edit_notice_id,
             pane_edit_notice,
             connected: true,
+            environment_id: self.environment_of_layout(),
             core_id: view.core_id.clone(),
             version: view.version,
             revision: next_rev,
