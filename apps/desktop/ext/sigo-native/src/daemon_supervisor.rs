@@ -1066,6 +1066,39 @@ impl ComputerController {
         Ok(self.refresh_projection())
     }
 
+    /// Projects a core loss as it escalates on time alone. Recovery stays with the stream reader,
+    /// which also reconnects terminals when it sees the phase return to `connected`.
+    async fn project_core_loss(
+        self,
+        env: EnvironmentClient,
+        cancel: CancellationToken,
+        shutdown: CancellationToken,
+    ) {
+        let mut health = env.subscribe_core_health().await;
+        loop {
+            tokio::select! {
+                () = cancel.cancelled() => return,
+                () = shutdown.cancelled() => return,
+                changed = health.changed() => if changed.is_err() { return },
+            }
+            {
+                // Read under the write lock, so a phase older than a recovery cannot replace it.
+                let mut guard = self
+                    .inner
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let phase = health.borrow_and_update().phase;
+                if !matches!(phase, "reconnecting" | "warning")
+                    || guard.snapshot.core_phase == phase
+                {
+                    continue;
+                }
+                phase.clone_into(&mut guard.snapshot.core_phase);
+            }
+            let _ = self.refresh_projection();
+        }
+    }
+
     fn require_env(&self) -> Result<EnvironmentClient, ShellError> {
         self.workbench
             .active_environment()
@@ -1706,6 +1739,11 @@ impl ComputerController {
         let controller = self.clone();
         let cancel = CancellationToken::new();
         let task_cancel = cancel.clone();
+        tracker.spawn_on(
+            self.clone()
+                .project_core_loss(env.clone(), cancel.clone(), shutdown.clone()),
+            handle,
+        );
         tracker.spawn_on(
             async move {
                 let mut cursor = None;

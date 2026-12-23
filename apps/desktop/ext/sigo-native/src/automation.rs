@@ -781,20 +781,7 @@ async fn dispatch_method(
         "core.log" => match computer.get_core_log().await {
             Ok(entries) => RpcResponse::ok(
                 id,
-                json!({
-                    "entries": entries.into_iter().map(|e| json!({
-                        "atMs": e.at_ms,
-                        "kind": e.kind,
-                        "detail": e.detail,
-                        "scope": e.scope,
-                        "stage": e.stage,
-                        "code": e.code,
-                        "durationMs": e.duration_ms,
-                        "attempt": e.attempt,
-                        "generation": e.generation,
-                        "outcome": e.outcome,
-                    })).collect::<Vec<_>>(),
-                }),
+                json!({ "entries": crate::core_log::core_log_entries(entries) }),
             ),
             Err(err) => rpc_shell_error(id, &err),
         },

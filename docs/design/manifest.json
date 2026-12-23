@@ -2268,32 +2268,27 @@
     {
       "board": "DeskStateCoreLost",
       "state": {
-        "phase": "reconnecting|warning"
+        "phase": "reconnecting"
       },
       "platform": "desktop",
       "target": {
         "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
       },
       "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
-      "status": "partial",
-      "exceptions": [
-        {
-          "state": {
-            "phase": "warning"
-          },
-          "what": "A transport or pane-stream failure uses the short recovery card.",
-          "reason": "Socket selection and core connection logs only apply when the local core fails.",
-          "ticket": "SIGO-679"
-        },
-        {
-          "state": {
-            "phase": "warning"
-          },
-          "what": "A confirmed Host daemon protocol mismatch uses the Update this computer card with local update instructions.",
-          "reason": "The version mismatch is reported before a Secure channel handshake. Retrying without updating cannot restore the connection.",
-          "ticket": "SIGO-757"
-        }
-      ]
+      "status": "partial"
+    },
+    {
+      "board": "DeskStateCoreLost",
+      "state": {
+        "phase": "warning",
+        "log": "closed|entries|loading|empty|failed"
+      },
+      "platform": "desktop",
+      "target": {
+        "component": "apps/desktop/src/shell/DeskStateCoreLostView.tsx#DeskStateCoreLostView"
+      },
+      "fixture": "desktop-native:apps/desktop/src/shell/DeskStateCoreLost.fixture.tsx",
+      "status": "partial"
     },
     {
       "board": "IOSInbox",
