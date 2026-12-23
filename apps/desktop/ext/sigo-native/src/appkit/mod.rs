@@ -6,11 +6,8 @@
 pub(crate) mod divider;
 pub(crate) mod glyph_cache;
 pub(crate) mod idle;
-#[expect(
-    dead_code,
-    reason = "the preview window that uses it comes next (SIGO-1215)"
-)]
 pub(crate) mod live_preview;
+pub(crate) mod live_preview_host;
 #[cfg(feature = "test-support")]
 pub(crate) mod live_preview_isolation;
 pub(crate) mod login_item;
@@ -55,6 +52,7 @@ pub(crate) fn register(components: &Components) {
     divider::register(components);
     resize_keys::install();
     webview::register(components);
+    live_preview_host::register(components);
 }
 
 /// The system's Reduce transparency setting, as it is now.

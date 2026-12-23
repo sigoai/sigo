@@ -9,6 +9,7 @@
 //! Nothing here logs an address: the first one carries the grant.
 
 use std::cell::RefCell;
+use std::ffi::c_void;
 
 use block2::Block;
 use nsh_platform_macos::objc2::rc::{Allocated, Retained};
@@ -21,7 +22,7 @@ use nsh_platform_macos::objc2_foundation::{NSRect, NSString, NSURL};
 
 use crate::appkit::webkit::ensure_webkit_loaded;
 use crate::live_preview::{
-    self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation,
+    self, NavigationGuard, NavigationTarget, PreviewEntry, PreviewNavigation, PreviewPage,
 };
 
 const POLICY_CANCEL: isize = 0;
@@ -34,8 +35,12 @@ const PERMISSION_DENY: isize = 2;
 /// What the owner of a view learns about its page.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PreviewViewEvent {
-    /// A page of the preview is loaded.
-    PageLoaded,
+    /// The one-time link opened this session.
+    SessionStarted { id: String },
+    /// A page of the preview is on screen.
+    PageShown,
+    /// The pages that Back and Forward have changed.
+    History,
     /// Sigo answered instead of the page's server, with this HTTP status.
     Refused { status: u16 },
     /// No answer came back.
@@ -76,18 +81,25 @@ define_class!(
                 .and_then(|url| url.absoluteString())
                 .map(|url| url.to_string())
                 .unwrap_or_default();
-            let decision = self.ivars().guard.borrow_mut().decide(
-                &url,
-                navigation_target(action),
-                is_person_click(action),
-            );
+            let (decision, started) = {
+                let mut guard = self.ivars().guard.borrow_mut();
+                let had_session = guard.session().is_some();
+                let decision =
+                    guard.decide(&url, navigation_target(action), is_person_click(action));
+                let started = guard.session().filter(|_| !had_session).map(str::to_owned);
+                (decision, started)
+            };
             decide.call((if decision == PreviewNavigation::Allow {
                 POLICY_ALLOW
             } else {
                 POLICY_CANCEL
             },));
+            if let Some(id) = started {
+                (self.ivars().on_event)(PreviewViewEvent::SessionStarted { id });
+            }
             match decision {
                 PreviewNavigation::Allow => {}
+                PreviewNavigation::LoadInstead(url) => load_address(web, &url),
                 PreviewNavigation::LoadHere => load(web, &request),
                 PreviewNavigation::OpenInBrowser => {
                     (self.ivars().on_event)(PreviewViewEvent::OpenInBrowser { url });
@@ -120,9 +132,26 @@ define_class!(
             }
         }
 
-        #[unsafe(method(webView:didFinishNavigation:))]
-        fn did_finish(&self, _web: &AnyObject, _navigation: Option<&AnyObject>) {
-            (self.ivars().on_event)(PreviewViewEvent::PageLoaded);
+        #[unsafe(method(webView:didCommitNavigation:))]
+        fn did_commit(&self, _web: &AnyObject, _navigation: Option<&AnyObject>) {
+            self.ivars().guard.borrow_mut().shown();
+            (self.ivars().on_event)(PreviewViewEvent::PageShown);
+        }
+
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn page_crashed(&self, _web: &AnyObject) {
+            (self.ivars().on_event)(PreviewViewEvent::Unreachable);
+        }
+
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn history_changed(
+            &self,
+            _key_path: Option<&NSString>,
+            _object: Option<&AnyObject>,
+            _change: Option<&AnyObject>,
+            _context: *mut c_void,
+        ) {
+            (self.ivars().on_event)(PreviewViewEvent::History);
         }
 
         #[unsafe(method(webView:didFailNavigation:withError:))]
@@ -155,9 +184,9 @@ define_class!(
 );
 
 impl PreviewDelegate {
-    fn new(mtm: MainThreadMarker, entry: &PreviewEntry, on_event: OnEvent) -> Retained<Self> {
+    fn new(mtm: MainThreadMarker, guard: NavigationGuard, on_event: OnEvent) -> Retained<Self> {
         let this = Self::alloc(mtm).set_ivars(DelegateIvars {
-            guard: RefCell::new(NavigationGuard::new(entry)),
+            guard: RefCell::new(guard),
             on_event,
         });
         // SAFETY: NSObject designated initializer.
@@ -234,19 +263,36 @@ fn load(web: &AnyObject, request: &AnyObject) {
     let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadRequest: request] };
 }
 
-/// One preview page. Dropping it stops the page and frees its data.
+fn load_address(web: &AnyObject, address: &str) {
+    let Some(class) = AnyClass::get(c"NSURLRequest") else {
+        return;
+    };
+    let Some(url) = NSURL::URLWithString(&NSString::from_str(address)) else {
+        return;
+    };
+    // SAFETY: `+requestWithURL:` takes a live NSURL and returns a retained NSURLRequest.
+    let request: Retained<AnyObject> = unsafe { msg_send![class, requestWithURL: &*url] };
+    load(web, &request);
+}
+
+/// What Back and Forward depend on. WebKit reports a change of either.
+const HISTORY_KEYS: [&str; 2] = ["canGoBack", "canGoForward"];
+
+/// The pages of one preview session. Dropping it stops the page and frees its data.
 pub(crate) struct PreviewView {
     web: Retained<AnyObject>,
     /// WebKit does not retain its delegate.
-    _delegate: Retained<PreviewDelegate>,
+    delegate: Retained<PreviewDelegate>,
 }
 
 impl PreviewView {
-    /// Builds a view for `entry` and starts loading it. `None` when WebKit is not available.
+    /// Builds a view for `entry` and starts loading it, then goes on with `resume`. `None` when
+    /// WebKit is not available.
     pub(crate) fn open(
         mtm: MainThreadMarker,
         frame: NSRect,
         entry: &PreviewEntry,
+        resume: Option<PreviewPage>,
         on_event: OnEvent,
     ) -> Option<Self> {
         if !ensure_webkit_loaded() {
@@ -255,8 +301,6 @@ impl PreviewView {
         let config_class = AnyClass::get(c"WKWebViewConfiguration")?;
         let store_class = AnyClass::get(c"WKWebsiteDataStore")?;
         let web_class = AnyClass::get(c"WKWebView")?;
-        let request_class = AnyClass::get(c"NSURLRequest")?;
-        let url = NSURL::URLWithString(&NSString::from_str(entry.url().expose_secret()))?;
 
         // SAFETY: main thread; `+new` returns a retained configuration.
         let config: Retained<AnyObject> = unsafe { msg_send![config_class, new] };
@@ -270,20 +314,76 @@ impl PreviewView {
         // SAFETY: `initWithFrame:configuration:` takes an NSRect and a live configuration.
         let web: Retained<AnyObject> =
             unsafe { msg_send![alloc, initWithFrame: frame, configuration: &*config] };
-        let delegate = PreviewDelegate::new(mtm, entry, on_event);
+        let delegate = PreviewDelegate::new(mtm, NavigationGuard::new(entry, resume), on_event);
         // SAFETY: `setNavigationDelegate:` takes the live delegate, kept in `Self`.
         let _: () = unsafe { msg_send![&web, setNavigationDelegate: &*delegate] };
         // SAFETY: `setUIDelegate:` takes the live delegate, kept in `Self`.
         let _: () = unsafe { msg_send![&web, setUIDelegate: &*delegate] };
 
-        // SAFETY: `+requestWithURL:` takes a live NSURL and returns a retained NSURLRequest.
-        let request: Retained<AnyObject> =
-            unsafe { msg_send![request_class, requestWithURL: &*url] };
-        load(&web, &request);
-        Some(Self {
-            web,
-            _delegate: delegate,
-        })
+        for key in HISTORY_KEYS {
+            // SAFETY: the delegate handles the observation and outlives it (`Drop` ends it). 0 asks
+            // for no values, and the context may be null.
+            unsafe {
+                let () = msg_send![
+                    &web,
+                    addObserver: &*delegate,
+                    forKeyPath: &*NSString::from_str(key),
+                    options: 0usize,
+                    context: std::ptr::null_mut::<c_void>()
+                ];
+            }
+        }
+        load_address(&web, entry.url().expose_secret());
+        Some(Self { web, delegate })
+    }
+
+    /// Loads the page that did not come, or the one on screen.
+    pub(crate) fn load_page(&self) {
+        let address = self
+            .delegate
+            .ivars()
+            .guard
+            .borrow()
+            .address(self.current_address());
+        if let Some(address) = address {
+            load_address(&self.web, &address);
+        }
+    }
+
+    /// Where a next session goes on.
+    pub(crate) fn page(&self) -> Option<PreviewPage> {
+        let guard = self.delegate.ivars().guard.borrow();
+        guard.page(self.current_address())
+    }
+
+    pub(crate) fn reload(&self) {
+        // SAFETY: `reload` returns a nullable retained WKNavigation.
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![&self.web, reload] };
+    }
+
+    pub(crate) fn go_back(&self) {
+        // SAFETY: `goBack` returns a nullable retained WKNavigation, nil without a page.
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![&self.web, goBack] };
+    }
+
+    pub(crate) fn go_forward(&self) {
+        // SAFETY: `goForward` returns a nullable retained WKNavigation, nil without a page.
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![&self.web, goForward] };
+    }
+
+    /// Whether there is a page to go back to, and one to go forward to.
+    pub(crate) fn history(&self) -> (bool, bool) {
+        // SAFETY: `canGoBack` returns a BOOL.
+        let back: Bool = unsafe { msg_send![&self.web, canGoBack] };
+        // SAFETY: `canGoForward` returns a BOOL.
+        let forward: Bool = unsafe { msg_send![&self.web, canGoForward] };
+        (back.as_bool(), forward.as_bool())
+    }
+
+    fn current_address(&self) -> Option<String> {
+        // SAFETY: `WKWebView.URL` returns a nullable retained NSURL.
+        let url: Option<Retained<NSURL>> = unsafe { msg_send![&self.web, URL] };
+        Some(url?.absoluteString()?.to_string())
     }
 
     pub(crate) fn view(&self) -> &NSView {
@@ -294,6 +394,16 @@ impl PreviewView {
 
 impl Drop for PreviewView {
     fn drop(&mut self) {
+        for key in HISTORY_KEYS {
+            // SAFETY: `open` added exactly this observation, and it is removed once.
+            unsafe {
+                let () = msg_send![
+                    &self.web,
+                    removeObserver: &*self.delegate,
+                    forKeyPath: &*NSString::from_str(key)
+                ];
+            }
+        }
         // SAFETY: `self.web` is a live WKWebView; `stopLoading` returns void.
         let _: () = unsafe { msg_send![&self.web, stopLoading] };
         // SAFETY: `setNavigationDelegate:` accepts nil and returns void.

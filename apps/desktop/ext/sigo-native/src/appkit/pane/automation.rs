@@ -30,7 +30,7 @@ pub(crate) fn modifiers(params: &Value) -> NSEventModifierFlags {
     .fold(NSEventModifierFlags::empty(), |held, (_, flag)| held | flag)
 }
 
-fn key_event(
+pub(crate) fn key_event(
     kind: NSEventType,
     text: &str,
     modifiers: NSEventModifierFlags,

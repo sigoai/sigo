@@ -4,6 +4,10 @@
 //! checked before it is loaded, and the page is then kept inside the preview paths of one origin.
 //! Pure policy; the view is in `appkit::live_preview`.
 
+pub(crate) mod controller;
+mod machine;
+pub(crate) mod port;
+
 use sigo_service_client::ServiceOrigin;
 use sigo_types::secret::SecretString;
 use url::Url;
@@ -88,10 +92,36 @@ impl PreviewEntry {
 }
 
 impl PreviewScope {
+    /// Splits the address of a preview page into its session and the page below it.
+    fn split(&self, url: &Url) -> Option<(String, PreviewPage)> {
+        if !self.contains(url) {
+            return None;
+        }
+        let (session, _) = url.path()[self.app_path.len()..].split_once('/')?;
+        let start = url.origin().ascii_serialization().len() + self.app_path.len() + session.len();
+        (!session.is_empty()).then(|| {
+            (
+                session.to_owned(),
+                PreviewPage(url.as_str()[start..].to_owned()),
+            )
+        })
+    }
+
     fn contains(&self, url: &Url) -> bool {
         !has_credentials(url)
             && origin_of(url) == self.origin
             && url.path().starts_with(&self.app_path)
+    }
+}
+
+/// Where a person is inside a preview, whichever session shows it: `/pay?tab=1#top`.
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct PreviewPage(String);
+
+impl std::fmt::Debug for PreviewPage {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The address of somebody's page is not for a log.
+        f.write_str("PreviewPage")
     }
 }
 
@@ -111,9 +141,11 @@ pub(crate) enum NavigationTarget {
     NewWindow,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum PreviewNavigation {
     Allow,
+    /// The new session starts at another page than the one the person was on. Load that one.
+    LoadInstead(String),
     /// A preview page asked for a new window; it opens in this one.
     LoadHere,
     /// A person clicked a link to another site.
@@ -121,20 +153,52 @@ pub(crate) enum PreviewNavigation {
     Block,
 }
 
-/// Decides every navigation of one preview view.
+/// Decides every navigation of one preview view, which has one session.
 #[derive(Debug)]
 pub(crate) struct NavigationGuard {
     scope: PreviewScope,
     /// The link that Sigo itself loads. It passes once.
     entry: Option<SecretString>,
+    /// The page to go on with, taken by the first page of the session.
+    resume: Option<PreviewPage>,
+    session: Option<String>,
+    /// The page that was asked for last and is not shown yet.
+    wanted: Option<String>,
 }
 
 impl NavigationGuard {
-    pub(crate) fn new(entry: &PreviewEntry) -> Self {
+    pub(crate) fn new(entry: &PreviewEntry, resume: Option<PreviewPage>) -> Self {
         Self {
             scope: entry.scope.clone(),
             entry: Some(entry.url.clone()),
+            resume,
+            session: None,
+            wanted: None,
         }
+    }
+
+    /// The session that the one-time link opened, once a page of it was asked for.
+    pub(crate) fn session(&self) -> Option<&str> {
+        self.session.as_deref()
+    }
+
+    /// The page that was asked for last is on screen.
+    pub(crate) fn shown(&mut self) {
+        self.wanted = None;
+    }
+
+    /// The address to load again: the page that did not come, or else `current`.
+    pub(crate) fn address(&self, current: Option<String>) -> Option<String> {
+        self.wanted.clone().or(current)
+    }
+
+    /// The page to go on with in the next session.
+    pub(crate) fn page(&self, current: Option<String>) -> Option<PreviewPage> {
+        let Some(address) = self.address(current) else {
+            return self.resume.clone();
+        };
+        let (_, page) = self.scope.split(&Url::parse(&address).ok()?)?;
+        Some(page)
     }
 
     pub(crate) fn decide(
@@ -162,11 +226,27 @@ impl NavigationGuard {
             return PreviewNavigation::Allow;
         }
         if self.scope.contains(&url) {
-            return if target == NavigationTarget::NewWindow {
-                PreviewNavigation::LoadHere
-            } else {
-                PreviewNavigation::Allow
-            };
+            if target == NavigationTarget::NewWindow {
+                return PreviewNavigation::LoadHere;
+            }
+            if self.session.is_none()
+                && let Some((session, first)) = self.scope.split(&url)
+            {
+                let resume = self.resume.take().filter(|page| *page != first);
+                let instead = resume.map(|page| {
+                    format!(
+                        "{}{}{session}{}",
+                        self.scope.origin, self.scope.app_path, page.0
+                    )
+                });
+                self.session = Some(session);
+                if let Some(instead) = instead {
+                    self.wanted = Some(instead.clone());
+                    return PreviewNavigation::LoadInstead(instead);
+                }
+            }
+            self.wanted = Some(url.into());
+            return PreviewNavigation::Allow;
         }
         if person_clicked
             && matches!(url.scheme(), "http" | "https")
@@ -279,12 +359,15 @@ mod tests {
     #[test]
     fn the_grant_is_not_in_debug_output() {
         let entry = PreviewEntry::check(LOCAL, &PreviewHost::ThisComputer).unwrap();
-        let guard = NavigationGuard::new(&entry);
+        let guard = NavigationGuard::new(&entry, None);
         assert!(!format!("{entry:?}{guard:?}").contains("tok_secret_once"));
     }
 
     fn guard() -> NavigationGuard {
-        NavigationGuard::new(&PreviewEntry::check(LOCAL, &PreviewHost::ThisComputer).unwrap())
+        NavigationGuard::new(
+            &PreviewEntry::check(LOCAL, &PreviewHost::ThisComputer).unwrap(),
+            None,
+        )
     }
 
     #[test]
@@ -334,7 +417,7 @@ mod tests {
             &relay(),
         )
         .unwrap();
-        let mut guard = NavigationGuard::new(&entry);
+        let mut guard = NavigationGuard::new(&entry, None);
         let mut decide = |url| guard.decide(url, NavigationTarget::MainFrame, true);
         assert_eq!(
             decide(
@@ -387,6 +470,56 @@ mod tests {
         assert_eq!(
             guard.decide(LOCAL, NavigationTarget::MainFrame, true),
             PreviewNavigation::Block
+        );
+    }
+
+    #[test]
+    fn a_new_session_goes_on_with_the_page_of_the_last_one() {
+        use NavigationTarget::MainFrame;
+        let page = |session: &str, rest: &str| {
+            Some(format!("http://127.0.0.1:4321/preview/app/{session}{rest}"))
+        };
+        let mut old = guard();
+        assert_eq!(old.session(), None);
+        old.decide(&page("old", "/").unwrap(), MainFrame, false);
+        assert_eq!(old.session(), Some("old"));
+        old.shown();
+        let resume = old.page(page("old", "/pay?tab=1#top"));
+        assert!(resume.is_some());
+
+        let entry = PreviewEntry::check(LOCAL, &PreviewHost::ThisComputer).unwrap();
+        let mut new = NavigationGuard::new(&entry, resume.clone());
+        // Nothing is shown yet, so another failure keeps the same page.
+        assert_eq!(new.page(None), resume);
+        assert_eq!(
+            new.decide(&page("new", "/").unwrap(), MainFrame, false),
+            PreviewNavigation::LoadInstead(page("new", "/pay?tab=1#top").unwrap())
+        );
+        assert_eq!(new.session(), Some("new"));
+        assert_eq!(
+            new.decide(&page("new", "/pay?tab=1#top").unwrap(), MainFrame, false),
+            PreviewNavigation::Allow
+        );
+        // Only the first page is replaced.
+        assert_eq!(
+            new.decide(&page("new", "/").unwrap(), MainFrame, false),
+            PreviewNavigation::Allow
+        );
+    }
+
+    #[test]
+    fn a_page_that_did_not_come_is_the_one_to_load_again() {
+        let next = "http://127.0.0.1:4321/preview/app/abc/next";
+        let current = Some("http://127.0.0.1:4321/preview/app/abc/pay".to_owned());
+        let mut guard = guard();
+        guard.decide(next, NavigationTarget::MainFrame, true);
+        assert_eq!(guard.address(current.clone()).as_deref(), Some(next));
+        guard.shown();
+        assert_eq!(guard.address(current.clone()), current);
+        // An address outside the preview is never carried into a session.
+        assert_eq!(
+            guard.page(Some("https://other.example.test/x".into())),
+            None
         );
     }
 

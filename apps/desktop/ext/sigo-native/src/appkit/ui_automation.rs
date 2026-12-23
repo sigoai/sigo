@@ -238,6 +238,33 @@ pub(crate) async fn click(test_id: String, button: MouseButton, at: Option<(f64,
     .is_some()
 }
 
+/// Presses a key in the window that shows the view with `test_id`, the way a person does. Returns
+/// `false` when no window shows it.
+pub(crate) async fn press_key(
+    test_id: String,
+    text: String,
+    key_code: u16,
+    modifiers: NSEventModifierFlags,
+) -> bool {
+    on_main(move || {
+        let window = view_with_test_id(&test_id)?.window()?;
+        let event = super::pane::automation::key_event(
+            NSEventType::KeyDown,
+            &text,
+            modifiers,
+            window.windowNumber(),
+            key_code,
+            false,
+        )?;
+        // NSH's key monitor sees what the application sends.
+        NSApplication::sharedApplication(super::require_main_thread()).sendEvent(&event);
+        Some(())
+    })
+    .await
+    .flatten()
+    .is_some()
+}
+
 /// Commits `text` to the input with `test_id`. Returns `false` when it does not have the focus:
 /// terminal panes accept text too.
 pub(crate) async fn insert_text(test_id: String, text: String) -> bool {

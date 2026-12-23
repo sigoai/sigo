@@ -36,9 +36,9 @@ pub mod keychain;
 #[cfg(target_os = "macos")]
 mod launch;
 pub mod layout;
-#[expect(
-    dead_code,
-    reason = "the preview window that uses it comes next (SIGO-1215)"
+#[cfg_attr(
+    not(target_os = "macos"),
+    expect(dead_code, reason = "the preview view is a macOS view")
 )]
 mod live_preview;
 pub mod local_files;
@@ -112,6 +112,9 @@ pub use crate::layout::{
     PaneChromeVm, PeekHelperVm, PeekSnapshotVm, SpaceSummaryVm, TabSummaryVm, UndoToastVm,
     WorktreeEntryVm, WorktreePickerVm,
 };
+use crate::live_preview::controller::LivePreviewController;
+pub use crate::live_preview::controller::{LivePreviewSnapshot, LivePreviewWindowVm};
+use crate::live_preview::port::DesktopPreviewPort;
 use crate::local_files::{LocalFileAction, LocalFileError};
 pub use crate::login_item::{LoginItemIssue, LoginItemSnapshot, LoginItemStore};
 pub use crate::menu_bar::{MenuBarController, QuitOutcome};
@@ -163,6 +166,7 @@ pub use crate::web_host::{WebHostFailure, WebHostPhase};
 pub use crate::web_surface::{WebSurfaceController, WebSurfaceSnapshot, WebTabVm};
 pub use crate::window::{WindowDemand, WindowLifecycleSnapshot, WindowWorkLease};
 pub use crate::workbench::{PaneRenderMetrics, WorkbenchManager};
+use sigo_shell_client::{InboxTarget, TerminalTarget};
 
 struct CompositionRoot {
     runtime: ShellRuntime,
@@ -179,6 +183,7 @@ struct CompositionRoot {
     scratch: ScratchController,
     sidebar_chrome: SidebarChromeController,
     explainer_ready: ExplainerReadyController,
+    live_previews: LivePreviewController,
     inbox: InboxController,
     handoff: HandoffController,
     web_surface: WebSurfaceController,
@@ -290,6 +295,17 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             web_surface.clone(),
         );
         let power_events = PowerEvents::system();
+        let live_previews = LivePreviewController::new(
+            DesktopPreviewPort {
+                computers: computers.clone(),
+                spawner: runtime.spawner(),
+                web_surface: web_surface.clone(),
+            },
+            runtime.spawner(),
+        );
+        live_previews.renew_after_sleep(power_events.subscribe());
+        live_previews.follow_account(account.subscribe(), computers.clone());
+        web_surface.attach_live_previews(live_previews.clone());
         computer.start(
             &runtime,
             layout.clone(),
@@ -300,7 +316,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         updater.start_background(
             &runtime,
             power_events.subscribe(),
-            desktop_attendance(&workbench, &shortcuts),
+            desktop_attendance(&workbench, &shortcuts, &live_previews),
         );
         let handoff = HandoffController::new(workbench.clone(), layout.clone());
         handoff.start_presence_watch(&runtime, PresenceSources::system(power_events.subscribe()));
@@ -440,6 +456,7 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
             scratch,
             sidebar_chrome,
             explainer_ready,
+            live_previews,
             inbox,
             handoff,
             web_surface,
@@ -453,14 +470,21 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
     }
 }
 
-/// Whether somebody uses Sigo: its open windows (the workbench and Settings) and the system idle
-/// time. Platforms without an idle source always read as active.
-fn desktop_attendance(workbench: &WorkbenchManager, shortcuts: &ShortcutsController) -> Attendance {
+/// Whether somebody uses Sigo: its open windows (the workbench, Settings and Live Previews) and
+/// the system idle time. Platforms without an idle source always read as active.
+fn desktop_attendance(
+    workbench: &WorkbenchManager,
+    shortcuts: &ShortcutsController,
+    live_previews: &LivePreviewController,
+) -> Attendance {
+    let live_previews = live_previews.clone();
     let demand = workbench.window_demand();
     let shortcuts = shortcuts.clone();
     Attendance {
         open_windows: Box::new(move || {
-            usize::from(demand.is_open()) + usize::from(shortcuts.snapshot().settings_open)
+            usize::from(demand.is_open())
+                + usize::from(shortcuts.snapshot().settings_open)
+                + live_previews.snapshot().windows.len()
         }),
         idle: Box::new(|| {
             #[cfg(target_os = "macos")]
@@ -616,6 +640,7 @@ fn native(registry: &mut Registry) {
     registry.module::<SigoModels>();
     registry.module::<SigoSidebarChrome>();
     registry.module::<SigoExplainerReady>();
+    registry.module::<SigoLivePreview>();
     registry.module::<SigoWebSurface>();
     registry.module::<SigoDevices>();
 }
@@ -3224,6 +3249,106 @@ impl SigoExplainerReady {
     pub fn dismiss(pane_id: String) -> Result<(), ShellError> {
         root()?.explainer_ready.dismiss(&pane_id);
         Ok(())
+    }
+}
+
+/// The Live Preview windows, exposed to TSX via `import { SigoLivePreview } from "sigo-native"`
+/// (SIGO-1215).
+#[module]
+pub struct SigoLivePreview;
+
+#[module]
+impl SigoLivePreview {
+    /// Returns a read-only equality-checked accessor for the open windows.
+    pub fn snapshot(_cx: &mut ModuleCx) -> Signal<LivePreviewSnapshot> {
+        let Ok(active) = root() else {
+            return signal(LivePreviewSnapshot::default());
+        };
+        let mut rx = active.live_previews.subscribe();
+        let initial = rx.borrow_and_update().clone();
+        watch_signal(initial, rx)
+    }
+
+    /// The person closed the window. Its session ends.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn close(id: String) -> Result<(), ShellError> {
+        root()?.live_previews.close(&id);
+        Ok(())
+    }
+
+    /// `Try again` and `Reopen preview`.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn try_again(id: String) -> Result<(), ShellError> {
+        root()?.live_previews.try_again(&id);
+        Ok(())
+    }
+
+    /// Loads the page again.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn reload(id: String) -> Result<(), ShellError> {
+        root()?.live_previews.reload(&id);
+        Ok(())
+    }
+
+    /// Goes to the page before this one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn back(id: String) -> Result<(), ShellError> {
+        root()?.live_previews.go_back(&id);
+        Ok(())
+    }
+
+    /// Goes to the page after this one.
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "an NSH `#[module]` function takes its arguments by value; nsh-macros rejects references"
+    )]
+    pub fn forward(id: String) -> Result<(), ShellError> {
+        root()?.live_previews.go_forward(&id);
+        Ok(())
+    }
+
+    /// Opens the terminal that ran the site in the workbench.
+    pub async fn open_terminal(id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let Some((environment_id, terminal)) = active.live_previews.terminal(&id) else {
+            return Ok(());
+        };
+        let target = InboxTarget::Terminal(TerminalTarget {
+            environment_id,
+            core_id: terminal.core_id,
+            terminal_id: terminal.terminal_id,
+        });
+        active
+            .runtime
+            .run_tracked(async move { active.inbox.open_target_async(&target).await })
+            .await??;
+        Ok(())
+    }
+
+    /// Opens the Bot in the workbench.
+    pub async fn open_bot(id: String) -> Result<(), ShellError> {
+        let active = root()?;
+        let Some((environment_id, bot_id)) = active.live_previews.bot(&id) else {
+            return Ok(());
+        };
+        active
+            .runtime
+            .run_tracked(async move {
+                active.inbox.open_bot_async(&environment_id, &bot_id).await;
+            })
+            .await
     }
 }
 

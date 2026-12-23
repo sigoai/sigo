@@ -4,10 +4,11 @@
 //! runs it on the main thread. The window is far off screen and never takes the keyboard.
 
 use std::cell::RefCell;
+use std::ffi::CStr;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{TcpListener, TcpStream};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use block2::RcBlock;
@@ -17,7 +18,7 @@ use nsh_platform_macos::objc2::{MainThreadMarker, msg_send};
 use nsh_platform_macos::objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 
 use super::live_preview::{PreviewView, PreviewViewEvent};
-use crate::live_preview::{PreviewEntry, PreviewHost};
+use crate::live_preview::{PreviewEntry, PreviewHost, PreviewPage};
 
 const PAGE: &str = "<body style='margin:0'><a id=out href='https://other.example.test/x' \
     style='display:block;width:400px;height:300px'>out</a>";
@@ -28,6 +29,26 @@ struct Request {
     cookie: Option<String>,
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "this scenario is a test: a step that can't go on must stop it"
+)]
+fn must<T>(value: Option<T>, what: &str) -> T {
+    value.expect(what)
+}
+
+fn class(name: &CStr) -> &'static AnyClass {
+    must(AnyClass::get(name), "a system class")
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "a test server without a runtime; its threads end with the test process"
+)]
+fn in_background(work: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(work);
+}
+
 /// Answers like Host daemon: a one-time link that sets a cookie, pages it passes on, and JSON.
 struct Daemon {
     port: u16,
@@ -36,14 +57,14 @@ struct Daemon {
 
 impl Daemon {
     fn start() -> Self {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let port = listener.local_addr().unwrap().port();
+        let listener = must(TcpListener::bind(("127.0.0.1", 0)).ok(), "a port");
+        let port = must(listener.local_addr().ok(), "an address").port();
         let seen = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&seen);
-        std::thread::spawn(move || {
+        in_background(move || {
             for stream in listener.incoming().flatten() {
                 let log = Arc::clone(&log);
-                std::thread::spawn(move || answer(&stream, &log));
+                in_background(move || answer(&stream, &log));
             }
         });
         Self { port, seen }
@@ -54,17 +75,20 @@ impl Daemon {
             "http://127.0.0.1:{}/preview/redeem?grant={grant}",
             self.port
         );
-        PreviewEntry::check(&url, &PreviewHost::ThisComputer).unwrap()
+        must(
+            PreviewEntry::check(&url, &PreviewHost::ThisComputer),
+            "a valid link",
+        )
     }
 
     fn requests(&self, path: &str) -> Vec<Request> {
-        let seen = self.seen.lock().unwrap();
+        let seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
         seen.iter().filter(|r| r.path == path).cloned().collect()
     }
 }
 
 fn answer(mut stream: &TcpStream, log: &Mutex<Vec<Request>>) {
-    let mut lines = BufReader::new(stream.try_clone().unwrap()).lines();
+    let mut lines = BufReader::new(must(stream.try_clone().ok(), "the connection")).lines();
     let Some(Ok(first)) = lines.next() else {
         return;
     };
@@ -73,19 +97,25 @@ fn answer(mut stream: &TcpStream, log: &Mutex<Vec<Request>>) {
         .map_while(Result::ok)
         .take_while(|line| !line.is_empty())
         .find_map(|line| line.strip_prefix("Cookie: ").map(str::to_owned));
-    log.lock().unwrap().push(Request {
-        path: path.clone(),
-        cookie,
-    });
+    log.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .push(Request {
+            path: path.clone(),
+            cookie,
+        });
     let redirect =
         |cookie: &str| format!("HTTP/1.1 302 Found\r\nLocation: /preview/app/s/page\r\n{cookie}");
+    let second = "HTTP/1.1 302 Found\r\nLocation: /preview/app/t/page\r\n\
+        Set-Cookie: session=second; HttpOnly; Path=/preview/app/t/\r\n";
     let (head, body) = match path.as_str() {
         "/preview/redeem?grant=with-cookie" => (
             redirect("Set-Cookie: session=secret; HttpOnly; Path=/preview/app/s/\r\n"),
             "",
         ),
+        "/preview/redeem?grant=second-session" => (second.to_owned(), ""),
         "/preview/redeem?grant=no-cookie" => (redirect(""), ""),
-        "/preview/app/s/page" | "/preview/app/s/next" => (
+        "/preview/app/s/page" | "/preview/app/s/next" | "/preview/app/s/next?tab=1"
+        | "/preview/app/t/next?tab=1" => (
             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nX-Sigo-Live-Preview: authenticated\r\n\
              Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-downloads\r\n"
                 .to_owned(),
@@ -104,10 +134,10 @@ fn answer(mut stream: &TcpStream, log: &Mutex<Vec<Request>>) {
 }
 
 fn pump(duration: Duration) {
-    let class = AnyClass::get(c"NSRunLoop").unwrap();
-    let date = AnyClass::get(c"NSDate").unwrap();
+    let run_loops = class(c"NSRunLoop");
+    let date = class(c"NSDate");
     // SAFETY: main thread; the class method returns a retained NSRunLoop.
-    let run_loop: Retained<AnyObject> = unsafe { msg_send![class, currentRunLoop] };
+    let run_loop: Retained<AnyObject> = unsafe { msg_send![run_loops, currentRunLoop] };
     let seconds = duration.as_secs_f64();
     // SAFETY: takes an NSTimeInterval and returns a retained NSDate.
     let until: Retained<AnyObject> =
@@ -134,25 +164,36 @@ struct Opened {
 
 impl Opened {
     fn new(entry: &PreviewEntry) -> Self {
+        Self::resuming(entry, None)
+    }
+
+    fn resuming(entry: &PreviewEntry, resume: Option<PreviewPage>) -> Self {
         let events = Rc::new(RefCell::new(Vec::new()));
         let sink = Rc::clone(&events);
         let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(400.0, 300.0));
-        let mtm = MainThreadMarker::new().expect("main thread");
-        let view = PreviewView::open(
-            mtm,
-            frame,
-            entry,
-            Box::new(move |event| sink.borrow_mut().push(event)),
-        )
-        .expect("WebKit is available");
+        let mtm = must(MainThreadMarker::new(), "the main thread");
+        let view = must(
+            PreviewView::open(
+                mtm,
+                frame,
+                entry,
+                resume,
+                Box::new(move |event| sink.borrow_mut().push(event)),
+            ),
+            "WebKit",
+        );
         Self { view, events }
     }
 
     fn wait_loaded(&self, pages: usize) {
         wait_for("the page to load", || {
             let events = self.events.borrow();
-            let loaded = |event: &&PreviewViewEvent| **event == PreviewViewEvent::PageLoaded;
-            events.iter().filter(loaded).count() >= pages
+            let shown = |event: &&PreviewViewEvent| **event == PreviewViewEvent::PageShown;
+            events.iter().filter(shown).count() >= pages
+        });
+        // The page is on screen before all of it is here.
+        wait_for("the whole page", || {
+            self.eval("document.readyState") == "complete"
         });
     }
 
@@ -190,7 +231,7 @@ impl Opened {
             ];
         }
         wait_for("a script result", || result.borrow().is_some());
-        result.take().unwrap()
+        must(result.take(), "a script result")
     }
 
     fn data_store(&self) -> Retained<AnyObject> {
@@ -203,8 +244,8 @@ impl Opened {
 
 /// Puts the view in a window off screen, which never becomes the key window.
 fn off_screen_window(view: &PreviewView) -> Retained<AnyObject> {
-    let app_class = AnyClass::get(c"NSApplication").unwrap();
-    let window_class = AnyClass::get(c"NSWindow").unwrap();
+    let app_class = class(c"NSApplication");
+    let window_class = class(c"NSWindow");
     let frame = NSRect::new(NSPoint::new(-4000.0, -4000.0), NSSize::new(400.0, 300.0));
     // SAFETY: main thread; returns the retained shared application.
     let app: Retained<AnyObject> = unsafe { msg_send![app_class, sharedApplication] };
@@ -232,7 +273,7 @@ fn off_screen_window(view: &PreviewView) -> Retained<AnyObject> {
 }
 
 fn click(window: &AnyObject) {
-    let event_class = AnyClass::get(c"NSEvent").unwrap();
+    let event_class = class(c"NSEvent");
     // 1 = left mouse down, 2 = left mouse up.
     for kind in [1usize, 2] {
         // SAFETY: main thread; returns an NSInteger.
@@ -257,14 +298,17 @@ fn click(window: &AnyObject) {
     }
 }
 
-pub fn run() {
+/// Runs every step and names each one that holds.
+pub fn run(report: impl Fn(&str)) {
     let daemon = Daemon::start();
     the_page_has_no_bridge_and_no_shared_data(&daemon);
-    println!("ok: the page has no bridge and no shared data");
+    report("the page has no bridge and no shared data");
     sigo_answers_are_never_shown(&daemon);
-    println!("ok: Sigo's answers are never shown");
+    report("Sigo's answers are never shown");
+    a_new_session_goes_on_with_the_same_page(&daemon);
+    report("a new session goes on with the same page");
     only_a_person_leaves_the_preview(&daemon);
-    println!("ok: only a person leaves the preview");
+    report("only a person leaves the preview");
 }
 
 fn the_page_has_no_bridge_and_no_shared_data(daemon: &Daemon) {
@@ -287,7 +331,10 @@ fn the_page_has_no_bridge_and_no_shared_data(daemon: &Daemon) {
     first.eval("void setTimeout(() => location.href = '/preview/app/s/next', 0)");
     first.wait_loaded(2);
     let next = daemon.requests("/preview/app/s/next");
-    assert_eq!(next[0].cookie.as_deref(), Some("session=secret"));
+    assert_eq!(
+        next.first().and_then(|page| page.cookie.as_deref()),
+        Some("session=secret")
+    );
 
     // Another view beside it, then one opened after it closed.
     let beside = Opened::new(&daemon.entry("no-cookie"));
@@ -304,6 +351,44 @@ fn the_page_has_no_bridge_and_no_shared_data(daemon: &Daemon) {
     let pages = daemon.requests("/preview/app/s/page");
     let cookies: Vec<_> = pages.iter().map(|page| page.cookie.as_deref()).collect();
     assert_eq!(cookies, [Some("session=secret"), None, None]);
+}
+
+fn a_new_session_goes_on_with_the_same_page(daemon: &Daemon) {
+    let old = Opened::new(&daemon.entry("no-cookie"));
+    old.wait_loaded(1);
+    assert_eq!(old.view.history(), (false, false));
+    old.eval("void setTimeout(() => location.href = '/preview/app/s/next?tab=1', 0)");
+    old.wait_loaded(2);
+    // A step inside the page loads nothing, and the next session goes on there too.
+    old.eval("void setTimeout(() => location.hash = 'top', 0)");
+    wait_for("the step in the page", || {
+        old.eval("location.hash") == "#top"
+    });
+    wait_for("the history", || {
+        old.events.borrow().contains(&PreviewViewEvent::History)
+            && old.view.history() == (true, false)
+    });
+
+    let before = daemon.requests("/preview/app/t/next?tab=1").len();
+    let new = Opened::resuming(&daemon.entry("second-session"), old.view.page());
+    new.wait_loaded(1);
+    assert_eq!(
+        new.eval("location.pathname + location.search + location.hash"),
+        "/preview/app/t/next?tab=1#top"
+    );
+    // The first page of the session was never asked for, and the session came along.
+    assert_eq!(daemon.requests("/preview/app/t/page").len(), 0);
+    let resumed = daemon.requests("/preview/app/t/next?tab=1");
+    assert_eq!(resumed.len(), before + 1);
+    assert_eq!(
+        resumed.last().and_then(|page| page.cookie.as_deref()),
+        Some("session=second")
+    );
+    assert!(
+        new.events
+            .borrow()
+            .contains(&PreviewViewEvent::SessionStarted { id: "t".into() })
+    );
 }
 
 fn sigo_answers_are_never_shown(daemon: &Daemon) {

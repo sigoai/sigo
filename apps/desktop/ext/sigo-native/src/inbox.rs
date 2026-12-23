@@ -487,9 +487,8 @@ impl InboxController {
         }
     }
 
-    /// Shows the Bot in the main area, then marks a finished, unread task read. The Bot stays open
-    /// when the mark fails; the row then stays in `Done` and opening it again retries.
-    async fn open_bot_task_async(&self, target: &BotTaskTarget) -> InboxJumpResultVm {
+    /// Shows the Bot in the main area.
+    pub(crate) async fn open_bot_async(&self, environment_id: &str, bot_id: &str) {
         if self.inner.layout.snapshot().peek.open {
             let _ = self
                 .inner
@@ -499,10 +498,18 @@ impl InboxController {
         }
         let projection = self.inner.projection.workbench();
         let _ = self.inner.web_surface.open_tab(
-            Some(format!("bot:{}", target.bot_id)),
-            &bot_route(&target.bot_id, &target.environment_id),
-            projection.bot_name(&target.environment_id, &target.bot_id),
+            Some(format!("bot:{bot_id}")),
+            &bot_route(bot_id, environment_id),
+            projection.bot_name(environment_id, bot_id),
         );
+    }
+
+    /// Shows the Bot in the main area, then marks a finished, unread task read. The Bot stays open
+    /// when the mark fails; the row then stays in `Done` and opening it again retries.
+    async fn open_bot_task_async(&self, target: &BotTaskTarget) -> InboxJumpResultVm {
+        self.open_bot_async(&target.environment_id, &target.bot_id)
+            .await;
+        let projection = self.inner.projection.workbench();
         let item = InboxTarget::BotTask(target.clone());
         let finished_unread = projection
             .sidebar_inbox()
