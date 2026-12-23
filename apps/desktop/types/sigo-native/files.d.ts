@@ -10,6 +10,8 @@ export interface FilesRailEntrySliceVm {
   readonly isDirectory: boolean;
   readonly expanded: boolean;
   readonly loading: boolean;
+  /** The rows of this folder are known, so it opens also while its computer is away. */
+  readonly listed: boolean;
   readonly depth: number;
   readonly gitStatus: string | null;
   readonly containsChanges: boolean;

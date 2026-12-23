@@ -134,6 +134,8 @@ struct FakeFilesPort {
     changes_tx: Mutex<Option<mpsc::UnboundedSender<FilesWatchChangesEvent>>>,
     /// Domain error code answered by every root, folder and file request.
     refuse_with: Mutex<Option<&'static str>>,
+    /// Domain error code answered only by the named request.
+    refuse_only: Mutex<Option<(&'static str, &'static str)>>,
     /// Text of every file; `None` once the files are deleted.
     text: Mutex<Option<String>>,
     kind: Mutex<FilesFileKindInfo>,
@@ -163,6 +165,7 @@ impl FakeFilesPort {
             watch_tx: Mutex::default(),
             changes_tx: Mutex::default(),
             refuse_with: Mutex::default(),
+            refuse_only: Mutex::default(),
             text: Mutex::new(Some(String::from(FIRST_TEXT))),
             kind: Mutex::new(FilesFileKindInfo::Text),
             extra_file: Mutex::default(),
@@ -184,6 +187,13 @@ impl FakeFilesPort {
         match *self.refuse_with.lock().unwrap() {
             Some(code) => Err(domain(code)),
             None => Ok(()),
+        }
+    }
+
+    fn check_only(&self, request: &str) -> Result<(), EnvironmentClientError> {
+        match *self.refuse_only.lock().unwrap() {
+            Some((refused, code)) if refused == request => Err(domain(code)),
+            _ => Ok(()),
         }
     }
 
@@ -390,6 +400,7 @@ impl ShellFilesPort for FakeFilesPort {
         _operation_id: &'a str,
     ) -> BoxFuture<'a, Result<FilesReadDiffResult, EnvironmentClientError>> {
         Box::pin(async move {
+            self.check_only("read-diff")?;
             Ok(FilesReadDiffResult {
                 meta: FilesDiffMetaInfo {
                     root: root.to_owned(),
@@ -493,6 +504,7 @@ impl ShellFilesPort for FakeFilesPort {
     ) -> BoxFuture<'a, Result<(), EnvironmentClientError>> {
         Box::pin(async move {
             self.open_files_calls.lock().unwrap().push(paths.to_vec());
+            self.check_only("set-open-files")?;
             Ok(())
         })
     }
@@ -1211,6 +1223,70 @@ async fn a_refused_folder_collapses_and_reads_again() {
     proj.toggle_dir("apps").await;
     let rail = proj.files_rail_snapshot();
     assert!(rail.error.is_none() && rail.entries[0].expanded);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_folder_that_did_not_open_leaves_no_error_once_the_computer_is_back() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    settle().await;
+    port.drop_connection(true);
+    settle().await;
+    let rail = proj.files_rail_snapshot();
+    assert!(rail.offline && !rail.entries[0].listed);
+    proj.toggle_dir("apps").await;
+    assert!(!proj.files_rail_snapshot().entries[0].expanded);
+
+    port.offline.store(false, Ordering::Release);
+    settle().await;
+    let rail = proj.files_rail_snapshot();
+    assert_eq!((rail.offline, rail.error), (false, None));
+    proj.toggle_dir("apps").await;
+    assert!(proj.files_rail_snapshot().entries[0].listed);
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_open_files_are_reported_again_after_an_unanswered_report() {
+    let port = FakeFilesPort::new();
+    *port.refuse_only.lock().unwrap() = Some(("set-open-files", "timeout"));
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    let _pane = open_pane(&proj, "b.rs");
+    settle().await;
+    *port.refuse_only.lock().unwrap() = None;
+    let refused = port.open_files_calls.lock().unwrap().len();
+    settle().await;
+    let calls = port.open_files_calls.lock().unwrap().clone();
+    assert_eq!(calls[refused..], [["b.rs"]]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_diff_that_was_not_answered_keeps_the_last_one_and_is_read_again() {
+    let port = FakeFilesPort::new();
+    let proj = projection(&port, true);
+    open_rail(&proj).await;
+    let (_, pane) = open_pane(&proj, "b.rs");
+    settle().await;
+    let patch = pane.borrow_clone().diff_patch;
+    assert!(!patch.is_empty());
+
+    *port.refuse_only.lock().unwrap() = Some(("read-diff", "timeout"));
+    port.write("second\n");
+    port.send_change("b.rs", FilesWatchEventKindInfo::Update);
+    settle().await;
+    let shown = pane.borrow_clone();
+    assert_eq!(
+        (shown.content.as_str(), &shown.diff_patch),
+        ("second\n", &patch)
+    );
+    assert!(shown.has_diff && shown.added == 1);
+
+    // No event comes for it: the root repeats the read by itself.
+    *port.refuse_only.lock().unwrap() = None;
+    *port.text.lock().unwrap() = Some(String::from("third\n"));
+    settle().await;
+    assert_eq!(pane.borrow_clone().content, "third\n");
 }
 
 #[tokio::test(start_paused = true)]

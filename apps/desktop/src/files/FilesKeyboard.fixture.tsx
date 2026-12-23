@@ -18,6 +18,7 @@ function entry(path: string, isDirectory = false): FilesRailEntrySliceVm {
     isDirectory,
     expanded: false,
     loading: false,
+    listed: isDirectory,
     depth: parts.length - 1,
     gitStatus: null,
     containsChanges: false,

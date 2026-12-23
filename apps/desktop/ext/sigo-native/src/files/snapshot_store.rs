@@ -5,6 +5,7 @@
 //! deleting the files of an account or a Computer never depends on reading them. The time a file
 //! was modified is the time its root was last used.
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::fs::{self, File};
 use std::io;
@@ -216,6 +217,16 @@ impl FilesSnapshotCache for FilesSnapshotStore {
         })
     }
 
+    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()> {
+        let kept: BTreeSet<String> = environment_ids.iter().map(|id| digest(&[id])).collect();
+        let removed = self.run("delete", move |store| {
+            store.remove(|name| name.split('.').nth(1).is_none_or(|id| !kept.contains(id)))
+        });
+        Box::pin(async move {
+            removed.await;
+        })
+    }
+
     fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()> {
         let environment = digest(&[environment_id]);
         let removed = self.run("delete", move |store| {
@@ -404,6 +415,13 @@ mod tests {
         elsewhere.environment_id = String::from("env-2");
         store.0.save("a", snapshot()).await;
         store.0.save("a", elsewhere.clone()).await;
+        let both = BTreeSet::from([String::from("env-1"), String::from("env-2")]);
+        store.0.retain_environments(both).await;
+        assert_eq!(store.0.names().unwrap().len(), 2);
+        let second = BTreeSet::from([String::from("env-2")]);
+        store.0.retain_environments(second).await;
+        assert_eq!(store.0.names().unwrap().len(), 1);
+        store.0.save("a", snapshot()).await;
         store.0.forget_environment("env-1").await;
         assert!(store.load("a", "core-1").await.is_none());
         let kept = store.0.load("a", &query("env-2", "core-1")).await;

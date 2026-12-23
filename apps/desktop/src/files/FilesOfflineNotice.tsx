@@ -3,7 +3,7 @@ import type { FilesRailSliceVm } from "sigo-native";
 
 export interface FilesOfflineNoticeProps {
   readonly slice: Accessor<FilesRailSliceVm>;
-  /** File the user tried to open while the computer is offline. */
+  /** File or folder the user tried to open while the computer is offline. */
   readonly refusedFile: Accessor<string | null>;
 }
 

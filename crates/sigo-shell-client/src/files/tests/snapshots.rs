@@ -61,6 +61,13 @@ impl FilesSnapshotCache for MemoryCache {
         })
     }
 
+    fn retain_environments(&self, environment_ids: BTreeSet<String>) -> BoxFuture<'_, ()> {
+        Box::pin(async move {
+            let mut kept = self.kept.lock().unwrap();
+            kept.retain(|(_, snapshot)| environment_ids.contains(&snapshot.environment_id));
+        })
+    }
+
     fn forget_environment<'a>(&'a self, environment_id: &'a str) -> BoxFuture<'a, ()> {
         Box::pin(async move {
             let mut kept = self.kept.lock().unwrap();

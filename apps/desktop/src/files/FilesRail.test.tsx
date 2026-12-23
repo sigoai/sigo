@@ -229,4 +229,8 @@ test("an offline computer shows its files with their age and says why one does n
   await app.press("id:files-tree-row-AGENTS.md");
   await app.waitFor("id:files-offline-refused");
   expect(app.shows("Cannot open AGENTS.md while offline.")).toBe(true);
+
+  // Nobody opened this folder before the computer went away, so its rows are not known.
+  await app.press("id:files-tree-row-.agents");
+  await app.waitFor("Cannot open .agents while offline.");
 });

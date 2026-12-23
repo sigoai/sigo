@@ -5,7 +5,7 @@
 //! view models published via equality-checked NSH `signal<T: PartialEq>` (`set`), names the
 //! computer of each entry point, and gives `FilesProjection` its connections and its runtime.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -54,6 +54,8 @@ pub struct FilesRailEntrySliceVm {
     pub is_directory: bool,
     pub expanded: bool,
     pub loading: bool,
+    /// The rows of this folder are known, so it opens also while its computer is away.
+    pub listed: bool,
     pub depth: u32,
     pub git_status: Option<String>,
     pub contains_changes: bool,
@@ -71,6 +73,7 @@ impl From<FilesRailEntrySlice> for FilesRailEntrySliceVm {
             is_directory: s.is_directory,
             expanded: s.expanded,
             loading: s.loading,
+            listed: s.listed,
             depth: s.depth,
             git_status: s.git_status,
             contains_changes: s.contains_changes,
@@ -532,9 +535,16 @@ impl FilesController {
         let shutdown = self.runtime.shutdown_token();
         self.runtime.spawn_tracked(async move {
             let mut known = BTreeMap::new();
+            let mut pruned = false;
             loop {
-                let lost = lost_computers(&mut known, &computers.borrow_and_update());
-                for environment_id in lost {
+                let now = computers.borrow_and_update().clone();
+                // A Computer can leave the account while Sigo is closed.
+                pruned &= now.signed_in;
+                if !pruned && let Some(kept) = account_computers(&now) {
+                    projection.retain_environments(kept);
+                    pruned = true;
+                }
+                for environment_id in lost_computers(&mut known, &now) {
                     projection.forget_environment(&environment_id);
                 }
                 let changed = tokio::select! {
@@ -885,6 +895,16 @@ fn snapshot_scope(account: &AccountSnapshot) -> Option<String> {
         "signedOut" => Some(String::from("signed-out")),
         _ => None,
     }
+}
+
+/// Every Computer whose snapshots may stay: those of the account and this one. `None` until the
+/// account's list and this computer are both known.
+fn account_computers(now: &ComputersSnapshot) -> Option<BTreeSet<String>> {
+    let complete = now.listed && now.computers.iter().any(|computer| computer.is_self);
+    complete.then(|| {
+        let ids = now.computers.iter().map(|c| c.environment_id.clone());
+        ids.collect()
+    })
 }
 
 /// Computers that began to refuse this device, or left the account, since the last call. `known`

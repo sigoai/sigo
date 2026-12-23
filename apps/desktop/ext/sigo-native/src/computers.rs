@@ -108,6 +108,8 @@ pub struct ComputerEntrySnapshot {
 )]
 pub struct ComputersSnapshot {
     pub signed_in: bool,
+    /// `computers` is what the Account's Service answered, and not the state before its answer.
+    pub listed: bool,
     pub quota: u64,
     pub active_environment_id: String,
     pub active_space_id: String,
@@ -381,6 +383,8 @@ impl ComputerSessionEntry {
 
 struct ComputersState {
     signed_in: bool,
+    /// See [`ComputersSnapshot::listed`].
+    listed: bool,
     quota: u64,
     active_environment_id: String,
     active_space_id: String,
@@ -441,6 +445,7 @@ impl ComputersState {
 
         ComputersSnapshot {
             signed_in: self.signed_in,
+            listed: self.listed,
             quota: self.quota,
             active_environment_id: self.active_environment_id.clone(),
             active_space_id: self.active_space_id.clone(),
@@ -519,6 +524,7 @@ impl ComputersManager {
 
         let initial_state = ComputersState {
             signed_in: initial_signed_in,
+            listed: false,
             quota: 0,
             active_environment_id: String::new(),
             active_space_id: String::new(),
@@ -725,6 +731,7 @@ impl ComputersManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = false;
+            state.listed = false;
             state.quota = 0;
             state.remove_confirm = None;
             state.opening = false;
@@ -826,6 +833,7 @@ impl ComputersManager {
                     .lock()
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 state.signed_in = false;
+                state.listed = false;
                 if !local_env_id.is_empty() {
                     let local_name = local_catalog
                         .as_ref()
@@ -907,6 +915,7 @@ impl ComputersManager {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             state.signed_in = true;
+            state.listed = true;
             state.quota = listed.quota;
 
             let listed_ids: Vec<String> =

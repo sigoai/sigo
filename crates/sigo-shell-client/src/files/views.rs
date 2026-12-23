@@ -570,11 +570,16 @@ impl FilesProjection {
             .await;
         let diff = if plan.with_diff {
             let diff_op = self.next_operation_id("read-diff");
-            port.read_diff(&plan.root_handle, &plan.path, &diff_op)
+            match port
+                .read_diff(&plan.root_handle, &plan.path, &diff_op)
                 .await
-                .ok()
+            {
+                Ok(diff) => DiffRead::Shown(diff),
+                Err(err) if is_transient(&err) => DiffRead::Unanswered,
+                Err(_) => DiffRead::Nothing,
+            }
         } else {
-            None
+            DiffRead::Nothing
         };
 
         let mut guard = self.lock_state();
@@ -585,11 +590,20 @@ impl FilesProjection {
             return true;
         }
         file.shown_ticket = plan.ticket;
-        let answered = !read.as_ref().is_err_and(is_transient);
+        let answered = !read.as_ref().is_err_and(is_transient) && diff != DiffRead::Unanswered;
         file.stale |= !answered;
         file.show_read(plan.ticket, read, diff);
         answered
     }
+}
+
+/// What a read of the diff said.
+#[derive(PartialEq)]
+enum DiffRead {
+    Shown(FilesReadDiffResult),
+    /// There is no diff to show, or none was asked for.
+    Nothing,
+    Unanswered,
 }
 
 impl OpenFile {
@@ -597,13 +611,18 @@ impl OpenFile {
         &mut self,
         ticket: u64,
         read: Result<FilesReadFileResult, EnvironmentClientError>,
-        diff: Option<FilesReadDiffResult>,
+        diff: DiffRead,
     ) {
         let had_content = self.slice.has_content();
-        if read.is_ok() || !had_content {
-            let patch = diff.as_ref().map(FilesReadDiffResult::to_unified_patch);
-            let (added, removed) = diff.map_or((0, 0), |diff| (diff.meta.added, diff.meta.removed));
-            self.slice.diff_patch = patch.unwrap_or_default();
+        // The last diff stays when Host did not answer: "no changes" would be wrong.
+        if (read.is_ok() && diff != DiffRead::Unanswered) || !had_content {
+            let (patch, added, removed) = match diff {
+                DiffRead::Shown(diff) => {
+                    (diff.to_unified_patch(), diff.meta.added, diff.meta.removed)
+                }
+                DiffRead::Unanswered | DiffRead::Nothing => Default::default(),
+            };
+            self.slice.diff_patch = patch;
             self.slice.has_diff = !self.slice.diff_patch.is_empty() || added > 0 || removed > 0;
             (self.slice.added, self.slice.removed) = (added, removed);
         }

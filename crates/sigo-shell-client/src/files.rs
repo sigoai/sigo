@@ -63,6 +63,8 @@ pub struct FilesRailEntrySlice {
     pub is_directory: bool,
     pub expanded: bool,
     pub loading: bool,
+    /// The rows of this folder are known, so it opens also while its computer is away.
+    pub listed: bool,
     pub depth: u32,
     /// `"A"` | `"M"` | `"D"` | `None`.
     pub git_status: Option<String>,
@@ -1074,6 +1076,7 @@ fn build_rail_slice(state: &FilesState, now: UnixMs) -> FilesRailSlice {
                     is_directory: hit.kind == FilesEntryKindInfo::Directory,
                     expanded: false,
                     loading: false,
+                    listed: false,
                     depth: 0,
                     git_status: status_by_path
                         .get(&hit.path)
@@ -1178,6 +1181,7 @@ fn flatten_dir_tree(
             is_directory: is_dir,
             expanded,
             loading,
+            listed: is_dir && state.dir_cache.contains_key(&entry.path),
             depth,
             git_status: status_by_path
                 .get(&entry.path)

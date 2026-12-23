@@ -320,15 +320,16 @@ impl FilesProjection {
             let Some(work) = self.lock_state().take_refresh(id) else {
                 continue;
             };
-            if work.open_paths != *reported
-                && port
+            let mut unanswered = false;
+            if work.open_paths != *reported {
+                match port
                     .set_open_files(&self.session_id, handle, &work.open_paths)
                     .await
-                    .is_ok()
-            {
-                *reported = work.open_paths;
+                {
+                    Ok(()) => *reported = work.open_paths,
+                    Err(err) => unanswered = is_transient(&err),
+                }
             }
-            let mut unanswered = false;
             for dir in &work.dirs {
                 unanswered |= !self.refresh_dir(id, port, handle, dir).await;
             }
@@ -395,6 +396,8 @@ impl FilesProjection {
         if guard.rail_root == Some(id) {
             guard.offline = false;
             guard.as_of = None;
+            // Everything is read again, so an error from before says nothing about now.
+            guard.error = None;
         }
         if let Some(root) = guard.roots.get_mut(&id) {
             root.online = true;
