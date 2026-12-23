@@ -183,6 +183,8 @@ impl ActiveCatalog {
 pub struct ConnectedCoreHandle {
     pub env: EnvironmentClient,
     pub core_id: String,
+    /// Name of a Remote machine; empty for a core on the Computer itself.
+    pub core_name: String,
     pub state_dir: PathBuf,
     pub machine_target: bool,
     /// Monotonic connection epoch; increments whenever a new TerminalSession is installed.
@@ -662,6 +664,11 @@ impl WorkbenchManager {
             .send_replace(Some(ConnectedCoreHandle {
                 env,
                 core_id: core_id.to_owned(),
+                core_name: if machine_target {
+                    String::from("box")
+                } else {
+                    String::new()
+                },
                 state_dir: self.state_dir(),
                 machine_target,
                 epoch: 1,
@@ -706,6 +713,7 @@ impl WorkbenchManager {
             ConnectedCoreHandle {
                 env,
                 core_id: target.id.clone(),
+                core_name: target.name.clone(),
                 state_dir: self.state_dir(),
                 machine_target: machine_id.is_some(),
                 epoch,
@@ -1756,6 +1764,7 @@ impl WorkbenchManager {
                 .send_replace(Some(ConnectedCoreHandle {
                     env: env.clone(),
                     core_id: target.id.clone(),
+                    core_name: target.name.clone(),
                     state_dir: state_dir.clone(),
                     machine_target: target.socket_path.is_empty(),
                     epoch: self

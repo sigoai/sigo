@@ -168,25 +168,6 @@ export function FilesRailHeader(props: FilesRailHeaderProps) {
       }
 
       {() =>
-        props.slice().offline ? (
-          <View
-            testID="files-offline-notice"
-            role="status"
-            accessibilityLabel="Computer offline"
-            class="shrink-0 mt-0.5 mb-1.5 ml-2 px-2.5 py-2 flex-col gap-0.5 rounded-(--radius-row) bg-fill-faint"
-          >
-            <Text class="text-(--text-body-sm) font-semibold text-fg select-none">
-              Computer offline
-            </Text>
-            <Text class="text-(--text-label) text-fg-muted select-none">
-              {props.slice().offlineDetail ||
-                "Showing last known files. Files open again when the computer is back."}
-            </Text>
-          </View>
-        ) : null
-      }
-
-      {() =>
         props.slice().error && !props.slice().offline ? (
           <View
             testID="files-error-notice"

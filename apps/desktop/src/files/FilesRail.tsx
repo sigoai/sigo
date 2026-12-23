@@ -2,6 +2,7 @@ import {
   type Accessor,
   Clipboard,
   computed,
+  effect,
   type InputRef,
   type Point,
   signal,
@@ -18,6 +19,7 @@ import {
   nativeFilesNavigation,
   peekFile,
 } from "./files-navigation.ts";
+import { FilesOfflineNotice } from "./FilesOfflineNotice.tsx";
 import { FilesRailHeader } from "./FilesRailHeader.tsx";
 import { FilesRailList } from "./FilesRailList.tsx";
 import { openInEditor, revealInFinder } from "./local-file-actions.ts";
@@ -35,6 +37,8 @@ export interface FilesRailProps {
   /** Terminal that `Insert path` goes to, `null` when there is none. */
   readonly insertTarget: Accessor<string | null>;
   readonly skipNativeMenuPopup?: boolean;
+  /** File that the offline notice refuses from the start, for the `refused` board state. */
+  readonly initialRefusedFile?: string | undefined;
 }
 
 function copy(text: string): void {
@@ -52,7 +56,19 @@ export function FilesRail(props: FilesRailProps) {
   const isFilesTab = computed(() => activeTab() === "files");
   const isChangesTab = computed(() => activeTab() === "changes");
   const filterOpen = computed(() => props.slice().filterOpen);
-  const navigation = props.navigation ?? nativeFilesNavigation;
+  const refusedFile = signal<string | null>(props.initialRefusedFile ?? null);
+  const navigation: FilesNavigation = {
+    ...(props.navigation ?? nativeFilesNavigation),
+    refuseOffline: (path) => refusedFile.set(path.split("/").at(-1) ?? path),
+  };
+  // Another Space, or a computer that is back, makes the refusal outdated.
+  const offlineSpace = computed(() => (props.slice().offline ? props.slice().spaceId : null));
+  let refusedIn = offlineSpace();
+  effect(() => {
+    if (offlineSpace() === refusedIn) return;
+    refusedIn = offlineSpace();
+    refusedFile.set(null);
+  });
   const list = signal<ViewRef | undefined>(undefined);
   const filterInput = signal<InputRef | undefined>(undefined);
 
@@ -169,6 +185,8 @@ export function FilesRail(props: FilesRailProps) {
         onCloseFilter={closeFilter}
         onRowMenu={openRowMenu}
       />
+
+      <FilesOfflineNotice slice={props.slice} refusedFile={refusedFile} />
     </View>
   );
 }

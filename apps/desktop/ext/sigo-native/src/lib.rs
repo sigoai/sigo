@@ -302,9 +302,14 @@ fn root() -> Result<&'static CompositionRoot, ShellError> {
         inbox.start_seen_watcher(&runtime, window_foreground.subscribe(), handoff.subscribe());
         #[cfg(target_os = "macos")]
         appkit::window_focus::observe_window_foreground(window_foreground);
-        let mut files =
-            FilesController::new(runtime.spawner(), computers.clone(), workbench.clone());
+        let mut files = FilesController::new(
+            runtime.spawner(),
+            computers.clone(),
+            workbench.clone(),
+            std::sync::Arc::new(files::FilesSnapshotStore::new(&workbench.state_dir())),
+        );
         files.attach_layout(layout.clone());
+        files.follow_access(account.subscribe(), computers.subscribe());
         if sidebar_chrome.chrome().files_rail_open {
             files.restore_rail();
         }

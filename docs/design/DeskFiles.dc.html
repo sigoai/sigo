@@ -132,6 +132,9 @@ body{margin:0}
       <div role="status" style="flex: none; padding: 12px 8px 8px 12px; display: flex; flex-direction: column; gap: 2px">
         <span style="line-height: 20px; font-weight: 600">{{notice.title}}</span>
         <span style="line-height: 20px; color: var(--fg-muted)">{{notice.detail}}</span>
+        <sc-if value="{{notice.refused}}" hint-placeholder-val="{{ false }}">
+        <span role="alert" style="line-height: 20px">{{notice.refused}}</span>
+        </sc-if>
       </div>
     </sc-if>
   </aside>
@@ -173,12 +176,13 @@ body{margin:0}
   </div>
 </div>
 </x-dc>
-<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","clean","nogit","filter","truncated","loading","drag","menu","offline","error"],"default":"ready"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
+<script type="text/x-dc" data-dc-script data-props='{"theme":{"editor":"enum","options":["dark","light"],"default":"dark"},"files":{"editor":"enum","options":["ready","changed","clean","nogit","filter","truncated","loading","drag","menu","offline","refused","error"],"default":"ready"},"width":{"editor":"enum","options":["wide","narrow"],"default":"wide"},"titlebar":{"editor":"enum","options":["mac","windows"],"default":"mac"},"rail":{"editor":null},"selected":{"editor":null},"focus":{"editor":null},"panes":{"editor":null},"grid":{"editor":null},"paneProps":{"editor":null},"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
   renderVals() {
     // Files rail (decision 0081). files: ready = tree with Git marks / changed = what differs from the last commit / clean = nothing differs / nogit = Changes of a folder outside Git / filter = filter field open /
     // truncated = the filter matches more files than the list shows /
     // loading = a folder is being read from the computer / drag = a file dragged onto a pane inserts its path / menu = context menu of a file row / offline = the kept folder of another computer that cannot be reached: the last known tree, files do not open /
+    // refused = a file of that folder was chosen, and the notice says that it cannot open now /
     // error = the computer answered but the folder could not be read.
     // Data props for boards that reuse this one: rail (false hides the rail), selected (file name), focus, panes, grid, paneProps (passed to DeskShell).
     const state = this.props.files ?? 'ready';
@@ -192,8 +196,8 @@ class Component extends DCLogic {
     const railOpen = this.props.rail !== false;
     // narrow: a 720px window (rule M15). The rail lies over the pane, below its title row, so the button that opened it still closes it
     const width = this.props.width ?? 'wide', narrow = width === 'narrow';
-    const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : 'workbench-layout.tsx');
-    const offline = state === 'offline', failed = state === 'error';
+    const selected = this.props.selected ?? (state === 'drag' || state === 'menu' ? 'pane-frame.tsx' : state === 'offline' ? '' : state === 'refused' ? 'collect.rs' : 'workbench-layout.tsx');
+    const offline = state === 'offline' || state === 'refused', failed = state === 'error';
     // The mark of a file being written follows the agent: an agent that waits for an answer writes nothing
     const writing = [this.props.paneProps?.claude, ...(this.props.panes ?? [])].some((p) => p && p.status === 'active');
 
@@ -294,7 +298,7 @@ class Component extends DCLogic {
       rows,
       filterOn: filtering, truncated: state === 'truncated', filterQuery, filterCount: state === 'truncated' ? '5,312 files' : '4 files',
       changedOn: state === 'changed' || clean,
-      hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.' },
+      hasNotice: offline, notice: { title: 'vps-tokyo is offline', detail: 'These are its files from 4 minutes ago. They open again when it is back.', refused: state === 'refused' ? 'Cannot open collect.rs while offline.' : null },
       hasGhost: drag,
       hasMenu: state === 'menu',
       menu: [['Preview', 'Space', true], ['Open as pane', '\u23ce'], null, ['Insert path', 'SIGO-13 wrap-up'], ['Copy path', '\u2325\u2318C'], null, ['Open in editor', ''], ['Show in Finder', '']].map((m) => m
